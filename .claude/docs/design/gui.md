@@ -33,7 +33,7 @@ A game server's replicator takes its tree's journal; the interface takes the cli
 A layer is a `ScreenGui` in the local player's `PlayerGui`, or a `SurfaceGui` or `BillboardGui` there or in `Workspace`. A layer that is not `Enabled` is not laid out.
 
 - **Order.** World layers come before screen ones, the farthest first and those `AlwaysOnTop` last. Screen layers go by `DisplayOrder` and then by their order in the tree.
-- **The top bar.** Pixels count from 58 below the window's top. `ScreenInsets` `CoreUISafeInsets` gives the room below that bar, `DeviceSafeInsets` and `None` the whole window with its top at -58, and `TopbarSafeInsets` the bar itself. `GuiService:GetGuiInset` gives 0, 58 and 0, 0.
+- **The top bar.** Pixels count from 58 below the window's top. `ScreenInsets` `CoreUISafeInsets` gives the room below that bar, `DeviceSafeInsets` and `None` the whole window with its top at -58, and `TopbarSafeInsets` the bar itself, right of the [core menu's](core-menu.md) button. `GuiService:GetGuiInset` gives 0, 58 and 0, 0.
 - A GUI's pixel is a pixel of the window, whatever the display's scale.
 - **`SurfaceGui`.** On the face of its `Adornee`, or else its parent, 0.01 studs or so off it, and seen from the front only. `SizingMode` `FixedSize` stretches `CanvasSize` over the face; `PixelsPerStud` takes the size from the face.
 - **`BillboardGui`.** Its size's scale is in studs and its offset in pixels. It is worked out in the window's pixels, on whole ones, so its words stay sharp at every distance. `AlwaysOnTop` makes it a layer over the picture, under every `ScreenGui`.

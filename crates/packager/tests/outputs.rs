@@ -497,6 +497,20 @@ fn where_players_keep_saves_goes_in_the_packs_players_read() {
     assert!(String::from_utf8_lossy(&pack).contains("\nsaves beside saves\n"));
 }
 
+#[test]
+fn how_the_games_window_is_goes_in_the_packs_players_read() {
+    let dir = folder("options");
+    let mut project = project(&dir, "standalone = true", "4288914085");
+    let default = placewright_pack::GameOptions::default();
+    assert_eq!(bake(&project).client.index.options, default);
+    project.options.hide_core_menu = true;
+    project.options.fullscreen = false;
+    let built = bake(&project);
+    assert_eq!(built.game.index.options, project.options);
+    assert_eq!(built.client.index.options, project.options);
+    assert_eq!(built.server.index.options, default);
+}
+
 /// A server for many machines: a folder for the coordinator's machine and one for
 /// each host machine, each with a config for its command and words on how to start
 /// it; the host's holds the game key's public half alone, and no agents' secret.

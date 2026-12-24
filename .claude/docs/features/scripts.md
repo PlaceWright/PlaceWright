@@ -24,7 +24,7 @@ Everything here is Built unless its note says otherwise. What is a guess is in [
 | Luau's own | `assert`, `error`, `gcinfo`, `collectgarbage("count")`, `getfenv`, `setfenv`, `getmetatable`, `setmetatable`, `ipairs`, `pairs`, `next`, `newproxy`, `pcall`, `xpcall`, `rawequal`, `rawget`, `rawlen`, `rawset`, `select`, `tonumber`, `tostring`, `type`, `unpack`, `_VERSION` |
 | `task` | `wait`, `spawn`, `defer`, `delay`, `cancel`. `synchronize` and `desynchronize` belong to parallel Luau |
 | `math`, `string`, `table`, `bit32`, `buffer`, `vector`, `utf8`, `coroutine`, `os`, `debug` | Whole. `debug`'s memory categories and profile labels are taken and measure nothing |
-| `UserSettings()`, `settings()`, `stats()` | Enough for a game that asks. A flag is refused by `GetFFlag`; `UserGameSettings` keeps what is set for the run |
+| `UserSettings()`, `settings()`, `stats()` | Enough for a game that asks. A flag is refused by `GetFFlag`; `UserGameSettings` keeps what is set for the run, and `InFullScreen` and `FullscreenChanged` follow the native player's window |
 
 ## Services
 

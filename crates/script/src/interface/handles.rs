@@ -362,7 +362,7 @@ pub(super) fn take(shared: &Shared, event: InputEvent, mut response: Response) -
         {
             response.sunk |= let_go(shared);
         }
-        InputEvent::FocusLost => gone(shared),
+        InputEvent::FocusLost | InputEvent::Menu(true) => gone(shared),
         _ => {}
     }
     response

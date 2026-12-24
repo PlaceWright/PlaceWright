@@ -37,6 +37,8 @@ fn the_steps_go_on_only_when_nothing_stops_them() {
     wizard.next();
     assert_eq!(wizard.step(), Step::Assets);
     wizard.next();
+    assert_eq!(wizard.step(), Step::Options);
+    wizard.next();
     assert_eq!(wizard.step(), Step::Outputs);
     wizard.next();
     assert_eq!(wizard.step(), Step::Game);

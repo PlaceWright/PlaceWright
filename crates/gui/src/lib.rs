@@ -108,6 +108,8 @@ type Steps = (u64, Rc<[Step]>);
 /// Every interface the local player sees.
 pub struct Gui {
     pub fonts: Fonts,
+    /// How much of the top bar, from its left, the host's own buttons take, in pixels.
+    pub taken_of_bar: f32,
     tree: Tree,
     pages: Pages,
     player: Option<InstanceId>,
@@ -123,6 +125,7 @@ impl Default for Gui {
     fn default() -> Self {
         Gui {
             fonts: Fonts::new(),
+            taken_of_bar: 0.0,
             tree: Tree::default(),
             pages: Pages::default(),
             player: None,
@@ -205,9 +208,16 @@ impl Gui {
         for index in solver.tree.layers.clone() {
             let node = solver.tree.get(index);
             let layer = solver.tree.layer(index);
-            let (size, place, distance) = world::locate(model, node.id, layer, view, self.player);
+            let (mut size, place, distance) =
+                world::locate(model, node.id, layer, view, self.player);
             let origin = match layer.kind {
                 LayerKind::Screen { insets: 2, .. } => [0.0; 2],
+                // Beside the bar's own buttons.
+                LayerKind::Screen { insets: 3, .. } => {
+                    let left = self.taken_of_bar.min(size[0]);
+                    size[0] -= left;
+                    [left, -INSET]
+                }
                 LayerKind::Screen { .. } => [0.0, -INSET],
                 _ => [0.0; 2],
             };

@@ -248,7 +248,7 @@ pub(crate) fn take(shared: &Shared, event: InputEvent) -> Response {
             fires: Vec::new(),
             sunk: gui.type_text(&mut model, letter.encode_utf8(&mut [0; 4])),
         },
-        InputEvent::FocusLost => {
+        InputEvent::FocusLost | InputEvent::Menu(true) => {
             let mut fires = gui.release(false);
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 fires.extend(gui.button_up(button, &|_, _| None).fires);

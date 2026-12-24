@@ -4,7 +4,7 @@
 
 use egui::{Event, Pos2, Rect, Vec2};
 use placewright_render::{Image, Overlay, OverlayMesh, OverlayVertex, Renderer};
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
 
 /// The layout and the pointer's events since the last frame.
 pub struct Ui {
@@ -14,6 +14,8 @@ pub struct Ui {
     scale: f32,
     /// Where the pointer is, in pixels.
     pointer: Option<Pos2>,
+    /// The finger that is the pointer, while one is down.
+    finger: Option<u64>,
 }
 
 impl Ui {
@@ -25,40 +27,78 @@ impl Ui {
             events: Vec::new(),
             scale: scale.max(0.5),
             pointer: None,
+            finger: None,
         }
+    }
+
+    /// The pointer is at a place in the picture, in pixels.
+    pub fn pointer_moved(&mut self, at: [f32; 2]) {
+        self.pointer = Some(at.into());
+        let at = Pos2::from(at) / self.scale;
+        self.events.push(Event::PointerMoved(at));
+    }
+
+    /// The pointer's first button went down or came up where the pointer is.
+    pub fn pointer_button(&mut self, pressed: bool) {
+        if let Some(pixels) = self.pointer {
+            self.events.push(Event::PointerButton {
+                pos: pixels / self.scale,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+    }
+
+    fn pointer_gone(&mut self) {
+        self.pointer = None;
+        self.events.push(Event::PointerGone);
+    }
+
+    /// Whether anything was heard that no screen has been drawn with.
+    pub fn has_heard(&self) -> bool {
+        !self.events.is_empty()
+    }
+
+    /// Forgets what was heard, while no screen is drawn.
+    pub fn forget(&mut self) {
+        self.events.clear();
     }
 
     /// Takes in what the window says of the pointer and of its own scale.
     pub fn window_event(&mut self, event: &WindowEvent) {
-        let at = |pixels: Pos2, scale: f32| Pos2::new(pixels.x / scale, pixels.y / scale);
         match event {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.scale = (*scale_factor as f32).max(0.5);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let pixels = Pos2::new(position.x as f32, position.y as f32);
-                self.pointer = Some(pixels);
-                self.events
-                    .push(Event::PointerMoved(at(pixels, self.scale)));
+                self.pointer_moved([position.x as f32, position.y as f32]);
             }
-            WindowEvent::CursorLeft { .. } => {
-                self.pointer = None;
-                self.events.push(Event::PointerGone);
+            WindowEvent::CursorLeft { .. } => self.pointer_gone(),
+            WindowEvent::Touch(touch) if self.finger.is_none_or(|id| id == touch.id) => {
+                // The first finger down is the pointer, its button down with it.
+                match touch.phase {
+                    TouchPhase::Started | TouchPhase::Moved => {
+                        self.pointer_moved([touch.location.x as f32, touch.location.y as f32]);
+                        if touch.phase == TouchPhase::Started {
+                            self.finger = Some(touch.id);
+                            self.pointer_button(true);
+                        }
+                    }
+                    TouchPhase::Ended | TouchPhase::Cancelled => {
+                        if touch.phase == TouchPhase::Ended {
+                            self.pointer_button(false);
+                        }
+                        self.finger = None;
+                        self.pointer_gone();
+                    }
+                }
             }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
-            } => {
-                if let Some(pixels) = self.pointer {
-                    self.events.push(Event::PointerButton {
-                        pos: at(pixels, self.scale),
-                        button: egui::PointerButton::Primary,
-                        pressed: *state == ElementState::Pressed,
-                        modifiers: Default::default(),
-                    });
-                }
-            }
+            } => self.pointer_button(*state == ElementState::Pressed),
             _ => {}
         }
     }

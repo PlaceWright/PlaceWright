@@ -2,7 +2,7 @@
 //! `Stats`. A game that runs by itself has no platform menu behind them, so the player's
 //! settings hold their defaults until a script changes one, and are not kept.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -17,7 +17,7 @@ const GAME: &str = "UserGameSettings";
 const GLOBAL: &str = "GlobalSettings";
 const STATS: &str = "Stats";
 
-/// The signals of these classes. Neither ever fires: the window's own mode is the host's.
+/// The signals of these classes. `StudioModeChanged` never fires.
 pub(crate) const SIGNALS: [(&str, &[&str]); 1] =
     [(GAME, &["FullscreenChanged", "StudioModeChanged"])];
 
@@ -54,6 +54,8 @@ pub(crate) struct SettingsState {
     global: OnceCell<InstanceId>,
     /// The parts of the platform's own introduction a script said were seen.
     onboarded: RefCell<HashSet<String>>,
+    /// Whether the host's window fills the screen.
+    fullscreen: Cell<bool>,
 }
 
 fn made(shared: &Shared, cell: &OnceCell<InstanceId>, class: &str) -> mlua::Result<InstanceId> {
@@ -62,6 +64,16 @@ fn made(shared: &Shared, cell: &OnceCell<InstanceId>, class: &str) -> mlua::Resu
     }
     let id = or_fail(shared.model.borrow_mut().create_unchecked(class))?;
     Ok(*cell.get_or_init(|| id))
+}
+
+/// The host's window fills the screen from now on, or no longer does.
+pub(crate) fn fullscreen(shared: &Shared, is: bool) {
+    if shared.settings.fullscreen.replace(is) == is {
+        return;
+    }
+    if let Some(&id) = shared.settings.game.get() {
+        crate::runtime::signal::fire(shared, id, "FullscreenChanged", &[Value::Bool(is)]);
+    }
 }
 
 /// The service of a settings object, or `None` if the class is not one of its services.
@@ -172,7 +184,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             shared.settings.onboarded.borrow_mut().insert(id);
             Ok(LuaValue::Nil)
         }),
-        ("InFullScreen", no),
+        ("InFullScreen", |_, shared, _| {
+            Ok(LuaValue::Boolean(shared.settings.fullscreen.get()))
+        }),
         ("InStudioMode", no),
         ("SetCameraYInvertVisible", nothing),
         ("SetGamepadCameraSensitivityVisible", nothing),

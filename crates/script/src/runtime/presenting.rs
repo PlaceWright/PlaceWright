@@ -130,6 +130,12 @@ impl Runtime {
         self.shared.gui.gui.borrow_mut()
     }
 
+    /// Says how much of the top bar, from its left, the host's own buttons take, in
+    /// pixels: `GuiService.TopbarInset` and what is kept to it begin after that.
+    pub fn take_of_bar(&self, pixels: f32) {
+        self.shared.gui.gui.borrow_mut().taken_of_bar = pixels;
+    }
+
     /// Whether a finger that taps there, in the viewport's pixels, begins to type in a
     /// text box, for a host that must bring up its keyboard while it hears the tap.
     pub fn text_box_at(&self, pixel: [f32; 2]) -> bool {

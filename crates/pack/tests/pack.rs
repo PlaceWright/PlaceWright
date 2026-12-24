@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use placewright_pack::bundle::{Trailer, TRAILER_LEN};
 use placewright_pack::{
-    image, Fetch, Hash, Index, IndexError, Kind, LoadError, Loaded, Loader, Location, MemoryFetch,
-    Pack, PackBuilder, Place, Reply, Saves, Side, Sides, Span, INDEX_PATH, MAX_ATTEMPTS,
-    RETRY_DELAYS,
+    image, Fetch, GameOptions, Hash, Index, IndexError, Kind, LoadError, Loaded, Loader, Location,
+    MemoryFetch, Pack, PackBuilder, Place, Reply, Saves, Side, Sides, Span, INDEX_PATH,
+    MAX_ATTEMPTS, RETRY_DELAYS,
 };
 
 const BUILD: &str = "test-build";
@@ -516,6 +516,37 @@ fn a_pack_made_for_a_game_names_it_in_its_index() {
     assert_eq!(read.subset(Side::Client).game.as_deref(), Some("Two Rooms"));
     named.set_game("two\nlines");
     assert!(named.build(BUILD, Sides::BOTH).is_err());
+}
+
+#[test]
+fn how_a_games_window_is_is_carried_to_the_client_and_not_the_server() {
+    let default = GameOptions::default();
+    assert!(!whole().index.write().contains("\noptions"));
+    for (hide_core_menu, fullscreen, line) in [
+        (true, true, "\noptions hide-core-menu\n"),
+        (false, false, "\noptions windowed\n"),
+        (true, false, "\noptions hide-core-menu windowed\n"),
+    ] {
+        let options = GameOptions {
+            hide_core_menu,
+            fullscreen,
+        };
+        let mut chosen = builder();
+        chosen.set_options(options);
+        let text = chosen.build(BUILD, Sides::BOTH).unwrap().index.write();
+        assert!(text.contains(line), "{text}");
+        let read = Index::parse(text.as_bytes()).unwrap();
+        assert_eq!(read.options, options);
+        assert_eq!(read.subset(Side::Client).options, options);
+        assert_eq!(read.subset(Side::Server).options, default);
+    }
+    let bad = "placewright-pack 2\nbuild b\nsides client\noptions tiny\n";
+    let bad = format!("{bad}end {}\n", Hash::of(bad.as_bytes()));
+    let error = Index::parse(bad.as_bytes()).unwrap_err().to_string();
+    assert!(
+        error.contains("options [hide-core-menu] [windowed]"),
+        "{error}"
+    );
 }
 
 #[test]

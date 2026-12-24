@@ -443,3 +443,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: The older movers, the mass of meshes and unions, `Velocity`, and the size and lie of particles follow what was measured in Studio, in place of laws of our own that were proposed.
 - 2026-12-24: Proposed: Ogg Vorbis sounds are decoded with `lewton` (MIT or Apache-2.0); MP3 and FLAC are still refused.
 - 2026-12-24: Proposed: MP3 sounds are decoded with `nanomp3` (MIT or Apache-2.0); `symphonia` is MPL-2.0. FLAC is still refused.
+- 2026-12-24: The native player has a core menu with Resume, Leave and fullscreen, opened by a white PlaceWright mark at the top left. The owner asked that it look like Roblox's core menu, an exception to the rule on Roblox's look; it holds nothing of Roblox's. A developer may hide it, and choose whether the game starts fullscreen, in the project's `[options]` and the wizard's Options step. By default it is shown and the game starts fullscreen.
+- 2026-12-24: Proposed: F11 goes between a window and fullscreen, as in Roblox, and Leave asks nothing first.

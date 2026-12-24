@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use placewright_packager::assets::{id_of_file, Status};
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{
-    self, Hosting, PlaceEntry, Project, Saves, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR,
-    FILE_NAME, MOST_PLAYERS,
+    self, GameOptions, Hosting, PlaceEntry, Project, Saves, AGENTS_NEED_COORDINATOR,
+    CLIENT_NEEDS_COORDINATOR, FILE_NAME, MOST_PLAYERS,
 };
 use placewright_packager::{icon, ids, inspect, PlaceReport, Resolution};
 
@@ -44,6 +44,8 @@ pub enum Step {
     Places,
     /// The assets the places name, and the files for them.
     Assets,
+    /// How the game's window is: its core menu, and whether it starts fullscreen.
+    Options,
     /// What to build, and how the game is hosted.
     Outputs,
     /// The game's name, icon and where saves go.
@@ -53,10 +55,11 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 6] = [
+    pub const ALL: [Step; 7] = [
         Step::Start,
         Step::Places,
         Step::Assets,
+        Step::Options,
         Step::Outputs,
         Step::Game,
         Step::Build,
@@ -68,6 +71,7 @@ impl Step {
             Step::Start => "Project",
             Step::Places => "Places",
             Step::Assets => "Assets",
+            Step::Options => "Options",
             Step::Outputs => "Outputs",
             Step::Game => "Game",
             Step::Build => "Build",
@@ -476,6 +480,14 @@ impl Wizard {
     pub fn set_player_saves(&mut self, saves: Option<Saves>) {
         if self.project.player_saves != saves {
             self.project.player_saves = saves;
+            self.changed = true;
+        }
+    }
+
+    /// How the window of the single-player game and the client is.
+    pub fn set_options(&mut self, options: GameOptions) {
+        if self.project.options != options {
+            self.project.options = options;
             self.changed = true;
         }
     }

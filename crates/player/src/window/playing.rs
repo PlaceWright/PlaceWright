@@ -11,6 +11,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use super::app::{App, Phase};
 use super::view::capture;
+use crate::screens::menu::{Choice, Menu};
 use crate::session::game::Game;
 
 /// How long a frame under the loading screen may spend on the work spread over
@@ -31,17 +32,18 @@ impl App {
             return Phase::Playing(game);
         };
         if let Some(gamepads) = &mut self.gamepads {
-            let runtime = &game.client.runtime;
-            gamepads.poll(&mut |event| runtime.push_input(event));
-            for asked in runtime.take_rumble() {
+            gamepads.poll(&mut |event| game.hear(&mut self.menu, event));
+            for asked in game.client.runtime.take_rumble() {
                 gamepads.rumble(asked);
             }
         }
         let (mut shots, mut close) = if game.shown {
-            game.replay_due()
+            game.replay_due(&mut self.menu, &mut view.ui)
         } else {
             (Vec::new(), false)
         };
+        let menu_open = self.menu.as_ref().is_some_and(Menu::is_open);
+        game.tell_window(menu_open, view.window.fullscreen().is_some());
         let clock = || began.elapsed().as_secs_f64();
         let length = if game.shown {
             PLAYING_WORK
@@ -81,6 +83,7 @@ impl App {
                 if let Some(view) = self.view.as_mut() {
                     view.renderer.set_overlay(Default::default());
                 }
+                self.menu_drawn = None;
             } else {
                 let (step, share) = waits.unwrap_or((Step::LoadingWorld, Some(1.0)));
                 // The world is drawn behind the screen once, when it is ready, so
@@ -96,6 +99,17 @@ impl App {
                 self.hidden_turn();
                 return Phase::Playing(game);
             }
+        }
+        match self.draw_menu() {
+            None => {}
+            Some(Choice::Toggle | Choice::Resume) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.toggle();
+                }
+            }
+            Some(Choice::Fullscreen) => self.toggle_fullscreen(),
+            // As closing the window does.
+            Some(Choice::Leave) => close = true,
         }
         let Some(view) = self.view.as_mut() else {
             return Phase::Playing(game);

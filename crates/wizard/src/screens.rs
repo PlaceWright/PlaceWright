@@ -120,6 +120,7 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             Step::Start => start(ui, wizard, dialogs),
             Step::Places => places::show(ui, wizard, dialogs),
             Step::Assets => assets(ui, wizard, dialogs),
+            Step::Options => options(ui, wizard),
             Step::Outputs => outputs(ui, wizard),
             Step::Game => game(ui, wizard, dialogs),
             Step::Build => build(ui, wizard, dialogs),
@@ -632,6 +633,38 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
         }
         _ => {}
     }
+}
+
+fn options(ui: &mut Ui, wizard: &mut Wizard) {
+    style::page_title(ui, "Options");
+    style::muted(
+        ui,
+        "How your players see the game: for the single-player game and the Windows client. \
+         The browser client has no core menu, and its page is the browser's to show.",
+    );
+    style::space_section(ui);
+    let mut options = wizard.project().options;
+    style::card(ui, |ui| {
+        style::card_title(ui, "Core menu");
+        ui.checkbox(&mut options.hide_core_menu, "Hide Core Menu");
+        style::muted(
+            ui,
+            "The core menu opens from the button at the top left of the game, or with Escape. \
+             It has Resume, Leave and a switch for fullscreen. Hide it if your game has a menu \
+             of its own: the button goes, and Escape is your game's.",
+        );
+    });
+    style::space_group(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Window");
+        ui.checkbox(&mut options.fullscreen, "Fullscreen default");
+        style::muted(
+            ui,
+            "The game starts filling the screen; otherwise it starts in a window. F11 goes \
+             from one to the other, with the core menu or without it.",
+        );
+    });
+    wizard.set_options(options);
 }
 
 fn outputs(ui: &mut Ui, wizard: &mut Wizard) {

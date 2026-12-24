@@ -5,7 +5,8 @@ use placewright_render::{Gpu, Level, Quality};
 pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
-                          [--hidden] [--size <width>x<height>] [--gpu best|low|software]
+                          [--hidden] [--size <width>x<height>]
+                          [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10]
                           [--save <folder>]
                           [--loading-screenshot <file.png>] [--timings]
@@ -68,6 +69,10 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                        10, so a picture taken is the same on any machine
   --size <w>x<h>       open the window this many pixels wide and high, so a
                        screenshot has a known size (default: 1280x720)
+  --fullscreen         open filling the screen
+  --windowed           open in a window. Without either a packaged game opens as
+                       its developer chose, and anything else in a window, as does
+                       a run with --host or --size. F11 goes from one to the other
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --animation <id>=<file>
@@ -80,7 +85,8 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                        the player makes the engine's own pack
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
-  mouse button and move the mouse to turn the camera; the wheel zooms.
+  mouse button and move the mouse to turn the camera; the wheel zooms. Escape opens
+  the core menu, unless the game hides it.
 
   With --fly: fly the camera with W, A, S and D, Q for down and E for up. Hold
   Shift to go faster. Hold the right mouse button and move the mouse to look round.";
@@ -114,6 +120,8 @@ pub struct Options {
     pub hidden: bool,
     /// Whether a hidden window's frames are drawn without keeping a display's pace.
     pub unpaced: bool,
+    /// Whether the window opens filling the screen, if that was said.
+    pub fullscreen: Option<bool>,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
     /// Which graphics adapter draws.
@@ -145,6 +153,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut hidden = false;
     let mut unpaced = false;
     let mut size = None;
+    let mut fullscreen = None;
     let mut gpu = Gpu::Best;
     let mut quality = None;
     let mut save = None;
@@ -179,6 +188,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--hidden" => hidden = true,
             "--unpaced" => unpaced = true,
+            "--fullscreen" => fullscreen = Some(true),
+            "--windowed" => fullscreen = Some(false),
             "--gpu" => {
                 gpu = match rest.next().map(String::as_str) {
                     Some("best") => Gpu::Best,
@@ -278,6 +289,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         fly,
         hidden,
         unpaced,
+        fullscreen,
         size,
         gpu,
         // A run no one sees is a check, whose pictures are the same on any machine.

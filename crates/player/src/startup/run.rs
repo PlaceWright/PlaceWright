@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use placewright_http::GamePublicKey;
+use placewright_pack::GameOptions;
 use placewright_render::{Automatic, Present, Quality};
 use winit::event_loop::{ControlFlow, EventLoop};
 
@@ -17,6 +18,7 @@ use super::options::Options;
 use crate::dev::timings::Timings;
 use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
+use crate::screens::menu::Menu;
 use crate::session::roles::{self, Roles, ServerSetup, Target};
 use crate::session::{pack, saves};
 use crate::window::app::{App, Coming, Phase, Setup};
@@ -98,6 +100,25 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         None => None,
     };
     let saves = index.as_ref().and_then(|index| index.saves.as_ref());
+    // How the window is, as the packaged game's developer chose. A place file played in
+    // development opens in a window, as does a game that takes in friends, whose code its
+    // title shows, and one told its size.
+    let game_options = match &options.place {
+        Some(_) => GameOptions {
+            fullscreen: false,
+            ..GameOptions::default()
+        },
+        None => index.as_ref().map_or(
+            GameOptions {
+                fullscreen: false,
+                ..GameOptions::default()
+            },
+            |index| index.options,
+        ),
+    };
+    let fullscreen = options
+        .fullscreen
+        .unwrap_or(game_options.fullscreen && !options.host && options.size.is_none());
     let mut clips = files::animations(&options.animations)?;
     if let Some(place) = &options.place {
         clips.extend(files::own_default_animations(place)?);
@@ -232,6 +253,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             sources,
             fly: options.fly,
             hidden: options.hidden,
+            fullscreen,
             unpaced: options.unpaced,
             size: options.size,
             replay,
@@ -243,6 +265,8 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         failed: Rc::new(Cell::new(false)),
         view: None,
         phase: Phase::Opening,
+        menu: (!game_options.hide_core_menu).then(Menu::default),
+        menu_drawn: None,
         content: Coming::Thread(Some(content)),
         gamepads: if options.hidden {
             None

@@ -10,7 +10,7 @@ use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CustomCursor, Window, WindowId};
+use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
 
 use super::app::{App, Phase};
 use super::view::{Cursor, View};
@@ -107,6 +107,8 @@ impl ApplicationHandler for App {
             Some((wide, high)) => attributes.with_inner_size(PhysicalSize::new(wide, high)),
             None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
         };
+        let fills = self.setup.fullscreen && !self.setup.hidden;
+        let attributes = attributes.with_fullscreen(fills.then_some(Fullscreen::Borderless(None)));
         match event_loop.create_window(attributes) {
             Ok(window) => {
                 self.timings.mark("opened the window");
@@ -157,6 +159,15 @@ impl ApplicationHandler for App {
                 return;
             }
             WindowEvent::Focused(focused) => self.focused = *focused,
+            // F11 is the window's own, in the game and out of it.
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.physical_key == PhysicalKey::Code(KeyCode::F11) =>
+            {
+                if key.state.is_pressed() && !key.repeat {
+                    self.toggle_fullscreen();
+                }
+                return;
+            }
             WindowEvent::KeyboardInput { event: key, .. }
                 if key.state.is_pressed() && matches!(self.phase, Phase::Failed { .. }) =>
             {
@@ -175,8 +186,9 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
-        if let Some(game) = self.shown_game() {
-            game.window_event(&event);
+        match &mut self.phase {
+            Phase::Playing(game) if game.shown => game.window_event(&event, &mut self.menu),
+            _ => {}
         }
     }
 

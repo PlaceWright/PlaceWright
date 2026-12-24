@@ -11,7 +11,7 @@ use std::fmt;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-pub use placewright_pack::Saves;
+pub use placewright_pack::{GameOptions, Saves};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
 use crate::asset_refs::ids::{self, Sure};
@@ -117,6 +117,9 @@ pub struct Project {
     pub extra_ids: Vec<u64>,
     /// The ids of possible assets the developer says are none.
     pub skipped_ids: Vec<u64>,
+    /// How the window of the single-player game and the client is: whether it has the
+    /// core menu, and whether it starts filling the screen.
+    pub options: GameOptions,
     /// What the file says that is not acted on: fields kept for a later version,
     /// and fields this version does not know, each with its line.
     pub notes: Vec<Note>,
@@ -247,11 +250,13 @@ const OUTPUT_FIELDS: [(&str, bool); 9] = [
 ];
 const ASSET_FIELDS: [(&str, bool); 3] =
     [("folder", true), ("extra-ids", true), ("skipped-ids", true)];
-const TABLES: [(&str, bool); 5] = [
+const OPTION_FIELDS: [(&str, bool); 2] = [("hide-core-menu", true), ("fullscreen", true)];
+const TABLES: [(&str, bool); 6] = [
     ("game", true),
     ("places", true),
     ("outputs", true),
     ("assets", true),
+    ("options", true),
     ("avatar", false),
 ];
 
@@ -515,6 +520,17 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         skipped_ids = checker.ids(table, "skipped-ids")?;
     }
 
+    let mut options = GameOptions::default();
+    if let Some(table) = checker.table(root, "options", false)? {
+        checker.note_fields(table, "options.", &OPTION_FIELDS, &mut notes);
+        if let Some(hide) = checker.boolean(table, "options", "hide-core-menu")? {
+            options.hide_core_menu = hide;
+        }
+        if let Some(fullscreen) = checker.boolean(table, "options", "fullscreen")? {
+            options.fullscreen = fullscreen;
+        }
+    }
+
     Ok(Project {
         path: path.to_owned(),
         name,
@@ -533,6 +549,7 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         assets: PathBuf::from(assets.as_deref().unwrap_or(DEFAULT_ASSETS)),
         extra_ids,
         skipped_ids,
+        options,
         notes,
         document,
     })
@@ -703,6 +720,7 @@ impl Project {
             assets: PathBuf::from(DEFAULT_ASSETS),
             extra_ids: Vec::new(),
             skipped_ids: Vec::new(),
+            options: GameOptions::default(),
             notes: Vec::new(),
             document: DocumentMut::new(),
         }
@@ -846,6 +864,22 @@ impl Project {
                 put(table, "folder", default, assets.as_str().into());
                 put_ids(table, "extra-ids", &self.extra_ids);
                 put_ids(table, "skipped-ids", &self.skipped_ids);
+            }
+        }
+        let o = self.options;
+        let d = GameOptions::default();
+        if root.contains_key("options") || o != d {
+            let table = root.entry("options").or_insert_with(toml_edit::table);
+            if let Some(table) = table.as_table_like_mut() {
+                let hide = o.hide_core_menu;
+                put(
+                    table,
+                    "hide-core-menu",
+                    hide == d.hide_core_menu,
+                    hide.into(),
+                );
+                let full = o.fullscreen;
+                put(table, "fullscreen", full == d.fullscreen, full.into());
             }
         }
         document.to_string()

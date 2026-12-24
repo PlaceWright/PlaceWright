@@ -130,6 +130,7 @@ pub fn build(
     if let Some(saves) = &project.player_saves {
         builder.set_saves(saves.clone());
     }
+    builder.set_options(project.options);
 
     say("making the client's and the server's packs");
     let mut game = builder

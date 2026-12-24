@@ -6,7 +6,7 @@ use std::fmt;
 use crate::bundle::{Trailer, TRAILER_LEN};
 use crate::encoding;
 use crate::hash::Hash;
-use crate::index::{Asset, Index, Kind, Piece, Place, Saves, Side, Sides, VERSION};
+use crate::index::{Asset, GameOptions, Index, Kind, Piece, Place, Saves, Side, Sides, VERSION};
 use crate::{piece_path, INDEX_PATH};
 
 /// Gathers assets for a pack.
@@ -18,6 +18,7 @@ pub struct PackBuilder {
     game_id: u64,
     places: Vec<Place>,
     saves: Option<Saves>,
+    options: GameOptions,
     plain: bool,
 }
 
@@ -81,6 +82,11 @@ impl PackBuilder {
     /// one line.
     pub fn set_saves(&mut self, saves: Saves) {
         self.saves = Some(saves);
+    }
+
+    /// Says how the game's window is.
+    pub fn set_options(&mut self, options: GameOptions) {
+        self.options = options;
     }
 
     /// Has `reference` stand for the asset `id`.
@@ -159,6 +165,7 @@ impl PackBuilder {
                 game_id: self.game_id,
                 places: self.places.clone(),
                 saves: self.saves.clone(),
+                options: self.options,
                 pieces,
                 assets,
                 aliases,

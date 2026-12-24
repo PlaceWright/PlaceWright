@@ -351,7 +351,7 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
             took = begin(shared, report, response);
             pointer_action(shared, turn, [0.0; 2], 0.0, took);
         }
-        InputEvent::FocusLost => {
+        InputEvent::FocusLost | InputEvent::Menu(true) => {
             crate::interface::gui::tell(shared, response, None);
             super::touch::release(shared);
             let keys = std::mem::take(&mut *input.keys.borrow_mut());
@@ -364,8 +364,17 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
                 let ended = button_report(shared, button, false);
                 begin(shared, ended, Response::default());
             }
-            tell_service(shared, "WindowFocusReleased", &[]);
+            if event == InputEvent::FocusLost {
+                tell_service(shared, "WindowFocusReleased", &[]);
+            } else {
+                super::devices::let_go(shared, &mut |report| {
+                    begin(shared, report, Response::default());
+                });
+                super::navigation::menu(shared, true);
+            }
         }
+        InputEvent::Menu(false) => super::navigation::menu(shared, false),
+        InputEvent::Fullscreen(is) => crate::runtime::settings::fullscreen(shared, is),
         InputEvent::FocusGained => tell_service(shared, "WindowFocused", &[]),
         _ => {}
     }

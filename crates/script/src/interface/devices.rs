@@ -302,21 +302,7 @@ pub(super) fn deliver(shared: &Shared, event: InputEvent, input: &mut dyn FnMut(
                 return;
             };
             // What was held is let go of first.
-            for (button, _) in PAD_BUTTONS {
-                if there.buttons[button as usize] > 0.0 {
-                    let value = 0.0;
-                    deliver(shared, InputEvent::PadButton { pad, button, value }, input);
-                }
-            }
-            for stick in [Stick::Left, Stick::Right] {
-                let position = [0.0; 2];
-                let rest = InputEvent::PadStick {
-                    pad,
-                    stick,
-                    position,
-                };
-                deliver(shared, rest, input);
-            }
+            rest(shared, pad, &there, input);
             state.pads.borrow_mut()[nth] = None;
             settle(shared);
             tell(shared, "GamepadDisconnected", &[pad_type(nth)]);
@@ -386,6 +372,35 @@ pub(super) fn deliver(shared: &Shared, event: InputEvent, input: &mut dyn FnMut(
         }
         InputEvent::Motion(motion) => sensed(shared, motion),
         _ => {}
+    }
+}
+
+/// Lets go of all that is held on a gamepad.
+fn rest(shared: &Shared, pad: u8, held: &Pad, input: &mut dyn FnMut(Report)) {
+    for (button, _) in PAD_BUTTONS {
+        if held.buttons[button as usize] > 0.0 {
+            let value = 0.0;
+            deliver(shared, InputEvent::PadButton { pad, button, value }, input);
+        }
+    }
+    for stick in [Stick::Left, Stick::Right] {
+        let position = [0.0; 2];
+        let rest = InputEvent::PadStick {
+            pad,
+            stick,
+            position,
+        };
+        deliver(shared, rest, input);
+    }
+}
+
+/// Lets go of all that is held on every gamepad.
+pub(super) fn let_go(shared: &Shared, input: &mut dyn FnMut(Report)) {
+    let pads = *shared.devices.pads.borrow();
+    for (pad, held) in (0u8..).zip(pads) {
+        if let Some(held) = held {
+            rest(shared, pad, &held, input);
+        }
     }
 }
 

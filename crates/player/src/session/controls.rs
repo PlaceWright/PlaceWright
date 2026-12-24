@@ -3,7 +3,7 @@
 
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
-use placewright_script::InputEvent;
+use placewright_script::{InputEvent, MouseBehavior, MouseButton as Button};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon};
@@ -12,12 +12,41 @@ use super::game::Game;
 use crate::dev::fly_camera::Control;
 use crate::dev::replay::Action;
 use crate::machine::input;
+use crate::screens::menu::Menu;
+use crate::screens::ui::Ui;
 use crate::window::view::View;
 
 impl Game {
+    /// Tells the game of an input, unless the core menu takes it.
+    pub fn hear(&self, menu: &mut Option<Menu>, event: InputEvent) {
+        let runtime = &self.client.runtime;
+        let (at, typing) = (self.mouse.at(), runtime.is_typing());
+        if !menu
+            .as_mut()
+            .is_some_and(|menu| menu.takes(&event, at, typing))
+        {
+            runtime.push_input(event);
+        }
+    }
+
+    /// Tells the game's scripts whether the core menu is open and whether the window
+    /// fills the screen, where they were last told otherwise.
+    pub fn tell_window(&mut self, menu_open: bool, fullscreen: bool) {
+        let runtime = &self.client.runtime;
+        if std::mem::replace(&mut self.menu_open, menu_open) != menu_open {
+            runtime.push_input(InputEvent::Menu(menu_open));
+        }
+        if std::mem::replace(&mut self.fullscreen, fullscreen) != fullscreen {
+            runtime.push_input(InputEvent::Fullscreen(fullscreen));
+        }
+        if menu_open {
+            self.camera.release_all();
+        }
+    }
+
     /// Delivers the recorded input that is due. Returns the pictures to write of
     /// this frame and whether the recording ends the run.
-    pub fn replay_due(&mut self) -> (Vec<String>, bool) {
+    pub fn replay_due(&mut self, menu: &mut Option<Menu>, ui: &mut Ui) -> (Vec<String>, bool) {
         let mut shots = Vec::new();
         let mut close = false;
         let time = self.client.runtime.time();
@@ -28,15 +57,21 @@ impl Game {
                     // A held pointer reports movement and stays where it is.
                     let at = self.mouse.at();
                     self.mouse.moved([at[0] + delta[0], at[1] + delta[1]]);
-                    self.client.runtime.push_input(InputEvent::MouseMove {
-                        position: self.mouse.at(),
-                        delta,
-                    });
+                    ui.pointer_moved(self.mouse.at());
+                    let position = self.mouse.at();
+                    self.hear(menu, InputEvent::MouseMove { position, delta });
                 }
-                Action::Input(event) => self.client.runtime.push_input(event),
+                Action::Input(event) => {
+                    match event {
+                        InputEvent::MouseButtonDown(Button::Left) => ui.pointer_button(true),
+                        InputEvent::MouseButtonUp(Button::Left) => ui.pointer_button(false),
+                        _ => {}
+                    }
+                    self.hear(menu, event);
+                }
                 Action::Text(text) => {
                     for letter in text.chars() {
-                        self.client.runtime.push_input(InputEvent::Text(letter));
+                        self.hear(menu, InputEvent::Text(letter));
                     }
                 }
                 Action::Screenshot(path) => shots.push(path),
@@ -55,15 +90,28 @@ impl Game {
     /// the camera's own frame; the real one is put back under it every frame, and what
     /// the mouse did in between still arrives as movement of the device.
     pub fn apply_pointer_mode(&mut self, view: &View, focused: bool) -> Option<Pointer> {
-        let behavior = self.client.runtime.mouse_behavior();
+        // The core menu is pressed with a free pointer, whatever the game made of it.
+        let free = self.menu_open;
+        let runtime = &self.client.runtime;
+        let behavior = if free {
+            MouseBehavior::Default
+        } else {
+            runtime.mouse_behavior()
+        };
+        let shown = free || runtime.mouse_icon_enabled();
+        let icon = if free {
+            String::new()
+        } else {
+            runtime.mouse_icon()
+        };
         let was_held_at = self.mouse.held_at();
         let held_at = self.mouse.follow(behavior, view.middle());
-        let drawn = self.world.pointer(&self.client, &self.mouse);
-        let wanted = (
-            behavior,
-            self.client.runtime.mouse_icon_enabled() && drawn.is_none(),
-            self.client.runtime.mouse_icon(),
-        );
+        let drawn = if free {
+            None
+        } else {
+            self.world.pointer(&self.client, &self.mouse)
+        };
+        let wanted = (behavior, shown && drawn.is_none(), icon);
         if wanted != self.pointer_mode {
             // A platform that cannot hold the pointer leaves it free.
             let _ = view.window.set_cursor_grab(match held_at {
@@ -97,7 +145,7 @@ impl Game {
     }
 
     /// Takes in what the window says, as input for the game.
-    pub fn window_event(&mut self, event: &WindowEvent) {
+    pub fn window_event(&mut self, event: &WindowEvent, menu: &mut Option<Menu>) {
         match event {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(key) = event.physical_key {
@@ -105,17 +153,20 @@ impl Game {
                         self.camera.hold(control, event.state.is_pressed());
                     }
                     if let Some(key) = input::key(key) {
-                        self.client.runtime.push_input(if event.state.is_pressed() {
-                            InputEvent::KeyDown(key)
-                        } else {
-                            InputEvent::KeyUp(key)
-                        });
+                        self.hear(
+                            menu,
+                            if event.state.is_pressed() {
+                                InputEvent::KeyDown(key)
+                            } else {
+                                InputEvent::KeyUp(key)
+                            },
+                        );
                     }
                 }
                 // What the key types, by the user's own layout.
                 let typed = event.text.as_deref().filter(|_| event.state.is_pressed());
                 for letter in typed.unwrap_or_default().chars() {
-                    self.client.runtime.push_input(InputEvent::Text(letter));
+                    self.hear(menu, InputEvent::Text(letter));
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
@@ -124,11 +175,14 @@ impl Game {
                     self.camera.hold(Control::Look, pressed);
                 }
                 if let Some(button) = input::button(*button) {
-                    self.client.runtime.push_input(if pressed {
-                        InputEvent::MouseButtonDown(button)
-                    } else {
-                        InputEvent::MouseButtonUp(button)
-                    });
+                    self.hear(
+                        menu,
+                        if pressed {
+                            InputEvent::MouseButtonDown(button)
+                        } else {
+                            InputEvent::MouseButtonUp(button)
+                        },
+                    );
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -139,42 +193,47 @@ impl Game {
                     let was = self.mouse.at();
                     let delta = [position[0] - was[0], position[1] - was[1]];
                     self.mouse.moved(position);
-                    self.client
-                        .runtime
-                        .push_input(InputEvent::MouseMove { position, delta });
+                    self.hear(menu, InputEvent::MouseMove { position, delta });
                 }
             }
             WindowEvent::Touch(touch) => {
-                self.client.runtime.push_input(InputEvent::Touch {
-                    id: touch.id,
-                    phase: input::phase(touch.phase),
-                    position: [touch.location.x as f32, touch.location.y as f32],
-                });
+                self.hear(
+                    menu,
+                    InputEvent::Touch {
+                        id: touch.id,
+                        phase: input::phase(touch.phase),
+                        position: [touch.location.x as f32, touch.location.y as f32],
+                    },
+                );
             }
             WindowEvent::PinchGesture { delta, .. } => {
-                self.client.runtime.push_input(InputEvent::Trackpad {
-                    pan: [0.0; 2],
-                    pinch: *delta as f32,
-                });
+                self.hear(
+                    menu,
+                    InputEvent::Trackpad {
+                        pan: [0.0; 2],
+                        pinch: *delta as f32,
+                    },
+                );
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => *lines,
                     MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / 120.0,
                 };
-                self.client
-                    .runtime
-                    .push_input(InputEvent::MouseWheel(notches));
+                self.hear(menu, InputEvent::MouseWheel(notches));
             }
             WindowEvent::Focused(focused) => {
                 if !focused {
                     self.camera.release_all();
                 }
-                self.client.runtime.push_input(if *focused {
-                    InputEvent::FocusGained
-                } else {
-                    InputEvent::FocusLost
-                });
+                self.hear(
+                    menu,
+                    if *focused {
+                        InputEvent::FocusGained
+                    } else {
+                        InputEvent::FocusLost
+                    },
+                );
             }
             _ => {}
         }

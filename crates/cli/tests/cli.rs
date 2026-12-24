@@ -436,7 +436,8 @@ fn check_prints_the_game_and_hosting_fields() {
          [outputs]\nclient = true\nserver = true\nhosting = \"agents\"\n\
          coordinator = \"https://play.example.com:50000\"\n\
          coordinator-for-hosts = \"https://10.0.0.2:50000\"\n\n\
-         [assets]\nextra-ids = [901]\nskipped-ids = [902]\n",
+         [assets]\nextra-ids = [901]\nskipped-ids = [902]\n\n\
+         [options]\nhide-core-menu = true\n",
     )
     .unwrap();
     let output = run(&["check", project.to_str().unwrap()]);
@@ -451,6 +452,8 @@ fn check_prints_the_game_and_hosting_fields() {
         "version: 1.2.3\n",
         "player saves: beside the game's exe, in `saves`\n",
         "server saves: data in the server's folder\n",
+        "core menu: hidden\n",
+        "starts: fullscreen\n",
         "players join at: https://play.example.com:50000\n",
         "hosting: many machines (`placewright-server coordinator` on one, `agent` on each host \
          machine), the hosts joining at https://10.0.0.2:50000\n",

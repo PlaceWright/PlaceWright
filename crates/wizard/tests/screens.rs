@@ -222,8 +222,22 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert_eq!(harness.state().0.step(), Step::Assets);
     button(&harness, "Next").click();
     harness.run();
+
+    // The menu is shown and the game fullscreen until the developer says otherwise.
+    assert_eq!(harness.state().0.step(), Step::Options);
+    let shown = harness.state().0.project().options;
+    assert!(!shown.hide_core_menu && shown.fullscreen);
+    picture(&mut harness, "5-options");
+    labelled(&harness, Role::CheckBox, "Hide Core Menu").click();
+    harness.run();
+    labelled(&harness, Role::CheckBox, "Fullscreen default").click();
+    harness.run();
+    let chosen = harness.state().0.project().options;
+    assert!(chosen.hide_core_menu && !chosen.fullscreen);
+    button(&harness, "Next").click();
+    harness.run();
     assert_eq!(harness.state().0.step(), Step::Outputs);
-    picture(&mut harness, "5-outputs");
+    picture(&mut harness, "6-outputs");
 
     // Every output: the single-player game beside its pack, the client, the server
     // and the browser client, hosted on one machine after many machines is tried.
@@ -276,7 +290,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         Some("https://10.0.0.2:50000")
     );
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "5-outputs-many-machines");
+    picture(&mut harness, "6-outputs-many-machines");
     let choice = "One machine: the server program runs the game's coordinator and its servers";
     labelled(&harness, Role::RadioButton, choice).scroll_to_me();
     harness.run();
@@ -287,7 +301,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert!(outputs.standalone && outputs.client && outputs.server && outputs.browser);
     assert!(!outputs.attach);
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "5-outputs-chosen");
+    picture(&mut harness, "6-outputs-chosen");
 
     button(&harness, "Next").click();
     harness.run();
@@ -337,7 +351,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     player_saves.focus();
     player_saves.type_text("/mine");
     harness.run();
-    picture(&mut harness, "6-game");
+    picture(&mut harness, "7-game");
 
     button(&harness, "Next").click();
     harness.run();
@@ -348,7 +362,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     button(&harness, "Change output folder...").click();
     harness.run();
     assert_eq!(harness.state().0.out_folder(), out);
-    picture(&mut harness, "7-build");
+    picture(&mut harness, "8-build");
 
     // Build saves the project first, asking where, then builds off the window's
     // thread, the log filling as it goes.
@@ -371,11 +385,11 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     for line in &report.lines {
         harness.get_by_label(line);
     }
-    picture(&mut harness, "7-build-done");
+    picture(&mut harness, "8-build-done");
     // The report is longer than the window: the button is scrolled to, then clicked.
     button(&harness, "Open output folder").scroll_to_me();
     harness.run();
-    picture(&mut harness, "7-build-report");
+    picture(&mut harness, "8-build-report");
     button(&harness, "Open output folder").click();
     harness.run();
     assert_eq!(harness.state().1.opened, std::slice::from_ref(&out));
@@ -394,6 +408,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         ))
     );
     assert_eq!(back.version.as_deref(), Some("1.2"));
+    assert_eq!(back.options, chosen);
     assert_eq!(back.to_toml(), std::fs::read_to_string(&saved).unwrap());
 
     // The same outputs the command makes from that file: its three calls, into a

@@ -407,6 +407,11 @@ pub enum InputEvent {
     FocusLost,
     /// The window has the keyboard again.
     FocusGained,
+    /// The host's own menu came over the game, or went. As it comes, all that is held is
+    /// released.
+    Menu(bool),
+    /// The window fills the screen from now on, or no longer does.
+    Fullscreen(bool),
 }
 
 /// What a script asked the mouse to do, for the host to carry out.

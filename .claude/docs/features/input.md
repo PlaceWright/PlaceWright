@@ -88,7 +88,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `TouchControlsEnabled` | Built | |
 | `GetGuiInset`, `GetInsetArea`, `TopbarInset`, `ViewportDisplaySize` | Built | |
 | `PreferredTransparency`, `PreferredTextSize`, `ReducedMotionEnabled` | Platform | There are no settings: 1, medium and false |
-| `MenuIsOpen`, `MenuOpened`, `MenuClosed`, the emotes and inspect menus, `SendNotification` | Platform | There is no such menu: false, and nothing happens |
+| `MenuIsOpen`, `MenuOpened`, `MenuClosed` | Built | Of the native player's [core menu](../design/core-menu.md); the browser client has none |
+| The emotes and inspect menus, `SendNotification` | Platform | There is no such menu: false, and nothing happens |
 | `IsTenFootInterface` | Platform | False |
 
 ## The rest

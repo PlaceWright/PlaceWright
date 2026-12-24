@@ -9,6 +9,7 @@
 //! id <game id>
 //! place <place id> <most players> [start]
 //! saves data|beside <folder>
+//! options [hide-core-menu] [windowed]
 //! piece <hash> <stored size> <encoding> <size> [at <offset>]
 //! asset <kind> <hash> <content id>
 //! alias <content id> <reference>
@@ -209,6 +210,52 @@ pub enum Saves {
     Beside(String),
 }
 
+/// What the game's developer chose of the window the game is played in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameOptions {
+    /// Whether the core menu, and its button at the top left, are left out.
+    pub hide_core_menu: bool,
+    /// Whether the game starts filling the screen rather than in a window.
+    pub fullscreen: bool,
+}
+
+impl Default for GameOptions {
+    fn default() -> Self {
+        GameOptions {
+            hide_core_menu: false,
+            fullscreen: true,
+        }
+    }
+}
+
+const HIDE_CORE_MENU: &str = "hide-core-menu";
+const WINDOWED: &str = "windowed";
+
+impl GameOptions {
+    /// The words that say how these differ from the default.
+    fn words(self) -> Vec<&'static str> {
+        [
+            (self.hide_core_menu, HIDE_CORE_MENU),
+            (!self.fullscreen, WINDOWED),
+        ]
+        .into_iter()
+        .filter_map(|(said, word)| said.then_some(word))
+        .collect()
+    }
+
+    fn from_words(words: &str) -> Option<GameOptions> {
+        let mut options = GameOptions::default();
+        for word in words.split(' ') {
+            match word {
+                HIDE_CORE_MENU => options.hide_core_menu = true,
+                WINDOWED => options.fullscreen = false,
+                _ => return None,
+            }
+        }
+        Some(options)
+    }
+}
+
 impl Saves {
     /// The word an index gives for where the folder is.
     fn word(&self) -> &'static str {
@@ -279,6 +326,8 @@ pub struct Index {
     /// client pack carries it and a server pack does not: a hosted server's saves
     /// are set where it runs.
     pub saves: Option<Saves>,
+    /// How the game's window is, as its developer chose. A server pack says nothing of it.
+    pub options: GameOptions,
     pub pieces: BTreeMap<Hash, Piece>,
     /// Each content id and its asset.
     pub assets: BTreeMap<String, Asset>,
@@ -368,6 +417,10 @@ impl Index {
         if let Some(saves) = &self.saves {
             let _ = writeln!(out, "saves {} {}", saves.word(), saves.folder());
         }
+        let options = self.options.words();
+        if !options.is_empty() {
+            let _ = writeln!(out, "options {}", options.join(" "));
+        }
         for piece in self.pieces.values() {
             let _ = write!(
                 out,
@@ -432,6 +485,7 @@ impl Index {
         let mut game_id = 0;
         let mut places: Vec<Place> = Vec::new();
         let mut saves = None;
+        let mut options = GameOptions::default();
         let mut pieces = BTreeMap::new();
         let mut assets = BTreeMap::new();
         let mut aliases = BTreeMap::new();
@@ -469,6 +523,11 @@ impl Index {
                             ))
                         }
                     };
+                }
+                "options" => {
+                    options = GameOptions::from_words(rest).ok_or_else(|| {
+                        malformed(number, "options are `options [hide-core-menu] [windowed]`")
+                    })?;
                 }
                 "sides" => {
                     let mut found = Sides {
@@ -531,6 +590,7 @@ impl Index {
             game_id,
             places,
             saves,
+            options,
             pieces,
             assets,
             aliases,
@@ -556,6 +616,10 @@ impl Index {
             saves: match side {
                 Side::Client => self.saves.clone(),
                 Side::Server => None,
+            },
+            options: match side {
+                Side::Client => self.options,
+                Side::Server => GameOptions::default(),
             },
             pieces: self
                 .pieces

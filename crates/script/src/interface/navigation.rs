@@ -41,7 +41,7 @@ pub(super) const METHODS: Methods = (
     ],
 );
 
-/// There is no menu of the engine's own to open.
+/// The host's own menu.
 pub(super) const SIGNALS: &[&str] = &["MenuOpened", "MenuClosed"];
 pub(super) const OBJECT_SIGNALS: &[&str] = &["SelectionGained", "SelectionLost"];
 pub(super) const BASE_SIGNALS: &[&str] = &["SelectionChanged"];
@@ -80,6 +80,8 @@ pub(crate) struct NavigationState {
     scroll: Cell<[f32; 2]>,
     inspect: Cell<bool>,
     paused: Cell<bool>,
+    /// Whether the host's own menu is over the game.
+    menu: Cell<bool>,
     /// The older groups: a name, and what is in each.
     groups: RefCell<Vec<(String, Vec<InstanceId>)>>,
     /// The buttons that press the selection and are held: a bit for each.
@@ -108,6 +110,7 @@ impl Default for NavigationState {
             scroll: Cell::new([0.0; 2]),
             inspect: Cell::new(true),
             paused: Cell::new(true),
+            menu: Cell::new(false),
             groups: RefCell::default(),
             down: Cell::new(0),
         }
@@ -425,13 +428,14 @@ pub(crate) fn advance(shared: &Shared, seconds: f64) {
 }
 
 pub(super) fn worked_out(
-    _: &Shared,
+    shared: &Shared,
     model: &DataModel,
     id: InstanceId,
     key: &str,
 ) -> Option<Value> {
     let value = match key {
-        "MenuIsOpen" | "IsModalDialog" | "ReducedMotionEnabled" => Value::Bool(false),
+        "MenuIsOpen" => Value::Bool(shared.navigation.menu.get()),
+        "IsModalDialog" | "ReducedMotionEnabled" => Value::Bool(false),
         "IsWindows" => Value::Bool(cfg!(windows)),
         "PreferredTransparency" => Value::Number(1.0),
         "PreferredTextSize" => Value::enum_item("PreferredTextSize", 1),
@@ -452,13 +456,37 @@ pub(super) fn worked_out(
         "TopbarInset" => {
             let [wide, _] = screen(model);
             Value::Rect(Rect {
-                min: [0.0; 2],
+                min: [taken_of_bar(shared).min(wide), 0.0],
                 max: [wide, INSET],
             })
         }
         _ => return None,
     };
     (model.is_a(id, SERVICE) == Ok(true)).then_some(value)
+}
+
+/// How much of the top bar, from its left, the host's own buttons take.
+fn taken_of_bar(shared: &Shared) -> f32 {
+    shared
+        .gui
+        .gui
+        .try_borrow()
+        .map_or(0.0, |gui| gui.taken_of_bar)
+}
+
+/// The host's own menu came over the game, or went.
+pub(super) fn menu(shared: &Shared, open: bool) {
+    if shared.navigation.menu.replace(open) == open {
+        return;
+    }
+    shared.navigation.scroll.set([0.0; 2]);
+    shared.navigation.held.set(None);
+    shared.navigation.down.set(0);
+    let service = shared.model.borrow_mut().create_service(SERVICE);
+    if let Ok(service) = service {
+        let name = if open { "MenuOpened" } else { "MenuClosed" };
+        fire(shared, service, name, &[]);
+    }
 }
 
 /// The size of the picture, in pixels.
@@ -499,6 +527,11 @@ fn get_inset_area(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Re
     let kind = item(args, 1, "ScreenInsets")?;
     let [wide, high] = screen(&s.model.borrow());
     let bottom = high - INSET;
+    let left = if kind == 3 {
+        taken_of_bar(s).min(wide)
+    } else {
+        0.0
+    };
     let (top, bottom) = match kind {
         // `CoreUISafeInsets`, and beside the bar's own buttons `TopbarSafeInsets`.
         2 => (0.0, bottom),
@@ -506,7 +539,7 @@ fn get_inset_area(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Re
         _ => (-INSET, bottom),
     };
     let area = Rect {
-        min: [0.0, top],
+        min: [left, top],
         max: [wide, bottom],
     };
     one(lua, s, &Value::Rect(area))

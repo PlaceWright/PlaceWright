@@ -6,6 +6,7 @@ use placewright_view::join::Step;
 
 use super::app::App;
 use super::view::capture;
+use crate::screens::menu;
 use crate::screens::screen::{self, Choice, Shown};
 use crate::session::game::Game;
 use crate::session::join::Fault;
@@ -50,6 +51,29 @@ impl App {
             }
         }
         choice
+    }
+
+    /// Draws the core menu over the game, if the game has one and it looks different from
+    /// when it was last drawn. Returns what the player chose in it.
+    pub fn draw_menu(&mut self) -> Option<menu::Choice> {
+        let view = self.view.as_mut()?;
+        let Some(menu) = &mut self.menu else {
+            view.ui.forget();
+            return None;
+        };
+        let size = view.size();
+        let now = (size, menu.is_open());
+        if !menu.is_open() && !view.ui.has_heard() && self.menu_drawn == Some(now) {
+            return None;
+        }
+        self.menu_drawn = Some(now);
+        let time = self.opened.elapsed().as_secs_f64();
+        let fullscreen = view.window.fullscreen().is_some();
+        self.timings.part("menu", || {
+            view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+                menu.show(ui, fullscreen)
+            })
+        })
     }
 
     /// Writes the loading screen as it is drawn over `frame`, if its picture was

@@ -1,0 +1,461 @@
+//! The core menu: the round button with the PlaceWright mark at the top left of the
+//! game, and the menu it opens over the game, with **Leave**, **Resume** and a switch
+//! for fullscreen. It is laid out as the menu players know from Roblox, with nothing of
+//! Roblox's in it.
+//!
+//! It is given the input of the game before the game is, and says what of it is its
+//! own; see [`Menu::takes`].
+
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
+use placewright_core::input::TouchPhase;
+use placewright_script::{InputEvent, Key};
+
+/// What the player chose in the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// The button at the top left: opens the menu, or closes it.
+    Toggle,
+    Resume,
+    Leave,
+    /// Fills the screen, or goes back to a window.
+    Fullscreen,
+}
+
+/// The button's corner and its side, in the picture's pixels and not in points, so that
+/// it is in the top bar, which is 58 pixels high, on every screen.
+const BUTTON_AT: [f32; 2] = [12.0, 7.0];
+const BUTTON_SIDE: f32 = 44.0;
+
+/// How much of the top bar the button takes, from the left, in pixels.
+pub const TAKEN_OF_BAR: f32 = BUTTON_AT[0] + BUTTON_SIDE + 8.0;
+
+/// The mark's height on the button, in pixels.
+const MARK_HIGH: usize = 26;
+
+/// The menu's size, in points, where the window has room for it.
+const SIZE: Vec2 = Vec2::new(640.0, 200.0);
+
+const BUTTON_FILL: Color32 = Color32::from_rgba_premultiplied(17, 17, 20, 235);
+const DIM: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
+const PANEL: Color32 = Color32::from_rgba_premultiplied(31, 32, 37, 245);
+const EDGE: Color32 = Color32::from_rgb(0x55, 0x57, 0x60);
+const TEXT: Color32 = Color32::WHITE;
+const QUIET: Color32 = Color32::from_rgb(0xb8, 0xba, 0xc2);
+
+/// The menu, open or closed, and the input it has taken for its own.
+#[derive(Default)]
+pub struct Menu {
+    open: bool,
+    /// Whose Escape is, while it is down: the menu's or the game's. A key held down is
+    /// told of over and over.
+    escape_is_ours: Option<bool>,
+    /// The fingers that came down on the menu.
+    fingers: Vec<u64>,
+    mark: Option<egui::TextureHandle>,
+}
+
+impl Menu {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens a closed menu and closes an open one.
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+    }
+
+    /// Closes it and forgets what was held, as when the game goes.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.escape_is_ours = None;
+        self.fingers.clear();
+    }
+
+    /// Whether an event is the menu's and not the game's to hear: Escape, what is done on
+    /// the button, and, while the menu is open, all but what lets go. `pointer` is where
+    /// the mouse is, in pixels; while the player is `typing` in the game, Escape ends
+    /// that and does not open the menu.
+    pub fn takes(&mut self, event: &InputEvent, pointer: [f32; 2], typing: bool) -> bool {
+        match *event {
+            InputEvent::KeyDown(Key::Escape) => {
+                if let Some(ours) = self.escape_is_ours {
+                    return ours;
+                }
+                let ours = self.open || !typing;
+                self.escape_is_ours = Some(ours);
+                if ours {
+                    self.toggle();
+                }
+                ours
+            }
+            InputEvent::KeyUp(Key::Escape) => self.escape_is_ours.take().unwrap_or(false),
+            InputEvent::FocusLost => {
+                self.escape_is_ours = None;
+                self.fingers.clear();
+                false
+            }
+            InputEvent::Touch {
+                id,
+                phase,
+                position,
+            } => {
+                if phase == TouchPhase::Began && (self.open || on_button(position)) {
+                    self.fingers.push(id);
+                }
+                let ours = self.fingers.contains(&id);
+                if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    self.fingers.retain(|finger| *finger != id);
+                }
+                ours || self.open
+            }
+            InputEvent::MouseButtonDown(_) => self.open || on_button(pointer),
+            InputEvent::KeyDown(_)
+            | InputEvent::Text(_)
+            | InputEvent::MouseMove { .. }
+            | InputEvent::MouseWheel(_)
+            | InputEvent::Trackpad { .. }
+            | InputEvent::PadButton { .. }
+            | InputEvent::PadStick { .. } => self.open,
+            _ => false,
+        }
+    }
+
+    /// Draws the button, and the menu if it is open, over the whole of `ui`; `fullscreen`
+    /// is whether the window fills the screen. Returns what the player chose.
+    pub fn show(&mut self, ui: &mut egui::Ui, fullscreen: bool) -> Option<Choice> {
+        let whole = ui.max_rect();
+        if self.open {
+            ui.painter().rect_filled(whole, CornerRadius::ZERO, DIM);
+        }
+        let mut choice = self.button(ui).then_some(Choice::Toggle);
+        if !self.open {
+            return choice;
+        }
+        // Drawn smaller where the window has no room for it.
+        let room = (whole.size() - Vec2::splat(16.0)) / SIZE;
+        let k = room.x.min(room.y).clamp(0.1, 1.0);
+        let all = Rect::from_center_size(whole.center(), SIZE * k);
+        let part = |left: f32, top: f32, wide: f32, high: f32| {
+            Rect::from_min_size(
+                all.min + Vec2::new(left, top) * k,
+                Vec2::new(wide, high) * k,
+            )
+        };
+
+        // The one page there is, as a tab over it.
+        let tab = part(0.0, 0.0, SIZE.x, 48.0);
+        let painter = ui.painter().clone();
+        let font = |size: f32| FontId::proportional(size * k);
+        painter.rect_filled(tab, CornerRadius::same((8.0 * k) as u8), PANEL);
+        painter.text(
+            tab.center(),
+            Align2::CENTER_CENTER,
+            "Settings",
+            font(18.0),
+            TEXT,
+        );
+        let line = part(SIZE.x / 2.0 - 50.0, 45.0, 100.0, 3.0);
+        painter.rect_filled(line, CornerRadius::ZERO, TEXT);
+
+        let row = part(0.0, 60.0, SIZE.x, 56.0);
+        let (response, lit) = pressable(ui, row, "core-menu-fullscreen");
+        painter.rect_filled(row, CornerRadius::same((8.0 * k) as u8), over(PANEL, lit));
+        let middle = row.center().y;
+        let left = Pos2::new(row.left() + 20.0 * k, middle);
+        let words = painter.text(left, Align2::LEFT_CENTER, "Fullscreen", font(18.0), TEXT);
+        key(
+            &painter,
+            Pos2::new(words.right() + 12.0 * k, middle),
+            "F11",
+            k,
+        );
+        let value = Pos2::new(row.right() - 130.0 * k, middle);
+        let state = if fullscreen { "On" } else { "Off" };
+        painter.text(value, Align2::CENTER_CENTER, state, font(18.0), TEXT);
+        for side in [-1.0, 1.0] {
+            let tip = value + Vec2::new(side * 96.0, 0.0) * k;
+            let back = |down: f32| tip + Vec2::new(side * -7.0, down) * k;
+            let stroke = Stroke::new(2.0 * k, QUIET);
+            painter.line_segment([back(-7.0), tip], stroke);
+            painter.line_segment([tip, back(7.0)], stroke);
+        }
+        if response {
+            choice = Some(Choice::Fullscreen);
+        }
+
+        let wide = (SIZE.x - 16.0) / 2.0;
+        for (left, id, words, hint, chosen) in [
+            (0.0, "core-menu-leave", "Leave", None, Choice::Leave),
+            (
+                wide + 16.0,
+                "core-menu-resume",
+                "Resume",
+                Some("Esc"),
+                Choice::Resume,
+            ),
+        ] {
+            let rect = part(left, 140.0, wide, 60.0);
+            let (clicked, lit) = pressable(ui, rect, id);
+            let round = CornerRadius::same((8.0 * k) as u8);
+            painter.rect_filled(rect, round, over(PANEL, lit));
+            painter.rect_stroke(rect, round, Stroke::new(k, EDGE), StrokeKind::Inside);
+            let at = rect.center();
+            let words = painter.text(at, Align2::CENTER_CENTER, words, font(20.0), TEXT);
+            if let Some(hint) = hint {
+                key(&painter, Pos2::new(words.right() + 14.0 * k, at.y), hint, k);
+            }
+            if clicked {
+                choice = Some(chosen);
+            }
+        }
+        choice
+    }
+
+    /// The round button with the mark. Whether it was clicked.
+    fn button(&mut self, ui: &mut egui::Ui) -> bool {
+        let pixel = 1.0 / ui.ctx().pixels_per_point();
+        let [left, top] = BUTTON_AT;
+        let rect = Rect::from_min_size(
+            Pos2::new(left, top) * pixel,
+            Vec2::splat(BUTTON_SIDE) * pixel,
+        );
+        let (clicked, lit) = pressable(ui, rect, "core-menu-button");
+        let mark = self.mark.get_or_insert_with(|| {
+            let image = mark();
+            let options = egui::TextureOptions::LINEAR;
+            ui.ctx().load_texture("core-menu-mark", image, options)
+        });
+        let painter = ui.painter();
+        let fill = over(BUTTON_FILL, lit);
+        painter.circle_filled(rect.center(), rect.width() / 2.0, fill);
+        // A pixel of the mark is a pixel of the picture, so its edges stay sharp.
+        let [wide, high] = mark.resolution().map(|side| side as f32);
+        let corner = [
+            left + ((BUTTON_SIDE - wide) / 2.0).round(),
+            top + ((BUTTON_SIDE - high) / 2.0).round(),
+        ];
+        let at = Rect::from_min_size(
+            Pos2::new(corner[0], corner[1]) * pixel,
+            Vec2::new(wide, high) * pixel,
+        );
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        painter.image(mark.id(), at, uv, Color32::WHITE);
+        clicked
+    }
+}
+
+/// Whether a place in the picture is on the button.
+fn on_button(at: [f32; 2]) -> bool {
+    (0..2).all(|i| (BUTTON_AT[i]..BUTTON_AT[i] + BUTTON_SIDE).contains(&at[i]))
+}
+
+/// A place to press: whether it was clicked, and how much brighter it is for the
+/// pointer on it.
+fn pressable(ui: &egui::Ui, rect: Rect, id: &str) -> (bool, f32) {
+    let response = ui.interact(rect, Id::unique(id), Sense::click());
+    let lit = if response.is_pointer_button_down_on() {
+        0.05
+    } else if response.hovered() {
+        0.14
+    } else {
+        0.0
+    };
+    (response.clicked(), lit)
+}
+
+fn over(fill: Color32, lit: f32) -> Color32 {
+    fill.lerp_to_gamma(Color32::WHITE, lit)
+}
+
+/// The name of a key in a small box, its left middle at `at`.
+fn key(painter: &egui::Painter, at: Pos2, name: &str, k: f32) {
+    let font = FontId::proportional(12.0 * k);
+    let words = painter.layout_no_wrap(name.to_owned(), font, QUIET);
+    let size = words.size() + Vec2::new(12.0, 6.0) * k;
+    let rect = Rect::from_min_size(at - Vec2::new(0.0, size.y / 2.0), size);
+    let round = CornerRadius::same((4.0 * k) as u8);
+    painter.rect_stroke(rect, round, Stroke::new(k, QUIET), StrokeKind::Inside);
+    painter.galley(rect.center() - words.size() / 2.0, words, QUIET);
+}
+
+/// The three pieces of the mark, as `branding/placewright.svg` has them.
+const PIECES: [&[[f32; 2]]; 3] = [
+    &[[23.0, 24.0], [62.0, 5.0], [80.0, 15.0], [40.0, 34.0]],
+    &[
+        [19.0, 28.0],
+        [40.0, 40.0],
+        [40.0, 92.0],
+        [32.0, 97.0],
+        [19.0, 89.0],
+    ],
+    &[
+        [46.0, 44.0],
+        [53.0, 35.0],
+        [83.0, 20.0],
+        [83.0, 56.0],
+        [46.0, 75.0],
+        [46.0, 62.0],
+        [71.0, 49.0],
+        [71.0, 37.0],
+        [46.0, 50.0],
+    ],
+];
+
+/// The mark in white, each pixel as clear as the share of it outside the pieces.
+fn mark() -> egui::ColorImage {
+    const FROM: [f32; 2] = [19.0, 5.0];
+    const TO: [f32; 2] = [83.0, 97.0];
+    /// How many places of a pixel are looked at, across and down.
+    const LOOKS: usize = 8;
+    let unit = (TO[1] - FROM[1]) / MARK_HIGH as f32;
+    let wide = ((TO[0] - FROM[0]) / unit).ceil() as usize;
+    let along = |pixel: usize, look: usize| pixel as f32 + (look as f32 + 0.5) / LOOKS as f32;
+    let share = |x: usize, y: usize| {
+        let inside = (0..LOOKS * LOOKS).filter(|look| {
+            let at = [
+                FROM[0] + along(x, look % LOOKS) * unit,
+                FROM[1] + along(y, look / LOOKS) * unit,
+            ];
+            PIECES.iter().any(|piece| holds(piece, at))
+        });
+        inside.count() as f32 / (LOOKS * LOOKS) as f32
+    };
+    let pixels = (0..wide * MARK_HIGH)
+        .map(|i| Color32::from_white_alpha((share(i % wide, i / wide) * 255.0).round() as u8))
+        .collect();
+    egui::ColorImage::new([wide, MARK_HIGH], pixels)
+}
+
+/// Whether a shape holds a place: a line from it to the right crosses the shape's edge an
+/// odd number of times.
+fn holds(shape: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
+    let edges = shape.iter().zip(shape.iter().cycle().skip(1));
+    let crossed = edges.filter(|(a, b)| {
+        (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+    });
+    crossed.count() % 2 == 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, RawInput};
+    use placewright_script::MouseButton;
+
+    const AWAY: [f32; 2] = [400.0, 300.0];
+    const ON: [f32; 2] = [30.0, 30.0];
+
+    #[test]
+    fn escape_opens_and_closes_it_once_a_press() {
+        let mut menu = Menu::default();
+        let (down, up) = (
+            InputEvent::KeyDown(Key::Escape),
+            InputEvent::KeyUp(Key::Escape),
+        );
+        // Held, the key is told of again and again.
+        assert!((0..3).all(|_| menu.takes(&down, AWAY, false)));
+        assert!(menu.is_open());
+        assert!(menu.takes(&up, AWAY, false));
+        assert!(menu.takes(&down, AWAY, false) && !menu.is_open());
+        assert!(menu.takes(&up, AWAY, false));
+        // Typing, it is the game's until it comes up, though the typing has ended.
+        assert!(!menu.takes(&down, AWAY, true));
+        assert!(!menu.takes(&down, AWAY, false) && !menu.is_open());
+        assert!(!menu.takes(&up, AWAY, false));
+    }
+
+    #[test]
+    fn the_game_hears_nothing_but_what_lets_go_while_it_is_open() {
+        let mut menu = Menu::default();
+        let left = MouseButton::Left;
+        let press = InputEvent::MouseButtonDown(left);
+        let w = InputEvent::KeyDown(Key::W);
+        assert!(!menu.takes(&press, AWAY, false) && !menu.takes(&w, AWAY, false));
+        assert!(menu.takes(&press, ON, false), "a click on the button");
+        menu.toggle();
+        assert!(menu.takes(&press, AWAY, false) && menu.takes(&w, AWAY, false));
+        for goes in [
+            InputEvent::MouseButtonUp(left),
+            InputEvent::KeyUp(Key::W),
+            InputEvent::FocusLost,
+        ] {
+            assert!(!menu.takes(&goes, AWAY, false), "{goes:?}");
+        }
+    }
+
+    #[test]
+    fn a_finger_that_came_down_on_the_button_is_never_the_games() {
+        let mut menu = Menu::default();
+        let touch = |phase, position| InputEvent::Touch {
+            id: 7,
+            phase,
+            position,
+        };
+        assert!(menu.takes(&touch(TouchPhase::Began, ON), ON, false));
+        assert!(menu.takes(&touch(TouchPhase::Moved, AWAY), ON, false));
+        assert!(menu.takes(&touch(TouchPhase::Ended, AWAY), ON, false));
+        assert!(!menu.takes(&touch(TouchPhase::Began, AWAY), ON, false));
+    }
+
+    /// Clicks at `at`, in points, and gives what was chosen.
+    fn click(menu: &mut Menu, size: [f32; 2], at: Pos2) -> Option<Choice> {
+        let context = egui::Context::default();
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut chosen = None;
+        for events in [
+            vec![Event::PointerMoved(at)],
+            vec![button(true)],
+            vec![button(false)],
+        ] {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size.into())),
+                events,
+                ..Default::default()
+            };
+            let mut full = context.run_ui(input, |ui| chosen = chosen.or(menu.show(ui, true)));
+            full.textures_delta.clear();
+        }
+        chosen
+    }
+
+    #[test]
+    fn each_of_its_buttons_is_pressed_where_it_is_drawn() {
+        for size in [[1280.0, 720.0], [320.0, 180.0]] {
+            let mut menu = Menu::default();
+            let middle = Pos2::new(size[0] / 2.0, size[1] / 2.0);
+            assert_eq!(click(&mut menu, size, ON.into()), Some(Choice::Toggle));
+            assert_eq!(click(&mut menu, size, middle), None, "it is closed");
+            menu.toggle();
+            assert_eq!(click(&mut menu, size, ON.into()), Some(Choice::Toggle));
+            let k = ((size[0] - 16.0) / SIZE.x).min(1.0);
+            let low = Vec2::new(0.0, 70.0 * k);
+            let side = Vec2::new(150.0 * k, 0.0);
+            assert_eq!(click(&mut menu, size, middle), Some(Choice::Fullscreen));
+            let leave = click(&mut menu, size, middle + low - side);
+            assert_eq!(leave, Some(Choice::Leave));
+            let resume = click(&mut menu, size, middle + low + side);
+            assert_eq!(resume, Some(Choice::Resume));
+        }
+    }
+
+    #[test]
+    fn the_mark_is_white_and_has_the_logos_pieces() {
+        let image = mark();
+        let [wide, _] = image.resolution();
+        assert_eq!(image.resolution(), [19, MARK_HIGH]);
+        let at = |x: usize, y: usize| image.pixels()[y * wide + x].a();
+        // The stem, the hollow of the bowl, and beside the foot.
+        assert_eq!((at(3, 16), at(11, 12), at(15, 24)), (255, 0, 0));
+        assert!(image
+            .pixels()
+            .iter()
+            .all(|p| p.r() == p.a() && p.b() == p.a()));
+    }
+}

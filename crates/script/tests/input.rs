@@ -3,6 +3,7 @@
 
 mod support;
 
+use placewright_core::input::{PadButton, PadKind};
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
 use support::{World, STEP};
 
@@ -31,6 +32,71 @@ fn push_all(world: &World, events: &[InputEvent]) {
     for event in events {
         world.runtime.push_input(*event);
     }
+}
+
+fn the_hosts_menu_releases_what_is_held_and_tells_scripts(world: World) {
+    world.run(SHOW);
+    world.run(
+        r#"
+        local Gui = game:GetService("GuiService")
+        Settings = UserSettings():GetService("UserGameSettings")
+        Settings.FullscreenChanged:Connect(function(is) print("fullscreen", is, Settings:InFullScreen()) end)
+        Gui.MenuOpened:Connect(function() print("opened", Gui.MenuIsOpen) end)
+        Gui.MenuClosed:Connect(function() print("closed", Gui.MenuIsOpen) end)
+        print(Gui.MenuIsOpen, Settings:InFullScreen())
+    "#,
+    );
+    let pad = |value| InputEvent::PadButton {
+        pad: 0,
+        button: PadButton::X,
+        value,
+    };
+    let kind = PadKind::Plain;
+    let connected = InputEvent::PadConnected {
+        pad: 0,
+        kind,
+        rumble: false,
+    };
+    frame(&world, &[connected, InputEvent::KeyDown(Key::W), pad(1.0)]);
+    world.clear();
+    frame(&world, &[InputEvent::Menu(true), InputEvent::Menu(true)]);
+    assert_eq!(
+        world.lines(),
+        [
+            "ended W Keyboard End 0, 0, 0 0, 0, 0 false",
+            "ended ButtonX Gamepad1 End 0, 0, 0 0, 0, -1 false",
+            "opened true",
+        ]
+    );
+    world.clear();
+    // Its real release says nothing more, and the window filling the screen is told once.
+    frame(
+        &world,
+        &[
+            InputEvent::KeyUp(Key::W),
+            pad(0.0),
+            InputEvent::Menu(false),
+            InputEvent::Fullscreen(true),
+            InputEvent::Fullscreen(true),
+        ],
+    );
+    assert_eq!(world.lines(), ["closed false", "fullscreen true true"]);
+}
+
+fn the_top_bar_begins_after_the_hosts_buttons(world: World) {
+    world.runtime.set_viewport_size([800.0, 600.0]);
+    let ask = r#"
+        local Gui = game:GetService("GuiService")
+        print(Gui.TopbarInset.Min, Gui.TopbarInset.Max)
+        print(Gui:GetInsetArea(Enum.ScreenInsets.TopbarSafeInsets).Min)
+        print(Gui:GetInsetArea(Enum.ScreenInsets.CoreUISafeInsets).Min)
+    "#;
+    world.run(ask);
+    assert_eq!(world.lines(), ["0, 0 800, 58", "0, -58", "0, 0"]);
+    world.clear();
+    world.runtime.take_of_bar(64.0);
+    world.run(ask);
+    assert_eq!(world.lines(), ["64, 0 800, 58", "64, -58", "0, 0"]);
 }
 
 fn frame(world: &World, events: &[InputEvent]) {
@@ -512,4 +578,15 @@ fn a_tree_without_the_input_classes_takes_events_and_says_nothing() {
     runtime.set_viewport_size([800.0, 600.0]);
     assert_eq!(runtime.camera(), None);
     assert_eq!(runtime.mouse_behavior(), MouseBehavior::Default);
+}
+
+#[test]
+fn the_hosts_menu_releases_what_is_held_and_tells_scripts_deferred_and_immediate() {
+    the_hosts_menu_releases_what_is_held_and_tells_scripts(World::real_with("Deferred"));
+    the_hosts_menu_releases_what_is_held_and_tells_scripts(World::real_with("Immediate"));
+}
+
+#[test]
+fn the_top_bar_begins_after_the_buttons_of_the_host() {
+    the_top_bar_begins_after_the_hosts_buttons(World::real());
 }

@@ -12,7 +12,7 @@ use placewright_transport::Connector;
 use placewright_view::empty_frame;
 use placewright_view::join::Step;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::Window;
+use winit::window::{Fullscreen, Window};
 
 use super::view::View;
 use crate::client::Departure;
@@ -20,6 +20,7 @@ use crate::dev::replay::Replay;
 use crate::dev::timings::{self, Timings};
 use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
+use crate::screens::menu::Menu;
 use crate::screens::screen::Choice;
 use crate::session::game::Game;
 use crate::session::join::{Fault, Join, Joined};
@@ -52,6 +53,8 @@ pub struct Setup {
     pub hidden: bool,
     /// Whether a hidden window's frames are drawn without keeping a display's pace.
     pub unpaced: bool,
+    /// Whether the window opens filling the screen.
+    pub fullscreen: bool,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
     /// Recorded input to deliver to the first game, if a file of it was given.
@@ -90,6 +93,10 @@ pub struct App {
     pub failed: Rc<Cell<bool>>,
     pub view: Option<View>,
     pub phase: Phase,
+    /// The core menu, unless the game hides it, and what it was last drawn as: the
+    /// picture's size, and whether it was open.
+    pub menu: Option<Menu>,
+    pub menu_drawn: Option<([u32; 2], bool)>,
     /// The game's client content, made on a thread of its own as the window opens.
     pub content: Coming,
     /// The gamepads, but in a hidden run, which takes only recorded input.
@@ -206,6 +213,7 @@ impl App {
         if !self.setup.hidden {
             eprintln!("placewright-player: {words}");
         }
+        self.close_menu();
         self.take_loading_screenshot(&empty_frame());
         Phase::Failed {
             fault: Fault::from_words(&words),
@@ -264,10 +272,30 @@ impl App {
     /// whose server hears the player leave, and the next one joined.
     pub fn depart(&mut self, game: Game, departure: Departure) -> Phase {
         self.timings.mark("left for another place");
+        self.close_menu();
         let user = game.user;
         drop(game);
         self.draw_loading(Step::Connecting, None, &empty_frame());
         Phase::Joining(Box::new(Join::follow(departure, user)))
+    }
+
+    fn close_menu(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.close();
+        }
+    }
+
+    /// Fills the screen the window is on, or goes back to the window it was. A window
+    /// kept off the screen stays as it is.
+    pub fn toggle_fullscreen(&self) {
+        let Some(view) = self.view.as_ref().filter(|_| !self.setup.hidden) else {
+            return;
+        };
+        let to = match view.window.fullscreen() {
+            Some(_) => None,
+            None => Some(Fullscreen::Borderless(None)),
+        };
+        view.window.set_fullscreen(to);
     }
 
     /// The game being played or shown behind a fault, if there is one.

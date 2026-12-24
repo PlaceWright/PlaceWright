@@ -58,6 +58,10 @@ coordinator-for-hosts = "https://10.0.0.2:50000"  # where host machines join, if
 folder = "assets"      # the files of the game's own assets, each named for its id; default assets
 extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
 skipped-ids = [1234567]       # possible assets that are none; no default
+
+[options]              # the window of the single-player game and the Windows client
+hide-core-menu = false # leave the core menu and its button out; default false
+fullscreen = true      # start filling the screen; default true
 ```
 
 `places.id` is a real place id, up to 2^53 - 1, the largest whole number a script holds exactly. With several places every one needs its own, and the error for one without says to run `check` or open the wizard, which [work the ids out](#which-id-each-place-has). **Proposed:** a game of one place may still say `id = 0`.
@@ -71,6 +75,8 @@ The single-player output's key is `standalone` because names that say single pla
 `icon` is a square PNG of at least 16 pixels a side, as 256 by 256; a larger one is scaled down to 256, each pixel the alpha-weighted average of those it covers. `version` is one to four whole numbers from 0 to 65535 separated by dots; the exes' version information carries it. `player-saves` is where the single-player game and the client keep a player's saves: a folder in that player's own application data, as `"My Studio/My Game"`, or, starting `./`, one beside the game's exe, as `"./saves"`, for a game that keeps everything in its own folder; its parts are separated by `/`, and none may be empty, `.` or `..`, or hold `\ : * ? " < > |`. Without it they go in the player's application data in a folder named for the game. It is carried to the player by the pack index's [`saves` line](packs.md#the-index), and the player's `--save` still overrides it. `saves` is the server output's `save` folder. **Proposed:** the four fields, the icon's rules, the default version 1.0, and two fields for saves: `player-saves` for the player's side and `saves` for the server's, so a file written before `player-saves` keeps its meaning.
 
 `assets.folder` is where [the game's own assets](#the-games-own-assets) are. `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
+
+`options` is how the window of the single-player game and the Windows client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen. The pack index carries it in its [`options` line](packs.md#the-index).
 
 Kept for a later version, accepted and not acted on: the table `[avatar]`, for [a player's own look](design/appearance.md#a-players-own-look). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 

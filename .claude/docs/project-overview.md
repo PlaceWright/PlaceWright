@@ -347,7 +347,7 @@ These are hard rules for everyone working on the project, agents included.
 - **Clean room.** Implement only from public documentation, the public API dump and observed behaviour. Never read, use or reference leaked, decompiled or reverse-engineered Roblox client or server code. Class data (property names, types and defaults) comes from the reflection database bundled with `rbx-dom`, which its maintainers generate from Studio's own API dump and a Studio-saved place.
 - **No Roblox-owned content.** Never bundle Roblox's own scripts (player, camera, animation and chat modules), avatars, default assets or marketplace items. PlaceWright ships its own replacements.
 - **The developer's own assets only.** The packager downloads with the developer's credentials and only what they own or are permitted to use.
-- **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation. The one use of the name allowed is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
+- **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation. The [core menu](design/core-menu.md) alone is laid out and styled like Roblox's, with none of its names, logos, icons or images. The one use of the name allowed is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
 
 ### Legal review
 

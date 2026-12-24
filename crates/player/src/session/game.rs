@@ -43,6 +43,10 @@ pub struct Game {
     pub shown: bool,
     /// Whether the client held its steps at the last frame.
     pub held: bool,
+    /// What its scripts were last told: whether the core menu is open, and whether the
+    /// window fills the screen.
+    pub menu_open: bool,
+    pub fullscreen: bool,
 }
 
 impl Game {

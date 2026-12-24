@@ -16,6 +16,7 @@ use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::{audio, graphics, input};
+use crate::screens::menu;
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
 
@@ -136,6 +137,10 @@ impl App {
         client.set_fonts(FontFeed::new(content.open(found)?));
         client.set_animations(AnimationFeed::new(content.open(found)?));
         client.set_meshes(MeshFeed::new(content.open(found)?));
+        // Before any script asks where the top bar begins.
+        if self.menu.is_some() {
+            client.runtime.take_of_bar(menu::TAKEN_OF_BAR);
+        }
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
         client.start_scripts(Wanted {
@@ -185,6 +190,8 @@ impl App {
             warmed: false,
             shown: false,
             held: false,
+            menu_open: false,
+            fullscreen: false,
         })
     }
 }

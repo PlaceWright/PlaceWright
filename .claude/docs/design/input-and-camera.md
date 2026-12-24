@@ -12,7 +12,7 @@ The host tells the runtime what the keyboard, the mouse and the window did, and 
 |---|---|
 | `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data. `Key::from_code` takes the UI Events `code` name a page and the native window both use (`KeyW`, `ShiftLeft`) |
 | `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3`. `from_index` takes a page's `MouseEvent.button` |
-| `InputEvent` | Keys, `Text(char)`, mouse buttons, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained`; `Touch { id, phase, position }`, `Trackpad { pan, pinch }`; `PadConnected`, `PadDisconnected`, `PadButton`, `PadStick`; `Motion` of the sensors, `ScreenKeyboard` and `Devices` |
+| `InputEvent` | Keys, `Text(char)`, mouse buttons, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained`; `Touch { id, phase, position }`, `Trackpad { pan, pinch }`; `PadConnected`, `PadDisconnected`, `PadButton`, `PadStick`; `Motion` of the sensors, `ScreenKeyboard` and `Devices`; `Menu(bool)` and `Fullscreen(bool)`, of the host's [core menu and window](core-menu.md) |
 | `Devices` | What the player has: a keyboard, a mouse, touch, a touch screen, sensors. A host says it once at the start and again when it changes |
 | `PadButton`, `Stick`, `PadKind` | A gamepad's buttons and sticks, named after their `KeyCode` items, and whose names its buttons bear. `PadButton::from_standard` takes a page's index |
 | `Rumble` | How hard a gamepad's motors are to run |
@@ -32,6 +32,7 @@ On the script crate's `Runtime`:
 | `mouse_behavior()` | `UserInputService.MouseBehavior`, or `Default` while a `Modal` button shows, for the host to lock or free the pointer |
 | `mouse_icon_enabled()`, `mouse_icon()` | `UserInputService.MouseIconEnabled` and the pointer's image, `Mouse.Icon` or `MouseIcon` |
 | `take_rumble()` | The gamepads whose motors are to run differently from now on |
+| `take_of_bar(pixels)` | How much of the top bar the host's own buttons take, from its left |
 | `text_box_at(pixel)`, `is_typing()` | Whether a tap there begins to type, and whether the player types, for a host with an on-screen keyboard |
 | `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, and the `CFrame` and vertical field of view to draw it with, half its height in studs if it is [orthographic](#the-camera), and how much more it takes in across and up for its `ViewStretch`. None if there is no current camera |
 

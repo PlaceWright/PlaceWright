@@ -210,6 +210,24 @@ fn describe(project: &Project) -> String {
         Some(Saves::Beside(folder)) => format!("beside the game's exe, in `{folder}`"),
     };
     let _ = writeln!(text, "player saves: {player_saves}");
+    let _ = writeln!(
+        text,
+        "core menu: {}",
+        if project.options.hide_core_menu {
+            "hidden"
+        } else {
+            "shown"
+        }
+    );
+    let _ = writeln!(
+        text,
+        "starts: {}",
+        if project.options.fullscreen {
+            "fullscreen"
+        } else {
+            "in a window"
+        }
+    );
     for note in &project.notes {
         let why = if note.later {
             "kept for a later version, not acted on yet"

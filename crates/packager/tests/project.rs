@@ -313,6 +313,28 @@ fn the_icon_and_where_saves_go_are_read_written_and_cleared() {
 }
 
 #[test]
+fn how_the_games_window_is_is_read_and_written() {
+    let places = "[game]\nname = \"G\"\n\n[[places]]\nfile = \"G.rbxl\"\n";
+    let mut project = parse(places).unwrap();
+    assert!(!project.options.hide_core_menu && project.options.fullscreen);
+    // The defaults are not written unasked.
+    assert_eq!(project.to_toml(), places);
+    project.options.hide_core_menu = true;
+    project.options.fullscreen = false;
+    let changed = project.to_toml();
+    assert!(
+        changed.contains("[options]\nhide-core-menu = true\nfullscreen = false\n"),
+        "{changed}"
+    );
+    let back = parse(&changed).unwrap();
+    assert_eq!(back.options, project.options);
+    assert!(back.notes.is_empty(), "{:?}", back.notes);
+    assert_eq!(back.to_toml(), changed);
+    let wrong = format!("{places}\n[options]\nfullscreen = \"yes\"\n");
+    assert!(error(&wrong).contains("options.fullscreen must be true or false"));
+}
+
+#[test]
 fn where_players_keep_saves_and_the_version_are_read_written_and_checked() {
     use placewright_pack::Saves;
 
