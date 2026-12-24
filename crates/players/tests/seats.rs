@@ -118,3 +118,49 @@ fn the_driver_of_a_vehicle_seat_works_its_pedals() {
         ["1 0 1 0", "-1 -1 -1 -1", "1 0 1 0", "0 nil"]
     );
 }
+
+/// What a character that stands still does once a seat a stud wide, of a shape, hangs
+/// `at` a place, seen from the ground between its feet.
+fn beside(at: &str, shape: &str) -> HumanoidState {
+    let world = World::joined();
+    placewright_simulation::attach(&world.runtime, |_, _| true);
+    world.steps(30);
+    world.run(&format!(
+        r#"
+        local root = game.Players.LocalPlayer.Character.HumanoidRootPart
+        root.CFrame = CFrame.new(0, root.Position.Y, 20)
+        local seat = Instance.new("Seat")
+        seat.Name, seat.Anchored, seat.CanCollide = "Chair", true, false
+        seat.Shape = Enum.PartType.{shape}
+        seat.Size = Vector3.new(1, 1, 1)
+        seat.Position = Vector3.new(0, 0, 20) + {at}
+        seat.Parent = workspace
+        "#
+    ));
+    world.steps(5);
+    world.state()
+}
+
+#[test]
+fn a_seat_is_touched_by_a_limb_and_not_by_the_room_round_the_body() {
+    // An arm reaches 2 studs to the side, and the root part 1.
+    assert_eq!(
+        beside("Vector3.new(2.4, 3, 0)", "Block"),
+        HumanoidState::Seated
+    );
+    // Beside a shin there is nothing, though it is within the reach of the arms.
+    assert_ne!(
+        beside("Vector3.new(1.8, 0.8, 0)", "Block"),
+        HumanoidState::Seated
+    );
+}
+
+#[test]
+fn a_round_seat_is_touched_by_its_surface_and_not_by_its_box() {
+    // Past the edge of an upper arm, by less than half a stud each way.
+    let corner = "Vector3.new(2.42, 3.6, 0.95)";
+    assert_eq!(beside(corner, "Block"), HumanoidState::Seated);
+    assert_ne!(beside(corner, "Ball"), HumanoidState::Seated);
+    let above = "Vector3.new(0, 5.9, 0)";
+    assert_eq!(beside(above, "Ball"), HumanoidState::Seated);
+}

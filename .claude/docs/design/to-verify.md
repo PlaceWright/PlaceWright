@@ -349,3 +349,12 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 715. What `ComputeRawPathAsync` gives for a path longer than its limit. The design cuts it and gives `ClosestOutOfRange`.
 716. The words of the errors for wrong agent parameters, whether an unknown key raises one, and the error of `CheckOcclusionAsync` for a start out of range.
 717. What `ClickToMove` does where there is no path. The design leaves the character where it is.
+820. How the list of players is ordered: by the first stat, the greatest first, and ties by who joined first. The design does so, with text after numbers and a missing stat last.
+821. How many stats the list of players shows at most. The design shows four.
+822. Whether a team with nobody on it is headed in the list, in which order teams come, and whether the heading of players on no team is `Neutral`. The design heads every team, in the order of `Teams`, and the rest last.
+823. How the list writes large numbers, fractions and values that are no numbers, and what a team's total is for them.
+824. On which touch screens the list starts closed. The design closes it where the shorter side is 500 pixels or less.
+825. Whether an `IsPrimary` that is false counts. The design reads its value.
+826. How long `LoadCharacterAsync` yields. The design goes on in the next step.
+827. Whether a mood animation loops at `Core` priority, and which moment of it a face with `StaticFacialAnimation` shows. The design takes the first.
+828. Whether a character sits down when its root part or a held tool touches a seat. The design counts the root part and not the tool.

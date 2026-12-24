@@ -5,7 +5,8 @@ mod support;
 
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_starter::defaults::{
-    self, Wanted, ANIMATE, CAMERA, CONTROL, NAMES, PLAYER_MODULE, SELECTION, SOUNDS, SPEED, TOOLS,
+    self, Wanted, ANIMATE, CAMERA, CONTROL, NAMES, PLAYER_LIST, PLAYER_MODULE, SELECTION, SOUNDS,
+    SPEED, TOOLS,
 };
 use placewright_starter::starter;
 use support::{add_script, place, starter_container, World};
@@ -33,6 +34,7 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );
@@ -48,6 +50,7 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );
@@ -65,14 +68,14 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
     // A second time adds nothing.
     let again = defaults::install(&mut model, Wanted::ALL).unwrap();
     assert_eq!(again.scripts, Vec::<&str>::new());
-    assert_eq!(names(&model, player_scripts).len(), 8);
+    assert_eq!(names(&model, player_scripts).len(), 9);
 }
 
 #[test]
 fn a_place_with_no_starter_player_gets_the_containers_too() {
     let mut model = DataModel::new(std::rc::Rc::new(placewright_classdata::class_db()));
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts.len(), 9);
+    assert_eq!(installed.scripts.len(), 10);
     let character_scripts = starter_container(&model, "StarterCharacterScripts");
     assert_eq!(names(&model, character_scripts), ["DefaultAnimate"]);
 }
@@ -98,6 +101,7 @@ fn a_places_own_scripts_replace_the_defaults() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );
@@ -117,6 +121,7 @@ fn a_places_own_scripts_replace_the_defaults() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );
@@ -138,6 +143,7 @@ fn a_places_own_scripts_replace_the_defaults() {
             TOOLS.name,
             SPEED.name,
             NAMES.name,
+            PLAYER_LIST.name,
             SELECTION.name
         ]
     );
@@ -157,6 +163,7 @@ fn a_places_own_scripts_replace_the_defaults() {
             TOOLS.name,
             SPEED.name,
             NAMES.name,
+            PLAYER_LIST.name,
             SELECTION.name
         ]
     );
@@ -180,6 +187,7 @@ fn a_places_own_scripts_replace_the_defaults() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );
@@ -196,6 +204,7 @@ fn the_host_chooses_which_defaults_it_wants() {
         tools: false,
         speed: false,
         names: false,
+        player_list: false,
         selection: false,
     };
     let installed = defaults::install(&mut model, wanted).unwrap();
@@ -313,6 +322,7 @@ fn a_joined_player_runs_the_defaults_and_a_respawned_character_animates() {
             "DefaultTools",
             "DefaultSpeed",
             "DefaultNames",
+            "DefaultPlayerList",
             "DefaultSelection"
         ]
     );

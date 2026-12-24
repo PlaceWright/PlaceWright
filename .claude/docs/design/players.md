@@ -32,9 +32,9 @@ The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the pl
 6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, and for an R6 body the length of a leg as well, which is where it stands, and turned the way the spawn faces along the ground. The rest of the model goes with it, and the jointed parts are placed from it.
 7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. The scene [draws it](rendering.md#the-scene). The Baseplate's spawn has a `Duration` of 0, so a character there gets none; a `SpawnLocation` new from Studio has 10.
 8. It is dressed, if there is [a look](appearance.md#a-players-own-look) for it.
-9. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
+9. The character is parented to `Workspace` and `Player.Character` is set. `CharacterAdded(character)`, the change of `Character` and `CharacterAppearanceLoaded(character)` are told in that order.
 
-The call does not yield: the character is there when it returns.
+A script that calls it yields, as documented, and goes on in the next step, after the listeners of those signals. The character is there as soon as it is called, and an error is raised at once. **Proposed:** the one step.
 
 ## The spawn point
 

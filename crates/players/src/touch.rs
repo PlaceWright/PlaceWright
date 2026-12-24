@@ -1,16 +1,20 @@
 //! Which characters touch a part: for seats, team spawns and dropped tools.
+//!
+//! A character touches with its limbs, the parts right under its model, as `Touched`
+//! has it. The boxes of the parts say who may; whoever simulates them, if anyone does,
+//! says by their true shapes who does.
+
+use std::cell::OnceCell;
 
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::vector::{cross, dot, length, sub};
 use placewright_core::value::CFrame;
+use placewright_core::world::{Filter, Overlap, PartWorld, Probe};
 use placewright_core::{DataModel, InstanceId};
 
-/// How far apart two boxes may be and still touch, in studs: a character stands a hair
-/// over what it stands on.
-const MARGIN: f32 = 0.15;
-
-/// How far a head reaches above the root part, in studs.
-const HEAD: f32 = 1.0;
+/// How far apart two parts may be and still touch, in studs, as for `Touched` of a
+/// limb: a character stands a hair over what it stands on.
+const MARGIN: f32 = 0.1;
 
 /// A box turned any way.
 #[derive(Clone, Copy, Debug)]
@@ -63,16 +67,73 @@ impl Solid {
 }
 
 /// A living character that can touch things.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Toucher {
     pub(crate) humanoid: InstanceId,
     pub(crate) character: InstanceId,
     pub(crate) root: InstanceId,
-    pub(crate) solid: Solid,
+    /// Its limbs that may be touched.
+    limbs: Vec<(InstanceId, Solid)>,
+    /// How far from its root part a limb reaches, in studs.
+    reach: f32,
+    middle: [f32; 3],
 }
 
-/// Every living character under `Workspace`, from its feet to its head.
-pub(crate) fn touchers(model: &DataModel) -> Vec<Toucher> {
+/// The characters of one step that can touch things, found when first asked for.
+pub(crate) struct Touchers<'w> {
+    world: Option<&'w dyn PartWorld>,
+    all: OnceCell<Vec<Toucher>>,
+}
+
+impl<'w> Touchers<'w> {
+    /// Those of a tree whose parts `world` simulates.
+    pub(crate) fn new(world: Option<&'w dyn PartWorld>) -> Self {
+        Touchers {
+            world,
+            all: OnceCell::new(),
+        }
+    }
+
+    /// Every living character under `Workspace`.
+    pub(crate) fn all(&self, model: &DataModel) -> &[Toucher] {
+        self.all.get_or_init(|| touchers(model))
+    }
+
+    /// Whether a limb of the character touches a part, whose box is `solid`.
+    pub(crate) fn touches(
+        &self,
+        model: &DataModel,
+        toucher: &Toucher,
+        part: InstanceId,
+        solid: &Solid,
+    ) -> bool {
+        let apart = length(sub(solid.at.position, toucher.middle));
+        if apart > length(solid.half) + toucher.reach + MARGIN
+            || !model.read(part).flag("CanTouch", true)
+        {
+            return false;
+        }
+        let limbs = toucher.limbs.iter();
+        let near: Vec<InstanceId> = limbs
+            .filter(|(_, limb)| limb.touches(solid))
+            .map(|(limb, _)| *limb)
+            .collect();
+        let Some(world) = self.world.filter(|_| !near.is_empty()) else {
+            return !near.is_empty();
+        };
+        let of = Overlap {
+            margin: MARGIN,
+            boxes: false,
+            most: 1,
+        };
+        let others = |id| !near.contains(&id);
+        let filter = Filter::past(&others, true);
+        let met = world.overlapping(model, Probe::Part(part, None), &solid.at, of, &filter);
+        !met.is_empty()
+    }
+}
+
+fn touchers(model: &DataModel) -> Vec<Toucher> {
     let Some(workspace) = model.service("Workspace") else {
         return Vec::new();
     };
@@ -86,18 +147,29 @@ pub(crate) fn touchers(model: &DataModel) -> Vec<Toucher> {
         let Some((character, root)) = humanoid::root_part(model, humanoid) else {
             continue;
         };
-        let Some(mut solid) = Solid::of(model, root) else {
+        let Some(own) = Solid::of(model, root) else {
             continue;
         };
-        let legs = humanoid::standing_height(model, character, humanoid).max(0.0);
-        let middle = CFrame::from_position([0.0, (HEAD - legs) / 2.0, 0.0]);
-        solid.at = solid.at.times(&middle);
-        solid.half[1] += (HEAD + legs) / 2.0;
+        let parts = model.children(character).unwrap_or_default().into_iter();
+        let limbs: Vec<(InstanceId, Solid)> = parts
+            .filter(|part| {
+                model.is_a(*part, "BasePart") == Ok(true)
+                    && model.read(*part).flag("CanTouch", true)
+            })
+            .filter_map(|part| Some((part, Solid::of(model, part)?)))
+            .collect();
+        let middle = own.at.position;
+        let reach = limbs
+            .iter()
+            .map(|(_, limb)| length(sub(limb.at.position, middle)) + length(limb.half))
+            .fold(0.0, f32::max);
         found.push(Toucher {
             humanoid,
             character,
             root,
-            solid,
+            limbs,
+            reach,
+            middle,
         });
     }
     found

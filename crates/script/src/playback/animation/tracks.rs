@@ -22,6 +22,7 @@ use crate::runtime::{OutputLevel, Shared};
 mod graph;
 mod loading;
 mod mirror;
+mod mood;
 
 pub(super) use graph::defaults as graph_defaults;
 pub(super) use loading::{clip_came, load};
@@ -292,7 +293,7 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
             write(&mut model, &player.mixer, handle);
         }
         if let Some(rig) = rig_of(&model, animator) {
-            let (joints, numbers) = (player.mixer.pose(), player.mixer.numbers());
+            let (joints, numbers) = (player.mixer.pose(), mood::numbers(&model, rig, player));
             let joints = placewright_rig::description::retarget(&model, rig, joints);
             placewright_rig::apply_pose(&mut model, rig, &joints, &numbers, &mut player.posed);
         }

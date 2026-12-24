@@ -27,13 +27,13 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 |---|---|---|
 | `Name`, `DisplayName`, `UserId`, `Character` | Built | |
 | `CharacterAdded`, `CharacterRemoving`, `CharacterAppearanceLoaded`, `HasAppearanceLoaded` | Built | |
-| `LoadCharacter`, `LoadCharacterAsync`, `LoadCharacterWithHumanoidDescription` and its `Async` form | Built | On the server |
+| `LoadCharacter`, `LoadCharacterAsync`, `LoadCharacterWithHumanoidDescription` and its `Async` form | Built | On the server. They [yield](../design/players.md#loading-a-character) |
 | `CharacterAppearanceId`, `CanLoadCharacterAppearance` | Built | Whose chosen look is worn, and whether one is |
 | `ClearCharacterAppearance`, `LoadCharacterAppearance` | Built | |
 | `Team`, `TeamColor`, `Neutral`, `RespawnLocation` | Built | |
 | `Move`, `DistanceFromCharacter` | Built | |
 | The camera, control and display settings taken from `StarterPlayer` | Built | [Which](../design/client-scripts.md#the-starter-containers) |
-| `leaderstats` | Built | Kept and told to every client like any child |
+| `leaderstats` | Built | Kept and told to every client like any child, and [shown](#teams) |
 | `GetJoinData` | Partial | A table whose `LaunchData` is empty |
 | `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
 | `GetNetworkPing` | Built | The round trip, measured once a second; 0 in single player |
@@ -80,4 +80,4 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Team`: `AutoAssignable`, `TeamColor`, `GetPlayers`, `PlayerAdded`, `PlayerRemoved` | Built | |
 | Team spawns, `AllowTeamChangeOnTouch` | Built | |
 | `AutoColorCharacters`, `Score` | Not built | Held; Roblox no longer uses them |
-| The list of players on the screen | Not built | It is a script and a GUI over `leaderstats` and `Teams`, both of which are there |
+| The list of players on the screen | Built | [A default script](../design/client-scripts.md#the-list-of-players) of our own: names, `leaderstats` in columns, `IsPrimary` and `Priority`, teams with totals, Tab. The Friends and Global views need the platform |

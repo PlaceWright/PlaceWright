@@ -548,8 +548,14 @@ impl Animator {
     /// Every number of a face's controls some track moves, mixed as the joints are,
     /// each held to 0 to 1.
     pub fn numbers(&self) -> BTreeMap<Rc<str>, f64> {
+        self.numbers_of(|_| true)
+    }
+
+    /// As [`numbers`](Self::numbers), from the tracks of `wanted` alone.
+    pub fn numbers_of(&self, wanted: impl Fn(TrackId) -> bool) -> BTreeMap<Rc<str>, f64> {
         let mut given: BTreeMap<Rc<str>, Levels<f64>> = BTreeMap::new();
-        for track in self.moving() {
+        let all = self.tracks.iter().filter(|(id, _)| wanted(**id));
+        for track in all.map(|(_, track)| track).filter(|t| t.weight > 0.0) {
             let mut give = |control: Rc<str>, weight: f64, number: f64| {
                 let levels = given.entry(control).or_default();
                 let level = levels.entry(track.priority).or_default();

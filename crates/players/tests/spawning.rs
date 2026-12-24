@@ -356,3 +356,45 @@ fn an_r6_starter_character_is_placed_on_its_feet_and_walks() {
         "{x} {y} {z}"
     );
 }
+
+/// `LoadCharacter` yields: the thread goes on once the listeners of what it fired have
+/// run, in the order the reference gives.
+#[test]
+fn loading_a_character_yields_until_its_signals_are_told() {
+    let world = World::over(support::baseplate());
+    world.join();
+    world.steps(2);
+    world.run(
+        r#"
+        local player = game:GetService("Players").LocalPlayer
+        local old = player.Character
+        player.CharacterRemoving:Connect(function(gone) print("removing", gone == old) end)
+        player.CharacterAdded:Connect(function(new) print("added", player.Character == new) end)
+        player:GetPropertyChangedSignal("Character"):Connect(function() print("changed") end)
+        player.CharacterAppearanceLoaded:Connect(function(new) print("loaded", new.Parent) end)
+        local look = Instance.new("HumanoidDescription")
+        for name, load in {
+            function() player:LoadCharacterAsync() end,
+            function() player:LoadCharacterWithHumanoidDescriptionAsync(look) end,
+        } do
+            local thread = task.spawn(function()
+                load()
+                print("back", player.Character ~= old)
+            end)
+            print(coroutine.status(thread))
+            task.wait()
+            old = player.Character
+        end
+        "#,
+    );
+    world.steps(4);
+    let once = [
+        "suspended",
+        "removing true",
+        "added true",
+        "changed",
+        "loaded Workspace",
+        "back true",
+    ];
+    assert_eq!(world.printed(), [once, once].concat());
+}

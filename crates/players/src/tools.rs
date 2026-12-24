@@ -12,7 +12,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use crate::teams::player_of;
-use crate::touch::{Solid, Toucher};
+use crate::touch::{Solid, Touchers};
 
 /// The class of what can be held.
 pub const CLASS: &str = "Tool";
@@ -274,26 +274,27 @@ impl Tools {
 
     /// Hands each tool that lies about to the player whose character touches its
     /// handle: into the hand if that is empty, or else into the backpack.
-    pub(crate) fn pick_up(&mut self, model: &mut DataModel, touchers: &[Toucher]) {
+    pub(crate) fn pick_up(&mut self, model: &mut DataModel, touchers: &Touchers) {
         let now = self.now;
         self.dropped.retain(|_, until| *until > now);
         let Some(workspace) = model.service("Workspace") else {
             return;
         };
-        let lying: Vec<(InstanceId, Solid)> = model
+        let lying: Vec<(InstanceId, InstanceId, Solid)> = model
             .instances_of(CLASS)
             .filter(|tool| {
                 model.parent(*tool) == Ok(Some(workspace)) && !self.dropped.contains_key(tool)
             })
             .filter_map(|tool| {
                 let handle = handle_of(model, tool)?;
-                let can = model.read(handle).flag("CanTouch", true);
-                can.then(|| Some((tool, Solid::of(model, handle)?)))?
+                Some((tool, handle, Solid::of(model, handle)?))
             })
             .collect();
-        for (tool, solid) in lying {
-            let touching = touchers.iter().filter(|t| t.solid.touches(&solid));
-            for toucher in touching {
+        for (tool, handle, solid) in lying {
+            for toucher in touchers.all(model) {
+                if !touchers.touches(model, toucher, handle, &solid) {
+                    continue;
+                }
                 let Some(player) = player_of(model, toucher.character) else {
                     continue;
                 };

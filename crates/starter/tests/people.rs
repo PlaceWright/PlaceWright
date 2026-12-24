@@ -279,3 +279,76 @@ fn a_character_of_six_parts_walks_and_jumps_with_clips_of_its_own() {
     world.frames(5);
     assert!(world.playing().contains(&"jump".to_owned()));
 }
+
+/// A clip of a second that takes one control of a face from a number to another.
+fn face_clip(control: &str, from: f64, to: f64) -> placewright_rig::Clip {
+    let mut clip = placewright_rig::Clip::empty(control);
+    clip.looped = true;
+    clip.length = 1.0;
+    let channel = |value: f64, time: f64| placewright_rig::NumberKey {
+        time,
+        value,
+        easing: placewright_rig::Easing::default(),
+    };
+    clip.add_number(control, channel(from, 0.0));
+    clip.add_number(control, channel(to, 1.0));
+    clip
+}
+
+#[test]
+fn a_face_wears_the_mood_its_description_names_under_other_animations() {
+    let world = World::new();
+    world.frames(10);
+    let runtime = &world.runtime;
+    runtime.add_animation("rbxassetid://71", face_clip("JawDrop", 0.2, 0.8));
+    runtime.add_animation("rbxassetid://72", face_clip("LeftEyeClosed", 0.6, 0.6));
+    runtime.add_animation("rbxassetid://73", face_clip("JawDrop", 1.0, 1.0));
+    let face = |frames| {
+        world.frames(frames);
+        world.eval(
+            r#"
+            local face = game.Players.LocalPlayer.Character.Head.FaceControls
+            print(string.format("%.2f %.2f", face.JawDrop or 0, face.LeftEyeClosed or 0))
+            "#,
+        )[0]
+        .clone()
+    };
+    let dress = |mood: i64, still: bool| {
+        world.eval(&format!(
+            "local description = Instance.new('HumanoidDescription')
+            description.MoodAnimation, description.StaticFacialAnimation = {mood}, {still}
+            game.Players.LocalPlayer.Character.Humanoid:ApplyDescription(description)"
+        ));
+    };
+    dress(71, false);
+    world.frames(5);
+    assert_eq!(world.playing(), ["idle"], "a head with no face has no mood");
+    world.eval("Instance.new('FaceControls').Parent = game.Players.LocalPlayer.Character.Head");
+    world.frames(5);
+    assert_eq!(world.playing(), ["idle", "mood"]);
+    let (one, other) = (face(1), face(20));
+    assert_ne!(one, other, "it goes on");
+    assert!(one.ends_with(" 0.00"));
+
+    let play = |id: u32| {
+        world.eval(&format!(
+            "local animation = Instance.new('Animation')
+            animation.AnimationId = 'rbxassetid://{id}'
+            local track = game.Players.LocalPlayer.Character.Humanoid:LoadAnimation(animation)
+            track.Priority = Enum.AnimationPriority.Action
+            track:Play(0)"
+        ));
+    };
+    play(72);
+    assert!(face(5).ends_with(" 0.60"));
+    play(73);
+    assert_eq!(face(5), "1.00 0.60", "over the mood");
+
+    // A face that stands still wears the mood as it begins, whatever else plays.
+    dress(71, true);
+    assert_eq!(face(5), "0.20 0.00");
+    assert_eq!(face(20), "0.20 0.00");
+    dress(0, false);
+    assert_eq!(face(5), "1.00 0.60");
+    assert!(!world.playing().contains(&"mood".to_owned()));
+}

@@ -4204,6 +4204,7 @@ dependencies = [
  "placewright-place",
  "placewright-rig",
  "placewright-script",
+ "placewright-simulation",
  "placewright-testkit",
  "serde_json",
 ]

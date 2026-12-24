@@ -74,8 +74,9 @@ pub(super) fn players_of(model: &DataModel, service: InstanceId) -> Vec<Instance
 /// The server's step: health, death and respawning. The runtime calls it in each
 /// step once the simulation has run and the jointed parts are placed.
 pub(crate) fn step(shared: &Shared, dt: f64) {
+    let world = shared.world.host();
     let mut server = shared.players.borrow_mut();
-    server.step(&mut shared.model.borrow_mut(), dt);
+    server.step(&mut shared.model.borrow_mut(), dt, world.as_deref());
     drop(server);
     super::looks::warn(shared);
 }

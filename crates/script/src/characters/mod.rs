@@ -9,6 +9,7 @@ pub(crate) mod sensors;
 mod social;
 mod teams;
 mod tools;
+mod waiting;
 
 use std::rc::Rc;
 
@@ -91,7 +92,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let classes = of_name.map(|(_, class)| class).collect();
         share_method(lua, shared, &table, name, classes, function)?;
     }
-    Ok(())
+    waiting::register(lua, shared, raw)
 }
 
 /// What a method of that name does on that instance.

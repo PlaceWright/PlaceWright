@@ -61,6 +61,12 @@ pub const NAMES: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/names.luau"),
 };
 
+/// Shows who is here, by team, with their `leaderstats`.
+pub const PLAYER_LIST: DefaultScript = DefaultScript {
+    name: "DefaultPlayerList",
+    source: include_str!("../../../assets/scripts/player_list.luau"),
+};
+
 /// Shows what a gamepad or the keyboard has selected in the interface.
 pub const SELECTION: DefaultScript = DefaultScript {
     name: "DefaultSelection",
@@ -76,7 +82,7 @@ pub const PLACE_ANIMATE: &str = "Animate";
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
 
 /// The default scripts.
-pub const ALL: [DefaultScript; 9] = [
+pub const ALL: [DefaultScript; 10] = [
     PLAYER_MODULE,
     CONTROL,
     CAMERA,
@@ -85,6 +91,7 @@ pub const ALL: [DefaultScript; 9] = [
     TOOLS,
     SPEED,
     NAMES,
+    PLAYER_LIST,
     SELECTION,
 ];
 
@@ -133,6 +140,8 @@ pub struct Wanted {
     pub speed: bool,
     /// The names script.
     pub names: bool,
+    /// The list of players.
+    pub player_list: bool,
     /// The selection script.
     pub selection: bool,
 }
@@ -147,6 +156,7 @@ impl Wanted {
         tools: true,
         speed: true,
         names: true,
+        player_list: true,
         selection: true,
     };
 }
@@ -207,8 +217,8 @@ fn add(
 ///   child named `Animate` or one of the script's own name;
 /// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
 ///   named `RbxCharacterSounds` or one of the script's own name;
-/// - the tools, the speed, the names and the selection scripts go into `StarterPlayerScripts`, each unless it
-///   holds a child of the script's own name.
+/// - the tools, the speed, the names, the player list and the selection scripts go into
+///   `StarterPlayerScripts`, each unless it holds a child of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
 /// calls this once, before any player joins. A game server calls it on the place and
@@ -245,6 +255,7 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
         (TOOLS, wanted.tools),
         (SPEED, wanted.speed),
         (NAMES, wanted.names),
+        (PLAYER_LIST, wanted.player_list),
         (SELECTION, wanted.selection),
     ] {
         if wanted && !has_child(model, player_scripts, &[script.name]) {

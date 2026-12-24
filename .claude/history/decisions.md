@@ -426,3 +426,7 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.
 - 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 700 to 717 in the design's list to verify.
 - 2026-12-24: Proposed: `ClickToMove` walks a path, and the character stays where it is if there is none.
+- 2026-12-24: Proposed: the list of players is a default script of our own look; its order, its four columns, its short numbers and when it starts closed are listed as 820 to 825 in the design's list to verify.
+- 2026-12-24: `LoadCharacter` and its kin yield. Proposed: until the next step.
+- 2026-12-24: Seats, team spawns and dropped tools go by a character's limbs, within the distance of `Touched`.
+- 2026-12-24: Proposed: a mood animation loops at `Core` priority, and `StaticFacialAnimation` holds it at its beginning and lets nothing else move the face.

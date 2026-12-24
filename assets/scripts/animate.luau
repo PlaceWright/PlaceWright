@@ -1,6 +1,6 @@
 -- The default animation script: plays idle, walk, jump, fall, climb, sit, or one of the
 -- two swims on the character it is in, from what its Humanoid is doing, and holds its arm
--- out for a tool. Original work, written against the
+-- out for a tool. A head that has a face wears the mood its description names. Original work, written against the
 -- engine's own script API.
 
 local character = script.Parent
@@ -285,6 +285,44 @@ humanoid.ApplyDescriptionFinished:Connect(function()
 	onState(nil, humanoid:GetState())
 end)
 
+-- What the face shows while nothing else moves it: under every other animation, over and
+-- over. A face that is to stand still stays as the mood begins, and the engine lets
+-- nothing else move it.
+local mood, moodId, moodStill = nil, 0, false
+
+local function onMood()
+	local head = character:FindFirstChild("Head")
+	local face = head and head:FindFirstChildOfClass("FaceControls")
+	local description = humanoid:FindFirstChildOfClass("HumanoidDescription")
+	local id = if face and description then description.MoodAnimation else 0
+	local still = id ~= 0 and description.StaticFacialAnimation
+	if id == moodId and still == moodStill then
+		return
+	end
+	moodId, moodStill = id, still
+	if mood then
+		mood:Stop(0)
+		mood = nil
+	end
+	if id ~= 0 then
+		local animation = Instance.new("Animation")
+		animation.Name = "mood"
+		animation.AnimationId = "rbxassetid://" .. string.format("%d", id)
+		mood = animator:LoadAnimation(animation)
+		mood.Priority = Enum.AnimationPriority.Core
+		mood.Looped = true
+		mood:Play(0, 1, if still then 0 else 1)
+	end
+end
+
+humanoid.ApplyDescriptionFinished:Connect(onMood)
+character.DescendantAdded:Connect(function(thing)
+	if thing:IsA("FaceControls") then
+		onMood()
+	end
+end)
+
 idle:Play(0)
 onState(nil, humanoid:GetState())
 onHeld()
+onMood()

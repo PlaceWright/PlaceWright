@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use placewright_core::humanoid::CLASS as HUMANOID;
+use placewright_core::world::PartWorld;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::Rig;
 
@@ -18,7 +19,7 @@ use crate::seats::Seats;
 use crate::spawn;
 use crate::teams::{self, Teams};
 use crate::tools::Tools;
-use crate::touch::touchers;
+use crate::touch::Touchers;
 
 /// Slack when a time is compared with a deadline, in seconds: steps of a sixtieth do
 /// not add up to whole seconds exactly.
@@ -341,11 +342,13 @@ impl Server {
             }
         }
 
+        // The signals run once `Character` is set, and `CharacterAdded` is told before
+        // the change of the property.
         let value = Value::Instance(Some(character));
+        model.fire_named(player, "CharacterAdded", std::slice::from_ref(&value));
         model
             .set(player, "Character", value.clone())
             .map_err(tree)?;
-        model.fire_named(player, "CharacterAdded", std::slice::from_ref(&value));
         model.fire_named(player, "CharacterAppearanceLoaded", &[value]);
         Ok(character)
     }
@@ -363,7 +366,10 @@ impl Server {
     /// 4. A player whose time is up gets a new character, as `LoadCharacter` does.
     /// 5. Teams, tools and seats: who changed teams, by script or by a spawn location;
     ///    what each character holds, and what it picks up; who sits down and gets up.
-    pub fn step(&mut self, model: &mut DataModel, dt: f64) {
+    ///
+    /// `world` is what simulates the parts of the tree, if anything does: it says what
+    /// a limb touches by their true shapes, and not by their boxes.
+    pub fn step(&mut self, model: &mut DataModel, dt: f64, world: Option<&dyn PartWorld>) {
         if dt.is_finite() && dt > 0.0 {
             self.time += dt;
         }
@@ -413,7 +419,7 @@ impl Server {
         let follows = self.follows();
         self.tools.now = now;
         if !follows {
-            let touchers = touchers(model);
+            let touchers = Touchers::new(world);
             teams::touch_spawns(model, &touchers);
             self.tools.pick_up(model, &touchers);
             self.seats.step(model, now, &touchers);

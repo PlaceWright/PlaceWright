@@ -14,11 +14,12 @@ const OWN_CLOTHES: &str = "placewright://avatar/";
 
 /// The states whose animation a description may name: its property, and the value in a
 /// game's own `Animate` script that holds the animation.
-const ANIMATIONS: [(&str, &str); 7] = [
+const ANIMATIONS: [(&str, &str); 8] = [
     ("ClimbAnimation", "climb"),
     ("FallAnimation", "fall"),
     ("IdleAnimation", "idle"),
     ("JumpAnimation", "jump"),
+    ("MoodAnimation", "mood"),
     ("RunAnimation", "run"),
     ("SwimAnimation", "swim"),
     ("WalkAnimation", "walk"),

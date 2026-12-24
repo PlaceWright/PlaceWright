@@ -168,7 +168,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Member | Status | Note |
 |---|---|---|
 | `StarterGui` copied to `PlayerGui` | Built | |
-| `StarterGui:SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Partial | Remembered; there is no core interface to turn off |
+| `StarterGui:SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Partial | `PlayerList` and `Backpack` turn off our [list of players](../design/client-scripts.md#the-list-of-players) and [tool bar](../design/client-scripts.md#the-tool-bar); the rest is remembered |
 | `StarterGui:SetCore` | Partial | Accepted, and does nothing |
 | `StarterGui:GetCore` | Not built | |
 | `StarterGui`: `ScreenOrientation`, `ShowDevelopmentGui`, `VirtualCursorMode` | Not built | |
@@ -180,4 +180,4 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TextService:GetTextSize` | Built | |
 | `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Not built | |
 
-There is no core interface: no player list, chat, backpack, health bar or menu.
+There is no core interface: no chat, health bar or menu. The list of players and the tool bar are default scripts.

@@ -264,13 +264,16 @@ fn load_character_replaces_the_character_at_once() {
         print("at", at.X, string.format("%.3f", at.Y), at.Z)
         "#,
     );
+    // It is there at once, and the script goes on in the next step.
+    assert!((world.position()[1] - 4.191).abs() < 1e-3);
+    world.steps(1);
     assert_eq!(
         world.printed(),
         [
-            "replaced true nil Workspace",
-            "at 0 4.191 0",
             "removing Player",
-            "added Player Workspace true"
+            "added Player Workspace true",
+            "replaced true nil Workspace",
+            "at 0 4.191 0"
         ]
     );
     world.steps(30);

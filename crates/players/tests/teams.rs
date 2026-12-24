@@ -120,5 +120,6 @@ fn a_team_spawn_changes_the_team_of_who_touches_it_and_players_spawn_on_their_ow
         print(math.round(player.Character.HumanoidRootPart.Position.X))
         "#,
     );
+    world.steps(1);
     assert_eq!(world.printed(), ["Bright blue", "60"]);
 }

@@ -12,7 +12,7 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
-use crate::touch::{Solid, Toucher};
+use crate::touch::{Solid, Touchers};
 
 /// The classes a character can sit in.
 pub const CLASSES: [&str; 2] = ["Seat", "VehicleSeat"];
@@ -108,7 +108,7 @@ impl Seats {
     }
 
     /// One step: those that got up, then those that sat down.
-    pub(crate) fn step(&mut self, model: &mut DataModel, now: f64, touchers: &[Toucher]) {
+    pub(crate) fn step(&mut self, model: &mut DataModel, now: f64, touchers: &Touchers) {
         let gone: Vec<InstanceId> = self
             .riders
             .iter()
@@ -135,7 +135,7 @@ impl Seats {
         if seats.is_empty() {
             return;
         }
-        for toucher in touchers {
+        for toucher in touchers.all(model) {
             let humanoid = toucher.humanoid;
             let on_its_feet = !model.read(humanoid).flag("Sit", false)
                 && !model.read(humanoid).flag("PlatformStand", false)
@@ -144,9 +144,9 @@ impl Seats {
                 continue;
             }
             let own = |seat| model.is_descendant_of(seat, toucher.character) == Ok(true);
-            let touched = seats
-                .iter()
-                .find(|(seat, solid)| solid.touches(&toucher.solid) && !own(*seat));
+            let touched = seats.iter().find(|(seat, solid)| {
+                touchers.touches(model, toucher, *seat, solid) && !own(*seat)
+            });
             if let Some((seat, _)) = touched {
                 // Fails only for a tree without the class of the weld.
                 let _ = self.sit(model, *seat, humanoid);

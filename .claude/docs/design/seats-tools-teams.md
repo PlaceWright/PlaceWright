@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): what the server of the pl
 
 ## Who touches what
 
-Seats, team spawns and dropped tools work by touch. `touch` takes each living character as one box from its feet to its head, and a part as its own box, turned as it is; within 0.15 studs they touch. It does not wait for `Touched`, and fires none. `CanTouch` is read.
+Seats, team spawns and dropped tools work by touch. A living character touches with its limbs, the parts right under its model, within 0.1 studs, as [`Touched`](physics.md#touches) has it for a limb. `touch` finds by the boxes of the parts who may, and the physics world, if the host gave one, says by their true shapes who does. It does not wait for `Touched`, and fires none. `CanTouch` of both is read.
 
 ## Seats
 

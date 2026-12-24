@@ -90,7 +90,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `Shirt`, `Pants`, `ShirtGraphic` | Built | Drawn from the classic template on blocky limbs. A limb that is a custom mesh shows none |
 | `CharacterMesh` | Built | On an R6 body: its mesh with the overlay image, or else the base one |
 | Faces | Built | A `Decal` on the head |
-| Dynamic heads, mood animations, makeup | Not built | |
+| Mood animations | Built | On a head that holds a `FaceControls` |
+| Dynamic heads from a mesh file, makeup | Not built | |
 
 ## HumanoidDescription
 
@@ -101,7 +102,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | The accessory lists, `AccessoryDescription`, `GetAccessories`, `SetAccessories` | Partial | One given as an `Instance` always works. One given by id needs the game's model of that id, and [the packager bakes no models](../design/known-gaps.md) |
 | `Head`, `Torso`, the arms and legs, `BodyPartDescription` | Partial | The same |
 | The animations | Built | The default animation script plays them, and a game's own `Animate` script is given them |
-| `MoodAnimation`, `StaticFacialAnimation`, `UseAvatarSettings` | Not built | Held |
+| `MoodAnimation`, `StaticFacialAnimation` | Built | [Played by the default animation script](../design/client-scripts.md#the-animation-script), if the game holds the animation; a game's own `Animate` script gets it in its `mood` value |
+| `UseAvatarSettings` | Not built | Held |
 | Emotes, equipped emotes and their events | Built | |
 
 ## Controllers

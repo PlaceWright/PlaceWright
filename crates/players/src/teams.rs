@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::touch::{Solid, Toucher};
+use crate::touch::{Solid, Touchers};
 
 const PLAYER: &str = "Player";
 const TEAM: &str = "Team";
@@ -170,7 +170,7 @@ pub(crate) fn rebalance(model: &mut DataModel) {
 
 /// Puts the player of each character that touches a team's spawn location on that team,
 /// if the spawn location allows it.
-pub(crate) fn touch_spawns(model: &mut DataModel, touchers: &[Toucher]) {
+pub(crate) fn touch_spawns(model: &mut DataModel, touchers: &Touchers) {
     let Some(workspace) = model.service("Workspace") else {
         return;
     };
@@ -187,7 +187,10 @@ pub(crate) fn touch_spawns(model: &mut DataModel, touchers: &[Toucher]) {
         .collect();
     for (spawn, solid) in spawns {
         let color = model.get(spawn, "TeamColor").unwrap_or(Value::Nil);
-        for toucher in touchers.iter().filter(|t| t.solid.touches(&solid)) {
+        for toucher in touchers.all(model) {
+            if !touchers.touches(model, toucher, spawn, &solid) {
+                continue;
+            }
             let Some(player) = player_of(model, toucher.character) else {
                 continue;
             };

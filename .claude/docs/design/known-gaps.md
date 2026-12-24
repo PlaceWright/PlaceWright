@@ -33,8 +33,7 @@ These are not built. Each is needed by the milestone named.
 34. **Reflections are only the sky.** Smooth and reflective things mirror its images or its six colours, and nothing mirrors the scene.
 36. **No model reaches a game by its asset id.** An accessory, a classic shirt's model or a limb that a `HumanoidDescription` names by id needs `Runtime::add_model`, which no host calls: the packager bakes no models, and the pack has no kind for one. Layered clothing is hung as it is, not fitted.
 37. **A dead character whose joints are kept** (`BreakJointsOnDeath` false) falls over as one stiff body, and not limb by limb.
-38. **`LoadCharacter` does not yield.** `Player.Presence` says `Connected` from the start.
-39. **Seats, team spawns and dropped tools find a character by one box,** upright from its feet to its head, and not by its limbs.
+38. **`Player.Presence` says `Connected` from the start.**
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.

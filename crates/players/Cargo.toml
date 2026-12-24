@@ -19,6 +19,7 @@ placewright-character.workspace = true
 placewright-physics.workspace = true
 placewright-place.workspace = true
 placewright-script.workspace = true
+placewright-simulation.workspace = true
 
 [lints]
 workspace = true

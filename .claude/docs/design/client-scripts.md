@@ -32,7 +32,7 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Eight `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Nine `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
@@ -42,6 +42,7 @@ Eight `LocalScript`s and a `ModuleScript`, original Luau written against the scr
 | `DefaultTools` | `tools.luau` | `StarterPlayerScripts` | It holds a child named `DefaultTools` |
 | `DefaultSpeed` | `speed.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSpeed` |
 | `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
+| `DefaultPlayerList` | `player_list.luau` | `StarterPlayerScripts` | It holds a child named `DefaultPlayerList` |
 | `DefaultSelection` | `selection.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSelection` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
 | `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
@@ -133,6 +134,9 @@ One copy runs in each character. It loads the [bundled clips](rig-and-animation.
 | sit | While sitting; fades over 0.2 seconds |
 | toolnone | While a tool with a handle is held, over the rest: the arm straight ahead |
 | toolslash, toollunge | Once, when a `StringValue` named `toolanim` whose value is `Slash` or `Lunge` is put in the tool, as Roblox's own script does |
+| mood | The animation of the description's `MoodAnimation`, on a head that holds a `FaceControls`: over and over at `Core` priority, so under every other |
+
+With `StaticFacialAnimation` the mood is held at its beginning, and the step that poses a rig lets nothing else move the controls of that face, on every side. **Proposed:** the beginning, since the reference says only "a static mood pose".
 
 Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names an animation, that one takes the place of the clip of its kind.
 
@@ -149,6 +153,17 @@ Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim o
 ## Names and health
 
 `DefaultNames` puts a sign over the head of each character but the player's own: its `DisplayName`, or else the model's name, and a bar of its health. It looks ten times a second at who is near enough, by `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayDistance`, `HealthDisplayType` and `NameOcclusion`, as documented.
+
+## The list of players
+
+`DefaultPlayerList` shows who is here at the top right: each `DisplayName`, and beside it what the player's `leaderstats` hold, a column for each `ValueBase` by its name. Its look is our own.
+
+- **Columns** go as the [public guide](https://create.roblox.com/docs/players/leaderboards) says: a stat with a `BoolValue` named `IsPrimary` that is true, then the higher `Priority`, then the one added first. The local player's own stats say which came first.
+- **Teams.** Where `Teams` holds any, each heads its players in its `TeamColor`, with the sum of their numbers in each column. Players on none come last, under `Neutral`.
+- **Tab** closes and opens it. `StarterGui:SetCoreGuiEnabled` with `PlayerList` takes it away, and Tab does not bring it back.
+- **It listens and does not look:** a change marks the list, which is brought up to date at most ten times a second, and only the texts and places that differ are set. A frame makes 12 labels and looks through 10 players' stats at most, and the next goes on, so 50 players joining at once are listed over some 20 frames. Closed, it does nothing. With a stat of 50 players changing every frame, an update takes about 3 ms in a release build, which `how_long_a_frame_takes_with_fifty_players` measures.
+
+**Proposed,** since no public page says: rows go by the first column, the greatest number first, then text, then players without it, then who joined first; four columns at most; a team with nobody is headed too, and teams keep the order of `Teams`; thousands get commas and a million and more is shortened; and the list starts closed on a touch screen whose shorter side is 500 pixels or less.
 
 ## What is selected
 
