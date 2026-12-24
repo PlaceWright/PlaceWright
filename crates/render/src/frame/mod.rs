@@ -493,6 +493,13 @@ pub enum Shape {
     CornerWedge,
 }
 
+impl Block {
+    /// Whether it casts a shadow though it is not drawn solid.
+    pub(crate) fn casts_faded(&self) -> bool {
+        self.faded_here && self.cast_shadow && self.material != Material::ForceField
+    }
+}
+
 /// One part: a box, or a shape that fills one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
@@ -510,6 +517,10 @@ pub struct Block {
     pub transparency: f32,
     /// Whether it keeps the sun off what lies behind it. Only a solid block does.
     pub cast_shadow: bool,
+    /// Whether it is see-through to this player alone, being solid in the game, as the
+    /// player's own character is in first person. It then casts the shadow it would if
+    /// it were solid.
+    pub faded_here: bool,
     pub material: Material,
     /// How much of the sky's images it mirrors in place of its own look, 0 to 1.
     pub reflectance: f32,

@@ -142,8 +142,10 @@ impl WorldView {
 
     /// The pointer the picture is to hold, if the system's own is not to show: an image
     /// of the game's that a script chose, wherever the pointer is, by its middle and at
-    /// its own size; or one of ours where the pointer is held. `None` where scripts hid
-    /// it too. The system's pointer stands in for an image until it has come.
+    /// its own size; or one of ours where the pointer is held. The arrow does not show
+    /// while the pointer is held at the middle, as in first person: only an image a
+    /// script chose does. `None` where scripts hid it too. The system's pointer stands
+    /// in for an image until it has come.
     pub fn pointer(&mut self, client: &Client, mouse: &Mouse) -> Option<Pointer> {
         if !client.runtime.mouse_icon_enabled() {
             return None;
@@ -168,12 +170,22 @@ impl WorldView {
             }
         }
         let at = mouse.held_at()?;
-        let (name, image, hot) = named.or_else(|| ours(ARROW))?;
+        let arrow = || ours(ARROW).filter(|_| !mouse.centred());
+        let (name, image, hot) = named.or_else(arrow)?;
         Some(Pointer {
             image: (*name).into(),
             position: [at[0] - hot[0] as f32, at[1] - hot[1] as f32],
             size: [image.width() as f32, image.height() as f32],
         })
+    }
+
+    /// The pointer of our own that the system's is to wear while it shows: the one a
+    /// script chose by its name, or the arrow. Its name, its image and the pixel that is
+    /// its point.
+    pub fn worn(&self, client: &Client) -> Option<&(&'static str, Image, [u32; 2])> {
+        let icon = client.runtime.mouse_icon();
+        let named = |name: &str| self.cursors.iter().find(|(ours, ..)| *ours == name);
+        named(&icon).or_else(|| named(ARROW))
     }
 
     /// The picture of the client's tree after [`step`](Self::step), from `shot`'s

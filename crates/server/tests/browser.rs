@@ -40,6 +40,9 @@
 //!   `navigator.getGamepads` of the driver's own, which the page reads as it would the
 //!   browser's.
 //!
+//! - `tests/browser/pointer.mjs` watches the page's cursor and its pointer lock while the
+//!   right button turns the camera and in first person.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -725,6 +728,28 @@ fn a_browser_plays_by_touch_and_by_gamepad() {
     ] {
         assert!(field(what) > least, "{what} is too little: {done}");
     }
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browser_has_one_pointer_and_none_in_first_person() {
+    let dir = folder("browser", "pointer");
+    let web = client_web(&dir);
+    let place = dir.join("pointer.rbxlx");
+    std::fs::write(&place, remotes::scripted("", "")).unwrap();
+    let running = run(&dir, &web, Some(&place), &[]);
+    let done = drive("pointer", &running.url, &dir.join("page"));
+    stop(running, 1);
+    assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
+    let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
+    // What the page wears and what the picture holds are the same, pixel for pixel, on a
+    // display of this scale.
+    assert_eq!(field("scale"), 1.25);
+    assert!(field("arrowHas") > 100.0, "{done}");
+    assert!(field("arrowThere") >= field("arrowHas") * 0.98, "{done}");
+    assert!(field("arrowInFirstPerson") < 0.5, "{done}");
+    assert!(field("turned") > 5.0, "{done}");
+    assert!(field("turnedWhileFree") < 0.5, "{done}");
 }
 
 #[test]

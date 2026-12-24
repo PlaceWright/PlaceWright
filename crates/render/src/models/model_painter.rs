@@ -409,8 +409,10 @@ impl ModelPainter {
     /// at 1.
     pub fn draw_solid(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4) -> bool {
         let sides = Sides::new(view);
-        let draws =
-            self.draws(|item| item.variant.pass != Pass::Clear && sides.hold(item.low, item.high));
+        let draws = self.draws(|item| {
+            let solid = item.variant.pass != Pass::Clear && !item.unseen;
+            solid && sides.hold(item.low, item.high)
+        });
         self.draw(pass, &draws, PICTURE_BEND, |variant| {
             self.pipeline_for(variant)
         })
@@ -444,7 +446,7 @@ impl ModelPainter {
     /// Draws the mesh of one block of the frame that can be seen through, and the images
     /// on it.
     pub fn draw_clear(&self, pass: &mut wgpu::RenderPass<'_>, block: usize) -> bool {
-        let draws = self.draws(|item| item.block == block);
+        let draws = self.draws(|item| item.block == block && !item.unseen);
         self.draw(pass, &draws, PICTURE_BEND, |variant| {
             self.pipeline_for(variant)
         })

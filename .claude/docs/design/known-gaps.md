@@ -38,8 +38,8 @@ These are not built. Each is needed by the milestone named.
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.
-43. **One thin ray finds what is in the camera's way,** so the edge of the view can still cut into a wall or the ground. A part added to a character while it is hidden is drawn.
-44. **A pointer is drawn at its image's size in pixels** whatever the display's scale.
+43. **One thin ray finds what is in the camera's way,** so the edge of the view can still cut into a wall or the ground.
+44. **A pointer is drawn at its image's size in pixels** whatever the display's scale, in the player and in a browser alike.
 46. **Only the client's own character is shown between steps.** Every other moving thing is drawn where its last step put it, or, if another side moves it, where it was a tenth of a second ago at the frame's start, so on a display faster or slower than 60 pictures a second it moves unevenly.
 47. **A track a script registered an animation for is seen on one side,** as on Roblox.
 49. **QUIC's limits.** A client that joins in the moment a certificate is renewed may hold the old address and be refused until it asks again, an address without a certificate hash is refused, a browser client has no WebTransport fallback where UDP is blocked, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.

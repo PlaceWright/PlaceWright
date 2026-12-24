@@ -166,6 +166,7 @@ mod tests {
             color: Color::WHITE,
             transparency: 0.0,
             cast_shadow: true,
+            faded_here: false,
             material: Material::Plastic,
             reflectance: 0.0,
             finish: [Finish::Smooth; 6],

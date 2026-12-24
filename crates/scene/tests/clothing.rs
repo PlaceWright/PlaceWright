@@ -123,3 +123,26 @@ fn only_a_character_wears_clothes_and_a_mesh_takes_a_limbs_place() {
     model.destroy(humanoid).unwrap();
     assert!(blocks(&model)[0].surfaces.is_empty());
 }
+
+#[test]
+fn clothes_are_hidden_with_the_limb_they_are_on() {
+    let (mut model, body) = character(&[("Torso", [2.0, 2.0, 1.0])]);
+    wear(&mut model, body, "Shirt", "ShirtTemplateContent", "shirt");
+    let torso = model.find_first_child(body, "Torso").unwrap().unwrap();
+    for (own, here, seen) in [
+        (0.0, 0.0, 0.0),
+        (0.0, 0.5, 0.5),
+        (0.5, 0.5, 0.75),
+        (0.0, 1.0, 1.0),
+    ] {
+        for (name, value) in [("Transparency", own), ("LocalTransparencyModifier", here)] {
+            model.set(torso, name, Value::Number(value)).unwrap();
+        }
+        let torso = &blocks(&model)[0];
+        assert_eq!(torso.transparency, seen);
+        assert!(!torso.surfaces.is_empty());
+        assert!(torso.surfaces.iter().all(|worn| worn.transparency == seen));
+        // Hidden for this player alone, it casts the shadow it would.
+        assert_eq!(torso.faded_here, own == 0.0 && here > 0.0);
+    }
+}

@@ -21,9 +21,27 @@ fn a_pointer_of_the_games_is_drawn_by_its_middle_and_ours_only_while_held() {
     mouse.moved([100.0, 80.0]);
     // Free, it is the system's.
     assert_eq!(world.pointer(&pair.client, &mouse), None);
-    mouse.follow(MouseBehavior::LockCenter, [300.0, 200.0]);
+    assert_eq!(
+        world.worn(&pair.client).unwrap().0,
+        "placewright://cursors/arrow"
+    );
+    // Held where it is, as while the right button turns the camera, the picture has the
+    // same arrow in the same place, as large.
+    mouse.follow(MouseBehavior::LockCurrentPosition, [300.0, 200.0]);
     let held = world.pointer(&pair.client, &mouse).unwrap();
-    assert_eq!(&*held.image, "placewright://cursors/arrow");
+    let (name, image, hot) = world.worn(&pair.client).unwrap();
+    assert_eq!(&*held.image, *name);
+    assert_eq!(held.size, [image.width() as f32, image.height() as f32]);
+    let point = [0, 1].map(|axis| held.position[axis] + hot[axis] as f32);
+    assert_eq!(point, [100.0, 80.0]);
+    // Held at the middle, as in first person, there is no arrow, and the game's own
+    // setting stays as it was. An image that a script chose shows, as mouse lock's does.
+    mouse.follow(MouseBehavior::LockCenter, [300.0, 200.0]);
+    assert_eq!(world.pointer(&pair.client, &mouse), None);
+    assert!(pair.client.runtime.mouse_icon_enabled());
+    run("game:GetService('UserInputService').MouseIcon = 'placewright://cursors/mouse-lock'");
+    let ring = world.pointer(&pair.client, &mouse).unwrap();
+    assert_eq!((ring.position, ring.size), ([284.0, 184.0], [32.0; 2]));
 
     mouse.follow(MouseBehavior::Default, [300.0, 200.0]);
     mouse.moved([100.0, 80.0]);

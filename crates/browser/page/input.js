@@ -16,7 +16,8 @@ export function listen(canvas, client) {
   const box = typingBox(canvas, client);
   const devices = tellDevices(client);
   keys(client, box, devices);
-  mouse(canvas, client);
+  const pointer = holdPointer(canvas, client);
+  mouse(canvas, client, pointer);
   fingers(canvas, client, box);
   sensors(client, devices);
   window.addEventListener("blur", () => client.focus(false));
@@ -25,7 +26,7 @@ export function listen(canvas, client) {
   return {
     before: () => pads.read(),
     after: () => {
-      holdPointer(canvas, client);
+      pointer.settle();
       box.settle();
       pads.shake();
     },
@@ -70,8 +71,7 @@ function keys(client, box, devices) {
 }
 
 /** The mouse, heard on the canvas and in its pixels. */
-function mouse(canvas, client) {
-  const locked = () => document.pointerLockElement === canvas;
+function mouse(canvas, client, pointer) {
   canvas.addEventListener("mousedown", (event) => {
     canvas.focus();
     client.button(event.button, true);
@@ -80,9 +80,10 @@ function mouse(canvas, client) {
   // A button let go outside the canvas still comes up.
   window.addEventListener("mouseup", (event) => client.button(event.button, false));
   window.addEventListener("mousemove", (event) => {
+    if (pointer.letGo()) return;
     const [x, y] = onCanvas(canvas, event);
     const s = scale();
-    client.pointer_moved(x, y, event.movementX * s, event.movementY * s, locked());
+    client.pointer_moved(x, y, event.movementX * s, event.movementY * s, pointer.locked());
   });
   canvas.addEventListener("wheel", (event) => {
     // Fingers that spread on a trackpad come as a wheel with Control held.
@@ -257,20 +258,91 @@ function gamepads(client) {
   };
 }
 
-// Asks for pointer lock while scripts hold the pointer, and lets it go when they free it;
-// hides the pointer as they ask. The browser may refuse the lock, such as without a click
-// first, and the pointer then stays free and its movement still counts.
-let lockAsked = false;
+/** The pointer: locked while scripts hold it, and hidden or shown as they ask.
+ *
+ * A browser locks it only soon after a click or a key, so one that refused, as when the
+ * wheel alone went to first person, is asked again at the next. Until then the pointer is
+ * hidden and its movement still counts. A player who takes it back with Escape, or by
+ * leaving the page, has the page's pointer and turns nothing until they click. */
 function holdPointer(canvas, client) {
-  const held = client.pointer_held();
-  if (held && !lockAsked && document.pointerLockElement !== canvas) {
-    lockAsked = true;
+  const locked = () => document.pointerLockElement === canvas;
+  // Whether scripts held it after the last frame, and whether the player took it back.
+  let held = false;
+  let had = false;
+  let letGo = false;
+  const ask = () => {
+    if (!held || locked()) return;
     try {
       Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
     } catch {}
-  } else if (!held && lockAsked) {
-    lockAsked = false;
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
-  }
-  canvas.classList.toggle("hidden-pointer", !client.pointer_shown());
+  };
+  document.addEventListener("pointerlockchange", () => {
+    if (locked()) {
+      had = true;
+      letGo = false;
+      // Scripts may have freed it before the browser gave it.
+      if (!held) document.exitPointerLock();
+    } else {
+      letGo = held && had;
+      had = false;
+    }
+  });
+  canvas.addEventListener("mousedown", ask);
+  window.addEventListener("keydown", (event) => {
+    if (!letGo && event.key !== "Escape") ask();
+  });
+  const worn = wornPointer(client);
+  let shown = null;
+  return {
+    locked,
+    letGo: () => letGo,
+    /** After a frame. */
+    settle() {
+      const now = client.pointer_held();
+      if (now !== held) {
+        held = now;
+        letGo = false;
+        if (held) ask();
+        else if (locked()) document.exitPointerLock();
+      }
+      const cursor = letGo || client.pointer_shown() ? worn() : "none";
+      if (cursor === shown) return;
+      shown = cursor;
+      // A browser that cannot wear the image has its own arrow.
+      canvas.style.cursor = "default";
+      canvas.style.cursor = cursor;
+    },
+  };
+}
+
+/** The page's pointer as the client draws it in the picture while it is held, so that it
+ * looks the same and is as large, pixel for pixel, on a display of any scale. Returns what
+ * gives the style's words for it. */
+function wornPointer(client) {
+  let drawnAs = "";
+  let words = "default";
+  return () => {
+    const s = scale();
+    const name = client.pointer_name();
+    if (!name || drawnAs === `${name} ${s}`) return words;
+    drawnAs = `${name} ${s}`;
+    const image = client.pointer_image();
+    const [width, height, ...point] = image.subarray(0, 4);
+    // The style takes the point in whole pixels of the page's, so the image is moved for
+    // its point to fall on one: of the next few, the nearest to a whole one of the canvas's.
+    const off = (at) => Math.abs(at * s - Math.round(at * s));
+    const at = point.map((on) => {
+      const first = Math.ceil(on / s);
+      return [1, 2, 3].map((more) => first + more).reduce((a, b) => (off(b) < off(a) ? b : a), first);
+    });
+    const by = point.map((on, axis) => Math.round(at[axis] * s) - on);
+    const drawn = document.createElement("canvas");
+    drawn.width = width + by[0];
+    drawn.height = height + by[1];
+    const pixels = new ImageData(Uint8ClampedArray.from(image.subarray(4)), width, height);
+    drawn.getContext("2d").putImageData(pixels, by[0], by[1]);
+    const url = drawn.toDataURL();
+    words = `image-set(url("${url}") ${s}x) ${at[0]} ${at[1]}, default`;
+    return words;
+  };
 }

@@ -8,6 +8,7 @@ use placewright_script::MouseBehavior;
 pub struct Mouse {
     at: [f32; 2],
     held_at: Option<[f32; 2]>,
+    centred: bool,
 }
 
 impl Mouse {
@@ -22,6 +23,12 @@ impl Mouse {
         self.held_at
     }
 
+    /// Whether it is held at the middle of the picture, where the mouse aims and the
+    /// arrow does not show.
+    pub fn centred(&self) -> bool {
+        self.centred
+    }
+
     /// The real pointer was seen at `to`. A held one stays where it is.
     pub fn moved(&mut self, to: [f32; 2]) {
         if self.held_at.is_none() {
@@ -32,6 +39,7 @@ impl Mouse {
     /// Holds or frees the pointer as scripts last asked, once a frame; `middle` is the
     /// picture's. Returns where it is held.
     pub fn follow(&mut self, behavior: MouseBehavior, middle: [f32; 2]) -> Option<[f32; 2]> {
+        self.centred = behavior == MouseBehavior::LockCenter;
         self.held_at = match behavior {
             MouseBehavior::Default => None,
             // Asked each frame, as the picture may have changed size.
@@ -64,7 +72,9 @@ mod tests {
         let middle = MouseBehavior::LockCenter;
         assert_eq!(mouse.follow(middle, [50.0, 50.0]), Some([50.0, 50.0]));
         assert_eq!(mouse.follow(middle, [60.0, 40.0]), Some([60.0, 40.0]));
+        assert!(mouse.centred());
         assert_eq!(mouse.follow(here, [1.0, 1.0]), Some([60.0, 40.0]));
+        assert!(!mouse.centred());
         // Freed, it moves on from there.
         assert_eq!(mouse.follow(MouseBehavior::Default, [1.0, 1.0]), None);
         assert_eq!(mouse.at(), [60.0, 40.0]);

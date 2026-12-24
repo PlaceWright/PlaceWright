@@ -33,6 +33,7 @@ fn block(mesh: &str, size: [f32; 3]) -> Block {
         color: Color::new(0.5, 0.5, 0.5),
         transparency: 0.0,
         cast_shadow: true,
+        faded_here: false,
         material: Material::SmoothPlastic,
         reflectance: 0.0,
         finish: Default::default(),
@@ -411,4 +412,51 @@ fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
     assert!(smooth > 10 && hard <= 2, "{smooth} {hard}");
     let (_, glowing) = mixed(false, 2.0);
     assert!(glowing[0] > plain[0] + 40, "{glowing:?} {plain:?}");
+}
+
+#[test]
+fn what_is_hidden_from_this_player_alone_still_casts_its_shadow() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    renderer.set_mesh("strip", Some(ModelMesh::new(strip())));
+    let mesh = block("strip", [2.0, 4.0, 1.0]);
+    let plain = Block {
+        model: None,
+        ..mesh.clone()
+    };
+    let mut wall = block("", [40.0, 40.0, 1.0]);
+    wall.model = None;
+    wall.transform.position[2] = -9.0;
+    for caster in [mesh, plain] {
+        let mut shown = |transparency, faded_here| {
+            let caster = Block {
+                transparency,
+                faded_here,
+                ..caster.clone()
+            };
+            let mut frame = frame(vec![wall.clone(), caster], Vec::new());
+            // The sun is behind the camera, above it and to its left.
+            frame.lighting.global_shadows = true;
+            frame.lighting.sun_direction = [-0.41, 0.41, 0.82];
+            draw(&mut renderer, &frame)
+        };
+        let solid = shown(0.0, false);
+        let gone = shown(1.0, false);
+        let hidden = shown(1.0, true);
+        let half = shown(0.5, true);
+        assert!(differs(&hidden, &gone) > 1000, "it casts no shadow");
+        // Beside the thing itself the picture is as when it is solid, and in the middle
+        // of it is what is behind it.
+        let beside = (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y)));
+        let beside = beside.filter(|(x, y)| !(150..250).contains(x) || !(110..290).contains(y));
+        for (x, y) in beside {
+            let was = rgb(&solid, x, y);
+            for now in [&hidden, &half] {
+                assert!(near(rgb(now, x, y), was, 6), "at {x} {y}");
+            }
+        }
+        let middle = |image: &Image| rgb(image, SIZE / 2, SIZE / 2);
+        assert_ne!(middle(&hidden), middle(&solid));
+    }
 }

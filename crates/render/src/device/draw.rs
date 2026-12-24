@@ -76,6 +76,7 @@ impl WgpuRenderer {
             draws,
             casters,
             clear_from,
+            ..
         } = planned;
         let mut encoder = self.device.create_command_encoder(&Default::default());
         // Stamps of what each part costs the device, where it was asked to measure.

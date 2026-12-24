@@ -96,6 +96,8 @@ pub(super) struct Item {
     pub(super) low: [f32; 3],
     pub(super) high: [f32; 3],
     pub(super) casts: bool,
+    /// Whether it is in the shadow maps alone.
+    pub(super) unseen: bool,
     /// The mark of the highlight it is in, or 0.
     pub(super) mark: u32,
     instance: [f32; INSTANCE_FLOATS],
@@ -407,6 +409,7 @@ impl ModelPainter {
             low: world_low,
             high: world_high,
             casts: false,
+            unseen: false,
             mark,
             instance,
         };
@@ -435,6 +438,31 @@ impl ModelPainter {
             own.instance[16..19].copy_from_slice(&block.color.linear());
             own.instance[19] = visible;
             items.push(own);
+        }
+        if item.variant.pass == Pass::Clear && block.casts_faded() {
+            // What it is drawn as when solid, for its shadow.
+            let solid = Block {
+                transparency: 0.0,
+                ..block.clone()
+            };
+            let (look, flags) = self.look(device, wanted(model, &solid));
+            let mut shade = Item {
+                variant: self.variant(model, &solid),
+                look,
+                casts: true,
+                unseen: true,
+                mark: 0,
+                ..item.clone()
+            };
+            dress(
+                &mut shade.instance,
+                &solid,
+                model.skin.as_ref(),
+                flags | pattern,
+            );
+            shade.instance[19] = 1.0;
+            shade.instance[23] = 0.0;
+            items.push(shade);
         }
 
         // The faces of the box round the mesh as it was made, which the images on them

@@ -26,8 +26,8 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 
 | Feature | Status | Note |
 |---|---|---|
-| `CameraMinZoomDistance`, `CameraMaxZoomDistance`, `CameraMode` | Built | First person fades the character out from 2.5 studs |
-| Shift lock: `DevEnableMouseLock` | Built | |
+| `CameraMinZoomDistance`, `CameraMaxZoomDistance`, `CameraMode` | Built | The character fades from 2.5 studs and is gone at 1.5, with its clothes, its accessories and the images on it. What its hand holds stays, and so does its shadow. In first person the mouse is held at the middle and there is no arrow |
+| Shift lock: `DevEnableMouseLock` | Built | The mouse is held at the middle, and a ring shows there in place of the arrow |
 | `DevComputerCameraMode`, `DevTouchCameraMode` | Built | `Classic`, `Follow`, `Orbital` and `CameraToggle` |
 | `DevCameraOcclusionMode` | Built | `Zoom` and `Invisicam` |
 | `Humanoid.CameraOffset` | Built | |

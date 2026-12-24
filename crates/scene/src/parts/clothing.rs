@@ -190,7 +190,7 @@ pub(crate) fn surfaces(model: &DataModel, part: InstanceId, size: [f32; 3]) -> V
                 image: image.clone(),
                 tiling,
                 tint,
-                transparency: model.read(part).number("Transparency", 0.0),
+                transparency: crate::transparency(model, part),
                 placing: Placing::default(),
                 // Under any decal of the part's own.
                 order: i32::MIN,
