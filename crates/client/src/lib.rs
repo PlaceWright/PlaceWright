@@ -97,7 +97,8 @@ pub struct Client {
     /// The root part of the client's own character and where it was before the last
     /// step ran.
     before_step: Option<(InstanceId, [f32; 3])>,
-    /// The parts of the client's own character that are shown between two steps:
+    /// The parts of the client's own character, and those it simulates, that are shown
+    /// between two steps:
     /// each with where the simulation has it and where it is shown.
     shown_between: Vec<(InstanceId, CFrame, CFrame)>,
     /// What brings the interface's fonts, if the host gave it anything.

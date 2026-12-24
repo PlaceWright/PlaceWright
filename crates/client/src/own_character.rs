@@ -1,4 +1,5 @@
-//! The client's own character as it is shown: between two steps, and as it dies.
+//! What the client moves itself as it is shown: between two steps, and its own character
+//! as it dies.
 
 use std::collections::BTreeMap;
 
@@ -8,7 +9,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::Client;
 
-/// A character that moved further than this in one step, in studs, was put somewhere
+/// What moved further than this in one step, in studs, was put somewhere
 /// and did not travel: it is shown where it is.
 pub(crate) const FURTHEST_STEP: f32 = 20.0;
 
@@ -32,9 +33,10 @@ impl Client {
 
     /// Says how far the coming frame is into the step that is not yet due, from 0,
     /// the last step has only just run, to 1, the next is due. The frame then shows
-    /// the client's own character that far from where it was before its last step
-    /// to where that step put it, so that a display faster than the steps shows it
-    /// moving evenly. Until it is said, a frame shows the character where it is.
+    /// the client's own character and the loose parts it simulates that far from where
+    /// they were before its last step to where that step put them, so that a display
+    /// faster than the steps shows them moving evenly. Until it is said, a frame shows
+    /// them where they are.
     pub fn set_into_next(&mut self, into_next: f64) {
         self.into_next = into_next.clamp(0.0, 1.0);
     }
@@ -88,15 +90,48 @@ impl Client {
         (far > 0.0 && far <= FURTHEST_STEP).then_some((character, offset))
     }
 
-    /// Moves the parts of the client's own character back towards where they were
-    /// before the last step, and puts what is welded to any character where it is held
+    /// The client's own character, if it sits, with its seat.
+    fn own_seat(&self) -> Option<(InstanceId, InstanceId)> {
+        let model = self.runtime.model().borrow();
+        let (character, humanoid) = self.own_living(&model)?;
+        Some((character, humanoid::seat_of(&model, humanoid)?))
+    }
+
+    /// Moves the loose parts the client simulates and the parts of its own character
+    /// back towards where they were before the last step, and puts what is welded to any character where it is held
     /// now: the server's word of a welded part outside its character comes between
     /// steps, from where the server has them. The render step and the picture see them
     /// there; [`settle`](Self::settle) puts them back before anything else does.
     pub(crate) fn show_between(&mut self) {
         let mut shown: BTreeMap<InstanceId, CFrame> = BTreeMap::new();
-        let back = self.shown_back();
+        let seated = self.own_seat();
+        let back = self.shown_back().filter(|_| seated.is_none());
         let mut model = self.runtime.model().borrow_mut();
+        if self.into_next < 1.0 {
+            for (part, was, put) in self.world.borrow().moved() {
+                let far = [0, 1, 2].map(|axis| was.position[axis] - put.position[axis]);
+                let far = far.iter().map(|n| n * n).sum::<f32>().sqrt();
+                // One something else has moved since is shown where that put it.
+                if far <= FURTHEST_STEP && model.read(*part).cframe("CFrame") == Some(*put) {
+                    shown.insert(*part, was.lerp(put, self.into_next));
+                }
+            }
+        }
+        if let Some((character, seat)) = seated {
+            // It is shown in its seat, wherever that is shown.
+            let led = shown.get(&seat).copied();
+            if let (Some(led), Some(at)) = (led, model.read(seat).cframe("CFrame")) {
+                let moved = led * at.inverse();
+                for part in model.descendants(character).unwrap_or_default() {
+                    if !model.read(part).is("BasePart") {
+                        continue;
+                    }
+                    if let Some(at) = model.read(part).cframe("CFrame") {
+                        shown.insert(part, moved * at);
+                    }
+                }
+            }
+        }
         if let Some((character, offset)) = back {
             for part in model.descendants(character).unwrap_or_default() {
                 if !model.read(part).is("BasePart") {
@@ -150,7 +185,9 @@ impl Client {
                 // the simulation had the part.
                 let moved = [0, 1, 2].map(|axis| now.position[axis] - shown.position[axis]);
                 let p = at.position;
-                now.with_position([p[0] + moved[0], p[1] + moved[1], p[2] + moved[2]])
+                let turned = now.rotation != shown.rotation;
+                let turn = if turned { now } else { at };
+                turn.with_position([p[0] + moved[0], p[1] + moved[1], p[2] + moved[2]])
             };
             let _ = model.set_quietly(part, "CFrame", Value::CFrame(settled));
         }

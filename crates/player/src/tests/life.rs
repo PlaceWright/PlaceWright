@@ -75,6 +75,40 @@ fn who_sits_in_a_loose_seat_simulates_it() {
     assert_eq!(on_client(&mut pair, there), ["nil false true"]);
 }
 
+/// A display faster than the steps shows a vehicle part of the way through one, with
+/// its driver in it, and the simulation goes on from where it was.
+#[test]
+fn a_vehicle_and_who_drives_it_are_drawn_between_steps() {
+    let mut pair = pair();
+    on_server(&mut pair, SIT);
+    pair.frames(60);
+    on_client(
+        &mut pair,
+        "workspace.Cart.AssemblyLinearVelocity = Vector3.new(0, 60, 0)",
+    );
+    pair.client.frame(1, 1.0 / 60.0).unwrap();
+    let mut shown = |steps: u32, into_next: f64| {
+        pair.client.set_into_next(into_next);
+        pair.client.frame(steps, 0.004).unwrap();
+        let [_, cart] = height(&pair, "Workspace.Cart");
+        let [_, root] = height(&pair, "Workspace.Ada.HumanoidRootPart");
+        [cart, root]
+    };
+    let start = shown(0, 1.0);
+    let half = shown(1, 0.5);
+    let most = shown(0, 0.75);
+    let whole = shown(0, 1.0);
+    for of in [0, 1] {
+        let step = whole[of] - start[of];
+        assert!((0.8..1.05).contains(&step), "{step}");
+        assert!((half[of] - start[of] - step * 0.5).abs() < 0.01);
+        assert!((most[of] - start[of] - step * 0.75).abs() < 0.01);
+    }
+    // Being shown elsewhere has taken nothing from its way.
+    let next = shown(1, 1.0);
+    assert!((0.8..1.05).contains(&(next[0] - whole[0])));
+}
+
 #[test]
 fn a_seated_player_and_one_with_a_tool_can_be_kicked() {
     let armed = r#"
