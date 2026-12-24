@@ -2,6 +2,7 @@
 
 use placewright_core::made::{mesh_of, Made as Store};
 use placewright_core::{union, DataModel, InstanceId, Value};
+use placewright_mesh::Mesh;
 
 use crate::{Options, Outcome};
 
@@ -55,16 +56,25 @@ pub fn apply_mesh(model: &mut DataModel, to: InstanceId, from: InstanceId) -> Re
     Ok(())
 }
 
-/// `AssetService:CreateMeshPartAsync`: a part of a mesh, as large as the mesh is.
-pub fn mesh_part(model: &mut DataModel, content: &str, options: &Options) -> Outcome<InstanceId> {
+/// The mesh of a file, made as the game runs or of its pack. `None` while it has still
+/// to come.
+pub fn read_mesh(model: &DataModel, content: &str) -> Outcome<Mesh> {
     let store = Store::of(model);
     let came = store.file(content).map(Ok);
     let bytes = match came.or_else(|| store.from_pack(content)) {
         None => return Ok(None),
         Some(came) => came.map_err(|why| format!("the mesh {content} is not here: {why}"))?,
     };
-    let mesh = placewright_mesh::read(&bytes)
-        .map_err(|why| format!("the mesh {content} cannot be read: {why}"))?;
+    let mesh = placewright_mesh::read(&bytes);
+    let wrong = |why| format!("the mesh {content} cannot be read: {why}");
+    mesh.map(Some).map_err(wrong)
+}
+
+/// `AssetService:CreateMeshPartAsync`: a part of a mesh, as large as the mesh is.
+pub fn mesh_part(model: &mut DataModel, content: &str, options: &Options) -> Outcome<InstanceId> {
+    let Some(mesh) = read_mesh(model, content)? else {
+        return Ok(None);
+    };
     let (low, high) = mesh.bounds();
     let size = [0, 1, 2].map(|axis| high[axis] - low[axis]);
     let failed = |why: placewright_core::Error| why.to_string();

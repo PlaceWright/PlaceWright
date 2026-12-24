@@ -22,6 +22,33 @@ pub const SCHEME: &str = "placewright://made/";
 /// What the name of a mesh a script edits begins with.
 pub const EDITED: &str = "placewright://made/edited/";
 
+/// A mesh a script edits, as a part names it.
+///
+/// Such a part collides as the mesh was when it was made, and shows it as it is now at
+/// the scale it had then. So its content names the mesh as it was, a file of its own
+/// under the name of the one that changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edited<'a> {
+    /// The name of the mesh as it is now.
+    pub live: &'a str,
+    /// The size and the middle of the mesh as it was.
+    pub size: [f32; 3],
+    pub middle: [f32; 3],
+}
+
+/// Reads the content of a part that shows a mesh a script edits.
+pub fn edited(content: &str) -> Option<Edited<'_>> {
+    let (object, was) = content.strip_prefix(EDITED)?.split_once('/')?;
+    let (_, numbers) = was.split_once(':')?;
+    let mut numbers = numbers.split(',').map(|n| n.parse::<f32>().ok());
+    let mut three = || Some([numbers.next()??, numbers.next()??, numbers.next()??]);
+    Some(Edited {
+        live: &content[..EDITED.len() + object.len()],
+        size: three()?,
+        middle: three()?,
+    })
+}
+
 /// Between the name of a mesh and where its middle is in the part.
 const AT: char = '@';
 
@@ -104,6 +131,10 @@ pub struct Made {
     asked: RefCell<BTreeSet<Rc<str>>>,
     came: RefCell<BTreeMap<Rc<str>, Came>>,
     fed: Cell<bool>,
+    /// The object that edits each mesh, by the mesh's name, and how many meshes that
+    /// are edited were kept.
+    editors: RefCell<BTreeMap<Rc<str>, InstanceId>>,
+    edits: Cell<u64>,
 }
 
 impl Default for Made {
@@ -118,6 +149,8 @@ impl Default for Made {
             asked: RefCell::default(),
             came: RefCell::default(),
             fed: Cell::new(false),
+            editors: RefCell::default(),
+            edits: Cell::new(0),
         }
     }
 }
@@ -153,6 +186,38 @@ impl Made {
         let serial = self.serial.get();
         let file = File { bytes, serial, own };
         self.files.borrow_mut().insert(name.into(), file);
+    }
+
+    /// A name for the mesh an object edits, which is not kept yet.
+    pub fn name_edited(&self, editor: InstanceId) -> Rc<str> {
+        self.edits.set(self.edits.get() + 1);
+        let name: Rc<str> = format!("{EDITED}{}", self.edits.get()).into();
+        self.editors.borrow_mut().insert(name.clone(), editor);
+        name
+    }
+
+    /// Keeps a mesh that is edited as it is now, of this size about this middle, for a
+    /// part to show and collide as. Gives the content the part is to name.
+    pub fn keep_edited(
+        &self,
+        live: &str,
+        bytes: Rc<[u8]>,
+        size: [f32; 3],
+        middle: [f32; 3],
+    ) -> Rc<str> {
+        self.edits.set(self.edits.get() + 1);
+        let ([a, b, c], [x, y, z]) = (size, middle);
+        let name: Rc<str> = format!("{live}/{}:{a},{b},{c},{x},{y},{z}", self.edits.get()).into();
+        self.since.set(self.since.get() + bytes.len());
+        self.put(live, bytes.clone(), true);
+        self.put(&name, bytes, true);
+        name
+    }
+
+    /// The object that edits the mesh a content id names.
+    pub fn editor_of(&self, content: &str) -> Option<InstanceId> {
+        let live = edited(content)?.live;
+        self.editors.borrow().get(live).copied()
     }
 
     /// Forgets a mesh file.
@@ -214,6 +279,10 @@ impl Made {
         for class in ["MeshPart", "SpecialMesh", "FileMesh"] {
             named.extend(names_in(model, class, "MeshContent"));
         }
+        let live = named
+            .iter()
+            .filter_map(|name| Some(edited(name)?.live.to_owned()));
+        named.extend(live.collect::<Vec<_>>());
         let mut files = self.files.borrow_mut();
         let before = files.len();
         files.retain(|name, file| !file.own || named.contains(&**name));
@@ -286,6 +355,24 @@ mod tests {
             split("placewright://made/a@b,c").0,
             "placewright://made/a@b,c"
         );
+    }
+
+    #[test]
+    fn a_part_of_a_mesh_that_is_edited_names_it_as_it_was() {
+        let made = Made::default();
+        let live = format!("{EDITED}1");
+        let name = made.keep_edited(&live, [1].into(), [1.0, 2.5, 3.0], [0.0, -1.0, 1e-9]);
+        let read = edited(&name).unwrap();
+        assert_eq!(read.live, live);
+        assert_eq!(
+            (read.size, read.middle),
+            ([1.0, 2.5, 3.0], [0.0, -1.0, 1e-9])
+        );
+        made.put(&live, [2].into(), true);
+        assert_eq!(made.file(&name).as_deref(), Some(&[1][..]));
+        assert_eq!(made.file(&live).as_deref(), Some(&[2][..]));
+        assert_eq!(made.shared(&name), None);
+        assert_eq!((edited(&live), edited("rbxassetid://1/2:3")), (None, None));
     }
 
     #[test]

@@ -3,11 +3,16 @@
 //! parts of a mesh.
 
 mod assets;
+mod batches;
+mod editable;
+mod editing;
 mod operations;
+
+pub(crate) use editable::content_field;
 
 use std::rc::Rc;
 
-use mlua::{Lua, Table, Thread, Value as LuaValue};
+use mlua::{Lua, MultiValue, Table, Thread, Value as LuaValue};
 use placewright_core::classdb::EnumKey;
 use placewright_core::made::Made;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -25,14 +30,16 @@ const ASSETS: &str = "AssetService";
 
 /// The methods this module adds, and the class each belongs to.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    operations::METHODS.iter().chain(assets::METHODS).copied()
+    let known = operations::METHODS.iter().chain(assets::METHODS);
+    known.copied().chain(editing::methods())
 }
 
 /// Adds the methods that answer at once to the table the glue wraps, and those that wait
 /// to the one it wraps to yield. It comes after the stores, which make that table.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     operations::register(lua, shared, raw)?;
-    assets::register(lua, shared, raw)
+    assets::register(lua, shared, raw)?;
+    editing::register(lua, shared, raw)
 }
 
 /// What a property worked out from a part's mesh reads as: the size it was made at, and
@@ -61,7 +68,15 @@ pub(crate) fn worked_out(model: &DataModel, id: InstanceId, key: &str) -> Option
 const PATIENCE: f64 = 5.0;
 
 /// One try at what a method is to give: `None` while it waits for a mesh.
-type Try = Box<dyn Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<LuaValue>>>;
+type Try = Box<dyn Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<MultiValue>>>;
+
+/// A try at one value.
+fn single(attempt: impl Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<LuaValue>> + 'static) -> Try {
+    Box::new(move |lua, s| {
+        let made = attempt(lua, s)?;
+        Ok(made.map(|made| MultiValue::from_vec(vec![made])))
+    })
+}
 
 /// A thread that waits for what a method makes.
 struct Waiting {
@@ -99,7 +114,10 @@ fn turn(s: &Rc<Shared>, waiting: Waiting) {
             s.schedule(task, |scheduler, task| scheduler.wait(0.0, task));
             return;
         }
-        Ok(Some(made)) => vec![LuaValue::Boolean(true), made],
+        Ok(Some(mut made)) => {
+            made.push_front(LuaValue::Boolean(true));
+            made.into_vec()
+        }
         Err(error) => vec![LuaValue::Boolean(false), s.text(&error_message(&error))],
     };
     flush_if_immediate(s);

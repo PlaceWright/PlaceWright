@@ -286,3 +286,20 @@ fn what_solid_modelling_made_off_its_part_is_drawn_and_measured_there() {
     let (middle, size) = placewright_core::model::bounding_box(&tree.model, model);
     assert_eq!((middle.position, size), ([2.0, 0.0, -2.0], [4.0, 2.0, 2.0]));
 }
+
+#[test]
+fn a_part_of_a_mesh_a_script_edits_keeps_the_scale_it_was_made_at() {
+    use placewright_core::made::{edited, Made};
+    let mut tree = Tree::new();
+    let made = Made::of(&tree.model);
+    let live = made.name_edited(tree.workspace);
+    let name = made.keep_edited(&live, [1].into(), [2.0, 4.0, 1.0], [1.0, 0.0, 0.0]);
+    let part = tree.part("MeshPart", [4.0; 3]);
+    tree.content(part, "MeshContent", &name);
+    let block = &tree.blocks()[0];
+    let model = block.model.as_ref().unwrap();
+    assert_eq!((&model.mesh, model.fit), (&live, Fit::Times));
+    assert_eq!(edited(&name).unwrap().live, &*live);
+    assert_eq!(block.size, [2.0, 1.0, 4.0]);
+    assert_eq!(block.transform.position, [-2.0, 0.0, 0.0]);
+}

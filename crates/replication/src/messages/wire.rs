@@ -12,7 +12,7 @@ use placewright_core::value::{
     CFrame, ColorSequenceKeypoint, CustomPhysicalProperties, EnumValue, Font, FontStyle,
     NumberRange, NumberSequenceKeypoint, OtherValue, Rect, UDim, UDim2,
 };
-use placewright_core::Value;
+use placewright_core::{made, Value};
 use placewright_transport::{FrameError, Reader, Writer};
 
 /// Names one instance on the wire. The game server gives them out; a client keeps the
@@ -90,6 +90,10 @@ impl WireValue {
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
             // No property holds one, and a remote passes none.
             Value::TweenInfo(_) => None,
+            // A mesh a script edits stays where it is edited, as on Roblox.
+            Value::Content(Some(name)) if name.starts_with(made::EDITED) => {
+                Some(WireValue::Plain(Value::Content(None)))
+            }
             plain => Some(WireValue::Plain(plain.clone())),
         }
     }

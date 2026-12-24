@@ -189,6 +189,17 @@ fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block
     let mut own_color = true;
     if is("MeshPart") {
         custom = models::of_mesh_part(model, id);
+        let content = model.read(id).content("MeshContent");
+        let edited = content.as_deref().and_then(placewright_core::made::edited);
+        if let (Some(edited), Some(custom)) = (edited, &mut custom) {
+            // It keeps the scale and the place it had when the part was made of it.
+            custom.fit = placewright_render::Fit::Times;
+            size = [0, 1, 2].map(|axis| match edited.size[axis] {
+                was if was > 0.0 => size[axis] / was,
+                _ => 1.0,
+            });
+            offset = [0, 1, 2].map(|axis| -edited.middle[axis] * size[axis]);
+        }
     } else if let Some((mesh, one_color)) = models::of_union(model, id) {
         (custom, own_color) = (Some(mesh), one_color);
     } else if let Some(file) = file.and_then(|mesh| models::of_file_mesh(model, mesh)) {

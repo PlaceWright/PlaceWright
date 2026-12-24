@@ -40,8 +40,12 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
     }))
 }
 
-/// The file a part's mesh is. Where in the part it lies is for the block to say.
+/// The file a part's mesh is. Where in the part it lies is for the block to say. One
+/// that a script edits is shown as it is now.
 fn file(mesh: &Rc<str>) -> Rc<str> {
+    if let Some(edited) = made::edited(mesh) {
+        return edited.live.into();
+    }
     match made::split(mesh).0 {
         whole if whole.len() == mesh.len() => Rc::clone(mesh),
         file => file.into(),

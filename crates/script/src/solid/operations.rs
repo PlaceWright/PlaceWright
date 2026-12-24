@@ -10,7 +10,7 @@ use placewright_solid::{
     Options, Welds, Work,
 };
 
-use super::{add_waiting, flag, item, number, options, table, Try, GEOMETRY, PART};
+use super::{add_waiting, flag, item, number, options, single, table, Try, GEOMETRY, PART};
 use crate::instance::instances;
 use crate::runtime::call::{add_methods, cannot_cast, fail, instance_of, missing, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
@@ -104,7 +104,7 @@ fn join(s: &Shared, id: InstanceId, args: &Args, how: Join) -> mlua::Result<Try>
         let (main, others) = (part(args, 1)?, listed(args.get(2))?);
         let options = options(s, args.get(3))?;
         let work = or_fail(Work::join(&s.model.borrow(), main, &others, how, options))?;
-        return Ok(Box::new(move |lua, s| {
+        return Ok(single(move |lua, s| {
             let made = or_fail(work.run(&mut s.model.borrow_mut()))?;
             made.map(|made| list(lua, s, &made)).transpose()
         }));
@@ -126,7 +126,7 @@ fn join(s: &Shared, id: InstanceId, args: &Args, how: Join) -> mlua::Result<Try>
         return fail("a MeshPart can only be used with the methods of GeometryService");
     }
     let work = or_fail(Work::join(&model, id, &others, how, options))?;
-    Ok(Box::new(move |lua, s| {
+    Ok(single(move |lua, s| {
         let made = or_fail(work.run(&mut s.model.borrow_mut()))?;
         let Some(made) = made else {
             return Ok(None);
@@ -141,7 +141,7 @@ fn join(s: &Shared, id: InstanceId, args: &Args, how: Join) -> mlua::Result<Try>
 fn split(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
     let (parts, options) = (listed(args.get(1))?, options(s, args.get(2))?);
     let work = or_fail(Work::split(&s.model.borrow(), &parts, options))?;
-    Ok(Box::new(move |lua, s| {
+    Ok(single(move |lua, s| {
         let made = or_fail(work.run(&mut s.model.borrow_mut()))?;
         made.map(|made| numbered(lua, s, &made)).transpose()
     }))
@@ -162,7 +162,7 @@ fn sweep(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
     }
     let options = options(s, args.get(3))?;
     let work = or_fail(Work::sweep(&s.model.borrow(), part, through, options))?;
-    Ok(Box::new(move |lua, s| {
+    Ok(single(move |lua, s| {
         let made = or_fail(work.run(&mut s.model.borrow_mut()))?;
         let Some(made) = made else {
             return Ok(None);
@@ -203,7 +203,7 @@ fn fragment(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
     let options = options(s, args.get(3))?;
     let model = s.model.borrow();
     let work = or_fail(Fragments::new(&model, part, &groups, is_grouped, options))?;
-    Ok(Box::new(move |lua, s| {
+    Ok(single(move |lua, s| {
         let made = or_fail(work.run(&mut s.model.borrow_mut()))?;
         made.map(|made| numbered(lua, s, &made)).transpose()
     }))
