@@ -336,7 +336,8 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
     }
 
     // The movement a client says every frame is a small datagram.
-    let movement = encode(&to_server[1]).unwrap();
+    let moved = |message: &&ToServer| matches!(message, ToServer::Moved { .. });
+    let movement = encode(to_server.iter().find(moved).unwrap()).unwrap();
     assert_eq!(movement.len(), 98);
     assert!(movement.len() <= LOOPBACK_MAX_DATAGRAM);
     // So is the movement of another player's character the server tells.
