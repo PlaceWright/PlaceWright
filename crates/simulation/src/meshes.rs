@@ -1,7 +1,7 @@
 //! The meshes parts collide as, fetched from the game's pack as parts that need them
 //! come. Until one has come its parts collide as their boxes.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::made::Made;
@@ -14,7 +14,8 @@ use crate::World;
 /// Feeds a physics world the meshes its parts collide as.
 pub struct MeshFeed {
     loader: Loader,
-    asked: BTreeSet<Rc<str>>,
+    /// What has not come yet, and whether a part is to collide as it.
+    asked: BTreeMap<Rc<str>, bool>,
     /// What has come and is not yet cut into hulls.
     arrived: VecDeque<Loaded>,
 }
@@ -24,7 +25,7 @@ impl MeshFeed {
     pub fn new(loader: Loader) -> MeshFeed {
         MeshFeed {
             loader,
-            asked: BTreeSet::new(),
+            asked: BTreeMap::new(),
             arrived: VecDeque::new(),
         }
     }
@@ -36,19 +37,29 @@ impl MeshFeed {
     pub fn run(&mut self, model: &DataModel, world: &World, now: f64) -> Option<String> {
         let made = Made::of(model);
         let wanted: Vec<Rc<str>> = world.borrow().wanted_meshes().collect();
-        // Scripts ask for meshes too, to work on.
-        for name in wanted.into_iter().chain(made.take_wanted()) {
-            if self.asked.insert(Rc::clone(&name)) {
+        // Scripts ask for meshes too, to work on, and for images.
+        let by_scripts = made.take_wanted().into_iter().map(|name| (name, false));
+        for (name, collides) in wanted
+            .into_iter()
+            .map(|name| (name, true))
+            .chain(by_scripts)
+        {
+            let collides_too = self.asked.entry(Rc::clone(&name)).or_insert_with(|| {
                 self.loader.request(&name);
-            }
+                false
+            });
+            *collides_too |= collides;
         }
         self.arrived.extend(self.loader.poll(now));
         let Loaded { id, result } = self.arrived.pop_front()?;
         // One changed for another and back is asked for again.
-        self.asked.remove(id.as_str());
+        let collides = self.asked.remove(id.as_str()).unwrap_or(true);
         if made.is_awaited(&id) {
             let came = result.as_ref().map(|bytes| Rc::from(&**bytes));
             made.give(&id, came.map_err(|error| error.to_string()));
+        }
+        if !collides {
+            return None;
         }
         let read = result
             .map_err(|error| error.to_string())

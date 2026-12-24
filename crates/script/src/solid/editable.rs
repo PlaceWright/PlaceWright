@@ -120,23 +120,44 @@ pub(super) fn freeze(s: &Shared, id: InstanceId) -> mlua::Result<Rc<str>> {
     Ok(store.add(bytes))
 }
 
-/// The `EditableMesh` a part's content names, if there still is one.
+/// Lets go of the mesh of one that was destroyed: a part that shows it shows nothing,
+/// and collides as it did.
+pub(super) fn destroyed(s: &Shared, id: InstanceId) {
+    let model = s.model.borrow();
+    if model.is_a(id, CLASS) != Ok(true) {
+        return;
+    }
+    let Ok(editing) = model.attached::<Editing>(id) else {
+        return;
+    };
+    editing.mesh.take();
+    if let Some(live) = editing.live.take() {
+        Made::of(&model).remove(&live);
+    }
+}
+
+/// The `EditableMesh` a part's content names, or the `EditableImage` one of an image
+/// does, if there still is one.
 pub(super) fn editor_of(s: &Shared, content: &str) -> Option<InstanceId> {
     let model = s.model.borrow();
     let id = Made::of(&model).editor_of(content)?;
-    (model.is_a(id, CLASS) == Ok(true)).then_some(id)
+    let is_one = |class| model.is_a(id, class) == Ok(true);
+    (is_one(CLASS) || is_one(super::image::CLASS)).then_some(id)
 }
 
-/// A field of the `Content` of a part that shows an `EditableMesh`. `None` for other
-/// values.
+/// A field of the `Content` of what shows an `EditableMesh` or an `EditableImage`.
+/// `None` for other values.
 pub(crate) fn content_field(s: &Shared, value: &Value, key: &str) -> Option<Value> {
     /// `ContentSourceType.Object`.
     const OBJECT: u32 = 2;
     let Value::Content(Some(content)) = value else {
         return None;
     };
-    placewright_core::made::edited(content)?;
+    if !placewright_core::made::is_object(content) {
+        return None;
+    }
     match key {
+        "Uri" => Some(Value::Nil),
         "SourceType" => Some(Value::enum_item("ContentSourceType", OBJECT)),
         "Object" => Some(editor_of(s, content).map_or(Value::Nil, |id| Value::Instance(Some(id)))),
         _ => None,

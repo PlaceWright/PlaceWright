@@ -390,9 +390,11 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlu
             &[
                 ("fromUri", |_, args| Ok(content(args.string(0)?))),
                 ("fromAssetId", |_, args| content_of_asset(args)),
-                ("fromObject", |_, args| match instance_of(args.get(0)) {
-                    Some(id) => Ok(Record::ContentObject(id).into()),
-                    None => args.bad(0, "Object"),
+                ("fromObject", |shared, args| {
+                    match instance_of(args.get(0)) {
+                        Some(id) => Ok(crate::solid::content_of(shared, id)),
+                        None => args.bad(0, "Object"),
+                    }
                 }),
             ],
         ),

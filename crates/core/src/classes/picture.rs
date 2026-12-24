@@ -57,7 +57,8 @@ impl Canvas {
     /// An image of these pixels, or `None` if they do not fill it or it is too large.
     pub fn new(size: [u32; 2], rgba: Vec<u8>) -> Option<Canvas> {
         let is_side = |side: &u32| (1..=MOST_SIDE).contains(side);
-        let fits = size.iter().all(is_side) && rgba.len() == size[0] as usize * size[1] as usize * 4;
+        let fits =
+            size.iter().all(is_side) && rgba.len() == size[0] as usize * size[1] as usize * 4;
         fits.then(|| Canvas {
             size,
             rgba: RefCell::new(rgba),

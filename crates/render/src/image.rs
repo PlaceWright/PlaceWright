@@ -104,7 +104,9 @@ impl Image {
             return None;
         }
         let view = self.view();
-        Some(Image::from_fn(self.width, self.height, |x, y| view.bled(x, y)))
+        Some(Image::from_fn(self.width, self.height, |x, y| {
+            view.bled(x, y)
+        }))
     }
 
     /// The picture and each smaller copy of it, down to a single pixel.
@@ -126,7 +128,9 @@ impl Image {
         let width = (self.width / 2).max(1);
         let height = (self.height / 2).max(1);
         let view = self.view();
-        Some(Image::from_fn(width, height, |x, y| view.of_four(x, y, true)))
+        Some(Image::from_fn(width, height, |x, y| {
+            view.of_four(x, y, true)
+        }))
     }
 
     pub(crate) fn view(&self) -> Pixels<'_> {

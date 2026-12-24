@@ -4,10 +4,13 @@
 
 mod assets;
 mod batches;
+mod decals;
 mod editable;
 mod editing;
 mod facs;
+mod image;
 mod operations;
+mod platform;
 
 pub(crate) use editable::content_field;
 
@@ -32,7 +35,24 @@ const ASSETS: &str = "AssetService";
 /// The methods this module adds, and the class each belongs to.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
     let known = operations::METHODS.iter().chain(assets::METHODS);
-    known.copied().chain(editing::methods())
+    let known = known.chain(decals::METHODS).chain(platform::METHODS);
+    let edits = editing::methods().chain(image::methods());
+    known.copied().chain(edits)
+}
+
+/// The content that shows what an `EditableImage` or an `EditableMesh` is of.
+pub(crate) fn content_of(s: &Shared, id: InstanceId) -> Value {
+    match image::name_of(s, id) {
+        Some(name) => Value::Content(Some(name)),
+        None => placewright_classdata::Record::ContentObject(id).into(),
+    }
+}
+
+/// Lets go of what a destroyed `EditableImage` or `EditableMesh` kept, so that what
+/// showed it shows nothing. Other instances keep nothing here.
+pub(crate) fn destroyed(s: &Shared, id: InstanceId) {
+    image::destroyed(s, id);
+    editable::destroyed(s, id);
 }
 
 /// Adds the methods that answer at once to the table the glue wraps, and those that wait
@@ -40,6 +60,9 @@ pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     operations::register(lua, shared, raw)?;
     assets::register(lua, shared, raw)?;
+    decals::register(lua, shared, raw)?;
+    platform::register(lua, shared, raw)?;
+    image::register(lua, shared, raw)?;
     editing::register(lua, shared, raw)
 }
 
@@ -70,6 +93,9 @@ const PATIENCE: f64 = 5.0;
 
 /// One try at what a method is to give: `None` while it waits for a mesh.
 type Try = Box<dyn Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<MultiValue>>>;
+
+/// What reads the arguments of a method that waits, and gives what it is to try.
+type Start = fn(&Shared, InstanceId, &Args) -> mlua::Result<Try>;
 
 /// A try at one value.
 fn single(attempt: impl Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<LuaValue>> + 'static) -> Try {
@@ -105,7 +131,7 @@ fn turn(s: &Rc<Shared>, waiting: Waiting) {
     let answer = (waiting.attempt)(&lua, s).and_then(|made| {
         let waited = s.scheduler.borrow().time() - waiting.since;
         if made.is_none() && waited > PATIENCE && !Made::of(&s.model.borrow()).is_fed() {
-            return fail("the meshes of the game cannot be read here");
+            return fail("the meshes and images of the game cannot be read here");
         }
         Ok(made)
     });
@@ -132,7 +158,7 @@ fn add_waiting(
     raw: &Table,
     name: &'static str,
     classes: &'static [&'static str],
-    start: fn(&Shared, InstanceId, &Args) -> mlua::Result<Try>,
+    start: Start,
 ) -> mlua::Result<()> {
     let yielding: Table = raw.raw_get("yielding")?;
     let s = shared.clone();

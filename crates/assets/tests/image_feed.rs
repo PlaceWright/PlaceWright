@@ -340,7 +340,9 @@ fn an_image_the_sky_shows_is_given_whole_each_time() {
     let name = Made::of(&model).keep_canvas(Rc::clone(&canvas), model.root());
     let sky = model.create("Sky").unwrap();
     let content = Value::Content(Some(name.clone()));
-    model.set_unchecked(sky, "SkyboxUpContent", content).unwrap();
+    model
+        .set_unchecked(sky, "SkyboxUpContent", content)
+        .unwrap();
     model.set_parent(sky, Some(place)).unwrap();
     let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
     for _ in 0..2 {

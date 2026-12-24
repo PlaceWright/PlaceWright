@@ -269,11 +269,12 @@ fn arrived(shared: &Shared, lua: &Lua, leaf: &RemoteLeaf) -> mlua::Result<LuaVal
                 return Ok(LuaValue::Nil);
             }
             // What a client made did not cross with its name, and the server asks for
-            // none: it takes only what it has.
+            // none: it takes only what it has, and no object, which is named by a count
+            // of its own side.
             if let Value::Content(Some(name)) = value {
                 if name.starts_with(made::SCHEME)
-                    && decides(shared)
-                    && !Made::of(&shared.model.borrow()).has(name)
+                    && super::decides(shared)
+                    && (made::is_object(name) || !Made::of(&shared.model.borrow()).has(name))
                 {
                     return shared.to_lua(lua, &Value::Content(None));
                 }

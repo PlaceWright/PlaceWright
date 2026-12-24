@@ -112,8 +112,7 @@ pub(crate) fn live_texture(device: &wgpu::Device, live: &LiveImage) -> wgpu::Tex
 
 /// Whether a texture is one [`live_texture`] would make.
 pub(crate) fn fits_live(texture: &wgpu::Texture, live: &LiveImage) -> bool {
-    [texture.width(), texture.height()] == live.size()
-        && texture.mip_level_count() == live.levels()
+    [texture.width(), texture.height()] == live.size() && texture.mip_level_count() == live.levels()
 }
 
 pub(crate) fn write_patches(queue: &wgpu::Queue, texture: &wgpu::Texture, patches: &[Patch]) {

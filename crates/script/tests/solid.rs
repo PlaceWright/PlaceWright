@@ -217,6 +217,6 @@ fn a_mesh_nothing_fetches_is_not_waited_for_without_end() {
     world.steps(60 * 6);
     assert_eq!(
         world.lines(),
-        ["false the meshes of the game cannot be read here"]
+        ["false the meshes and images of the game cannot be read here"]
     );
 }

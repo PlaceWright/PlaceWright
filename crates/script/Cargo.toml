@@ -17,6 +17,8 @@ placewright-roles.workspace = true
 placewright-sound.workspace = true
 placewright-terrain.workspace = true
 placewright-mesh.workspace = true
+# Reads and writes the images scripts draw on.
+placewright-pack.workspace = true
 placewright-path.workspace = true
 placewright-solid.workspace = true
 # Reads the `rbx_types` value the place loader keeps in a `Value::Other`.
