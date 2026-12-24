@@ -289,3 +289,12 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 319. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.
 320. Whether a `Camera.ViewStretch` of 2 makes things look wider or narrower, and which axis it stretches in each `OrthographicMode`.
 321. What sky an orthographic camera shows, how near and how far it draws, and whether haze is measured from the camera's plane.
+322. What `BasePart:SubtractAsync` and its like do when nothing would be left, and whether `GeometryService`'s then give an empty array. The design raises an error, and gives one.
+323. Whether `SubstituteGeometry` changes the part's `Size`. The design gives it the other's.
+324. Where the frame of a part from `FragmentAsync`, `SplitApartAsync` and `SweepPartAsync` is. The design keeps the frame of the part it began with unless `UseOffCenterCoordinates` is false.
+325. What `GenerateFragmentSites` gives for a part of each size, and what `CalculateConstraintsToPreserve` takes for a `tolerance` that is not given. The design spaces them by the part's size, and takes 0.1.
+326. Which of a file's levels of detail `Automatic` draws at each distance, whether the distance is to the mesh's box or its middle, and how much lower `Performance` is.
+327. How a `MeshPart` shows an `EditableMesh` whose size has changed since. The design keeps the scale it had when the part was made of it.
+328. Whether `EditableMesh:RaycastLocal` ends where its direction does and meets the backs of faces, and what it gives for a miss. The design ends it there, meets them, and gives nil.
+329. Which face's normal, colour and UV a new corner takes when its vertex has several, whether two faces that share one vertex are adjacent, and what `RemoveBone` does to the bones under it. The design takes the oldest face's, says no, and hangs them from the bone above.
+330. The words of the errors of solid modelling and of `EditableMesh`, and what a part shows once its `EditableMesh` is destroyed. The design leaves its last look.

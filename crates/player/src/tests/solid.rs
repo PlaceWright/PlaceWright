@@ -152,3 +152,34 @@ fn a_mesh_no_part_has_is_forgotten() {
     pair.frames(10);
     assert!(!has(&pair));
 }
+
+/// A mesh a script on the server edits stays there; what it makes content of crosses.
+#[test]
+fn an_edited_mesh_stays_on_its_side() {
+    let mut pair = joined();
+    pair.server.run_source(
+        "edit",
+        r#"
+        local Assets = game:GetService("AssetService")
+        local mesh = Assets:CreateEditableMesh()
+        local a, b = mesh:AddVertex(Vector3.zero), mesh:AddVertex(Vector3.xAxis)
+        local c, d = mesh:AddVertex(Vector3.yAxis), mesh:AddVertex(Vector3.zAxis)
+        for _, face in { { a, c, b }, { a, b, d }, { b, c, d }, { a, d, c } } do
+            mesh:AddFace(table.unpack(face))
+        end
+        local _, kept = Assets:CreateDataModelContentAsync(Content.fromObject(mesh))
+        for name, content in { Edited = Content.fromObject(mesh), Kept = kept } do
+            local part = Assets:CreateMeshPartAsync(content)
+            part.Name, part.Anchored, part.Parent = name, true, workspace
+        end
+        "#,
+    );
+    pair.frames(10);
+    let model = pair.client.runtime.model().borrow();
+    let mesh = |name: &str| {
+        let part = find(&model, &format!("Workspace.{name}")).unwrap();
+        mesh_of(model.read(part))
+    };
+    assert_eq!(mesh("Edited"), None);
+    assert!(Made::of(&model).file(&mesh("Kept").unwrap()).is_some());
+}
