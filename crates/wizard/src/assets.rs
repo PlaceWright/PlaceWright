@@ -196,6 +196,8 @@ impl Assets {
                 (Status::Skipped, _) => counts.skipped += 1,
                 (_, Some(Ok(_))) => counts.used += 1,
                 (_, Some(Err(_))) => counts.not_used += 1,
+                // A union's file is packed as the mesh made of it.
+                (Status::Supplied(_), None) => counts.used += 1,
                 _ => counts.missing += 1,
             }
             match self.fetch_of(asset) {

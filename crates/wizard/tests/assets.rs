@@ -309,3 +309,29 @@ fn ids_are_added_by_hand_and_possible_ones_left_out() {
         [811, 812, 813, 814, 821, 822, 824, 7000002]
     );
 }
+
+/// A union's file goes into the game as a mesh made of it, not as itself: it is there,
+/// and is not counted as missing.
+#[test]
+fn a_union_with_its_file_is_ready() {
+    let folder = common::folder("assets-union");
+    let place = common::place_with_assets(&folder, "Lobby.rbxlx");
+    let text = std::fs::read_to_string(&place).unwrap();
+    let union = text
+        .replace(r#"class="Decal""#, r#"class="UnionOperation""#)
+        .replace(
+            r#"name="Texture"><url>rbxassetid://801"#,
+            r#"name="AssetId"><url>rbxassetid://801"#,
+        );
+    std::fs::write(&place, union).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&place).unwrap();
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::write(folder.join("assets/801.rbxm"), "<roblox!").unwrap();
+    wizard.look_at_assets().unwrap();
+    assert_eq!(wizard.assets().list()[0].kinds_text(), "union");
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.used, counts.not_used, counts.missing), (1, 0, 2));
+}
