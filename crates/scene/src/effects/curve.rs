@@ -111,6 +111,13 @@ impl Curve {
         keys.fold(table, |most, key| most.max(key.value + key.envelope))
     }
 
+    /// The farthest from 0 it can be, either way.
+    pub fn farthest(&self) -> f32 {
+        let table = self.table.iter().fold(0.0_f32, |most, v| most.max(v.abs()));
+        let keys = self.keys.iter().flatten();
+        keys.fold(table, |most, key| most.max(key.value.abs() + key.envelope))
+    }
+
     /// Whether it is 0 throughout.
     pub fn is_nothing(&self) -> bool {
         self.keys.is_none() && self.table.iter().all(|value| *value == 0.0)

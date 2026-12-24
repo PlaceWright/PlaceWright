@@ -1,6 +1,6 @@
 //! Small sums on directions and points, and the numbers drawn at random.
 
-use placewright_core::value::vector::direction;
+pub use placewright_core::value::vector::direction;
 pub use placewright_core::value::vector::{
     add, along, between, cross, dot, length, mix, scale, sub, Vector,
 };

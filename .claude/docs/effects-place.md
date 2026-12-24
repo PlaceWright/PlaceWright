@@ -197,7 +197,6 @@ They are not on Roblox, so Studio shows none of them: a comparison needs the fil
 - Which way a `Beam`'s width lies with `FaceCamera` off: `FaceCameraOff` against `FaceCameraOffTurned`, and `Twisted`.
 - Which end of an image is at a trail's head, and which edge at `Attachment0`, in each `TextureMode`; the same for a beam's edge.
 - Whether a `Static` beam moves with `TextureSpeed`, and how far a cycle goes in each mode.
-- How `Squash` changes the two sides, and how an arrow lies in each `Orientation`.
 - Which way `SpreadAngle`'s X and Y open for each `EmissionDirection`.
 - The axis of a `Cylinder` and a `Disc`, which end `ShapePartial` narrows, and where `Inward` particles go past the middle.
 - The frame a `Random` flipbook goes to next, and whether `PingPong` shows its end frames twice.

@@ -29,6 +29,8 @@ Effects run on the client alone, native and browser, by the time each frame take
 
 - Every particle is one instance of a square, and every piece of a beam or trail one of a strip. An emitter, beam or trail is one batch, its particles sorted farthest first; batches are drawn among the see-through blocks by how far their middles are. They write no depth.
 - One blend serves all: the colour goes out multiplied by how much it covers, and `LightEmission` lowers only the covering, so 0 covers, 1 adds and what is between does both.
+- A particle is twice its `Size` across, as measured in Studio. `Squash` multiplies one side and divides the other by 1 plus its size, and `Rotation` turns it counterclockwise.
+- With `VelocityParallel` the picture's right lies along the way the particle goes and its face is turned to the eye as far as that allows; with `VelocityPerpendicular` it lies flat across that way. A particle that stands still is drawn in neither.
 - `LightInfluence` mixes in the light at the particle: sun, sky and local lights, from all sides at once, since a particle faces the eye and not the light.
 - `ZOffset` moves only the depth, not the place or the size.
 - Haze lies over them as over blocks.

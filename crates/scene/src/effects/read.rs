@@ -59,7 +59,8 @@ pub fn emitter(of: Reader<'_>) -> Settings {
         time_scale: of.number("TimeScale", 1.0),
         rotation: of.range("Rotation", [0.0; 2]),
         spin: of.range("RotSpeed", [0.0; 2]),
-        size: curve(of, "Size", 1.0),
+        // Studio draws a particle twice its `Size` across.
+        size: curve(of, "Size", 1.0).times(2.0),
         scale: 1.0,
         transparency: curve(of, "Transparency", 0.0),
         squash: curve(of, "Squash", 0.0),

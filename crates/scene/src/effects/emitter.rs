@@ -10,7 +10,8 @@ use placewright_render::{Sprite, Transform};
 
 use super::curve::{packed, Colors, Curve};
 use super::math::{
-    add, along, between, cross, dot, hashed, length, mix, scale, sub, turned, unit, Random, Vector,
+    add, along, between, cross, direction, dot, hashed, length, mix, scale, sub, turned, unit,
+    Random, Vector,
 };
 
 /// How many particles one emitter gives off a second at the most, as documented.
@@ -81,9 +82,10 @@ pub struct Settings {
     pub inheritance: f32,
     pub locked: bool,
     pub time_scale: f32,
-    /// Degrees, clockwise.
+    /// Degrees, counterclockwise.
     pub rotation: [f32; 2],
     pub spin: [f32; 2],
+    /// How wide a particle is.
     pub size: Curve,
     /// What the size of a particle given off now is multiplied by all its life.
     pub scale: f32,
@@ -479,7 +481,8 @@ impl System {
             .particles
             .iter()
             .fold(0.0_f32, |most, particle| most.max(particle.scale));
-        self.radius = length(sub(high, low)) / 2.0 + settings.size.most() * largest;
+        let long = settings.size.most() * largest * (1.0 + settings.squash.farthest());
+        self.radius = length(sub(high, low)) / 2.0 + long;
         self.middle = if settings.locked {
             source.transform.point_to_world(middle)
         } else {
@@ -568,38 +571,40 @@ impl<'a> Look<'a> {
         }
     }
 
-    /// The particle's right and up, each one stud long, before it is turned.
-    fn facing(&self, particle: &Particle, position: Vector) -> (Vector, Vector) {
+    /// The particle's right and up, each one stud long, before it is turned. `None` for one
+    /// that lies by how it moves and does not move, which Studio does not draw.
+    fn facing(&self, particle: &Particle, position: Vector) -> Option<(Vector, Vector)> {
         let way = || {
             let velocity = if self.settings.locked {
                 self.source.transform.direction_to_world(particle.velocity)
             } else {
                 particle.velocity
             };
-            // One that does not move lies as if it moved up.
-            unit(velocity, [0.0, 1.0, 0.0])
+            direction(velocity)
         };
-        match self.settings.orientation {
+        Some(match self.settings.orientation {
             Orientation::FacingCamera => (self.right, self.up),
             Orientation::FacingCameraWorldUp => {
                 let up = [0.0, 1.0, 0.0];
                 (unit(cross(up, sub(self.eye, position)), self.right), up)
             }
             Orientation::VelocityParallel => {
-                let up = way();
-                (unit(cross(up, sub(self.eye, position)), self.right), up)
+                // The picture's right goes first.
+                let right = way()?;
+                let up = cross(right, sub(self.eye, position));
+                (right, unit(up, self.up))
             }
             Orientation::VelocityPerpendicular => {
-                let out = way();
-                let hint = if out[1].abs() > 0.99 {
-                    [0.0, 0.0, -1.0]
+                // The picture's back goes first.
+                let out = way()?;
+                let right = if out[1].abs() > 0.999 {
+                    [-1.0, 0.0, 0.0]
                 } else {
-                    [0.0, 1.0, 0.0]
+                    unit(cross(out, [0.0, 1.0, 0.0]), self.right)
                 };
-                let right = unit(cross(hint, out), self.right);
-                (right, cross(out, right))
+                (right, cross(right, out))
             }
-        }
+        })
     }
 
     fn sprite(&self, particle: &Particle) -> Option<Sprite> {
@@ -616,7 +621,7 @@ impl<'a> Look<'a> {
             return None;
         }
         let position = self.place(particle.position);
-        let (right, up) = self.facing(particle, position);
+        let (right, up) = self.facing(particle, position)?;
         let (sin, cos) = particle.angle.sin_cos();
         let (mut wide, mut high) = (half, half);
         if self.squashes {
@@ -631,8 +636,8 @@ impl<'a> Look<'a> {
         }
         let mut sprite = Sprite {
             position,
-            right: scale(along(scale(right, cos), up, -sin), wide),
-            up: scale(along(scale(up, cos), right, sin), high),
+            right: scale(along(scale(right, cos), up, sin), wide),
+            up: scale(along(scale(up, cos), right, -sin), high),
             color: packed(settings.color.at(at), 1.0 - shown),
             brightness: settings.brightness,
             emission: settings.emission.clamp(0.0, 1.0),
@@ -933,7 +938,7 @@ mod tests {
     }
 
     #[test]
-    fn a_particle_is_turned_clockwise_and_squashed_taller() {
+    fn a_particle_is_turned_counterclockwise_and_squashed_taller() {
         let settings = Settings {
             enabled: false,
             rotation: [90.0, 90.0],
@@ -945,8 +950,56 @@ mod tests {
         let mut system = System::default();
         system.emit(&settings, &source, 1, 10, &mut Random::new(3));
         let sprite = shown(&system, &settings, &source)[0];
-        // Its top points to the right, twice as far as it was.
-        assert!((sprite.up[0] - 2.0).abs() < 1e-4 && sprite.up[1].abs() < 1e-4);
-        assert!((sprite.right[1] + 0.5).abs() < 1e-4);
+        // Its top points to the left, twice as far as it was.
+        assert!((sprite.up[0] + 2.0).abs() < 1e-4 && sprite.up[1].abs() < 1e-4);
+        assert!((sprite.right[1] - 0.5).abs() < 1e-4);
+    }
+
+    /// As Studio lays the same picture, seen from +Z.
+    #[test]
+    fn a_particle_lies_by_the_way_it_moves() {
+        let lies = |orientation, velocity: Vector| {
+            let settings = Settings {
+                orientation,
+                size: Curve::flat(2.0),
+                ..Settings::default()
+            };
+            let source = still([0.0; 3]);
+            let mut eye = eye();
+            eye.transform.position = [0.0, 0.0, 9.0];
+            let particle = Particle {
+                position: [0.0; 3],
+                velocity,
+                age: 1.0,
+                life: 8.0,
+                angle: 0.0,
+                spin: 0.0,
+                scale: 1.0,
+                frames: 1.0,
+                seed: 9,
+            };
+            let sprite = Look::new(&settings, &source, &eye).sprite(&particle)?;
+            Some([sprite.right, sprite.up].map(|side| side.map(|n| n.round() + 0.0)))
+        };
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        let less = |v: Vector| v.map(|n| 0.0 - n);
+        for (way, up) in [(x, less(y)), (less(x), y), (y, x), (less(y), less(x))] {
+            let lay = lies(Orientation::VelocityParallel, scale(way, 3.0));
+            assert_eq!(lay, Some([way, up]));
+        }
+        for (way, right, up) in [
+            (x, z, y),
+            (less(x), less(z), y),
+            (z, less(x), y),
+            (less(z), x, y),
+            (y, less(x), less(z)),
+            (less(y), less(x), z),
+        ] {
+            let lay = lies(Orientation::VelocityPerpendicular, scale(way, 3.0));
+            assert_eq!(lay, Some([right, up]));
+        }
+        assert_eq!(lies(Orientation::VelocityParallel, [0.0; 3]), None);
+        assert_eq!(lies(Orientation::VelocityPerpendicular, [0.0; 3]), None);
+        assert!(lies(Orientation::FacingCamera, [0.0; 3]).is_some());
     }
 }

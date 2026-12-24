@@ -161,6 +161,7 @@ fn a_surface_appearance_is_read_whole() {
     tree.number(over, "EmissiveStrength", 2.0);
     let blocks = tree.blocks();
     let skin = blocks[0].model.as_ref().unwrap().skin.as_ref().unwrap();
+    assert_eq!(blocks[0].model.as_ref().unwrap().shade, Shade::None);
     assert_eq!(skin.alpha, AlphaMode::Transparency);
     assert_eq!(skin.tint, Color::new(0.5, 1.0, 1.0));
     assert_eq!(skin.maps.light, [2.0, 1.0, 0.0]);

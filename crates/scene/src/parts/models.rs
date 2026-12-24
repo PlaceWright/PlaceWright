@@ -23,6 +23,11 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         .find_first_child_of_class(id, "SurfaceAppearance")
         .ok()
         .flatten();
+    // Studio gives no heed to the colours of the vertices under one.
+    let shade = match appearance {
+        Some(_) => Shade::None,
+        None => Shade::default(),
+    };
     let skin = match appearance {
         Some(appearance) => Some(surface_appearance(model, appearance)),
         None => model
@@ -37,7 +42,7 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         face: face(model, id),
         double_sided: model.read(id).flag("DoubleSided", false),
         skin,
-        shade: Shade::default(),
+        shade,
         fidelity: fidelity(model.read(id)),
     }))
 }
