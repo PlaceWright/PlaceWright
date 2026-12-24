@@ -2,10 +2,13 @@
 //! more often, so whatever moved in the client's last step is shown part of the way
 //! through it, whoever moved it: physics, a script, a tween, an animation, a weld.
 //!
-//! What another side moves has its place in every frame from that side's word, and what
-//! is joined to it goes with it there and then.
+//! What another side simulates has its place in every frame from that side's word, and
+//! what is joined to it goes with it there and then. An anchored part that the server
+//! moves is where its word puts it at once, for scripts and the simulation, and is seen
+//! to go there over the next step, as if that had moved it: so what stands on it, which
+//! that step moves, is seen to stand on it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use placewright_core::placed::Moved;
@@ -54,6 +57,8 @@ struct Shown {
 #[derive(Default)]
 pub(crate) struct Between {
     ways: Vec<Way>,
+    /// Where each part that the server's word has moved since the last step was then.
+    told: HashMap<InstanceId, CFrame>,
     shown: Vec<Shown>,
 }
 
@@ -82,10 +87,32 @@ fn place(model: &DataModel, id: InstanceId, property: &str) -> Option<CFrame> {
 }
 
 impl Between {
+    /// Has what the server's word moved before a step that is not the last of its frame
+    /// not shown on its way.
+    pub(crate) fn forget_told(&mut self) {
+        self.told.clear();
+    }
+
     /// Takes what the last step moved, now that it has run.
     fn take(&mut self, model: &mut DataModel, world: &World) {
         self.ways.clear();
-        let moved = model.take_places();
+        let mut moved = model.take_places();
+        if !self.told.is_empty() {
+            for one in moved.iter_mut().filter(|one| &*one.property == "CFrame") {
+                if let Some(was) = self.told.remove(&one.id) {
+                    one.was = was;
+                }
+            }
+            let cframe: Rc<str> = "CFrame".into();
+            let told = self.told.drain().map(|(id, was)| Moved {
+                id,
+                property: Rc::clone(&cframe),
+                was,
+            });
+            moved.extend(told.filter(|one| {
+                place(model, one.id, &one.property).is_some_and(|put| put != one.was)
+            }));
+        }
         if moved.is_empty() {
             return;
         }
@@ -158,16 +185,19 @@ impl Between {
     }
 
     /// Shows everything `into_next` of its way. What something else has moved since the
-    /// step is shown where that put it, and what is joined to it goes with it.
+    /// step is shown where that put it, and what is joined to it goes with it. What the
+    /// server's word has moved since is not yet seen to have gone.
     fn show(&mut self, model: &mut DataModel, world: &World, into_next: f64) {
         if into_next < 1.0 {
             // Where each is and is shown.
             let mut places: Vec<Option<[CFrame; 2]>> = Vec::with_capacity(self.ways.len());
             for (index, way) in self.ways.iter().enumerate() {
-                let Some(now) = place(model, way.id, &way.property) else {
+                let Some(at) = place(model, way.id, &way.property) else {
                     places.push(None);
                     continue;
                 };
+                let stepped = (self.told.get(&way.id)).filter(|_| &*way.property == "CFrame");
+                let now = stepped.copied().unwrap_or(at);
                 let turns = way.was != way.put;
                 let shown = match way.by.and_then(|by| places[by]) {
                     Some([holder, held]) if turns || holder != held => {
@@ -185,13 +215,28 @@ impl Between {
                     _ => now,
                 };
                 places.push(Some([now, shown]));
-                if shown != now {
+                if shown != at {
                     self.shown.push(Shown {
                         id: way.id,
                         property: Rc::clone(&way.property),
-                        at: now,
+                        at,
                         shown,
                         way: Some(index),
+                    });
+                }
+            }
+            if !self.told.is_empty() {
+                let ways: HashSet<InstanceId> = self.ways.iter().map(|way| way.id).collect();
+                for (id, was) in self.told.iter().filter(|(id, _)| !ways.contains(id)) {
+                    let Some(at) = place(model, *id, "CFrame").filter(|at| at != was) else {
+                        continue;
+                    };
+                    self.shown.push(Shown {
+                        id: *id,
+                        property: "CFrame".into(),
+                        at,
+                        shown: *was,
+                        way: None,
                     });
                 }
             }
@@ -333,6 +378,46 @@ impl Client {
     /// it.
     pub(crate) fn settle(&mut self) {
         self.between.settle(&mut self.runtime.model().borrow_mut());
+    }
+
+    /// Whether a part is joined to an anchored one.
+    pub(crate) fn is_held(&self, model: &DataModel, part: InstanceId) -> bool {
+        self.world.borrow_mut().is_joined_to_anchored(model, part)
+    }
+
+    /// Gives the anchored parts that the server moves the places that waited for the
+    /// step to come. Returns whether any did.
+    pub(crate) fn advance_turns(&mut self) -> bool {
+        let step = self.runtime.step_count();
+        if !self.smooth.turns.any_due(step) {
+            return false;
+        }
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            model.record_places();
+            (self.smooth.turns).advance(&mut model, &self.mirror, step);
+        }
+        self.take_told();
+        true
+    }
+
+    /// Ends a recording of what the server's word set, and keeps where the anchored parts
+    /// among it, and what is joined to them, were, for the next step to show them going.
+    pub(crate) fn take_told(&mut self) {
+        let mut model = self.runtime.model().borrow_mut();
+        for one in model.take_places() {
+            let read = model.read(one.id);
+            let anchored = read.is("BasePart")
+                && (read.flag("Anchored", false) || self.is_held(&model, one.id));
+            // Another player's character has its place from its movements.
+            let remote = || {
+                let name = self.mirror.name(one.id);
+                name.is_some_and(|name| self.remotes.contains_key(&name))
+            };
+            if &*one.property == "CFrame" && anchored && !remote() {
+                self.between.told.entry(one.id).or_insert(one.was);
+            }
+        }
     }
 
     /// Ends a recording of what the server's word moved, and takes what is joined to it

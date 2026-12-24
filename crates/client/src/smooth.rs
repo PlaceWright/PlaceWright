@@ -2,8 +2,10 @@
 //! ago by the server's clock, between one word of where they were and the next.
 //!
 //! The server tells where they are in its lists of changes, which come reliably and in
-//! order but not evenly. A part that is anchored, one this client simulates and one
-//! only just made take their places at once.
+//! order but not evenly. One this client simulates and one only just made take their
+//! places at once. So does an anchored part, and one joined to it, but for
+//! [`Turns`](crate::turns): it is seen to go there by the next step
+//! ([`between`](crate::between)).
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,6 +17,7 @@ use placewright_replication::interpolate::{DEFAULT_SPACING, INTERPOLATION_DELAY}
 use placewright_replication::{Change, Interpolator, Mirror, NetId, RemoteMovement, WireValue};
 
 use crate::between::FURTHEST_STEP;
+use crate::turns::Turns;
 
 /// How long after the last word of a part, in seconds, it is taken to have come to rest
 /// if no other list has said so. **Proposed.**
@@ -42,6 +45,20 @@ pub(crate) struct Smooth {
     time: Option<f64>,
     words: HashMap<NetId, Word>,
     sequence: u32,
+    /// The places to come of the parts that are not loose.
+    pub(crate) turns: Turns,
+}
+
+/// What a client knows of itself as a change comes.
+pub(crate) struct Hearing<'a> {
+    /// The instances this list of changes made.
+    pub(crate) made: &'a HashSet<InstanceId>,
+    /// Whether the client simulates a part.
+    pub(crate) owned: &'a dyn Fn(NetId) -> bool,
+    /// Whether a part is joined to an anchored one.
+    pub(crate) held: &'a dyn Fn(&DataModel, InstanceId) -> bool,
+    /// The number of the step to come.
+    pub(crate) step: u64,
 }
 
 /// Puts a part somewhere as the simulation does: no event.
@@ -61,17 +78,24 @@ impl Smooth {
         self.time = Some(time).filter(|time| time.is_finite());
     }
 
-    /// Keeps a change that says where a loose part is, for [`finish`](Self::finish), and
-    /// gives back any other. `made` are the instances this list made, and `owned` the
-    /// parts the client simulates.
+    /// Keeps a change that says where a loose part is, for [`finish`](Self::finish), or
+    /// where another is that has already gone somewhere since the last step, and gives
+    /// back any other.
     pub(crate) fn keep(
         &mut self,
         model: &mut DataModel,
         mirror: &Mirror,
-        made: &HashSet<InstanceId>,
-        owned: impl Fn(NetId) -> bool,
+        hearing: &Hearing,
         change: Change,
     ) -> Option<Change> {
+        // What waits comes before what else is said of the part.
+        match &change {
+            Change::Set { id, property, .. } if matches!(&**property, "Anchored" | "Size") => {
+                self.turns.arrive(model, mirror, *id);
+            }
+            Change::Parent { id, .. } => self.turns.arrive(model, mirror, *id),
+            _ => {}
+        }
         let Change::Set {
             id,
             property,
@@ -86,13 +110,32 @@ impl Smooth {
             _ => return Some(change),
         };
         let part = mirror.instance(*id).filter(|part| {
-            self.time.is_some() && !made.contains(part) && !owned(*id) && is_loose(model, *part)
+            self.time.is_some() && !hearing.made.contains(part) && !(hearing.owned)(*id)
         });
-        if part.is_none() {
+        let Some(part) = part else {
             // It is there at once, from wherever it was on its way to.
             self.arrive(model, mirror, *id);
             return Some(change);
+        };
+        if !is_loose(model, part) || (hearing.held)(model, part) {
+            self.stop(model, mirror, *id);
+            let Ok(cframe) = place else {
+                return Some(change);
+            };
+            let from = (self.turns.last(*id)).or_else(|| model.read(part).cframe("CFrame"));
+            let far = from.map(|from| length(sub(cframe.position, from.position)));
+            if far.is_none_or(|far| far.is_nan() || far > FURTHEST_STEP) {
+                self.turns.arrive(model, mirror, *id);
+            }
+            let time = self.time.unwrap_or_default();
+            let now = self.turns.take(*id, cframe, time, hearing.step)?;
+            return Some(Change::Set {
+                id: *id,
+                property: "CFrame".to_owned(),
+                value: WireValue::Plain(Value::CFrame(now)),
+            });
         }
+        self.turns.arrive(model, mirror, *id);
         let word = self.words.entry(*id).or_default();
         match place {
             Ok(cframe) => word.cframe = Some(cframe),
@@ -198,6 +241,12 @@ impl Smooth {
     /// Puts a part where the server last said it is, and leaves it: the client simulates
     /// it from there.
     pub(crate) fn arrive(&mut self, model: &mut DataModel, mirror: &Mirror, name: NetId) {
+        self.turns.arrive(model, mirror, name);
+        self.stop(model, mirror, name);
+    }
+
+    /// Puts a loose part where the server last said it is.
+    fn stop(&mut self, model: &mut DataModel, mirror: &Mirror, name: NetId) {
         let word = self.words.remove(&name).unwrap_or_default();
         let last = self.parts.remove(&name).map(|moving| moving.last);
         let Some(part) = mirror.instance(name) else {
