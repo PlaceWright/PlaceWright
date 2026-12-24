@@ -26,3 +26,6 @@ CLAUDE.local.md
 
 # The public assets fixture's downloaded assets: other people's, never ours to publish.
 /fixtures/places/10-public-assets/assets/
+
+# What the wizard and the packager build beside a fixture's project file.
+/fixtures/places/*/build/
