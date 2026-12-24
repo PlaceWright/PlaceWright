@@ -335,3 +335,39 @@ fn a_union_with_its_file_is_ready() {
     let counts = wizard.assets().counts();
     assert_eq!((counts.used, counts.not_used, counts.missing), (1, 0, 2));
 }
+
+/// The parts of a union can be unions whose own parts are in other assets: one download
+/// brings them all, however deep, and one that cannot be had ends it.
+#[test]
+fn a_download_goes_on_to_what_its_files_are_made_of() {
+    let folder = common::folder("assets-nested");
+    let made_of = |id: u64| {
+        format!(
+            r#"<roblox version="4"><Item class="UnionOperation" referent="U"><Properties>
+            <Content name="AssetId"><url>rbxassetid://{id}</url></Content>
+            </Properties></Item></roblox>"#
+        )
+    };
+    let fake = Fake::new(&[801, 802, 803]);
+    fake.give_as(801, made_of(901).into_bytes());
+    fake.give_as(901, made_of(902).into_bytes());
+    let mut wizard = Wizard::new();
+    wizard.set_services(fake.services(&folder.join("cache")));
+    wizard.start_new();
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    wizard.next();
+    let typed = wizard.typed_key();
+    (typed.name, typed.key) = ("Mine".into(), KEY.into());
+    wizard.keep_key().unwrap();
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    assert_eq!(fake.take_asked(), [801, 802, 803, 901, 902]);
+    assert!(folder.join("assets/901.rbxm").is_file());
+    let list = wizard.assets().list();
+    let nested = list.iter().find(|asset| asset.id() == Some(901)).unwrap();
+    assert_eq!(nested.uses_text(), "used by the union rbxassetid://801");
+    assert!(matches!(wizard.notice, Some(Notice::Refused(_))));
+}

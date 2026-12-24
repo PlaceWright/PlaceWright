@@ -2,7 +2,7 @@
 //! one's file looks like byte for byte, so each here is built as the public study says.
 
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_place::{load, make_unions, Unions};
+use placewright_place::{load, make_unions, needed_by_union, needed_by_unions, Unions};
 use placewright_testkit::places::classes;
 use placewright_testkit::unions::{at, binary, part, union};
 use rbx_dom_weak::InstanceBuilder;
@@ -235,4 +235,37 @@ fn one_that_cannot_be_made_is_left_a_box_and_told_of() {
     for id in all {
         assert_eq!(model.get(id, "Content").unwrap(), Value::Content(None));
     }
+}
+
+#[test]
+fn what_a_union_needs_beside_it_is_told() {
+    let named = |class: &str, property: &str, id: u32| {
+        let content = Content::from_uri(format!("rbxassetid://{id}"));
+        part(class, [1.0; 3], at(0.0, 0.0, 0.0), RED).with_property(property, content)
+    };
+    let outer = || {
+        let inner = vec![
+            named("UnionOperation", "Content", 78),
+            named("MeshPart", "MeshContent", 79),
+        ];
+        let hole = union("NegateOperation", [1.0; 3], at(0.0, 0.0, 0.0), inner);
+        union("UnionOperation", [1.0; 3], at(0.0, 0.0, 0.0), vec![hole])
+    };
+    let asset = binary(vec![InstanceBuilder::new("PartOperationAsset")
+        .with_property("ChildData", BinaryString::from(binary(vec![outer()])))]);
+    let needed = needed_by_unions(&asset);
+    assert_eq!(needed.parts, ["rbxassetid://78"]);
+    assert_eq!(needed.meshes, ["rbxassetid://79"]);
+    // A mesh that is no part of a union is not asked for, and a file of nothing needs none.
+    let loose = binary(vec![named("MeshPart", "MeshContent", 80)]);
+    assert_eq!(needed_by_unions(&loose), Default::default());
+    assert_eq!(needed_by_unions(b"<roblox!"), Default::default());
+    // One that keeps its parts in the place.
+    let place = binary(vec![
+        InstanceBuilder::new("Workspace").with_children(vec![outer()])
+    ]);
+    let model = load(&place, &classes()).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    let kept = model.children(workspace).unwrap()[0];
+    assert_eq!(needed_by_union(&model, kept), needed);
 }

@@ -120,6 +120,78 @@ pub fn make_unions(model: &mut DataModel, asset: &dyn Fn(&str) -> Option<Vec<u8>
     unions
 }
 
+/// The assets that unions need beside the file they are in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Needed {
+    /// References to those that hold the parts of a union.
+    pub parts: Vec<String>,
+    /// References to the meshes among their parts.
+    pub meshes: Vec<String>,
+}
+
+/// The assets that the unions in a model file need, those of a union's asset among them.
+/// None for a file that cannot be read, or that holds no union.
+pub fn needed_by_unions(bytes: &[u8]) -> Needed {
+    let classes = Rc::new(placewright_classdata::class_db());
+    let Ok((tree, top, _)) = load_model(bytes, &classes) else {
+        return Needed::default();
+    };
+    needed(&tree, &tree.descendants(top).unwrap_or_default())
+}
+
+/// The assets that the parts a place keeps of one of its unions need.
+pub fn needed_by_union(model: &DataModel, id: InstanceId) -> Needed {
+    match held(model.read(id)) {
+        Some(_) => needed(model, &[id]),
+        None => Needed::default(),
+    }
+}
+
+fn needed(model: &DataModel, of: &[InstanceId]) -> Needed {
+    let mut found = Needed::default();
+    let mut waiting: Vec<_> = of.iter().filter_map(|id| held(model.read(*id))).collect();
+    let name = |found: &mut Needed, of: Reader<'_>| {
+        if held(of).is_some() {
+            return;
+        }
+        if of.is(union::CLASS) {
+            found
+                .parts
+                .extend(of.content(union::MESH).map(|n| n.to_string()));
+        } else if of.is("MeshPart") {
+            found
+                .meshes
+                .extend(of.content("MeshContent").map(|n| n.to_string()));
+        }
+    };
+    for id in of.iter().filter(|id| model.read(**id).is(union::CLASS)) {
+        name(&mut found, model.read(*id));
+    }
+    for _ in 0..DEEPEST {
+        for bytes in std::mem::take(&mut waiting) {
+            let Ok((tree, top, _)) = load_model(&bytes, model.class_db()) else {
+                continue;
+            };
+            for id in tree.descendants(top).unwrap_or_default() {
+                name(&mut found, tree.read(id));
+                waiting.extend(held(tree.read(id)));
+            }
+        }
+    }
+    for names in [&mut found.parts, &mut found.meshes] {
+        names.sort();
+        names.dedup();
+    }
+    found
+}
+
+/// The model file of a union's parts that an instance holds itself.
+fn held(of: Reader<'_>) -> Option<Rc<[u8]>> {
+    let bytes = PARTS.iter().filter_map(|name| of.bytes(name));
+    // The newer property has been seen to hold something else.
+    bytes.into_iter().find(|bytes| detect(bytes).is_some())
+}
+
 /// Whether a solid is as large as the file says its union was made.
 fn agrees(solid: &Solid, stated: Option<[f32; 3]>) -> Result<(), String> {
     let (low, high) = solid.bounds();
@@ -159,11 +231,6 @@ struct Maker<'a> {
 impl Maker<'_> {
     /// The model file of the parts a union is made of.
     fn parts_of(&self, of: Reader<'_>) -> Result<Rc<[u8]>, String> {
-        let held = |of: Reader<'_>| {
-            let bytes = PARTS.iter().filter_map(|name| of.bytes(name));
-            // The newer property has been seen to hold something else.
-            bytes.into_iter().find(|bytes| detect(bytes).is_some())
-        };
         if let Some(bytes) = held(of) {
             return Ok(bytes);
         }

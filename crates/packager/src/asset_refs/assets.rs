@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 pub use placewright_pack::FileType;
 use placewright_pack::{ids as content_ids, Kind, PackBuilder};
-use placewright_place::AnimationError;
+use placewright_place::{AnimationError, Needed};
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
@@ -54,6 +54,8 @@ pub struct AssetFile {
     pub packed: Result<Kind, String>,
     /// The assets the file itself names: the animations of an animation graph.
     pub names: Vec<String>,
+    /// The assets that the unions the file holds are made of.
+    pub needed: Needed,
 }
 
 impl AssetFile {
@@ -74,6 +76,10 @@ impl AssetFile {
             size: bytes.len() as u64,
             packed,
             names,
+            needed: match file_type {
+                FileType::Model => placewright_place::needed_by_unions(&bytes),
+                _ => Needed::default(),
+            },
         })
     }
 
@@ -88,7 +94,7 @@ impl AssetFile {
 fn reads_as(kind: Kind, bytes: &[u8]) -> Result<Vec<String>, String> {
     let none = Vec::new;
     let read = match kind {
-        Kind::Sound => placewright_sound::wav::read(bytes).map(|_| none()),
+        Kind::Sound => placewright_sound::read(bytes).map(|_| none()),
         Kind::Mesh => placewright_mesh::read(bytes)
             .map(|_| none())
             .map_err(|why| why.to_string()),
@@ -438,19 +444,26 @@ pub fn list<'u>(
         .iter()
         .flat_map(|(id, all)| Some((id, all.first()?)))
     {
-        for name in &file.names {
-            let Some(named) = references::asset_id(name) else {
-                continue;
-            };
-            found.entry(Key::Id(named)).or_default().push(Use {
-                reference: name.clone(),
-                at: format!("the animation graph {}", references::reference_to(*id)),
-                line: None,
-                via: None,
-                kind: Some(AssetKind::Animation),
-                possible: false,
-                place: None,
-            });
+        let named = [
+            (&file.names, "the animation graph", AssetKind::Animation),
+            (&file.needed.parts, "the union", AssetKind::Union),
+            (&file.needed.meshes, "the union", AssetKind::Mesh),
+        ];
+        for (names, what, kind) in named {
+            for name in names {
+                let Some(named) = references::asset_id(name) else {
+                    continue;
+                };
+                found.entry(Key::Id(named)).or_default().push(Use {
+                    reference: name.clone(),
+                    at: format!("{what} {}", references::reference_to(*id)),
+                    line: None,
+                    via: None,
+                    kind: Some(kind),
+                    possible: false,
+                    place: None,
+                });
+            }
         }
     }
     for &id in files.by_id.keys().chain(&project.extra_ids) {

@@ -111,12 +111,12 @@ impl FileType {
     pub fn packed_as(self) -> Result<Kind, &'static str> {
         match self {
             FileType::Png | FileType::Jpeg => Ok(Kind::Image),
-            FileType::Wav => Ok(Kind::Sound),
+            FileType::Wav | FileType::Ogg => Ok(Kind::Sound),
             FileType::Gif | FileType::Bmp | FileType::Webp => {
                 Err("the engine draws PNG and JPEG images alone. Save it as a PNG to use it")
             }
-            FileType::Ogg | FileType::Mp3 | FileType::Flac => {
-                Err("the engine plays WAV sounds alone. Save it as a WAV to use it")
+            FileType::Mp3 | FileType::Flac => {
+                Err("the engine plays WAV and Ogg sounds alone. Save it as one to use it")
             }
             FileType::Mesh => Ok(Kind::Mesh),
             FileType::Fbx => Err("the engine reads mesh files, not models as they are made"),

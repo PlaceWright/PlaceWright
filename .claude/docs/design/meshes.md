@@ -41,7 +41,7 @@ A `Mesh` may have a `face`: where its bones go for each of the 50 controls of a 
 - **A `MeshPart` with `MeshContent`**: `Fit::Fill`, the mesh stretched so its box is the part's `Size`. One that shows an [`EditableMesh`](solid-modelling.md#editablemesh) is `Fit::Times`, at the scale it was made at. The `Bone`s in the part, by name, are its pose: each `CFrame` on what holds it, moved by its `Transform`. `DoubleSided` shows the backs of faces.
 - **A `SpecialMesh` of type `FileMesh` with `MeshContent`**: `Fit::Times`, at its own size times `Scale`, moved by `Offset`, whatever the part's `Size`. Its image is multiplied by `VertexColor`.
 
-What is over it is a `Skin`. A `SurfaceAppearance` in the part gives it, with its colour, normal, roughness and metalness images, `AlphaMode` and `Color`; without one, the part's `TextureContent` does, laid over the part's colour. A mesh with neither is drawn in the part's colour and material.
+What is over it is a `Skin`. A `SurfaceAppearance` in the part gives it, with its colour, normal, roughness and metalness images, `AlphaMode` and `Color`; without one, the part's `TextureContent` does, laid over the part's colour. The colours of a mesh's vertices are multiplied in, but not under a `SurfaceAppearance`, as in Studio. A mesh with neither is drawn in the part's colour and material.
 
 A part of any other shape is drawn as a mesh made here (`scene/src/parts/made.rs`, its name begins `made:`) where a block cannot show what it asks: a truss, the ramps of a `SpecialMesh`, a `MaterialVariant`, and a decal with maps or hard pixels.
 
@@ -84,7 +84,7 @@ A mesh is also what its part [collides as](physics.md#meshes).
 So the parts are read and put together again, by the same [solid modelling](solid-modelling.md) that scripts use.
 
 - A negative is a `NegateOperation`, or a part tagged `rbxNegated` or `rbxNegate`. All the others are united first, or crossed for an `IntersectOperation`, and then the negatives are cut out.
-- A union whose parts are in an asset (`Content` names it) has them from the project's assets, as `<id>.rbxm`.
+- A union whose parts are in an asset (`Content` names it) has them from the project's assets, as `<id>.rbxm`. Those parts can name assets of their own, unions and meshes, which are taken from there too.
 - A solid that is not within 3% or 0.05 studs of the `InitialSize` the file states is thrown away, so a misread is a box and a warning and never a wrong shape.
 - A union that cannot be made keeps its box. The packager's report and the hosts' warnings name it and say why. The honest way out for the developer is to export the union as a mesh from Studio and use a `MeshPart`.
 - Without `UsePartColor` each face has the colour of the part it is from (`Shade::Paint`), the negative's on a cut; with it the part's own (`Shade::None`). `SmoothingAngle` smooths the edges under that angle, in the mesh the [feed](#loading) makes as `<mesh>#smooth=<degrees>`.

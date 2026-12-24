@@ -616,7 +616,7 @@ impl Wizard {
         }
         self.notice = None;
         self.assets
-            .start(ids, folder, again)
+            .start(ids, folder, again, false)
             .or_else(|why| self.refuse(capitalise(&why)))
     }
 
@@ -632,6 +632,13 @@ impl Wizard {
             let _ = self.look_at_assets();
         }
         if over {
+            // What came may be made of other assets, which are fetched without asking.
+            let next = self.assets.needed_next();
+            if let (false, Some(folder)) = (next.is_empty(), self.assets_folder()) {
+                if self.assets.start(next, folder, false, true).is_ok() {
+                    return true;
+                }
+            }
             match self.assets.failed() {
                 0 => self.done("Every asset asked for has its file.".to_owned()),
                 failed => {

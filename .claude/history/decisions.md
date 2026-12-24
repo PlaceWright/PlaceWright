@@ -440,3 +440,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: A teleport is asked of the coordinator by the game server and answered with a seat and a ticket for each player. The data goes with the client and its hash in the ticket. Proposed: at most 1 MiB of data, 30 seconds for a client to go, our loading screen between the two servers, and reserved servers forgotten when the coordinator stops.
 - 2026-12-24: The wire's revision is 8: the ping says the time on the server, and made files may be images, may end with the poses of a face and may come before a remote that names them.
 - 2026-12-24: Proposed: a client's `GetServerTimeNow` hears the server's time once a second: a later time is taken as it is, since a word held up on its way says too early a one, and of an earlier one a tenth. It never goes back.
+- 2026-12-24: The older movers, the mass of meshes and unions, `Velocity`, and the size and lie of particles follow what was measured in Studio, in place of laws of our own that were proposed.
+- 2026-12-24: Proposed: Ogg Vorbis sounds are decoded with `lewton` (MIT or Apache-2.0); MP3 and FLAC are still refused.

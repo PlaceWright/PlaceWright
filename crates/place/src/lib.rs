@@ -14,7 +14,7 @@ pub use animation::{
 };
 
 pub use placewright_classdata::attributes;
-pub use unions::{make_unions, may_hold_unions, Unions};
+pub use unions::{make_unions, may_hold_unions, needed_by_union, needed_by_unions, Needed, Unions};
 
 use std::collections::HashMap;
 use std::fmt;

@@ -35,7 +35,7 @@ A sound's time is kept by the runtime, by the step, not by the output: once the 
 
 ## The client's side
 
-`placewright_client::Sounds` holds a loader over the game's pack and the host's output, and `Client::set_sounds` gives it to the client at startup. At the end of each frame `Client::play_sounds` takes the runtime's commands and carries them out: a `Load` asks the loader; a `Play` whose clip has come goes to the output at once, and one whose clip has not waits for it; a `Stop` drops one that waits. Each clip that comes is read as a WAV file, handed to the waiting voices and told to the runtime with its length. One that cannot be had is warned of once.
+`placewright_client::Sounds` holds a loader over the game's pack and the host's output, and `Client::set_sounds` gives it to the client at startup. At the end of each frame `Client::play_sounds` takes the runtime's commands and carries them out: a `Load` asks the loader; a `Play` whose clip has come goes to the output at once, and one whose clip has not waits for it; a `Stop` drops one that waits. Each clip that comes is read, a stretch of it each frame so that a long one does not hold a frame up, handed to the waiting voices and told to the runtime with its length. One that cannot be had is warned of once.
 
 ```rust
 pub trait Output {
@@ -59,7 +59,7 @@ pub trait Output {
 
 ## Clips in a pack
 
-A `sound` asset is a WAV file: PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats, in any number of channels, at any rate. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
+A `sound` asset is a WAV file (PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats) or an Ogg Vorbis file, in any number of channels, at any rate. `lewton`, which is Rust and builds for the browser, decodes the Ogg. MP3 and FLAC are not read. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
 
 ## The death sound
 

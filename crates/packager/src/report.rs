@@ -259,6 +259,21 @@ fn find_uses(model: &DataModel, scan: scripts::Scan) -> (Vec<Use>, Vec<MadeId>, 
                 });
             }
         }
+        let needed = placewright_place::needed_by_union(model, id);
+        for (names, kind) in [
+            (needed.parts, AssetKind::Union),
+            (needed.meshes, AssetKind::Mesh),
+        ] {
+            uses.extend(names.into_iter().map(|reference| Use {
+                reference,
+                at: format!("the parts of {}", full_name(id)),
+                line: None,
+                via: None,
+                kind: Some(kind),
+                possible: false,
+                place: None,
+            }));
+        }
         while let Some((_, reference)) = in_graphs.next_if(|(node, _)| *node == id) {
             if references::is_reference(&reference) {
                 uses.push(Use {

@@ -84,6 +84,12 @@ pub struct Assets {
     /// How many assets the run now going, or the last, asked for, and how many of them
     /// have come or failed.
     run: (usize, usize),
+    /// The ids asked for since the developer last asked for a download.
+    asked: BTreeSet<u64>,
+    /// The ids that had no file then, which are not of what the download brought.
+    before: BTreeSet<u64>,
+    /// Whether the developer stopped it.
+    stopped: bool,
     unnamed: Vec<String>,
     made: Vec<MadeId>,
     refused_ids: Vec<String>,
@@ -250,6 +256,17 @@ impl Assets {
             .collect()
     }
 
+    /// The ids that the files a download brought need in their turn, and that have not
+    /// been asked for: the parts of a union can name other assets.
+    pub(crate) fn needed_next(&self) -> Vec<u64> {
+        if self.asked.is_empty() || self.stopped {
+            return Vec::new();
+        }
+        let mut next = self.wanted(false);
+        next.retain(|id| !self.asked.contains(id) && !self.before.contains(id));
+        next
+    }
+
     /// How many assets with no file were tried and failed.
     pub fn failed(&self) -> usize {
         let failed = |asset: &&Asset| {
@@ -259,12 +276,14 @@ impl Assets {
         self.list.iter().filter(failed).count()
     }
 
-    /// Starts fetching `ids` into `folder`.
+    /// Starts fetching `ids` into `folder`; `more` when it goes on with what the last run
+    /// brought.
     pub(crate) fn start(
         &mut self,
         ids: Vec<u64>,
         folder: PathBuf,
         again: bool,
+        more: bool,
     ) -> Result<(), String> {
         let Some(services) = &self.services else {
             return Err("this window was started with nothing to download with".to_owned());
@@ -277,6 +296,12 @@ impl Assets {
         }
         self.refused.clear();
         self.run = (0, ids.len());
+        self.stopped = false;
+        if !more {
+            self.asked.clear();
+            self.before = self.wanted(true).into_iter().collect();
+        }
+        self.asked.extend(&ids);
         let job = Job {
             ids,
             folder,
@@ -325,7 +350,8 @@ impl Assets {
         (came, over)
     }
 
-    pub(crate) fn stop(&self) {
+    pub(crate) fn stop(&mut self) {
+        self.stopped = true;
         if let Some(running) = &self.running {
             running.stop();
         }

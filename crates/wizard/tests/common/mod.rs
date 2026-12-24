@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -180,6 +180,7 @@ pub fn png() -> Vec<u8> {
 pub struct Fake {
     has: Mutex<BTreeSet<u64>>,
     asked: Mutex<Vec<u64>>,
+    files: Mutex<BTreeMap<u64, Vec<u8>>>,
     given: AtomicUsize,
 }
 
@@ -188,6 +189,7 @@ impl Fake {
         Arc::new(Fake {
             has: Mutex::new(has.iter().copied().collect()),
             asked: Mutex::default(),
+            files: Mutex::default(),
             given: AtomicUsize::new(0),
         })
     }
@@ -195,6 +197,12 @@ impl Fake {
     /// Has it give an id from now on.
     pub fn give(&self, id: u64) {
         self.has.lock().unwrap().insert(id);
+    }
+
+    /// Has it give an id as these bytes, and not as a picture.
+    pub fn give_as(&self, id: u64, bytes: Vec<u8>) {
+        self.give(id);
+        self.files.lock().unwrap().insert(id, bytes);
     }
 
     /// The ids asked for since the last call, in order.
@@ -227,6 +235,9 @@ impl Downloader for Fake {
             return Err(Failure::NotFound);
         }
         self.given.fetch_add(1, Ordering::SeqCst);
+        if let Some(bytes) = self.files.lock().unwrap().get(&id) {
+            return Ok(bytes.clone());
+        }
         Ok(png())
     }
 }

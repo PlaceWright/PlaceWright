@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use placewright_pack::Loader;
-use placewright_sound::{wav, Clip, Command, Output, Settings, VoiceId};
+use placewright_sound::{Clip, Command, Output, Reader, Settings, VoiceId};
 
 /// A voice asked to play before its clip had come.
 struct Waiting {
@@ -24,6 +24,8 @@ pub struct Sounds {
     /// The clips that cannot be had, each warned of once.
     failed: HashSet<String>,
     asked: HashSet<String>,
+    /// The clips that have come and are being read, a stretch of each to a turn.
+    reading: Vec<(String, Reader)>,
     waiting: Vec<Waiting>,
 }
 
@@ -45,6 +47,7 @@ impl Sounds {
             clips: HashMap::new(),
             failed: HashSet::new(),
             asked: HashSet::new(),
+            reading: Vec::new(),
             waiting: Vec::new(),
         }
     }
@@ -99,12 +102,23 @@ impl Sounds {
         }
 
         let mut turn = Turn::default();
+        let mut read = Vec::new();
         for loaded in self.loader.poll(now) {
-            let clip = loaded
-                .result
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| wav::read(&bytes));
-            let content = loaded.id;
+            let bytes = loaded.result.map_err(|error| error.to_string());
+            match bytes.and_then(|bytes| Reader::open(bytes.to_vec())) {
+                Ok(reader) => self.reading.push((loaded.id, reader)),
+                Err(why) => read.push((loaded.id, Err(why))),
+            }
+        }
+        self.reading
+            .retain_mut(|(content, reader)| match reader.step().transpose() {
+                None => true,
+                Some(clip) => {
+                    read.push((std::mem::take(content), clip));
+                    false
+                }
+            });
+        for (content, clip) in read {
             match clip {
                 Ok(clip) => {
                     let clip = Arc::new(clip);
@@ -132,8 +146,8 @@ impl Sounds {
         turn
     }
 
-    /// How many clips are asked for and have not yet come.
+    /// How many clips are asked for and are not yet ready.
     pub fn pending(&self) -> usize {
-        self.loader.pending()
+        self.loader.pending() + self.reading.len()
     }
 }

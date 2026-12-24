@@ -72,7 +72,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-rig` | core | Yes |
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
-| `placewright-sound` | Nothing | Yes |
+| `placewright-sound` | `lewton` | Yes |
 | `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
 | `placewright-gui` | core, text, `unicode-segmentation` | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
