@@ -122,6 +122,16 @@ pub struct PartContact {
     pub area: f32,
 }
 
+/// What a solid looks like, for whoever goes by its surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Faces<'a> {
+    /// A box: where it is and its size.
+    Box(&'a CFrame, [f32; 3]),
+    /// A solid with no hollows, by the triangles of its surface. A part with hollows is
+    /// several of these.
+    Hull(&'a [[[f32; 3]; 3]]),
+}
+
 /// A simulated world, asked about the parts under `Workspace` as the tree has them now.
 /// What it does not answer is as if nothing were there. The tree is borrowed while it
 /// is asked, so it must not borrow it itself.
@@ -170,6 +180,23 @@ pub trait PartWorld {
         _filter: &Filter,
     ) -> Vec<InstanceId> {
         Vec::new()
+    }
+
+    /// Hands over every part that collides and whose bounds meet a box between two
+    /// corners, by its pieces. The terrain is not among them.
+    fn solids_between(
+        &self,
+        _model: &DataModel,
+        _low: [f32; 3],
+        _high: [f32; 3],
+        _each: &mut dyn FnMut(InstanceId, Faces<'_>),
+    ) {
+    }
+
+    /// A number that grows each time parts take another shape with no change in the tree,
+    /// as when the mesh they are made from has come.
+    fn shapes_given(&self) -> u64 {
+        0
     }
 
     /// The parts in contact with a part, as `BasePart:GetTouchingParts` has them.

@@ -106,7 +106,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 |---|---|---|
 | Keyboard, gamepad, touch | Built | [What each does](../design/client-scripts.md#the-control-script) |
 | `DevComputerMovementMode`, `DevTouchMovementMode`: every item | Built | |
-| `ClickToMove` | Partial | Walks straight to the place and jumps over what is low; it finds no way round a wall until there is pathfinding |
+| `ClickToMove` | Built | Walks the [path](pathfinding.md) to the place, and stays if there is none |
 | `AutoJumpEnabled` | Built | On touch |
 | `require(PlayerScripts.PlayerModule):GetControls()`: `Enable`, `Disable`, `GetMoveVector` | Built | No `GetCameras` |
 

@@ -8,6 +8,7 @@
 //! journal, so keeping up costs by what changed and not by how many parts there are.
 
 mod describe;
+mod faces;
 pub(crate) mod joints;
 mod made;
 pub(crate) mod query;
@@ -115,6 +116,8 @@ pub(crate) struct Solids {
     tree: Bvh,
     hulls: Rc<Hulls>,
     meshes: BTreeMap<(Rc<str>, shape::Fit), Mesh>,
+    /// How many meshes were given so far.
+    pub(crate) given: u64,
     pub(crate) groups: CollisionGroups,
     /// The joints between parts, read again when one changed.
     joints: Joints,
@@ -465,6 +468,7 @@ impl Solids {
         content: &str,
         mesh: Option<MeshShape<'_>>,
     ) {
+        self.given += 1;
         for ((name, fit), kept) in &mut self.meshes {
             if &**name == content && matches!(kept, Mesh::Wanted) {
                 let hulls = mesh.and_then(|mesh| self.hulls.make(mesh, *fit));

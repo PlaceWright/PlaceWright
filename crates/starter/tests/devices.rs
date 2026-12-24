@@ -261,6 +261,61 @@ fn a_click_is_walked_to() {
 }
 
 #[test]
+fn a_click_behind_a_wall_is_walked_to_and_one_out_of_reach_is_not() {
+    let world = World::new();
+    world.eval(
+        r#"
+        game.Players.LocalPlayer.DevComputerMovementMode = Enum.DevComputerMovementMode.ClickToMove
+        -- A wall seen over by the camera, a block on the way round it and a tower.
+        function _G.block(name, size, at)
+            local part = Instance.new("Part")
+            part.Name, part.Anchored, part.Size, part.Position = name, true, size, at
+            part.Parent = workspace
+        end
+        _G.block("Wall", Vector3.new(24, 8, 1), Vector3.new(0, 4, -12))
+        _G.block("Tower", Vector3.new(8, 30, 8), Vector3.new(30, 15, -30))
+        "#,
+    );
+    world.frames(30);
+    let click = |at: &str| {
+        // From above, so that nothing hides the place.
+        let seen = world.eval(&format!(
+            "local camera, at = workspace.CurrentCamera, Vector3.new({at})
+            camera.CameraType = Enum.CameraType.Scriptable
+            camera.CFrame = CFrame.lookAt(at + Vector3.new(0, 60, 1), at)
+            local p = camera:WorldToViewportPoint(at) print(p.X) print(p.Y)"
+        ));
+        let position = [seen[0].parse().unwrap(), seen[1].parse().unwrap()];
+        world.push(InputEvent::MouseMove {
+            position,
+            delta: [0.0; 2],
+        });
+        world.push(InputEvent::MouseButtonDown(MouseButton::Left));
+        world.push(InputEvent::MouseButtonUp(MouseButton::Left));
+    };
+    let off = |to: [f32; 2]| {
+        let there = world.position();
+        length([there[0] - to[0], 0.0, there[2] - to[1]])
+    };
+    click("0, 0, -20");
+    world.frames(300);
+    assert!(off([0.0, -20.0]) < 1.5, "{:?}", world.position());
+    // The way back is closed on one side while it is walked.
+    click("0, 0, 0");
+    world.frames(20);
+    let side = if world.position()[0] > 0.0 { 1 } else { -1 };
+    world.eval(&format!(
+        r#"_G.block("Gate", Vector3.new(30, 20, 1), Vector3.new({side} * 27, 10, -12))"#
+    ));
+    world.frames(400);
+    assert!(off([0.0, 0.0]) < 1.5, "{:?}", world.position());
+    let before = world.position();
+    click("30, 30, -30");
+    world.frames(120);
+    assert!(length(sub(world.position(), before)) < 0.1);
+}
+
+#[test]
 fn each_camera_type_does_what_it_is_documented_to() {
     let world = World::new();
     world.frames(30);

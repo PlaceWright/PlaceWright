@@ -414,3 +414,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
 - 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
 - 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.
+- 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 700 to 717 in the design's list to verify.
+- 2026-12-24: Proposed: `ClickToMove` walks a path, and the character stays where it is if there is none.
