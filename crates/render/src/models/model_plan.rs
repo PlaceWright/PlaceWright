@@ -14,7 +14,9 @@ use crate::models::bend::{pose_of, tell, BONE_FLOATS};
 use crate::models::held::hold_mesh;
 use crate::models::model_painter::{shows_pattern, wanted, Look, ModelPainter, Stand};
 use crate::models::model_pipelines::{instance_buffer, Pass, Variant, INSTANCE_FLOATS};
-use crate::{AlphaMode, Block, Color, Fit, Lay, MapKind, Material, Model, ModelMesh, Shade, Skin};
+use crate::{
+    AlphaMode, Block, Color, Fidelity, Fit, Lay, MapKind, Material, Model, ModelMesh, Shade, Skin,
+};
 
 /// The flags told to the shader beside the material, which takes the low six bits.
 const HAS_COLOR: u32 = 1 << 6;
@@ -83,6 +85,8 @@ pub(super) struct Item {
     /// 0 for the mesh itself, then the images on its faces from the lowest up.
     pub(super) order: u32,
     mesh: u32,
+    /// Which level of detail of it, 0 the fullest.
+    level: usize,
     look: u32,
     /// A key of where its bones are, or 0.
     pose: u64,
@@ -101,6 +105,7 @@ pub(super) struct Item {
 pub(super) struct Draw {
     pub(super) variant: Variant,
     pub(super) mesh: u32,
+    pub(super) level: usize,
     pub(super) look: u32,
     pub(super) instances: Range<u32>,
 }
@@ -109,6 +114,34 @@ fn hash(of: impl Hash) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     of.hash(&mut hasher);
     hasher.finish()
+}
+
+/// How far a point is from the nearest of a box.
+fn off(at: [f32; 3], low: [f32; 3], high: [f32; 3]) -> f32 {
+    let nearest = [0, 1, 2].map(|i| at[i].max(low[i]).min(high[i]));
+    math::away(nearest, at)
+}
+
+/// How far away a mesh is drawn at its middle level of detail, and at its least, in
+/// studs, as [the public
+/// reference](https://create.roblox.com/docs/reference/engine/enums/RenderFidelity) has
+/// it.
+const MEDIUM_FROM: f32 = 250.0;
+const LOWEST_FROM: f32 = 500.0;
+
+/// Which of so many levels of detail a mesh so far away is drawn at.
+fn level_at(fidelity: Fidelity, away: f32, levels: usize) -> usize {
+    let step = usize::from(away >= MEDIUM_FROM) + usize::from(away >= LOWEST_FROM);
+    let step = match fidelity {
+        Fidelity::Precise => 0,
+        Fidelity::Automatic => step,
+        Fidelity::Performance => step + 1,
+    };
+    match step {
+        0 => 0,
+        1 => levels / 2,
+        _ => levels.saturating_sub(1),
+    }
 }
 
 /// A key of where a model's bones are.
@@ -236,6 +269,7 @@ impl ModelPainter {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         blocks: &[Block],
+        eye: [f32; 3],
         marks: &[u32],
     ) {
         self.frame += 1;
@@ -250,12 +284,26 @@ impl ModelPainter {
                 .all(|side| side.is_finite() && *side > 0.0);
             if let (true, Some(model), Stand::Model) = (sized, &block.model, self.stand(block)) {
                 let mark = marks.get(index).copied().unwrap_or(0);
-                self.lay_out(device, (index, mark), block, model, &mut bones, &mut items);
+                self.lay_out(
+                    device,
+                    (index, mark, eye),
+                    block,
+                    model,
+                    &mut bones,
+                    &mut items,
+                );
             }
         }
         items.sort_by_key(|item| {
             let variant = item.variant;
-            (variant.pass, item.order, variant, item.mesh, item.look)
+            (
+                variant.pass,
+                item.order,
+                variant,
+                item.mesh,
+                item.level,
+                item.look,
+            )
         });
         let frame = self.frame;
         self.bent.retain(|_, (_, last)| *last + KEPT_BENT > frame);
@@ -279,7 +327,7 @@ impl ModelPainter {
     fn lay_out(
         &mut self,
         device: &wgpu::Device,
-        (index, mark): (usize, u32),
+        (index, mark, eye): (usize, u32, [f32; 3]),
         block: &Block,
         model: &Model,
         bones: &mut Vec<f32>,
@@ -289,6 +337,7 @@ impl ModelPainter {
             return;
         };
         let (id, low, high) = (held.id, held.low, held.high);
+        let levels = held.levels.len();
         let whole = math::minus(high, low);
         let own_middle = [0, 1, 2].map(|i| (low[i] + high[i]) / 2.0);
         let (stretch, middle) = match model.fit {
@@ -351,6 +400,7 @@ impl ModelPainter {
             variant: self.variant(model, block),
             order: 0,
             mesh,
+            level: level_at(model.fidelity, off(eye, world_low, world_high), levels),
             look: 0,
             pose,
             block: index,
@@ -446,14 +496,15 @@ impl ModelPainter {
             match draws.last_mut() {
                 Some(last)
                     if last.instances.end == index
-                        && (last.variant, last.mesh, last.look)
-                            == (item.variant, item.mesh, item.look) =>
+                        && (last.variant, last.mesh, last.level, last.look)
+                            == (item.variant, item.mesh, item.level, item.look) =>
                 {
                     last.instances.end += 1;
                 }
                 _ => draws.push(Draw {
                     variant: item.variant,
                     mesh: item.mesh,
+                    level: item.level,
                     look: item.look,
                     instances: index..index + 1,
                 }),
@@ -476,7 +527,7 @@ impl ModelPainter {
             let cut = (item.variant.pass == Pass::Cut).then_some(item.look);
             let placed = &item.instance[..15];
             let bits: Vec<u32> = placed.iter().map(|n| n.to_bits()).collect();
-            let key = hash((item.mesh, item.pose, cut, bits));
+            let key = hash((item.mesh, item.level, item.pose, cut, bits));
             shadow::cast_into(maps, side, key, place, radius, casts);
         }
     }
@@ -484,16 +535,32 @@ impl ModelPainter {
     /// A key of the meshes that cast a shadow within `range` of `middle`: which they
     /// are and where.
     pub fn cast_key(&self, middle: [f32; 3], range: f32) -> u64 {
-        let near = self.items.iter().filter(|item| {
-            let off = [0, 1, 2].map(|i| {
-                let held = middle[i].clamp(item.low[i], item.high[i]);
-                held - middle[i]
-            });
-            item.casts && math::dot(off, off) <= range * range
-        });
+        let near = self
+            .items
+            .iter()
+            .filter(|item| item.casts && off(middle, item.low, item.high) <= range);
         near.fold(0, |key, item| {
             let bits: Vec<u32> = item.instance[..15].iter().map(|n| n.to_bits()).collect();
-            hash((key, item.mesh, item.pose, bits))
+            hash((key, item.mesh, item.level, item.pose, bits))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_far_is_drawn_at_a_lesser_level() {
+        let at = |fidelity, levels| {
+            [0.0, 249.0, 250.0, 499.0, 500.0].map(|away| level_at(fidelity, away, levels))
+        };
+        assert_eq!(at(Fidelity::Automatic, 5), [0, 0, 2, 2, 4]);
+        assert_eq!(at(Fidelity::Performance, 5), [2, 2, 4, 4, 4]);
+        assert_eq!(at(Fidelity::Precise, 5), [0; 5]);
+        assert_eq!(at(Fidelity::Automatic, 2), [0, 0, 1, 1, 1]);
+        for fidelity in [Fidelity::Automatic, Fidelity::Performance] {
+            assert_eq!(at(fidelity, 1), [0; 5]);
+        }
     }
 }

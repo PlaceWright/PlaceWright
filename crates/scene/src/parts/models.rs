@@ -3,8 +3,10 @@
 
 use std::rc::Rc;
 
-use placewright_core::{union, DataModel, InstanceId};
-use placewright_render::{AlphaMode, Color, Fit, Lay, Maps, Model, Shade, Skin, Transform};
+use placewright_core::{made, union, DataModel, InstanceId, Reader};
+use placewright_render::{
+    AlphaMode, Color, Fidelity, Fit, Lay, Maps, Model, Shade, Skin, Transform,
+};
 
 use crate::parts::look;
 use crate::{color, placed, transform};
@@ -13,7 +15,7 @@ use crate::{color, placed, transform};
 /// part says what is over it, else the part's own image does. With `Bone`s in the part,
 /// the mesh is bent to where they are.
 pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Model>> {
-    let mesh = model.read(id).content("MeshContent")?;
+    let mesh = file(&model.read(id).content("MeshContent")?);
     let mut pose = Vec::new();
     bones(model, id, &Transform::IDENTITY, &mut pose, 0);
     let appearance = model
@@ -34,7 +36,16 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         double_sided: model.read(id).flag("DoubleSided", false),
         skin,
         shade: Shade::default(),
+        fidelity: fidelity(model.read(id)),
     }))
+}
+
+/// The file a part's mesh is. Where in the part it lies is for the block to say.
+fn file(mesh: &Rc<str>) -> Rc<str> {
+    match made::split(mesh).0 {
+        whole if whole.len() == mesh.len() => Rc::clone(mesh),
+        file => file.into(),
+    }
 }
 
 /// The mesh a union was made into as its place was loaded, if it was, with whether it
@@ -44,14 +55,24 @@ pub(crate) fn of_union(model: &DataModel, id: InstanceId) -> Option<(Box<Model>,
     let mesh = of.content(union::MESH)?;
     let one_color = of.flag("UsePartColor", false);
     let custom = Model {
-        mesh: smoothed(&mesh, of.number("SmoothingAngle", 0.0)),
+        mesh: smoothed(&file(&mesh), of.number("SmoothingAngle", 0.0)),
         fit: Fit::Fill,
         pose: Vec::new(),
         double_sided: false,
         shade: if one_color { Shade::None } else { Shade::Paint },
+        fidelity: fidelity(of),
         skin: None,
     };
     Some((Box::new(custom), one_color))
+}
+
+/// What a part's `RenderFidelity` asks for.
+fn fidelity(part: Reader<'_>) -> Fidelity {
+    match part.item("RenderFidelity", 0) {
+        1 => Fidelity::Precise,
+        2 => Fidelity::Performance,
+        _ => Fidelity::Automatic,
+    }
 }
 
 /// Between the name of a mesh and the angle its faces are smoothed within, in degrees.
@@ -89,6 +110,7 @@ pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Mo
         pose: Vec::new(),
         double_sided: false,
         shade: Shade::default(),
+        fidelity: Fidelity::default(),
         skin: model
             .read(mesh)
             .content("TextureContent")
@@ -117,6 +139,7 @@ pub(crate) fn of_made(mesh: Rc<str>) -> Box<Model> {
         pose: Vec::new(),
         double_sided: false,
         shade: Shade::default(),
+        fidelity: Fidelity::default(),
         skin: None,
     })
 }

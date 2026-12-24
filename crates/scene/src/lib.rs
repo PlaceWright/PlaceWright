@@ -226,6 +226,9 @@ fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block
         }
     }
     size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
+    // What solid modelling made may lie off the middle of its part.
+    let middle = placewright_core::made::middle_of(model.read(id));
+    offset = [0, 1, 2].map(|axis| offset[axis] + middle[axis]);
     if offset != [0.0; 3] {
         transform.position = transform.point_to_world(offset);
     }

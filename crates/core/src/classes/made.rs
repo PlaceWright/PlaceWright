@@ -19,6 +19,9 @@ use crate::union;
 /// What the name of every mesh made as the game runs begins with.
 pub const SCHEME: &str = "placewright://made/";
 
+/// What the name of a mesh a script edits begins with.
+pub const EDITED: &str = "placewright://made/edited/";
+
 /// Between the name of a mesh and where its middle is in the part.
 const AT: char = '@';
 
@@ -152,10 +155,24 @@ impl Made {
         self.files.borrow_mut().insert(name.into(), file);
     }
 
-    /// Forgets a mesh file, as one the server says no part names any more.
+    /// Forgets a mesh file.
     pub fn remove(&self, name: &str) {
         if self.files.borrow_mut().remove(name).is_some() {
             self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    /// Takes a mesh file the server made, or forgets one it sends no bytes of. One this
+    /// side made too is the same and stays its own.
+    pub fn told(&self, name: &str, bytes: Vec<u8>) {
+        let is_own = self.files.borrow().get(name).is_some_and(|file| file.own);
+        if is_own || !is_ours(name) {
+            return;
+        }
+        if bytes.is_empty() {
+            self.remove(name);
+        } else {
+            self.put(name, bytes.into(), false);
         }
     }
 
@@ -166,6 +183,12 @@ impl Made {
         }
         let files = self.files.borrow();
         files.get(split(content).0).map(|file| file.bytes.clone())
+    }
+
+    /// The same for a file other sides are to have too: not one a script edits, which
+    /// has a name of its own.
+    pub fn shared(&self, file: &str) -> Option<Rc<[u8]>> {
+        self.file(file).filter(|_| !file.starts_with(EDITED))
     }
 
     /// Which putting of a file this is, so that one put anew is known from the last.

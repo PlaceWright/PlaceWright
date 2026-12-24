@@ -99,6 +99,9 @@ pub enum ToClient {
     },
     /// The server or another client simulates that group from now on.
     Disown { group: u32 },
+    /// A mesh the running game made, as a mesh file, which changes after this name. One
+    /// of no bytes is to be forgotten.
+    Made { name: String, bytes: Vec<u8> },
 }
 
 /// Where the server has another player's character at one of its turns.
@@ -237,6 +240,7 @@ const PING: u8 = 9;
 const OWN: u8 = 10;
 const DISOWN: u8 = 11;
 const CLOCK: u8 = 12;
+const MADE: u8 = 13;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -328,6 +332,7 @@ impl Message for ToClient {
             ToClient::Clock { .. } => CLOCK,
             ToClient::Own { .. } => OWN,
             ToClient::Disown { .. } => DISOWN,
+            ToClient::Made { .. } => MADE,
         }
     }
 
@@ -389,6 +394,10 @@ impl Message for ToClient {
                 }
             }
             ToClient::Disown { group } => out.u32(*group),
+            ToClient::Made { name, bytes } => {
+                out.str(name);
+                out.bytes(bytes);
+            }
         }
     }
 
@@ -451,6 +460,10 @@ impl Message for ToClient {
             },
             DISOWN => ToClient::Disown {
                 group: payload.u32()?,
+            },
+            MADE => ToClient::Made {
+                name: payload.str()?.to_owned(),
+                bytes: payload.bytes()?.to_vec(),
             },
             other => return Err(FrameError::UnknownKind(other)),
         })

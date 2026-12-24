@@ -379,7 +379,9 @@ impl ModelPainter {
                 bound.1 = Some(draw.look);
                 pass.set_bind_group(1, group, &[]);
             }
-            pass.draw_indexed(0..mesh.count, 0, draw.instances.clone());
+            if let Some(level) = mesh.levels.get(draw.level) {
+                pass.draw_indexed(level.clone(), 0, draw.instances.clone());
+            }
         }
         whole
     }
