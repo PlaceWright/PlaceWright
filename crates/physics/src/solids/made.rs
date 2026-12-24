@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use placewright_core::made::{split, Made};
+use placewright_core::made::{split, Made, SCHEME};
 use placewright_core::DataModel;
 use placewright_mesh::Mesh as MeshFile;
 
@@ -20,6 +20,25 @@ const MOST_LOOKED_AT: usize = 512;
 const FLAT: f32 = 1e-4;
 
 impl Solids {
+    /// Lets go of the hulls of the meshes the running game made and has let go of.
+    pub(super) fn drop_gone(&mut self, model: &DataModel) {
+        let made = Made::of(model);
+        if self.drops == made.drops() {
+            return;
+        }
+        self.drops = made.drops();
+        let hulls = &self.hulls;
+        self.meshes.retain(|(content, _), mesh| {
+            // A box's name ends in what says so.
+            let name = content.split_once('#').map_or(&**content, |(name, _)| name);
+            let stays = !name.starts_with(SCHEME) || made.has(name);
+            if let (false, Mesh::Told(Some(id))) = (stays, &*mesh) {
+                hulls.forget(*id);
+            }
+            stays
+        });
+    }
+
     /// The hulls of a part whose mesh the game made, `Some(None)` for one that collides as
     /// its own box. `None` for a mesh of the game's pack.
     pub(super) fn made_hulls(
@@ -92,4 +111,60 @@ fn is_convex(mesh: &MeshFile) -> bool {
         let mut corners = mesh.vertices.iter().map(|vertex| vertex.position);
         corners.all(|at| before(at) <= FLAT * size * long)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use placewright_core::Value;
+
+    use super::*;
+
+    fn cube() -> Vec<u8> {
+        let mut mesh = MeshFile::default();
+        for n in 0..8 {
+            mesh.vertices.push(placewright_mesh::Vertex {
+                position: [n & 1, n >> 1 & 1, n >> 2].map(|n| n as f32),
+                normal: [0.0, 1.0, 0.0],
+                uv: [0.0; 2],
+                color: [255; 4],
+            });
+        }
+        for [a, b, c, d] in [
+            [4, 5, 7, 6],
+            [0, 2, 3, 1],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+        ] {
+            mesh.triangles.extend([[a, b, c], [a, c, d]]);
+        }
+        mesh.write()
+    }
+
+    #[test]
+    fn the_hulls_of_a_mesh_go_with_it() {
+        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let workspace = model.create_service("Workspace").unwrap();
+        let name = Made::of(&model).add(cube());
+        let part = model.create("MeshPart").unwrap();
+        let content = Value::Content(Some(name.clone()));
+        model.set_unchecked(part, "MeshContent", content).unwrap();
+        model.set_parent(part, Some(workspace)).unwrap();
+        let mut solids = Solids::default();
+        solids.refresh(&model);
+        let Some(Mesh::Told(Some(id))) = solids.meshes.values().next().copied() else {
+            panic!("the part has no hulls");
+        };
+        assert_eq!(solids.hulls.count(id), 1);
+        // Something else goes, and it stays.
+        let other = Made::of(&model).add(vec![1]);
+        Made::of(&model).remove(&other);
+        solids.refresh(&model);
+        assert_eq!((solids.meshes.len(), solids.hulls.count(id)), (1, 1));
+        model.destroy(part).unwrap();
+        Made::of(&model).remove(&name);
+        solids.refresh(&model);
+        assert_eq!((solids.meshes.len(), solids.hulls.count(id)), (0, 0));
+    }
 }

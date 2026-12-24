@@ -237,7 +237,16 @@ impl GameServer {
             Some(_) => None,
         };
         match (failed, message, wire) {
-            (None, _, Some(wire)) => self.send_to(index, &ToClient::Remote(wire)),
+            (None, _, Some(wire)) => {
+                let made = {
+                    let model = self.runtime.model().borrow();
+                    (self.clients[index].view).made_before_remote(&model, message)
+                };
+                for file in &made {
+                    self.send_to(index, file);
+                }
+                self.send_to(index, &ToClient::Remote(wire));
+            }
             // The script that waits hears of it at once.
             (Some(why), RemoteMessage::Invoke { call, .. }, _) => {
                 let (call, result) = (*call, Err(why));

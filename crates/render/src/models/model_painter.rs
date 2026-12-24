@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::device::faults::{shader, Faults};
+use crate::device::images::{fits_live, live_texture, write_patches};
 use crate::device::later::{Away, Later};
 use crate::device::make::{group_layout, image_entry, pipeline_layout, sampler_entry};
 use crate::device::shaders::{PICTURE_BEND, SHADOW_BEND};
@@ -15,7 +16,9 @@ use crate::models::held::{hold_map, hold_mesh, HeldMesh};
 use crate::models::model_pipelines::{instance_buffer, shadow_pipelines, Maker, Pass, Variant};
 use crate::models::model_plan::{Draw, Item};
 use crate::parts::material::has_pattern;
-use crate::{AlphaMode, Block, MapKind, Material, Model, ModelMap, ModelMesh, Skin};
+use crate::{
+    AlphaMode, Block, LiveImage, MapKind, Material, Model, ModelMap, ModelMesh, Patch, Skin,
+};
 
 /// What becomes of a block in a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +182,42 @@ impl ModelPainter {
         // What is bound may have been bound without it.
         self.looks.clear();
         self.groups.clear();
+    }
+
+    /// Changes pixels of an image that changes, making room for it first if need be.
+    pub fn patch_map(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        name: &str,
+        live: &LiveImage,
+        patches: &[Patch],
+    ) {
+        let Some(kind) = live.kind() else {
+            return;
+        };
+        let key = (Rc::from(name), kind);
+        let held = self.maps.get(&key).and_then(Option::as_ref);
+        if let Some(view) = held.filter(|view| fits_live(view.texture(), live)) {
+            return write_patches(queue, view.texture(), patches);
+        }
+        let texture = live_texture(device, live);
+        write_patches(queue, &texture, patches);
+        let view = texture.create_view(&Default::default());
+        self.maps.insert(key, Some(view));
+        self.looks.clear();
+        self.groups.clear();
+    }
+
+    /// Lets go of the mesh and the images of a name.
+    pub fn forget(&mut self, name: &str) {
+        self.meshes.remove(name);
+        let before = self.maps.len();
+        self.maps.retain(|(of, _), _| &**of != name);
+        if self.maps.len() < before {
+            self.looks.clear();
+            self.groups.clear();
+        }
     }
 
     /// What becomes of a block, by what has been given so far. A mesh cut out by an

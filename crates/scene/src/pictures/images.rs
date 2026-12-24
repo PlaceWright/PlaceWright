@@ -10,8 +10,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
+use super::drawn::Drawn;
 use crate::parts::{made, models};
-use placewright_core::made::{Made as GameMeshes, SCHEME};
+use placewright_core::made::{Made as GameFiles, DRAWN, SCHEME};
 use placewright_core::DataModel;
 use placewright_pack::{image, Loaded, Loader};
 use placewright_render::{
@@ -35,6 +36,8 @@ enum Made {
     Image(Image),
     Mesh(Option<ModelMesh>),
     Map(MapKind, Option<ModelMap>),
+    /// The running game let go of it.
+    Gone,
 }
 
 /// What became of one thing that came: what was made of it, each under its name, and what
@@ -62,11 +65,13 @@ pub struct ImageFeed {
     away: usize,
     back: (Sender<Done>, Receiver<Done>),
     ready: VecDeque<(String, Made)>,
-    /// The meshes the running game makes, which are in no pack, and those of them asked
-    /// for: which putting of each, and how many had been dropped then.
-    game: Rc<GameMeshes>,
-    of_game: HashMap<Rc<str>, u64>,
+    /// The meshes and images the running game makes, which are in no pack, and those of
+    /// them asked for: which putting of each, and how many had been dropped then.
+    game: Rc<GameFiles>,
+    of_game: HashMap<(Rc<str>, Use), u64>,
     drops: u64,
+    /// The images of its that scripts draw on.
+    drawn: Drawn,
     /// The width and height of each image that has come.
     sizes: HashMap<Rc<str>, [u32; 2]>,
 }
@@ -144,47 +149,66 @@ impl ImageFeed {
             game: Rc::default(),
             of_game: HashMap::new(),
             drops: 0,
+            drawn: Drawn::default(),
             sizes: HashMap::new(),
         }
     }
 
-    /// Takes the meshes the running game makes from its tree, and lets the
+    /// Takes the meshes and images the running game makes from its tree, and has the
     /// renderer let go of those it no longer has.
     pub fn follow(&mut self, model: &DataModel) {
-        let meshes = GameMeshes::of(model);
-        let same = Rc::ptr_eq(&self.game, &meshes);
-        if same && self.drops == meshes.drops() {
+        let game = GameFiles::of(model);
+        let same = Rc::ptr_eq(&self.game, &game);
+        if same && self.drops == game.drops() {
             return;
         }
-        self.drops = meshes.drops();
-        let ready = &mut self.ready;
-        self.of_game.retain(|name, _| {
-            let stays = same && meshes.serial(file_of(name)).is_some();
-            if !stays {
-                ready.push_back((name.to_string(), Made::Mesh(None)));
-            }
-            stays
-        });
-        self.game = meshes;
+        self.drops = game.drops();
+        let named = self.of_game.keys().map(|(name, _)| name);
+        let gone: HashSet<Rc<str>> = named
+            .chain(self.drawn.names())
+            .filter(|name| !(same && game.has(file_of(name))))
+            .cloned()
+            .collect();
+        self.of_game.retain(|(name, _), _| !gone.contains(name));
+        for name in gone {
+            self.drawn.forget(&name);
+            self.sizes.remove(&name);
+            // What was still to be given of it is of no use.
+            self.ready.retain(|(of, _)| **of != *name);
+            self.ready.push_back((name.to_string(), Made::Gone));
+        }
+        self.game = game;
     }
 
-    /// Reads a mesh the running game made, once for each time it is made anew. One it has
+    /// Reads a file the running game made, once for each time it is made anew. One it has
     /// not is not drawn, and looked for again with the next picture.
-    fn ask_game(&mut self, name: &Rc<str>) {
+    fn ask_game(&mut self, name: &Rc<str>, used: Use) {
+        if name.starts_with(DRAWN) {
+            let kind = match used {
+                Use::Image => None,
+                Use::Map(kind) => Some(kind),
+                Use::Mesh | Use::Smoothed(_) => return,
+            };
+            if let Some(size) = self.drawn.want(&self.game, name, kind) {
+                self.sizes.insert(Rc::clone(name), size);
+            }
+            return;
+        }
         let file = file_of(name);
         let Some(serial) = self.game.serial(file) else {
             return;
         };
-        if self.of_game.get(name) == Some(&serial) {
+        let key = (Rc::clone(name), used);
+        if self.of_game.get(&key) == Some(&serial) {
             return;
         }
         let Some(bytes) = self.game.file(file) else {
             return;
         };
-        self.of_game.insert(name.clone(), serial);
+        self.of_game.insert(key, serial);
         let used = match models::of_smoothed(name) {
-            Some((_, degrees)) => Use::Smoothed(degrees),
-            None => Use::Mesh,
+            Some((_, degrees)) if used == Use::Mesh => Use::Smoothed(degrees),
+            _ => used,
         };
         self.uses.entry(file.into()).or_default().push(used);
         // What it was before is not worth reading any more.
@@ -203,8 +227,8 @@ impl ImageFeed {
 
     /// Asks for something that has not been asked for as this before.
     fn ask(&mut self, name: &Rc<str>, used: Use) {
-        if used == Use::Mesh && name.starts_with(SCHEME) {
-            return self.ask_game(name);
+        if name.starts_with(SCHEME) {
+            return self.ask_game(name, used);
         }
         let key = (name.clone(), used);
         if self.asked.contains(&key) {
@@ -239,8 +263,20 @@ impl ImageFeed {
             .into_iter()
             .flatten()
         });
-        for name in surfaces.chain(sky) {
+        for name in surfaces {
             self.ask(name, Use::Image);
+        }
+        for name in sky {
+            self.ask_whole(name);
+        }
+    }
+
+    /// Asks for an image that is made into something else where it is shown, so that it
+    /// is given whole each time it changes.
+    fn ask_whole(&mut self, name: &Rc<str>) {
+        self.ask(name, Use::Image);
+        if self.drawn.has(name) {
+            self.drawn.want_whole(name);
         }
     }
 
@@ -258,7 +294,7 @@ impl ImageFeed {
             .filter(|(_, used)| *used)
             .flat_map(|(material, _)| material.images());
         for name in wanted {
-            self.ask(name, Use::Image);
+            self.ask_whole(name);
         }
     }
 
@@ -385,12 +421,16 @@ impl ImageFeed {
 
     /// As [`deliver`](Self::deliver), giving images for as long as `more` says so,
     /// asked before each. The rest wait for the next call.
+    ///
+    /// What scripts drew is given whatever `more` says, so that it shows at once.
     pub fn deliver_within(&mut self, renderer: &mut dyn Renderer, more: &mut dyn FnMut() -> bool) {
+        self.drawn.deliver(&self.game, renderer);
         while !self.ready.is_empty() && more() {
             match self.ready.pop_front() {
                 Some((name, Made::Image(image))) => renderer.set_image(&name, &image),
                 Some((name, Made::Mesh(mesh))) => renderer.set_mesh(&name, mesh),
                 Some((name, Made::Map(kind, map))) => renderer.set_map(&name, kind, map),
+                Some((name, Made::Gone)) => renderer.forget(&name),
                 None => {}
             }
         }

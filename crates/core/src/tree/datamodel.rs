@@ -467,6 +467,14 @@ impl DataModel {
         made.into_iter().flat_map(|made| made.values().copied())
     }
 
+    /// Every instance there is, as [`instances_of`](Self::instances_of) finds them, class
+    /// by class.
+    pub fn instances(&self) -> impl Iterator<Item = InstanceId> + '_ {
+        self.of_class
+            .values()
+            .flat_map(|made| made.values().copied())
+    }
+
     fn inst(&self, id: InstanceId) -> Result<&Instance, Error> {
         self.slots
             .get(id.index as usize)

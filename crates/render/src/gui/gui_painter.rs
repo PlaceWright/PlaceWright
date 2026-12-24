@@ -52,8 +52,10 @@ pub(crate) struct GuiPainter {
     pub(super) layers: Vec<HeldLayer>,
     /// Groups' textures none shows now, kept for the frame.
     pub(super) spare: Vec<Canvas>,
-    /// Counts changes to the images and the glyphs.
+    /// Counts changes to the images and the glyphs, and to the pixels of images that
+    /// stay.
     pub(super) state: u64,
+    pixels: u64,
 }
 
 impl GuiPainter {
@@ -155,6 +157,7 @@ impl GuiPainter {
             layers: Vec::new(),
             spare: Vec::new(),
             state: 0,
+            pixels: 0,
         }
     }
 
@@ -186,6 +189,14 @@ impl GuiPainter {
     pub(crate) fn image_changed(&mut self, name: &str) {
         self.images.remove(name);
         self.state += 1;
+    }
+
+    /// Some pixels of the image of this name are others: the groups that may show it are
+    /// drawn anew.
+    pub(crate) fn pixels_changed(&mut self, name: &str) {
+        if self.images.contains_key(name) {
+            self.pixels += 1;
+        }
     }
 
     /// Takes in a patch of the glyph atlas; see
@@ -315,7 +326,7 @@ impl GuiPainter {
         let mut redraw = Vec::new();
         for (index, layer) in self.layers.iter().enumerate() {
             for (inner, group) in layer.groups.iter().enumerate() {
-                if group.drawn != Some(self.state) {
+                if group.drawn != Some((self.state, self.pixels)) {
                     redraw.push((index, inner, (views.len()) as u32));
                     push_view(&mut views, &group_view(&group.lies, group.canvas.size));
                 }
@@ -351,7 +362,7 @@ impl GuiPainter {
             self.draw(&mut pass, layer, &layer.groups[inner].batches, view);
             mark(&mut pass, "gui");
             drop(pass);
-            self.layers[index].groups[inner].drawn = Some(self.state);
+            self.layers[index].groups[inner].drawn = Some((self.state, self.pixels));
         }
         true
     }

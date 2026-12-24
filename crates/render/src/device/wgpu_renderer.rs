@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::adorn::AdornPainter;
 use crate::device::faults::{fault_of, Faults};
 use crate::device::graphics::{device_for, Attached, Gpu, Present};
-use crate::device::images::{hold, BoundSky, Held};
+use crate::device::images::{fits_live, hold, hold_live, write_patches, BoundSky, Held};
 use crate::device::later::{Away, Later};
 use crate::device::targets::Targets;
 use crate::effects::EffectPainter;
@@ -28,7 +28,8 @@ use crate::parts::block_pipelines::Blocks;
 use crate::post::PostPainter;
 use crate::terrain::terrain_painter::TerrainPainter;
 use crate::{
-    Detail, Frame, Image, MapKind, ModelMap, ModelMesh, Overlay, Presented, RenderError, Renderer,
+    Detail, Frame, Image, LiveImage, MapKind, ModelMap, ModelMesh, Overlay, Patch, Presented,
+    RenderError, Renderer,
 };
 
 /// The `wgpu` renderer, drawing to one window or canvas.
@@ -268,6 +269,32 @@ impl Renderer for WgpuRenderer {
     fn set_map(&mut self, name: &str, kind: MapKind, map: Option<ModelMap>) {
         self.models
             .set_map(&self.device, &self.queue, name, kind, map);
+    }
+
+    fn patch_image(&mut self, name: &str, live: &LiveImage, patches: &[Patch]) {
+        if live.kind().is_some() {
+            let (device, queue) = (&self.device, &self.queue);
+            return self.models.patch_map(device, queue, name, live, patches);
+        }
+        let held = self.images.get(name);
+        if !held.is_some_and(|held| fits_live(&held.texture, live)) {
+            let held = hold_live(&self.device, &self.image_layout, &self.sampler, live);
+            self.images.insert(name.to_owned(), held);
+            self.gui.image_changed(name);
+            self.sky_group = None;
+        }
+        if let Some(held) = self.images.get(name) {
+            write_patches(&self.queue, &held.texture, patches);
+        }
+        self.gui.pixels_changed(name);
+    }
+
+    fn forget(&mut self, name: &str) {
+        if self.images.remove(name).is_some() {
+            self.gui.image_changed(name);
+            self.sky_group = None;
+        }
+        self.models.forget(name);
     }
 
     fn render(&mut self, frame: &Frame) -> Presented {

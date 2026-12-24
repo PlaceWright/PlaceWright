@@ -2,5 +2,6 @@
 
 pub mod avatar;
 pub mod cursors;
+mod drawn;
 pub mod images;
 pub mod placeholders;

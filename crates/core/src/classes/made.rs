@@ -1,8 +1,9 @@
-//! Meshes a running game makes: what solid modelling and `EditableMesh` come to.
+//! Meshes and images a running game makes: what solid modelling, `EditableMesh` and
+//! `EditableImage` come to.
 //!
 //! A part names its mesh by a content id. One the game came with is in its pack; one
 //! made as the game runs is kept here, with the tree it was made in, under a name of
-//! this module's. A server's reach its clients by that name.
+//! this module's. A server's reach its clients by that name. Images are named so too.
 //!
 //! A name may end in where the middle of the mesh is in its part, as a share of the
 //! part's size: solid modelling keeps the frame of the part it began with, so what it
@@ -12,15 +13,26 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use crate::picture::Canvas;
 use crate::tree::datamodel::{DataModel, InstanceId};
 use crate::tree::read::Reader;
 use crate::union;
+use crate::value::Value;
 
-/// What the name of every mesh made as the game runs begins with.
+/// What the name of everything made as the game runs begins with.
 pub const SCHEME: &str = "placewright://made/";
+
+/// What the name of an image a script draws on begins with.
+pub const DRAWN: &str = "placewright://made/drawn/";
 
 /// What the name of a mesh a script edits begins with.
 pub const EDITED: &str = "placewright://made/edited/";
+
+/// Whether what a content id names is an object a script works on, which stays on the
+/// side it was made on.
+pub fn is_object(content: &str) -> bool {
+    content.starts_with(EDITED) || content.starts_with(DRAWN)
+}
 
 /// A mesh a script edits, as a part names it.
 ///
@@ -52,7 +64,7 @@ pub fn edited(content: &str) -> Option<Edited<'_>> {
 /// Between the name of a mesh and where its middle is in the part.
 const AT: char = '@';
 
-/// How many bytes of meshes are made here before those no part names are dropped.
+/// How many bytes of files are made here before those nothing names are dropped.
 const ROOM: usize = 32 * 1024 * 1024;
 
 /// The name of a mesh whose middle is `middle` times the size of its part away from the
@@ -113,10 +125,11 @@ struct File {
     own: bool,
 }
 
-/// A mesh a script waits for, as it came from the game's pack.
+/// A file a script waits for, as it came from the game's pack.
 pub type Came = Result<Rc<[u8]>, String>;
 
-/// The meshes made in one tree, and those of the game's pack that scripts ask for.
+/// The meshes and images made in one tree, and those of the game's pack that scripts ask
+/// for.
 #[derive(Debug)]
 pub struct Made {
     files: RefCell<BTreeMap<Rc<str>, File>>,
@@ -131,10 +144,12 @@ pub struct Made {
     asked: RefCell<BTreeSet<Rc<str>>>,
     came: RefCell<BTreeMap<Rc<str>, Came>>,
     fed: Cell<bool>,
-    /// The object that edits each mesh, by the mesh's name, and how many meshes that
-    /// are edited were kept.
+    /// The object that edits each mesh or image, by its name, and how many of them were
+    /// kept.
     editors: RefCell<BTreeMap<Rc<str>, InstanceId>>,
     edits: Cell<u64>,
+    /// The images scripts draw on.
+    canvases: RefCell<BTreeMap<Rc<str>, Rc<Canvas>>>,
 }
 
 impl Default for Made {
@@ -151,6 +166,7 @@ impl Default for Made {
             fed: Cell::new(false),
             editors: RefCell::default(),
             edits: Cell::new(0),
+            canvases: RefCell::default(),
         }
     }
 }
@@ -214,30 +230,53 @@ impl Made {
         name
     }
 
-    /// The object that edits the mesh a content id names.
+    /// The object that edits the mesh or the image a content id names.
     pub fn editor_of(&self, content: &str) -> Option<InstanceId> {
-        let live = edited(content)?.live;
-        self.editors.borrow().get(live).copied()
+        let name = if content.starts_with(DRAWN) {
+            content
+        } else {
+            edited(content)?.live
+        };
+        self.editors.borrow().get(name).copied()
     }
 
-    /// Forgets a mesh file.
+    /// Keeps an image an object draws on, and gives the name content is to give it.
+    pub fn keep_canvas(&self, canvas: Rc<Canvas>, editor: InstanceId) -> Rc<str> {
+        self.edits.set(self.edits.get() + 1);
+        let name: Rc<str> = format!("{DRAWN}{}", self.edits.get()).into();
+        self.editors.borrow_mut().insert(name.clone(), editor);
+        self.canvases.borrow_mut().insert(name.clone(), canvas);
+        name
+    }
+
+    /// The image of this name, if a script draws on it.
+    pub fn canvas(&self, name: &str) -> Option<Rc<Canvas>> {
+        self.canvases.borrow().get(name).cloned()
+    }
+
+    /// Forgets a file, or an image that was drawn on.
     pub fn remove(&self, name: &str) {
-        if self.files.borrow_mut().remove(name).is_some() {
+        let had_file = self.files.borrow_mut().remove(name).is_some();
+        if self.canvases.borrow_mut().remove(name).is_some() || had_file {
             self.drops.set(self.drops.get() + 1);
         }
     }
 
-    /// Takes a mesh file the server made, or forgets one it sends no bytes of. One this
-    /// side made too is the same and stays its own.
-    pub fn told(&self, name: &str, bytes: Vec<u8>) {
+    /// Takes a file the server made, or lets go of one it sends no bytes of. One this
+    /// side made too is the same and stays its own; so does one something here still
+    /// names, until nothing does.
+    pub fn told(&self, model: &DataModel, name: &str, bytes: Vec<u8>) {
         let is_own = self.files.borrow().get(name).is_some_and(|file| file.own);
         if is_own || !is_ours(name) {
             return;
         }
-        if bytes.is_empty() {
-            self.remove(name);
-        } else {
+        if !bytes.is_empty() {
             self.put(name, bytes.into(), false);
+        } else if !names_in(model).contains(name) {
+            self.remove(name);
+        } else if let Some(file) = self.files.borrow_mut().get_mut(name) {
+            file.own = true;
+            self.since.set(self.since.get() + file.bytes.len());
         }
     }
 
@@ -253,12 +292,18 @@ impl Made {
     /// The same for a file other sides are to have too: not one a script edits, which
     /// has a name of its own.
     pub fn shared(&self, file: &str) -> Option<Rc<[u8]>> {
-        self.file(file).filter(|_| !file.starts_with(EDITED))
+        self.file(file).filter(|_| !is_object(file))
     }
 
     /// Which putting of a file this is, so that one put anew is known from the last.
     pub fn serial(&self, file: &str) -> Option<u64> {
         self.files.borrow().get(file).map(|file| file.serial)
+    }
+
+    /// Whether what a content id names is here: a file, or an image a script draws on.
+    pub fn has(&self, content: &str) -> bool {
+        self.canvases.borrow().contains_key(content)
+            || self.files.borrow().contains_key(split(content).0)
     }
 
     /// How many times files were dropped.
@@ -272,13 +317,7 @@ impl Made {
         if self.since.get() < self.room.get() {
             return;
         }
-        let mut named = BTreeSet::new();
-        for class in ["UnionOperation", "IntersectOperation", "NegateOperation"] {
-            named.extend(names_in(model, class, union::MESH));
-        }
-        for class in ["MeshPart", "SpecialMesh", "FileMesh"] {
-            named.extend(names_in(model, class, "MeshContent"));
-        }
+        let mut named = names_in(model);
         let live = named
             .iter()
             .filter_map(|name| Some(edited(name)?.live.to_owned()));
@@ -294,10 +333,10 @@ impl Made {
         self.room.set(ROOM.max(left));
     }
 
-    // ----- Meshes of the game's pack -----
+    // ----- Files of the game's pack -----
 
-    /// A mesh of the game's pack as it came, or `None` if it has still to: it is wanted
-    /// from then on.
+    /// A mesh or an image of the game's pack as it came, or `None` if it has still to: it
+    /// is wanted from then on.
     pub fn from_pack(&self, content: &str) -> Option<Came> {
         let came = self.came.borrow().get(content).cloned();
         if came.is_none() && self.asked.borrow_mut().insert(content.into()) {
@@ -306,35 +345,42 @@ impl Made {
         came
     }
 
-    /// The meshes first wanted since this was last asked, for the host to fetch.
+    /// The files first wanted since this was last asked, for the host to fetch.
     pub fn take_wanted(&self) -> BTreeSet<Rc<str>> {
         self.fed.set(true);
         self.wanted.take()
     }
 
-    /// Whether the host fetches meshes at all.
+    /// Whether the host fetches files at all.
     pub fn is_fed(&self) -> bool {
         self.fed.get()
     }
 
-    /// Whether a script waits for a mesh.
+    /// Whether a script waits for a file.
     pub fn is_awaited(&self, content: &str) -> bool {
         self.asked.borrow().contains(content) && !self.came.borrow().contains_key(content)
     }
 
-    /// Takes a mesh the host fetched.
+    /// Takes a file the host fetched.
     pub fn give(&self, content: &str, came: Came) {
         self.came.borrow_mut().insert(content.into(), came);
     }
 }
 
-/// The files the instances of a class name in a property.
-fn names_in(model: &DataModel, class: &str, property: &str) -> Vec<String> {
-    let named = |id: InstanceId| {
-        let name = model.read(id).content(property)?;
-        is_ours(&name).then(|| split(&name).0.to_owned())
-    };
-    model.instances_of(class).filter_map(named).collect()
+/// The files the instances of a tree name in any property, those in none included.
+fn names_in(model: &DataModel) -> BTreeSet<String> {
+    let mut named = BTreeSet::new();
+    let alive = |id: &InstanceId| model.is_destroyed(*id) == Ok(false);
+    for id in model.instances().filter(alive) {
+        for (_, value) in model.properties(id).into_iter().flatten() {
+            if let Value::Content(Some(name)) = value {
+                if is_ours(name) {
+                    named.insert(split(name).0.to_owned());
+                }
+            }
+        }
+    }
+    named
 }
 
 #[cfg(test)]
@@ -373,6 +419,22 @@ mod tests {
         assert_eq!(made.file(&live).as_deref(), Some(&[2][..]));
         assert_eq!(made.shared(&name), None);
         assert_eq!((edited(&live), edited("rbxassetid://1/2:3")), (None, None));
+    }
+
+    #[test]
+    fn an_image_is_named_with_what_draws_on_it() {
+        let mut model = DataModel::new(Rc::default());
+        let editor = model.create_service("AssetService").ok();
+        let editor = editor.unwrap_or(model.root());
+        let made = Made::default();
+        let canvas = Rc::new(Canvas::new([1, 1], vec![9; 4]).unwrap());
+        let name = made.keep_canvas(canvas, editor);
+        assert!(is_object(&name) && made.has(&name));
+        assert_eq!(made.editor_of(&name), Some(editor));
+        assert_eq!(made.shared(&name), None);
+        made.remove(&name);
+        assert!(!made.has(&name) && made.canvas(&name).is_none());
+        assert_eq!((made.drops(), made.editor_of(&name)), (1, Some(editor)));
     }
 
     #[test]

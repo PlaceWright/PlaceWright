@@ -669,8 +669,8 @@ impl Client {
                 }) => self.own(group, epoch, parts),
                 Ok(ToClient::Disown { group }) => self.disown(group),
                 Ok(ToClient::Made { name, bytes }) => {
-                    let made = Made::of(&self.runtime.model().borrow());
-                    made.told(&name, bytes);
+                    let model = self.runtime.model().borrow();
+                    Made::of(&model).told(&model, &name, bytes);
                 }
                 Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
                 Ok(ToClient::Ping { seconds }) => {

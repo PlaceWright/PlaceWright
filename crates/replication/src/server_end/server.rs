@@ -689,6 +689,15 @@ impl ClientView {
         self.made.before(model, changes)
     }
 
+    /// The same for a use of a remote.
+    pub fn made_before_remote(
+        &mut self,
+        model: &DataModel,
+        message: &placewright_core::remote::RemoteMessage,
+    ) -> Vec<ToClient> {
+        self.made.before_remote(model, message)
+    }
+
     /// A client that has been told nothing.
     pub fn new() -> Self {
         Self::default()

@@ -26,6 +26,7 @@
 
 use std::collections::BTreeSet;
 
+use placewright_core::made::SCHEME;
 use placewright_core::value::CFrame;
 use placewright_core::{constraint, model, value_objects};
 use placewright_core::{ClassDbBuilder, PropertyLink, Value};
@@ -196,10 +197,11 @@ fn add_content_links(builder: &mut ClassDbBuilder) {
 
 // ----- Content ids -----
 
-/// The content's URI as a string; empty for no content or for content that is an object.
+/// The content's URI as a string; empty for no content, and for what the running game
+/// made, which has none.
 fn content_id(content: &Value) -> Value {
     match content {
-        Value::Content(Some(uri)) => Value::String(uri.clone()),
+        Value::Content(Some(uri)) if !uri.starts_with(SCHEME) => Value::String(uri.clone()),
         _ => Value::string(""),
     }
 }

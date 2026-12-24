@@ -14,7 +14,7 @@ pub mod value;
 
 pub use classes::{
     adorn, collision, constraint, effects, humanoid, lighting, made, material, mechanism, model,
-    mover, older_names, ownership, part, remote, scale, sensor, streaming, touch, union,
+    mover, older_names, ownership, part, picture, remote, scale, sensor, streaming, touch, union,
     value_objects, workspace, world,
 };
 pub use motion::{easing, tween};

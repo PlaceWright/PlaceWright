@@ -99,8 +99,8 @@ pub enum ToClient {
     },
     /// The server or another client simulates that group from now on.
     Disown { group: u32 },
-    /// A mesh the running game made, as a mesh file, which changes after this name. One
-    /// of no bytes is to be forgotten.
+    /// A mesh or an image the running game made, as a file of its kind, which what comes
+    /// after this names. One of no bytes the server has let go of.
     Made { name: String, bytes: Vec<u8> },
 }
 
