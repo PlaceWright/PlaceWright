@@ -23,6 +23,8 @@ pub struct Report {
     /// The packager's report: a line for each reference nothing stands for, each
     /// output made and each skipped, as the command prints them.
     pub lines: Vec<String>,
+    /// How many files and folders were made: none when every output was skipped.
+    pub made: usize,
     /// How many outputs, or parts of them, were skipped.
     pub skipped: usize,
 }
@@ -45,6 +47,7 @@ pub fn run(
         out: out.to_owned(),
         build: built.game.index.build.clone(),
         lines: outputs::report(&built, &written),
+        made: written.made.len(),
         skipped: written.skipped.len(),
     })
 }

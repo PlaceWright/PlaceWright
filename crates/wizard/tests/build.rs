@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use placewright_packager::Hosting;
-use placewright_wizard::{Standalone, Step, Wizard};
+use placewright_wizard::{Notice, Standalone, Step, Wizard};
 
 /// The outputs step's choices: the single-player game, the client, the server, the
 /// browser client (offered only with the server), and, with the client or the
@@ -202,6 +202,29 @@ fn a_build_needs_the_project_saved_and_says_why_it_fails() {
     match wizard.build_report() {
         Some(Err(why)) => assert!(why.contains("are build another-build"), "{why}"),
         other => panic!("{other:?}"),
+    }
+}
+
+/// With no runtime every output is skipped, which must not read as a build that worked.
+#[test]
+fn a_build_that_makes_nothing_says_so() {
+    let folder = common::folder("build-nothing");
+    let empty = folder.join("no-runtimes");
+    let mut wizard = wizard_for(
+        &folder,
+        &empty,
+        (Standalone::Beside, false, false, false, Hosting::Run),
+    );
+    wizard
+        .save_as(&folder.join(placewright_packager::project::FILE_NAME))
+        .unwrap();
+    wizard.start_build().unwrap();
+    common::wait_for_build(&mut wizard);
+    let report = wizard.build_report().unwrap().as_ref().unwrap();
+    assert_eq!((report.made, report.skipped), (0, 1));
+    match &wizard.notice {
+        Some(Notice::Refused(why)) => assert!(why.contains("Nothing was built"), "{why}"),
+        _ => panic!("a build of nothing was not refused"),
     }
 }
 

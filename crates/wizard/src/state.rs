@@ -806,6 +806,17 @@ impl Wizard {
             Some(result) => {
                 self.running = None;
                 match &result {
+                    Ok(report) if report.made == 0 => {
+                        self.notice = Some(Notice::Refused(format!(
+                            "Nothing was built: the runtimes it needs are not in {}. Choose \
+                             the runtimes folder that came with PlaceWright, and build again.",
+                            self.runtimes.display()
+                        )));
+                    }
+                    Ok(report) if report.skipped > 0 => self.done(format!(
+                        "Built into {}, but not all of it: the report says what was skipped.",
+                        report.out.display()
+                    )),
                     Ok(report) => self.done(format!("Built into {}.", report.out.display())),
                     Err(why) => self.notice = Some(Notice::Refused(capitalise(why))),
                 }
