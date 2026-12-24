@@ -404,3 +404,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Surface types show on `Plastic` alone and hinges and motors as pins. Proposed: the pins, the trusses, the older ramps and the adornments have sizes of ours, as no page gives any.
 - 2026-12-23: The renderer has a projection of its own for an orthographic camera, in place of the long lens, and draws `ViewStretch`. Proposed: a stretch of 2 makes things look twice as wide, since the page says only that it stretches the view.
 - 2026-12-24: Place ids for teleports are worked out from the place files' scripts alone, and shown to the developer to confirm. Roblox is never asked for them, since a game may never have been published.
+- 2026-12-24: In a game of one place every teleport goes to that place, whatever id it names, and no place id is asked for.
