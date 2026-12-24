@@ -11,6 +11,7 @@ use placewright_solid::{apply_mesh, mesh_part, read_mesh};
 
 use super::editable;
 use super::{add_waiting, flag, options, single, table, Try, ASSETS};
+use crate::characters::wraps::{deformed_mesh, DEFORMER};
 use crate::runtime::call::{add_methods, cannot_cast, fail, instance_of, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
@@ -41,7 +42,7 @@ pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         shared,
         raw,
         "CreateEditableMeshAsync",
-        own,
+        &[ASSETS, DEFORMER],
         create_editable,
     )?;
     add_waiting(
@@ -64,14 +65,14 @@ pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
 
 /// Where the mesh an argument that is a `Content` stands for is.
 #[derive(Clone)]
-enum Source {
+pub(crate) enum Source {
     File(Rc<str>),
     /// The `EditableMesh` that edits it.
     Edited(InstanceId),
 }
 
 /// What an argument that is a `Content` stands for. A text is taken for one.
-fn source(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Source>> {
+pub(crate) fn source(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Source>> {
     match from_lua(given) {
         Ok(Value::Nil | Value::Content(None)) => Ok(None),
         Ok(Value::Content(Some(name)) | Value::String(name)) => {
@@ -127,7 +128,10 @@ fn create_blank(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<
     s.instance(lua, made)?.into_lua_multi(lua)
 }
 
-fn create_editable(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
+fn create_editable(s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<Try> {
+    if s.model.borrow().is_a(id, DEFORMER) == Ok(true) {
+        return Ok(deformed_mesh(id));
+    }
     let Some(source) = source(s, args.get(1))? else {
         return cannot_cast(args.get(1), "Content");
     };

@@ -36,7 +36,7 @@ fn editing(s: &Shared, id: InstanceId) -> mlua::Result<Rc<Editing>> {
 }
 
 /// A new `EditableMesh` of a mesh.
-pub(super) fn create(s: &Shared, mesh: EditMesh) -> mlua::Result<InstanceId> {
+pub(crate) fn create(s: &Shared, mesh: EditMesh) -> mlua::Result<InstanceId> {
     let id = {
         let mut model = s.model.borrow_mut();
         let id = or_fail(model.create_unchecked(CLASS))?;
@@ -48,7 +48,7 @@ pub(super) fn create(s: &Shared, mesh: EditMesh) -> mlua::Result<InstanceId> {
     Ok(id)
 }
 
-pub(super) fn copy_of(s: &Shared, id: InstanceId) -> mlua::Result<EditMesh> {
+pub(crate) fn copy_of(s: &Shared, id: InstanceId) -> mlua::Result<EditMesh> {
     Ok(editing(s, id)?.mesh.borrow().clone())
 }
 
@@ -95,7 +95,7 @@ fn written(mesh: &EditMesh) -> mlua::Result<Vec<u8>> {
 }
 
 /// The content for a part that is to show the mesh, and to collide as it is now.
-pub(super) fn show(s: &Shared, id: InstanceId) -> mlua::Result<Rc<str>> {
+pub(crate) fn show(s: &Shared, id: InstanceId) -> mlua::Result<Rc<str>> {
     let editing = editing(s, id)?;
     let bytes = written(&editing.mesh.borrow())?;
     let model = s.model.borrow();
@@ -121,7 +121,7 @@ pub(super) fn freeze(s: &Shared, id: InstanceId) -> mlua::Result<Rc<str>> {
 }
 
 /// The `EditableMesh` a part's content names, if there still is one.
-pub(super) fn editor_of(s: &Shared, content: &str) -> Option<InstanceId> {
+pub(crate) fn editor_of(s: &Shared, content: &str) -> Option<InstanceId> {
     let model = s.model.borrow();
     let id = Made::of(&model).editor_of(content)?;
     (model.is_a(id, CLASS) == Ok(true)).then_some(id)

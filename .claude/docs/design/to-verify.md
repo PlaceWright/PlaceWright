@@ -349,3 +349,20 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 715. What `ComputeRawPathAsync` gives for a path longer than its limit. The design cuts it and gives `ClosestOutOfRange`.
 716. The words of the errors for wrong agent parameters, whether an unknown key raises one, and the error of `CheckOcclusionAsync` for a start out of range.
 717. What `ClickToMove` does where there is no path. The design leaves the character where it is.
+800. Whether a part's `Size` stretches its cages. The design stretches a cage, with its origin, as it does the part's own mesh.
+801. How a point of a garment between the cages is carried. The design has it follow the nearest place on the inner cage, and turn as that does.
+802. What `Puffiness` does. The design has 1 lift a garment over all beneath it, 0 press those beneath flat, and below 0 press the garment itself flat, never under 3% of its thickness.
+803. What `ShrinkFactor` does. The design scales the height over the inner cage by one less it, so 1 is flat and -1 twice as thick.
+804. Which of two garments of one `Order` is under. The design takes the first in the tree.
+805. How a garment is worn on a body with no `WrapTarget`. The design keeps its shape and has it move with the limbs.
+806. What counts as the body. The design takes the nearest model, and in it the parts with a `WrapTarget` or an animated joint that are not worn or held.
+807. Whether a joint that is off still holds a garment to its body. The design counts it, and a body that comes apart keeps the last fit.
+808. What a garment with no bones does with `AutoSkin` off. The design fits it and leaves it rigid.
+809. How `AutoSkin` shares out weights where limbs meet. The design blends those of the nearest places on the body.
+810. Whether `BindOffset` moves the garment or its cages. The design moves the drawn mesh within them.
+811. How far the shape is kept where a fitting map is red. The design keeps each patch's shape by the share its red says.
+812. Which way a `WrapDeformer` works, and whether clothes fit it. The design goes from the `WrapTarget`'s cage to the deformer's, and lays clothes on that.
+813. What a `WrapDeformer`'s methods give where a cage is missing. The design gives the mesh and the frame as they were.
+814. What `CreateEditableMeshAsync` gives of a stretched part. The design gives the mesh in studs, as large as the part.
+815. What the world origins of a wrap in no part are. The design gives the origin itself.
+816. Whether `IsLayered` is corrected on the description given or on the copy the `Humanoid` keeps. The design corrects the copy.

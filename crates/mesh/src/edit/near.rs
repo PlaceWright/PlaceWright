@@ -4,11 +4,11 @@ use super::{EditMesh, Id, Kind};
 
 type Vector = [f32; 3];
 
-pub(super) fn sub(a: Vector, b: Vector) -> Vector {
+pub(crate) fn sub(a: Vector, b: Vector) -> Vector {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-pub(super) fn cross(a: Vector, b: Vector) -> Vector {
+pub(crate) fn cross(a: Vector, b: Vector) -> Vector {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -16,12 +16,12 @@ pub(super) fn cross(a: Vector, b: Vector) -> Vector {
     ]
 }
 
-fn dot(a: Vector, b: Vector) -> f32 {
+pub(crate) fn dot(a: Vector, b: Vector) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// The square of how far apart two points are.
-pub(super) fn apart(a: Vector, b: Vector) -> f32 {
+pub(crate) fn apart(a: Vector, b: Vector) -> f32 {
     let off = sub(a, b);
     dot(off, off)
 }
@@ -38,7 +38,7 @@ pub struct Spot {
 
 /// How much of the nearest point of a triangle is each of its corners. After the regions
 /// of a triangle in Ericson's *Real-Time Collision Detection*.
-fn nearest([a, b, c]: [Vector; 3], point: Vector) -> [f32; 3] {
+pub(crate) fn nearest([a, b, c]: [Vector; 3], point: Vector) -> [f32; 3] {
     let (ab, ac) = (sub(b, a), sub(c, a));
     let to = |corner| {
         let to = sub(point, corner);
@@ -155,6 +155,6 @@ impl EditMesh {
     }
 }
 
-fn mixed(at: [Vector; 3], shares: [f32; 3]) -> Vector {
+pub(crate) fn mixed(at: [Vector; 3], shares: [f32; 3]) -> Vector {
     [0, 1, 2].map(|i| (0..3).map(|corner| at[corner][i] * shares[corner]).sum())
 }

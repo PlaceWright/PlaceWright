@@ -9,7 +9,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
+use crate::parts::fitting::{Fetch, Fitting, Piece};
+use crate::parts::recipe::is_fitted;
+use crate::parts::worn::Worn;
 use crate::parts::{made, models};
 use placewright_core::made::{Made as GameMeshes, SCHEME};
 use placewright_core::DataModel;
@@ -28,6 +32,8 @@ enum Use {
     Smoothed(u8),
     /// An image over a custom mesh.
     Map(MapKind),
+    /// Something a garment is fitted by.
+    Piece(Fetch),
 }
 
 /// Something the renderer is given, or `None` where it is told it cannot be had.
@@ -35,6 +41,8 @@ enum Made {
     Image(Image),
     Mesh(Option<ModelMesh>),
     Map(MapKind, Option<ModelMap>),
+    /// It is for the fitting of garments, and not for the renderer.
+    Piece(Piece),
 }
 
 /// What became of one thing that came: what was made of it, each under its name, and what
@@ -65,6 +73,7 @@ pub struct ImageFeed {
     /// The meshes the running game makes, which are in no pack, and those of them asked
     /// for: which putting of each, and how many had been dropped then.
     game: Rc<GameMeshes>,
+    fitting: Fitting,
     of_game: HashMap<Rc<str>, u64>,
     drops: u64,
     /// The width and height of each image that has come.
@@ -87,13 +96,19 @@ fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
     let mut told = |what: &str, why: String| {
         wrong.get_or_insert_with(|| format!("cannot load the {what} `{id}`: {why}"));
     };
-    let shape = |used: &Use| matches!(used, Use::Mesh | Use::Smoothed(_));
+    let shape = |used: &Use| matches!(used, Use::Mesh | Use::Smoothed(_) | Use::Piece(Fetch::Mesh));
     if uses.iter().any(shape) {
         let read = result
             .clone()
             .and_then(|bytes| placewright_mesh::read(&bytes).map_err(|why| why.to_string()));
         let read = read.map_err(|why| told("mesh", why)).ok();
         for used in uses.iter().filter(|used| shape(used)) {
+            if matches!(used, Use::Piece(_)) {
+                let mesh = read.clone().map(|mesh| Piece::Mesh(Arc::new(mesh)));
+                let piece = Made::Piece(mesh.unwrap_or(Piece::Gone));
+                made.push((id.to_owned(), piece));
+                continue;
+            }
             let (name, mesh) = match (used, &read) {
                 (Use::Smoothed(degrees), mesh) => (
                     models::smoothed_name(id, *degrees),
@@ -122,6 +137,14 @@ fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
                     let map = image.clone().map(|image| ModelMap::new(kind, image));
                     made.push((id.to_owned(), Made::Map(kind, map)));
                 }
+                (Use::Piece(Fetch::Image), image) => {
+                    let piece = image.as_ref().map_or(Piece::Gone, |image| {
+                        let red = image.rgba().chunks(4).map(|pixel| pixel[0]).collect();
+                        let [width, height] = [image.width(), image.height()];
+                        Piece::Red(width as usize, height as usize, Arc::new(red))
+                    });
+                    made.push((id.to_owned(), Made::Piece(piece)));
+                }
                 _ => {}
             }
         }
@@ -142,6 +165,7 @@ impl ImageFeed {
             back: channel(),
             ready: VecDeque::new(),
             game: Rc::default(),
+            fitting: Fitting::default(),
             of_game: HashMap::new(),
             drops: 0,
             sizes: HashMap::new(),
@@ -151,6 +175,19 @@ impl ImageFeed {
     /// Takes the meshes the running game makes from its tree, and lets the
     /// renderer let go of those it no longer has.
     pub fn follow(&mut self, model: &DataModel) {
+        if let Some(gone) = self.fitting.follow(Worn::of(model)) {
+            let gone = gone.into_iter();
+            self.ready
+                .extend(gone.map(|name| (name.to_string(), Made::Mesh(None))));
+            // A piece let go of is asked for again when it is next needed.
+            let (fitting, uses) = (&self.fitting, &self.uses);
+            self.asked.retain(|(name, used)| {
+                !matches!(used, Use::Piece(_)) || fitting.has(name) || uses.contains_key(name)
+            });
+            for (piece, fetch) in self.fitting.begin() {
+                self.ask(&piece, Use::Piece(fetch));
+            }
+        }
         let meshes = GameMeshes::of(model);
         let same = Rc::ptr_eq(&self.game, &meshes);
         if same && self.drops == meshes.drops() {
@@ -205,6 +242,10 @@ impl ImageFeed {
     fn ask(&mut self, name: &Rc<str>, used: Use) {
         if used == Use::Mesh && name.starts_with(SCHEME) {
             return self.ask_game(name);
+        }
+        if used == Use::Mesh && is_fitted(name) {
+            // It was begun on when its garment was read from the tree.
+            return;
         }
         let key = (name.clone(), used);
         if self.asked.contains(&key) {
@@ -364,6 +405,29 @@ impl ImageFeed {
                 }
             }
         }
+        while room(self.away, &self.runner) && more() {
+            let Some((name, work)) = self.fitting.next(&self.game) else {
+                break;
+            };
+            let name = name.to_string();
+            let failed = (vec![(name.clone(), Made::Mesh(None))], None);
+            let make = move || {
+                let mesh = work().map(ModelMesh::new);
+                (vec![(name, Made::Mesh(mesh))], None)
+            };
+            match &self.runner {
+                None => self.keep(make(), &mut warnings),
+                Some((run, _)) => {
+                    let back = self.back.0.clone();
+                    self.away += 1;
+                    run(Box::new(move || {
+                        let make = std::panic::AssertUnwindSafe(make);
+                        let done = std::panic::catch_unwind(make).unwrap_or(failed);
+                        let _ = back.send(done);
+                    }));
+                }
+            }
+        }
         warnings
     }
 
@@ -375,7 +439,14 @@ impl ImageFeed {
                 self.sizes.insert(name.as_str().into(), size);
             }
         }
-        self.ready.extend(made);
+        for (name, thing) in made {
+            match thing {
+                Made::Piece(piece) => self.fitting.take(&name, piece),
+                // What it was made for has changed since.
+                Made::Mesh(_) if is_fitted(&name) && !self.fitting.wants(&name) => {}
+                thing => self.ready.push_back((name, thing)),
+            }
+        }
     }
 
     /// Gives the renderer everything that has come.
@@ -389,9 +460,14 @@ impl ImageFeed {
         while !self.ready.is_empty() && more() {
             match self.ready.pop_front() {
                 Some((name, Made::Image(image))) => renderer.set_image(&name, &image),
-                Some((name, Made::Mesh(mesh))) => renderer.set_mesh(&name, mesh),
+                Some((name, Made::Mesh(mesh))) => {
+                    if is_fitted(&name) {
+                        self.fitting.given(&name, mesh.is_some());
+                    }
+                    renderer.set_mesh(&name, mesh);
+                }
                 Some((name, Made::Map(kind, map))) => renderer.set_map(&name, kind, map),
-                None => {}
+                Some((_, Made::Piece(_))) | None => {}
             }
         }
     }
@@ -402,9 +478,10 @@ impl ImageFeed {
     }
 
     /// How many things are asked for and are not yet decoded: those still to come
-    /// and those that have come and wait for [`poll_within`](Self::poll_within).
+    /// and those that have come and wait for [`poll_within`](Self::poll_within), with
+    /// the garments still to be fitted.
     pub fn pending(&self) -> usize {
-        self.loader.pending() + self.arrived.len() + self.away
+        self.loader.pending() + self.arrived.len() + self.away + self.fitting.due()
     }
 
     /// How many things have been asked for in all.

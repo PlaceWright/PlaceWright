@@ -282,6 +282,11 @@ fn property_value(
                 )),
             };
         }
+        (ValueType::Content, _) => {
+            if let Some(mesh) = crate::characters::wraps::mesh_shown(shared, property, value)? {
+                return Ok(mesh);
+            }
+        }
         _ => {}
     }
     from_lua(value).or_else(|_| wrong())

@@ -251,10 +251,18 @@ impl Appearance {
                 missing.push(not_in_game(accessory.asset));
                 continue;
             };
-            adjust(model, made, &accessory)?;
+            let mut layers = model.descendants(made)?;
+            layers.retain(|id| model.is_a(*id, "WrapLayer") == Ok(true));
+            if layers.is_empty() {
+                adjust(model, made, &accessory)?;
+            }
+            for layer in &layers {
+                lay(model, *layer, &accessory)?;
+            }
             accessories::add(model, humanoid, made)?;
             if let Some(source) = accessory.source {
                 model.set_unchecked(source, "AppliedInstance", Value::Instance(Some(made)))?;
+                model.set(source, "IsLayered", Value::Bool(!layers.is_empty()))?;
             }
             worn.push(made);
         }
@@ -267,7 +275,19 @@ fn not_in_game(asset: i64) -> String {
     format!("the asset {asset} of a HumanoidDescription is not among the game's own models")
 }
 
-/// Moves, turns and sizes an accessory as its description says, by the attachments of
+/// Puts a garment among the others, and as far off them, as its description says.
+fn lay(model: &mut DataModel, layer: InstanceId, by: &Worn) -> Result<(), Error> {
+    let of_source = |source| model.read(source).whole("Order", 0);
+    if let Some(order) = by.order.or(by.source.map(of_source)) {
+        model.set(layer, "Order", Value::Int(order))?;
+    }
+    if let Some(puffiness) = by.puffiness {
+        model.set(layer, "Puffiness", Value::Number(puffiness))?;
+    }
+    Ok(())
+}
+
+/// Moves, turns and sizes a rigid accessory as its description says, by the attachments of
 /// its handle.
 fn adjust(model: &mut DataModel, accessory: InstanceId, by: &Worn) -> Result<(), Error> {
     let Some(handle) = accessories::handle_of(model, accessory) else {

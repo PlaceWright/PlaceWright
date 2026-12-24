@@ -279,6 +279,10 @@ impl Made {
         for class in ["MeshPart", "SpecialMesh", "FileMesh"] {
             named.extend(names_in(model, class, "MeshContent"));
         }
+        for class in ["WrapTarget", "WrapLayer", "WrapDeformer"] {
+            named.extend(names_in(model, class, "CageMeshContent"));
+        }
+        named.extend(names_in(model, "WrapLayer", "ReferenceMeshContent"));
         let live = named
             .iter()
             .filter_map(|name| Some(edited(name)?.live.to_owned()));

@@ -2,6 +2,7 @@
 //! dev-dependency alone: no program and no library links it.
 //!
 //! - [`animations`]: an animation file.
+//! - [`clothes`]: a body and layered clothing to put on it.
 //! - [`places`]: the saved places of `fixtures/places`, and finding things in a tree.
 //! - [`world`]: a runtime whose output is kept, parts to stand on, and the simulation.
 //!   Behind the feature `world`.
@@ -11,6 +12,7 @@
 //! - [`links`]: connections that lose, count or end what they carry.
 
 pub mod animations;
+pub mod clothes;
 pub mod links;
 pub mod meshes;
 pub mod places;

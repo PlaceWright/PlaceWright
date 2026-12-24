@@ -426,3 +426,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.
 - 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 700 to 717 in the design's list to verify.
 - 2026-12-24: Proposed: `ClickToMove` walks a path, and the character stays where it is if there is none.
+- 2026-12-24: Proposed: layered clothing is fitted by sums of our own in `placewright-mesh`, from the pairing by image coordinates that the public pages describe; each client makes the mesh once and bends it by the limbs. What is guessed is 800 to 816 in the design's list to verify.
+- 2026-12-24: Proposed: the default character gets no `WrapTarget`s until it has cages of our own; `Stiffness` and `TargetShaping` are left out.

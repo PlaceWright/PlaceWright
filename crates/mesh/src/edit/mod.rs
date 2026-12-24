@@ -11,7 +11,7 @@ mod bones;
 mod convert;
 mod faces;
 mod facs;
-mod near;
+pub(crate) mod near;
 mod slots;
 
 use std::cell::RefCell;

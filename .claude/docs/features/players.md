@@ -57,7 +57,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `StarterCharacterScripts`, `StarterPlayerScripts`, `CreateDefaultPlayerModule` | Built | |
 | `ClassicDeath` | Built | Off, `BreakJointsOnDeath` is off for each character, which falls over whole |
 | `UserEmotesEnabled` | Platform | Emotes a user owns. A game's own play whatever it says |
-| `LuaCharacterController`, layered clothing | Not built | Held |
+| `LuaCharacterController` | Not built | Held |
+| `LoadCharacterLayeredClothing` | Built | See [layered clothing](characters.md#layered-clothing) |
 
 ## Tools
 

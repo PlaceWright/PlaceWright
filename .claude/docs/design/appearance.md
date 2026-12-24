@@ -26,7 +26,7 @@ Sizing goes from what the body is to what it should be. The `Humanoid` and each 
 
 ## Descriptions
 
-`Humanoid:ApplyDescription` does, in order: the limbs and their colours, the clothes, the face, the sizes, the accessories and the animations. It then keeps a copy of the description in the `Humanoid`, in place of the one before, and fires `ApplyDescriptionFinished`; a client fires it as the copy arrives. It takes off only what the last description put on, and `ApplyDescriptionReset` takes off every accessory.
+`Humanoid:ApplyDescription` does, in order: the limbs and their colours, the clothes, the face, the sizes, the accessories and the animations. It then keeps a copy of the description in the `Humanoid`, in place of the one before, and fires `ApplyDescriptionFinished`; a client fires it as the copy arrives. An `AccessoryDescription` gives its `Order` and `Puffiness` to a garment with a `WrapLayer`, and its place and size to any other; the copy says in `IsLayered` which it was. It takes off only what the last description put on, and `ApplyDescriptionReset` takes off every accessory.
 
 - `GetAppliedDescription` gives a copy of the one it keeps. For a character that was never dressed it gives one that says how it looks, so putting that back changes nothing.
 - A colour is only acted on once it was set: a description made by a script and left without colours does not turn a body black. **Proposed.**
@@ -35,6 +35,21 @@ Sizing goes from what the body is to what it should be. The `Humanoid` and each 
 **What an asset id stands for.** A description names clothes, accessories and limbs by asset id. `Runtime::add_model(id, instance)` gives the server one of the game's own models for an id, and the first `Accessory`, `Shirt` or limb in it is copied. Clothes and faces with no such model take the id as that of an image. Any other id that is not there gives a warning and is passed over. Nothing is ever fetched. No host calls `add_model` yet, because the pack holds no models.
 
 An `AccessoryDescription` or `BodyPartDescription` may hold the thing itself, as its `Instance`, and that needs no asset.
+
+## Layered clothing
+
+A garment is a `MeshPart` with a `WrapLayer`, whose inner cage is `ReferenceMeshContent` and outer cage `CageMeshContent`. It is bent so that its inner cage lies on the outer cage of what is under it: the `WrapTarget`s of the body, then each lower layer by `Order`. Points of two cages with the same image coordinates are the same point of the body. **Proposed:** all of how, which is ours; what the public pages leave open is 800 to 816 in the [list to verify](to-verify.md).
+
+- `placewright-mesh` (`wrap`) does the sums. `fit` takes the limbs, the layers and the garment and gives one mesh in the space of the garment's part. Each vertex moves with the nearest place on the inner cage, as that place moves and turns.
+- Its bones are the limbs, named `#0`, `#1` and so on, the bones in them (`#0/Name`) and its own. A garment made with bones named as the limbs or their bones takes those; `AutoSkin` gives it the weights of the body under it.
+- **What wears it** is the nearest model above it that is not itself worn. The limbs are its parts that have a `WrapTarget`, or that `Motor6D`s or `AnimationConstraint`s move, and that are not in an accessory or a tool. They are taken at rest, by the joints alone and without their `Transform`, so an animation changes nothing. `WeldConstraint`s and rigid constraints count, so a model a script or a place dresses is one too.
+- A garment that is off, that has a cage missing, or that no joint holds to a body is drawn as an accessory is.
+
+**When it is worked out.** `placewright-scene` (`parts/worn.rs`) reads what a garment is made from, its recipe, and reads it again only when the tree's journal tells of a change to that. A mesh is named by its recipe (`fit:<hash>`), so clothes alike on bodies alike are one mesh. The [feed](meshes.md#loading) fetches the cages and makes the mesh, off the frame's thread where the host has others; the last fit is shown until the next is there. A frame then reads only where the limbs are. Nothing crosses the wire for it: each client fits what it sees.
+
+**What it costs.** Twenty characters in three garments each take 1.3 ms a frame to read from the tree, the same as with the garments not fitted. One garment of 6,000 corners over two others takes 28 ms, once; in the browser that is one long frame. These are times of a release build on the development machine.
+
+A `WrapDeformer` reshapes its `MeshPart` by what lies between the cage of the `WrapTarget` beside it and its own, by the same sums, and clothes lie on its cage.
 
 ## A player's own look
 

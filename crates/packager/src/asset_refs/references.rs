@@ -144,11 +144,14 @@ pub fn kind_of(class: Option<&str>, property: &str) -> Option<AssetKind> {
     Some(match name {
         "SoundId" | "Audio" => AssetKind::Sound,
         "AnimationId" => AssetKind::Animation,
-        "MeshId" | "Mesh" | "CageMeshId" | "ReferenceMeshId" => AssetKind::Mesh,
+        "MeshId" | "Mesh" | "CageMesh" | "CageMeshId" | "ReferenceMesh" | "ReferenceMeshId" => {
+            AssetKind::Mesh
+        }
         "Texture" | "TextureId" | "TextureID" | "Image" | "HoverImage" | "PressedImage"
         | "Graphic" | "ShirtTemplate" | "PantsTemplate" | "ColorMap" | "NormalMap"
         | "MetalnessMap" | "RoughnessMap" | "EmissiveMask" | "BottomImage" | "MidImage"
-        | "TopImage" | "Icon" | "MouseIcon" => AssetKind::Image,
+        | "TopImage" | "Icon" | "MouseIcon" | "UniformScale" | "NonUniformScale"
+        | "RotateUniformScale" => AssetKind::Image,
         "FontFace" => AssetKind::Font,
         "Video" => AssetKind::Video,
         "AssetId" => match class? {
@@ -238,6 +241,9 @@ mod tests {
         assert_eq!(kind_of(None, "SkyboxBackContent"), Some(AssetKind::Image));
         assert_eq!(kind_of(None, "SoundId"), Some(AssetKind::Sound));
         assert_eq!(kind_of(None, "MeshContent"), Some(AssetKind::Mesh));
+        assert_eq!(kind_of(None, "CageMeshContent"), Some(AssetKind::Mesh));
+        assert_eq!(kind_of(None, "ReferenceMeshContent"), Some(AssetKind::Mesh));
+        assert_eq!(kind_of(None, "UniformScaleContent"), Some(AssetKind::Image));
         assert_eq!(
             kind_of(Some("AudioPlayer"), "AssetId"),
             Some(AssetKind::Sound)
