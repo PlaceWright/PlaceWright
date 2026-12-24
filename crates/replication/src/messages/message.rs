@@ -503,8 +503,8 @@ impl ToClient {
     }
 
     /// The channel the message goes on: a movement that is not at rest, an unreliable
-    /// event as a datagram, everything else reliably. A ping is among the rest: a client
-    /// still busy with its first frame drops datagrams, and it waits for the first.
+    /// event as a datagram, everything else reliably. A ping is among the rest: it
+    /// says the time on the server too, which a client's scripts ask from the start.
     pub fn channel(&self) -> Channel {
         match self {
             ToClient::Moved(movement) if !movement.rest => Channel::Unreliable,

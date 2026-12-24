@@ -178,6 +178,8 @@ impl GameServer {
                         let player = self.replicator.name(player);
                         let server = self.facts(arrived);
                         self.send_to(index, &ToClient::LocalPlayer { player, server });
+                        // What was measured before that the client could give to nobody.
+                        self.clients[index].measured = None;
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));
