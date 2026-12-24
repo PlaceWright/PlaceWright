@@ -19,7 +19,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `GetPartsObscuringTarget`, `GetLargestCutoffDistance` | Built | |
 | `GetRenderCFrame`, `GetRoll`, `SetRoll` | Built | |
 | `Interpolate`, `InterpolationFinished`, `PanUnits`, `TiltUnits`, `ZoomToExtents` | Built | |
-| `GetPanSpeed`, `GetTiltSpeed`, `SetCameraPanMode` | Partial | Roblox no longer uses them: 0, and nothing |
+| `GetPanSpeed`, `GetTiltSpeed`, `SetCameraPanMode` | Built | Deprecated, and as documented no longer work: 0, and nothing |
 | `Workspace.CurrentCamera` | Built | One that is destroyed is replaced, and setting another removes the one before |
 
 ## The default camera

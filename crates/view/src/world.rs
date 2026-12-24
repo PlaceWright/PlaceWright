@@ -263,6 +263,7 @@ impl WorldView {
         let adorns = self
             .adornments
             .read(&model, &client.runtime.wires(), fonts, &shot.camera);
+        client.runtime.set_handles(self.adornments.take_handles());
         Frame {
             clear: BACKGROUND,
             camera: shot.camera,

@@ -117,7 +117,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `AnimationConstraint` | Built | Kinematic, and by force |
 | `NoCollisionConstraint` | Built | |
 | `SoftlockServoUponReachingTarget`, `SoftlockAngularServoUponReachingTarget`, `GetDebugAppliedForce`, `GetDebugAppliedTorque` | Not built | Deprecated, and no public page says what they do. The first two are held |
-| `Visible` on a constraint or attachment | Partial | Drawn in [a look of our own](../design/constraints.md#what-is-drawn); movers, `PlaneConstraint` and `RigidConstraint` are not |
+| `Visible` on a constraint or attachment | Built | Drawn in [a look of our own](../design/constraints.md#what-is-drawn) |
 | `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyAngularVelocity`, `BodyForce`, `BodyThrust` | Built | Every property under both its names, `GetLastForce`, `lastForce`, `ReachedTarget` |
 | `RocketPropulsion` | Built | `Fire`, `Abort`, `ReachedTarget` and every property |
 | `Explosion` | Built | Throws parts, breaks joints, fires `Hit` and digs a crater in terrain. See [effects](effects.md#explosion) |

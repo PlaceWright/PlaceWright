@@ -87,6 +87,15 @@ impl Lens {
         [half * aspect * self.takes_in[0], half * self.takes_in[1]]
     }
 
+    /// How many studs a pixel is up and down where a point in the world is.
+    pub fn pixel_at(&self, point: [f32; 3]) -> f32 {
+        let half = match self.projection {
+            Projection::Perspective(half) => half * -self.cframe.point_to_object(point)[2],
+            Projection::Orthographic(half) => half,
+        };
+        2.0 * self.half_size(half)[1] / self.size[1].max(1e-3)
+    }
+
     /// Where a line through a pixel starts, `depth` studs from the camera, and its
     /// direction, of length 1.
     pub fn ray(&self, pixel: [f32; 2], depth: f32) -> ([f32; 3], [f32; 3]) {

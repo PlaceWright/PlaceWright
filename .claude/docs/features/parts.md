@@ -77,7 +77,7 @@ On any face of any shape, on a `MeshPart`, a `SpecialMesh` and a union.
 | `RenderFidelity` | Built | `Automatic` draws the middle one of the levels of detail its file holds from 250 studs, and the least from 500; `Precise` the full one always; `Performance` one step lower than `Automatic` (**Proposed**). A mesh of one level is drawn in full |
 | `MeshSize` | Built | Of a mesh made by a script, and of one whose place states it |
 | `ApplyMesh` | Built | Mesh, image and fidelities. `Size` stays |
-| `FluidFidelity` | Partial | Kept. Air and water push on the part's own box |
+| `FluidFidelity` | Built | In [physics](physics.md#part-properties) |
 | `CollisionFidelity` | Built | In [physics](physics.md) |
 | `Bone`s in it | Built | They bend the mesh on the graphics device, by `CFrame` and `Transform` |
 
@@ -151,15 +151,17 @@ An `EditableMesh` stays on the side that made it, as on Roblox: a part made of o
 
 ## Adornments
 
-Shown under `Workspace` or a `PlayerGui`, on the `Adornee`. The input events of `Handles`, `ArcHandles` and the handle adornments are not fired; the rest is what is shown.
+Shown under `Workspace`, a `PlayerGui` or the `CoreGui`, on the `Adornee`, unless an adornment it is inside has `Visible` off. In a `PlayerGui` or the `CoreGui` the pointer can take hold of handles, with the mouse or a finger, as [the design](../design/rendering.md#handles-under-the-pointer) says; no public page gives the other adornments an event.
 
 | Class | Status | Note |
 |---|---|---|
 | `SelectionBox` | Built | `Color3`, `LineThickness`, `Transparency`, `SurfaceColor3`, `SurfaceTransparency`, `Visible` |
 | `SelectionSphere` | Built | The same |
 | `SurfaceSelection` | Built | `TargetSurface` |
-| `Handles` | Partial | `Style`, `Faces`. No events |
-| `ArcHandles` | Partial | `Axes`. No events |
-| `BoxHandleAdornment`, `SphereHandleAdornment`, `ConeHandleAdornment`, `CylinderHandleAdornment`, `PyramidHandleAdornment`, `LineHandleAdornment`, `ImageHandleAdornment` | Partial | Every size, `CFrame`, `SizeRelativeOffset`, `AlwaysOnTop`, `ZIndex`, `DoubleSided`, `AdornCullingMode` and `Shading`. No events |
-| `WireframeHandleAdornment` | Built | `AddLine`, `AddLines`, `AddPath`, `AddText`, `Clear`, `Thickness`, `Scale`. What is added is shown on the side that added it |
+| `Handles` | Built | `Style`, `Faces`; `MouseButton1Down`, `MouseButton1Up`, `MouseDrag`, `MouseEnter`, `MouseLeave`, each with the face |
+| `ArcHandles` | Built | `Axes`; the same events, each with the axis |
+| `BoxHandleAdornment`, `SphereHandleAdornment`, `ConeHandleAdornment`, `CylinderHandleAdornment`, `PyramidHandleAdornment`, `LineHandleAdornment`, `ImageHandleAdornment` | Built | Every size, `CFrame`, `SizeRelativeOffset`, `AlwaysOnTop`, `ZIndex`, `DoubleSided`, `AdornCullingMode` and `Shading`; `MouseButton1Down`, `MouseButton1Up`, `MouseEnter`, `MouseLeave` |
+| `WireframeHandleAdornment` | Built | `AddLine`, `AddLines`, `AddPath`, `AddText`, `Clear`, `Thickness`, `Scale`. What is added is shown on the side that added it. The events of a handle adornment |
+| `SelectionPartLasso`, `SelectionPointLasso` | Built | Deprecated. A line of 3 pixels from the `Humanoid`'s torso to the `Part` or the `Point`; `Transparency` does nothing, as documented |
+| `FloorWire` | Not built | Deprecated, and its page does not say which way it goes |
 

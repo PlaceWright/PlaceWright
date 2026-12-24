@@ -100,6 +100,11 @@ pub(crate) struct InputState {
 }
 
 impl InputState {
+    /// Whether a mouse button is held.
+    pub(super) fn is_pressed(&self, button: MouseButton) -> bool {
+        self.buttons.borrow().contains(&button)
+    }
+
     /// Queues an event for the next frame.
     pub(crate) fn push(&self, event: InputEvent) {
         self.queue.borrow_mut().push_back(event);
@@ -273,6 +278,7 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
     };
     let chosen = super::navigation::take(shared, event);
     let response = chosen.unwrap_or_else(|| crate::interface::gui::take(shared, event));
+    let response = super::handles::take(shared, event, response);
     let sunk = response.sunk;
     let mut took = sunk;
     match event {

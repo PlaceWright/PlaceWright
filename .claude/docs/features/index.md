@@ -32,7 +32,7 @@ Every game needs these.
 | Camera | Built | Every method and camera type, and the default camera with every mode, first person, shift lock and both ways of dealing with what is in the way. Orthographic cameras and `ViewStretch` are drawn as they are | [camera](camera.md) |
 | Replication | Built | What the server makes, changes, moves and destroys reaches every client it should. A client owns its character and the loose parts near it, and what else it changes stays its own, as Roblox designs it | [replication](replication.md) |
 | Remote events and functions | Built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | [remotes](remotes.md) |
-| Lighting and sky | Built | Every documented member of `Lighting`, `Atmosphere`, `Sky` and `Clouds`, the three local lights and every post effect, changed as the game runs. How far haze, glare and indoor light go is a guess until compared with Studio. Clouds cast no shadow | [lighting](lighting.md), [effects](effects.md), [rendering](../design/rendering.md#light-shadow-and-sky) |
+| Lighting and sky | Built | Every documented member of `Lighting`, `Atmosphere`, `Sky` and `Clouds`, the three local lights and every post effect, changed as the game runs. How far haze, glare and indoor light go is a guess until compared with Studio. | [lighting](lighting.md), [effects](effects.md), [rendering](../design/rendering.md#light-shadow-and-sky) |
 
 ## Common
 

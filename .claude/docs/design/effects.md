@@ -49,7 +49,7 @@ An `Explosion` goes off once, on the scheduler step after it enters `Workspace`,
 - They work on the picture after the tone curve, 8 bits a channel, as [there is no bright intermediate picture](rendering.md#light-shadow-and-sky). So a bloom's threshold is met by how near white a thing is shown, worked back to a brightness, and everything past white glows alike.
 - Every `ColorCorrectionEffect` is a matrix, and several are multiplied into one.
 - Words and images in the world are part of the picture and blur with it; the interface on the screen and the pointer are not.
-- Clouds are drawn as the last of the sky, by steps through a flat layer of noise. They cast no shadow and are not in the water's mirror.
+- Clouds are drawn as the last of the sky, by steps through a flat layer of noise. They are not in the water's mirror, and cast no shadow: no public source says Roblox's do.
 
 ## What a quality level gives
 

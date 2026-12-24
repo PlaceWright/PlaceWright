@@ -22,6 +22,7 @@ Each line is Built, Partial or Not built, as in the feature list. Every property
 | `Outlines`, `ShadowColor` | | Of no effect, as in Roblox today |
 | `ExtendLightRangeTo120` | Built | A local light reaches as far as its `Range` says, to 120 |
 | `AmbientOcclusionIntensity`, `LightAttenuationMode` | Not built | In the reflection data and on no public page. Corners are not darkened |
+| The shadow of `Clouds` on the ground | | None, on purpose: no public page and no announcement of Roblox's says its clouds cast one, only that they shade themselves |
 
 ## `Atmosphere`
 

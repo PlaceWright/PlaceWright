@@ -16,7 +16,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `BlurEffect`, `BloomEffect`, `DepthOfFieldEffect`, `SunRaysEffect` | Built | |
 | `ColorCorrectionEffect` | Built | But for a colour table, which no public page describes |
 | `ColorGradingEffect` | Built | The retro tones are a guess |
-| `Clouds` | Partial | Cast no shadow and do not show in water |
+| `Clouds` | Partial | Do not show in water |
 | `Atmosphere` | Built | In [lighting](lighting.md) |
 
 `Enabled`, `Color` and every other property below is read each time a script changes it, unless its line says otherwise.

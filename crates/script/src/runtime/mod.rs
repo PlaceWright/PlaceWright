@@ -249,6 +249,8 @@ pub(crate) struct Shared {
     pub(crate) actions: crate::interface::actions::ActionState,
     pub(crate) bindings: crate::interface::bindings::BindingState,
     pub(crate) mouse: crate::interface::mouse::MouseState,
+    /// The handles in the world, as they were last drawn.
+    pub(crate) handles: crate::interface::handles::HandleState,
     /// What is selected in the interface.
     pub(crate) navigation: crate::interface::navigation::NavigationState,
     pub(crate) haptics: crate::interface::haptics::HapticState,
@@ -745,6 +747,7 @@ impl Runtime {
             closing: closing::ClosingState::default(),
             frames: Cell::new(0),
             gui: crate::interface::gui::GuiState::default(),
+            handles: crate::interface::handles::HandleState::default(),
             remote: crate::remote::RemoteState::default(),
             clock: clock::Clock::default(),
             random: Cell::new(crate::values::random::Generator::new(0)),
@@ -1232,6 +1235,12 @@ impl Runtime {
     /// them.
     pub fn wires(&self) -> std::cell::Ref<'_, placewright_core::adorn::Wires> {
         crate::world::wires::wires(&self.shared)
+    }
+
+    /// Says what is drawn of the adornments the pointer can take hold of, as whatever
+    /// draws them does each frame. The pointer finds none until it has.
+    pub fn set_handles(&self, handles: Vec<placewright_core::adorn::Handle>) {
+        self.shared.handles.show(handles);
     }
 
     /// Sets off each `Explosion` that has entered `Workspace` since the last time and

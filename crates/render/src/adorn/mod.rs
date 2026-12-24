@@ -92,6 +92,21 @@ impl Adorn {
         self.corners.extend([a, b, c, a, c, d]);
     }
 
+    /// The [lines](Self::line) in it: from where, to where, and how many pixels wide.
+    pub fn lines(&self) -> impl Iterator<Item = ([f32; 3], [f32; 3], f32)> + '_ {
+        let of_lines = self.corners.iter().filter(|corner| corner.wide != 0.0);
+        // Each is six corners, the first at one end and looking to the other.
+        let firsts = of_lines.step_by(6);
+        firsts.map(|corner| (corner.at, corner.other, corner.wide.abs() * 2.0))
+    }
+
+    /// Its triangles, but for those of its lines.
+    pub fn triangles(&self) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
+        let three = self.corners.chunks_exact(3);
+        let solid = three.filter(|corners| corners[0].wide == 0.0);
+        solid.map(|corners| [corners[0].at, corners[1].at, corners[2].at])
+    }
+
     /// The middle of its corners, for which of two is nearer.
     fn middle(&self) -> [f32; 3] {
         let count = self.corners.len().max(1) as f32;

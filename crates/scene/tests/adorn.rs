@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use placewright_core::adorn::{WireMark, WireShape, Wires};
+use placewright_core::adorn::{Grip, Handle, WireMark, WireShape, Wires};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_render::{Adorn, AdornDepth, Camera};
 use placewright_scene::Adornments;
 use placewright_text::Fonts;
@@ -211,4 +211,83 @@ fn a_wireframe_shows_its_marks_as_they_were_added() {
     assert_eq!(found[0].corners[0].color.r, 0.5);
     assert_eq!(found[3].corners[0].color.r, 1.0);
     near(bounds(&found[3]), [[10.0, 0.0, 0.0], [10.0, 6.0, 0.0]]);
+}
+
+/// Reads what the pointer can take hold of.
+fn held(model: &DataModel, camera: &Camera) -> Vec<Handle> {
+    let mut adornments = Adornments::default();
+    adornments.read(model, &Wires::new(), &mut Fonts::new(), camera);
+    adornments.take_handles()
+}
+
+#[test]
+fn a_handle_in_the_interface_that_a_script_listens_to_can_be_taken_hold_of() {
+    let (mut model, part) = model();
+    let id = adorn(&mut model, "Handles", part);
+    let camera = Camera::default();
+    let drag = Signal::named("MouseDrag");
+    model.connect(id, drag.clone(), Rc::new(|_| {})).unwrap();
+    assert!(held(&model, &camera).is_empty(), "it is in the world");
+    let holder = model.create_unchecked("PlayerGui").unwrap();
+    model.set_parent(id, Some(holder)).unwrap();
+    let handles = held(&model, &camera);
+    let grips: Vec<Grip> = handles.iter().map(|handle| handle.grip).collect();
+    assert_eq!(grips, [0, 1, 2, 3, 4, 5].map(Grip::Face));
+    // The left one is pulled to the left, and is where it is drawn.
+    let left = &handles[3];
+    assert_eq!(left.at.look_vector().map(f32::round), [-1.0, 0.0, 0.0]);
+    let drawn = &read(&model)[3];
+    assert_eq!(left.triangles.len() * 3, drawn.corners.len());
+    assert_eq!(left.triangles[0][0], drawn.corners[0].at);
+    model.disconnect_all(id, &drag);
+    assert!(held(&model, &camera).is_empty(), "nobody listens");
+}
+
+#[test]
+fn what_a_hidden_adornment_holds_is_hidden_too() {
+    let (mut model, part) = model();
+    let outer = adorn(&mut model, "SelectionBox", part);
+    let inner = child(&mut model, "SphereHandleAdornment", outer);
+    model
+        .set(inner, "Adornee", Value::Instance(Some(part)))
+        .unwrap();
+    assert_eq!(read(&model).len(), 2);
+    model.set(outer, "Visible", Value::Bool(false)).unwrap();
+    assert!(read(&model).is_empty());
+}
+
+#[test]
+fn a_lasso_goes_from_a_torso_to_a_part_or_a_point() {
+    let (mut model, part) = model();
+    let workspace = model.service("Workspace").unwrap();
+    let body = child(&mut model, "Model", workspace);
+    let humanoid = child(&mut model, "Humanoid", body);
+    let torso = child(&mut model, "Part", body);
+    model.set(torso, "Name", Value::string("Torso")).unwrap();
+    let at = CFrame::from_position([0.0, 5.0, 0.0]);
+    model.set(torso, "CFrame", Value::CFrame(at)).unwrap();
+    for (class, name, value, end) in [
+        (
+            "SelectionPartLasso",
+            "Part",
+            Value::Instance(Some(part)),
+            [10.0, 0.0, 0.0],
+        ),
+        (
+            "SelectionPointLasso",
+            "Point",
+            Value::Vector3([1.0, 2.0, 3.0]),
+            [1.0, 2.0, 3.0],
+        ),
+    ] {
+        let id = child(&mut model, class, workspace);
+        model
+            .set(id, "Humanoid", Value::Instance(Some(humanoid)))
+            .unwrap();
+        model.set(id, name, value).unwrap();
+        let found = read(&model);
+        let lines: Vec<_> = found[0].lines().collect();
+        assert_eq!(lines, [([0.0, 5.0, 0.0], end, 3.0)]);
+        model.destroy(id).unwrap();
+    }
 }

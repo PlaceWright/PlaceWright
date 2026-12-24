@@ -80,6 +80,7 @@ pub(super) fn deliver(shared: &Shared, id: u64, phase: TouchPhase, position: [f3
             gui.touch(model, id, phase, position, blocked)
         })
     };
+    let response = super::handles::touch(shared, id, nth == 0, phase, position, response);
     let began = phase == TouchPhase::Began;
     if began && count == 1 {
         state.sunk.set(response.sunk);

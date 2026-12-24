@@ -303,3 +303,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
 334. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
 335. Whether characters feel the air.
+740. What each mover, `PlaneConstraint` and `RigidConstraint` with `Visible` on looks like, how long its arrows are, and whether one of no strength is drawn. The design's [looks](constraints.md#what-is-drawn) are ours.
+741. Whether a press on a handle reaches `UserInputService` with `gameProcessedEvent` true, and whether one nobody listens to is pressed through. The design says yes to both.
+742. Whether `Handles` and `ArcHandles` tell of the button coming up when the pointer has left them, and whether they tell of other handles coming under the pointer while they are pulled. The design says yes, and no.
+743. Whether `Handles.MouseDrag`'s distance is positive outwards on every face, whether it goes on by where the handle was when pressed after the part moves, and whether `ArcHandles.MouseDrag`'s angle goes on past half a turn. The design says yes to all three.
+744. Whether solid parts hide `Handles` and `ArcHandles` from the eye and the pointer. The design says yes.
+745. How wide a `SelectionPartLasso` is and whether it is hidden by parts. The design draws 3 pixels, hidden.
+746. Whether `Clouds` cast a shadow on the ground. The design casts none, as no public source says they do.
