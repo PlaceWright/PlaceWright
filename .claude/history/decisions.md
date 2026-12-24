@@ -419,3 +419,6 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: the poses of a face are added, and a combination counts by the product of its controls.
 - 2026-12-24: Proposed: an R15 animation is fitted to a rig that a `HumanoidRigDescription` describes by carrying each limb's turn from one T-pose to the other.
 - 2026-12-24: Proposed: the fingers of a `DigitsRigDescription` curl by a figure of our own from Ptolemy's theorem, which the reference names without the sums.
+- 2026-12-24: Proposed: visible movers, `PlaneConstraint` and `RigidConstraint` are drawn as arrows, a square and a bar of our own.
+- 2026-12-24: Proposed: the pointer takes hold of handles as they were last drawn, and only of those a script listens to; a press on one is `gameProcessedEvent`.
+- 2026-12-24: Clouds cast no shadow on the ground, since no public page or staff announcement says Roblox's do.

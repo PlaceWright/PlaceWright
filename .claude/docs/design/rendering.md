@@ -187,7 +187,18 @@ The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` 
 - A `SelectionSphere` is half as wide as the part's longest side each way, with a ring that faces the camera.
 - `Handles` and `ArcHandles` keep their size on the screen, 3% of half the picture's height.
 - A cone, a pyramid, a line and an image point along -Z of their `CFrame`.
+- A lasso is a line 3 pixels wide.
 - `XRay` shades at 0.35 of its strength behind things. `Automatic` culling leaves out what is under a thousandth of half the picture's height.
+
+### Handles under the pointer
+
+What is drawn is what is pressed. As `Adornments` reads the adornments it also keeps each `core::adorn::Handle`: the triangles and lines drawn, which face or axis they stand for, and how things hide them. Only those in a `PlayerGui` or the `CoreGui` count, as documented, and only while a script listens to one of their events; the rest cost nothing and are pressed through. `WorldView` hands them to the runtime (`Runtime::set_handles`) with each picture, and `script/src/interface/handles.rs` does the rest, so every host has it.
+
+- The pointer is on the handle on top with the highest `ZIndex`, else on the nearest that no solid part or terrain stands before. Parts that can be seen through hide nothing. Where the interface takes a press, no handle has it.
+- A press on one reaches `UserInputService` with `gameProcessedEvent` true, and `Mouse.Button1Down` does not fire.
+- `Handles` and `ArcHandles` hold on to the pointer until it lets go, wherever it is, and are told then with the face or axis pressed. A handle adornment is told of the button coming up only while the pointer is on it, as documented.
+- `Handles.MouseDrag` gives how far along the handle's axis, outwards, the point nearest the line of sight has gone. `ArcHandles.MouseDrag` gives the angle about the axis by the right hand, which goes on past half a turn, and the change of the pointer's distance from the middle in the ring's plane. Both go by where the handle was as it was pressed, so a script that moves the part meanwhile changes nothing.
+- The first finger on the screen is the pointer, and is on nothing once it lifts.
 
 ## The default character's images
 

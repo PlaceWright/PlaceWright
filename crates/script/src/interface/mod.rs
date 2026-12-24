@@ -6,6 +6,7 @@ pub(crate) mod bindings;
 mod buttons;
 pub(crate) mod devices;
 pub(crate) mod gui;
+pub(crate) mod handles;
 pub(crate) mod haptics;
 pub(crate) mod input;
 mod key_names;
@@ -17,6 +18,7 @@ pub(crate) mod touch;
 use std::rc::Rc;
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
+use placewright_core::adorn::HANDLE_SIGNALS;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::runtime::call::{add_methods, cannot_cast, missing, Args, Method};
@@ -50,6 +52,9 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("InputAction", bindings::SIGNALS),
     ("Mouse", mouse::SIGNALS),
     ("HapticEffect", haptics::SIGNALS),
+    HANDLE_SIGNALS[0],
+    HANDLE_SIGNALS[1],
+    HANDLE_SIGNALS[2],
 ];
 
 /// Each method only some classes have, with the class.
@@ -97,6 +102,7 @@ pub(crate) fn end_input(shared: &Shared, seconds: f64) {
     touch::advance(shared, seconds);
     navigation::advance(shared, seconds);
     haptics::advance(shared, seconds);
+    handles::look_again(shared);
     mouse::frame(shared);
     devices::idle(shared, seconds);
 }

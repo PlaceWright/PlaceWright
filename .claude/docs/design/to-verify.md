@@ -311,3 +311,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 765. Whether a pose with a described rig's own name for a joint is used as it is. The design uses it.
 766. What each finger's angles are for a control of `DigitsRigDescription`, how long its last bone is taken to be, which way each of `Y` and `Z` turns, what `Range` and `Size` do, and what `GetFingerControl` gives before anything was set. The design is in [fingers](rig-and-animation.md#rigs-that-descriptions-describe).
 767. The error of the finger methods for an index that is not 1 to 5. The design raises one of its own.
+740. What each mover, `PlaneConstraint` and `RigidConstraint` with `Visible` on looks like, how long its arrows are, and whether one of no strength is drawn. The design's [looks](constraints.md#what-is-drawn) are ours.
+741. Whether a press on a handle reaches `UserInputService` with `gameProcessedEvent` true, and whether one nobody listens to is pressed through. The design says yes to both.
+742. Whether `Handles` and `ArcHandles` tell of the button coming up when the pointer has left them, and whether they tell of other handles coming under the pointer while they are pulled. The design says yes, and no.
+743. Whether `Handles.MouseDrag`'s distance is positive outwards on every face, whether it goes on by where the handle was when pressed after the part moves, and whether `ArcHandles.MouseDrag`'s angle goes on past half a turn. The design says yes to all three.
+744. Whether solid parts hide `Handles` and `ArcHandles` from the eye and the pointer. The design says yes.
+745. How wide a `SelectionPartLasso` is and whether it is hidden by parts. The design draws 3 pixels, hidden.
+746. Whether `Clouds` cast a shadow on the ground. The design casts none, as no public source says they do.

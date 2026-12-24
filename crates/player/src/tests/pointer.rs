@@ -1,9 +1,9 @@
-//! Which pointer the picture is to hold.
+//! Which pointer the picture is to hold, and the handles it finds there.
 
 use placewright_pack::Side;
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
-use placewright_script::MouseBehavior;
+use placewright_script::{MouseBehavior, MouseButton};
 use placewright_starter::defaults::Wanted;
 use placewright_view::{Mouse, WorldView};
 
@@ -36,4 +36,57 @@ fn a_pointer_of_the_games_is_drawn_by_its_middle_and_ours_only_while_held() {
 
     run("game:GetService('UserInputService').MouseIconEnabled = false");
     assert_eq!(world.pointer(&pair.client, &mouse), None);
+}
+
+#[test]
+fn a_handle_is_pressed_where_the_picture_shows_it() {
+    let mut pair = Pair::new();
+    pair.join();
+    pair.client.runtime.set_viewport_size([800.0, 600.0]);
+    let run = |pair: &Pair, source: &str| pair.client.runtime.run_source("test", source);
+    run(
+        &pair,
+        r#"
+        local camera = workspace.CurrentCamera
+        camera.CameraType = Enum.CameraType.Scriptable
+        camera.CFrame = CFrame.new(0, 500, 10)
+        local part = Instance.new("Part")
+        part.Anchored = true
+        part.Size = Vector3.new(2, 2, 2)
+        part.Position = Vector3.new(0, 500, 0)
+        part.Parent = workspace
+        local handles = Instance.new("Handles")
+        handles.Adornee = part
+        handles.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+        _G.told = {}
+        handles.MouseButton1Down:Connect(function(face) table.insert(_G.told, face.Name) end)
+        handles.MouseDrag:Connect(function(face, far) table.insert(_G.told, math.round(far)) end)
+        "#,
+    );
+    let mut world = WorldView::new(None);
+    pair.frames(1);
+    let camera = placewright_view::camera(&pair.client).unwrap();
+    world.still(&pair.client, camera);
+    let to = |x: f32| {
+        // A stud ten studs away takes up this many pixels.
+        let stud = 300.0 / (10.0 * 35.0_f32.to_radians().tan());
+        InputEvent::MouseMove {
+            position: [400.0 + x * stud, 300.0],
+            delta: [1.0, 0.0],
+        }
+    };
+    // It stands off the part by 2.5 times its own size, 3% of half the picture's height.
+    let gap = 10.0 * 35.0_f32.to_radians().tan() * 0.03 * 2.5;
+    for event in [
+        to(1.0 + gap),
+        InputEvent::MouseButtonDown(MouseButton::Left),
+        to(5.0 + gap),
+    ] {
+        pair.client.runtime.push_input(event);
+    }
+    pair.frames(1);
+    run(&pair, "workspace.Name = table.concat(_G.told, ' ')");
+    let model = pair.client.runtime.model().borrow();
+    let workspace = model.service("Workspace").unwrap();
+    assert_eq!(&*model.name(workspace).unwrap(), "Right 4");
 }

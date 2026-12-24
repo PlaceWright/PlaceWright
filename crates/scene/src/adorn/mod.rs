@@ -1,16 +1,17 @@
 //! Reads the adornments: what a game draws into the world to point something out, such
 //! as the box round what is selected and the handles that move it.
 //!
-//! One shows while it is somewhere under `Workspace` or in a `PlayerGui`, its `Visible`
-//! is on and its `Adornee` is a part or a model in `Workspace`.
+//! One shows while it is somewhere under `Workspace`, a `PlayerGui` or the `CoreGui`, its
+//! `Visible` is on and its `Adornee` is a part or a model in `Workspace`.
 
 mod letters;
+pub(crate) mod movers;
 mod shapes;
 
 use std::rc::Rc;
 
 use placewright_classdata::other_variant;
-use placewright_core::adorn::{WireShape, Wires, WIREFRAME};
+use placewright_core::adorn::{is_live, Grip, Handle, HandleDepth, WireShape, Wires, WIREFRAME};
 use placewright_core::value::vector::{length, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::workspace::current_camera;
@@ -76,6 +77,7 @@ struct On {
 #[derive(Default)]
 pub struct Adornments {
     letters: Letters,
+    handles: Vec<Handle>,
 }
 
 struct Reading<'a> {
@@ -88,6 +90,9 @@ struct Reading<'a> {
     letters: &'a mut Letters,
     fonts: &'a mut Fonts,
     list: Vec<Adorn>,
+    /// The adornment being read, if the pointer can take hold of it, and by what.
+    live: Option<(InstanceId, Grip)>,
+    handles: Vec<Handle>,
 }
 
 impl Adornments {
@@ -111,18 +116,37 @@ impl Adornments {
             letters: &mut self.letters,
             fonts,
             list: Vec::new(),
+            live: None,
+            handles: Vec::new(),
         };
         for (class, read) in CLASSES {
             for id in model.instances_of(class) {
                 let of = model.read(id);
                 if of.flag("Visible", true) && is_shown(model, id) {
                     if let Some(on) = adornee(model, of) {
+                        reading.live = is_live(model, id).then_some((id, Grip::Whole));
                         read(&mut reading, of, class, &on);
                     }
                 }
             }
         }
+        reading.live = None;
+        for class in ["SelectionPartLasso", "SelectionPointLasso"] {
+            for id in model.instances_of(class) {
+                let of = model.read(id);
+                if of.flag("Visible", true) && is_shown(model, id) {
+                    lasso(&mut reading, model, of);
+                }
+            }
+        }
+        self.handles = reading.handles;
         reading.list
+    }
+
+    /// What was drawn, when last [read](Self::read), of the adornments the pointer can
+    /// take hold of.
+    pub fn take_handles(&mut self) -> Vec<Handle> {
+        std::mem::take(&mut self.handles)
     }
 
     /// Gives the renderer the letters it has not been given.
@@ -131,15 +155,18 @@ impl Adornments {
     }
 }
 
-/// Whether an instance is where adornments show.
+/// Whether an instance is where adornments show, and not in one that is hidden.
 fn is_shown(model: &DataModel, id: InstanceId) -> bool {
     let mut at = model.parent(id).ok().flatten();
     while let Some(id) = at {
         if matches!(
             model.class_name(id).as_deref(),
-            Ok("Workspace" | "PlayerGui")
+            Ok("Workspace" | "PlayerGui" | "CoreGui")
         ) {
             return true;
+        }
+        if model.is_a(id, "GuiBase3d") == Ok(true) && !model.read(id).flag("Visible", true) {
+            return false;
         }
         at = model.parent(id).ok().flatten();
     }
@@ -211,12 +238,40 @@ impl Reading<'_> {
             corner.uv = uv;
             corner
         });
-        self.list.push(Adorn {
+        let adorn = Adorn {
             corners: corners.collect(),
             image: look.image,
             lit: look.lit,
             depth: look.depth,
-        });
+        };
+        self.push(adorn, at);
+    }
+
+    /// Has it drawn, standing at a place, and found there by the pointer.
+    fn push(&mut self, adorn: Adorn, at: &CFrame) {
+        if adorn.corners.is_empty() {
+            return;
+        }
+        if let Some((id, grip)) = self.live {
+            self.handles.push(Handle {
+                id,
+                grip,
+                at: *at,
+                triangles: adorn.triangles().collect(),
+                lines: adorn.lines().collect(),
+                depth: match adorn.depth {
+                    AdornDepth::Hidden => HandleDepth::Hidden,
+                    AdornDepth::Through => HandleDepth::Through,
+                    AdornDepth::OnTop(order) => HandleDepth::OnTop(order),
+                },
+            });
+        }
+        self.list.push(adorn);
+    }
+
+    /// Says which handle of the adornment being read comes next.
+    fn grip(&mut self, grip: Grip) {
+        self.live = self.live.map(|(id, _)| (id, grip));
     }
 
     fn away(&self, at: [f32; 3]) -> f32 {
@@ -358,7 +413,11 @@ fn handles(reading: &mut Reading<'_>, of: Reader<'_>, _: &str, on: &On) {
         _ => Faces::all(),
     };
     let arrows = of.item_name("Style").as_deref() == Some("Movement");
-    for (_, axis, side) in FACES.iter().filter(|(face, ..)| shown.contains(*face)) {
+    for (n, (face, axis, side)) in FACES.iter().enumerate() {
+        if !shown.contains(*face) {
+            continue;
+        }
+        reading.grip(Grip::Face(n as u32));
         let mut middle = [0.0; 3];
         middle[*axis] = side * on.size[*axis] / 2.0;
         let radius = reading.studs(on.at.point_to_world(middle), HANDLE);
@@ -389,6 +448,7 @@ fn arc_handles(reading: &mut Reading<'_>, of: Reader<'_>, _: &str, on: &On) {
         if !shown.contains(axis) {
             continue;
         }
+        reading.grip(Grip::Ring(n as u32));
         let mut solid = Solid::default();
         let thin = ball / 6.0;
         solid.tube([-thin, thin], radius - thin, radius + thin, 360.0);
@@ -473,7 +533,7 @@ fn handle(reading: &mut Reading<'_>, of: Reader<'_>, class: &str, on: &On) {
             let (from, to) = (at.position, at.point_to_world(end));
             let wide = of.number("Thickness", 1.0);
             line.line(from, to, wide, look.color, look.transparency);
-            reading.push(line);
+            reading.push(line, &at);
             return;
         }
         _ => {
@@ -497,14 +557,6 @@ fn lines(look: &Look) -> Adorn {
     Adorn {
         depth: look.depth,
         ..Adorn::default()
-    }
-}
-
-impl Reading<'_> {
-    fn push(&mut self, adorn: Adorn) {
-        if !adorn.corners.is_empty() {
-            self.list.push(adorn);
-        }
     }
 }
 
@@ -536,7 +588,36 @@ fn wires(reading: &mut Reading<'_>, of: Reader<'_>, at: &CFrame, look: Look) {
             }
         }
     }
-    reading.push(all);
+    reading.push(all, at);
+}
+
+/// How wide a lasso is, in pixels.
+const LASSO: f32 = 3.0;
+
+/// A line from a `Humanoid`'s torso to a part or a point. Its `Transparency` does nothing,
+/// as the public page says of Roblox's.
+fn lasso(reading: &mut Reading<'_>, tree: &DataModel, of: Reader<'_>) {
+    let body = of
+        .instance_of("Humanoid", "Humanoid")
+        .and_then(|humanoid| tree.parent(humanoid).ok()?);
+    let torso = body.and_then(|body| {
+        let names = ["Torso", "UpperTorso", "HumanoidRootPart"];
+        let mut found = names.into_iter().filter_map(|name| {
+            let limb = tree.find_first_child(body, name).ok()??;
+            tree.read(limb).cframe("CFrame")
+        });
+        found.next()
+    });
+    let to = match of.instance_of("Part", "BasePart") {
+        Some(part) => tree.read(part).cframe("CFrame").map(|at| at.position),
+        None => of.finite_vector("Point"),
+    };
+    if let (Some(from), Some(to)) = (torso, to) {
+        let look = Look::plain(color(of, "Color3", Color::WHITE), 0.0);
+        let mut line = lines(&look);
+        line.line(from.position, to, LASSO, look.color, 0.0);
+        reading.push(line, &from);
+    }
 }
 
 /// Whether anything of so transparent a thing is to be seen. One that is no number is not.

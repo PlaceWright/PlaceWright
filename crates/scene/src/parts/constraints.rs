@@ -30,7 +30,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
     };
     let class = &*class;
     let attachment = matches!(class, "Attachment" | "Bone");
-    let joint = class.ends_with("Constraint");
+    let joint = class.ends_with("Constraint") || crate::adorn::movers::CLASSES.contains(&class);
     let shows = |name| model.read(id).flag(name, false);
     if !(attachment || joint) || !shows("Visible") {
         return;
@@ -41,6 +41,9 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
         return;
     }
     if !shows("Enabled") {
+        return;
+    }
+    if crate::adorn::movers::draw(model, id, class, color(model, id), out) {
         return;
     }
     let Some(ends) = attachments(model, id) else {
@@ -108,7 +111,7 @@ fn color(model: &DataModel, id: InstanceId) -> Color {
     placewright_classdata::brick_rgb(&value).map_or(Color::WHITE, |[r, g, b]| Color::new(r, g, b))
 }
 
-fn piece(at: &CFrame, size: [f32; 3], shape: Shape, color: Color) -> Block {
+pub(crate) fn piece(at: &CFrame, size: [f32; 3], shape: Shape, color: Color) -> Block {
     Block {
         transform: placed(*at),
         size,
@@ -130,7 +133,7 @@ fn ball(at: [f32; 3], width: f32, color: Color) -> Block {
 }
 
 /// A round bar between two points, or none between a point and itself.
-fn bar(from: [f32; 3], to: [f32; 3], thick: f32, color: Color) -> Option<Block> {
+pub(crate) fn bar(from: [f32; 3], to: [f32; 3], thick: f32, color: Color) -> Option<Block> {
     let along = sub(to, from);
     let way = direction(along)?;
     let middle = CFrame::from_position(between(from, to, 0.5));
@@ -140,7 +143,7 @@ fn bar(from: [f32; 3], to: [f32; 3], thick: f32, color: Color) -> Option<Block> 
 }
 
 /// Bars from each point to the next, each a little long so that no gap shows at a bend.
-fn line(points: &[[f32; 3]], thick: f32, color: Color) -> Vec<Block> {
+pub(crate) fn line(points: &[[f32; 3]], thick: f32, color: Color) -> Vec<Block> {
     let bent = points.len() > 2;
     points
         .windows(2)
@@ -155,7 +158,7 @@ fn line(points: &[[f32; 3]], thick: f32, color: Color) -> Vec<Block> {
 }
 
 /// Whichever of the world's axes a direction leans on least of up and along X.
-fn across(way: [f32; 3]) -> [f32; 3] {
+pub(crate) fn across(way: [f32; 3]) -> [f32; 3] {
     if way[1].abs() < 0.8 {
         [0.0, 1.0, 0.0]
     } else {

@@ -46,7 +46,7 @@ A station is a folder named `<number> <title>`, on a dark pad 42 studs square, w
 | Class | State | Station |
 |---|---|---|
 | `Attachment` | Built | 01, and every other |
-| `Bone` | Partial: an attachment; its `Transform` moves no mesh | None |
+| `Bone` | Built | None |
 | `AlignOrientation` | Built | 25 |
 | `AlignPosition` | Built | 24 |
 | `AngularVelocity` | Built | 27 |
@@ -69,4 +69,4 @@ A station is a folder named `<number> <title>`, on a dark pad 42 studs square, w
 | `VectorForce` | Built | 22 |
 | `WeldConstraint` | Built | 15 |
 
-[Constraints](design/constraints.md) says how they work, and [the physics list](features/physics.md#joints-and-constraints) what is missing of each. The older body movers are not built: `BodyAngularVelocity`, `BodyForce`, `BodyGyro`, `BodyPosition`, `BodyThrust`, `BodyVelocity` and `RocketPropulsion`.
+[Constraints](design/constraints.md) says how they work, and [the physics list](features/physics.md#joints-and-constraints) what is missing of each. The older body movers are built and have no station.

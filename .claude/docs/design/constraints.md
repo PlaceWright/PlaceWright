@@ -53,7 +53,7 @@ A contact that loads a rope in the middle of a step is felt only by the second a
 
 ## What is drawn
 
-`crates/scene/src/parts/constraints.rs` adds plain blocks to the scene for each attachment and enabled constraint whose `Visible` is on. The renderer knows nothing of them. **Proposed:** the looks are ours.
+`crates/scene/src/parts/constraints.rs`, and `crates/scene/src/adorn/movers.rs` for the last six rows, add plain blocks to the scene for each attachment and enabled constraint whose `Visible` is on. The renderer knows nothing of them. **Proposed:** the looks are ours.
 
 | Class | Drawn as |
 |---|---|
@@ -65,7 +65,14 @@ A contact that loads a rope in the middle of a step is felt only by the second a
 | `BallSocketConstraint`, `UniversalConstraint` | A ball |
 | `HingeConstraint` | A short round bar along its axis |
 | `PrismaticConstraint`, `CylindricalConstraint` | A bar between the attachments and a block at the second; a cylinder's rotation axis if `RotationAxisVisible` |
-| Every other | Nothing |
+| `VectorForce`, `LinearVelocity` | An arrow 2.5 studs long from the first attachment the way it pushes, however strongly, by `RelativeTo`. A `LinearVelocity` in `Plane` mode has a square in its plane too |
+| `Torque`, `AngularVelocity` | An arrow along the axis, with another bent three quarters of the way round it the way it turns, as the public page's picture shows |
+| `AlignPosition` | An arrow from the first attachment to where it is to go |
+| `AlignOrientation` | The turning arrow about the first attachment's axis, and a straight one the way that axis is to point |
+| `LineForce` | A bar between the attachments, with a head on the first half the way the first is pushed, and one on the other half if `ReactionForceEnabled` |
+| `PlaneConstraint`; `RigidConstraint` | A square of 3 studs across the first attachment's axis, with a short arrow along it; a bar between the attachments |
+
+What pushes or turns with no strength has no way to point, and draws nothing.
 
 ## Cost
 

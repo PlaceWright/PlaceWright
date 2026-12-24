@@ -21,7 +21,7 @@ use crate::runtime::signal::fire;
 use crate::runtime::{OutputLevel, Shared};
 use crate::values::from_lua;
 use crate::values::small_types::ray;
-use lens::Lens;
+pub(crate) use lens::Lens;
 
 const CLASS: &str = "Camera";
 
