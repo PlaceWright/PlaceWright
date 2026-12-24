@@ -106,7 +106,7 @@ How a garment is fitted is in [appearance](../design/appearance.md#layered-cloth
 | `WrapLayer.TargetShaping`, `WrapTarget.Stiffness` | Not built | Kept, and change nothing. `Stiffness` is deprecated |
 | `WrapTarget` as the surface clothes lie on | Built | The default character has none, so on it a garment keeps its own shape and only moves with the limbs |
 | `WrapDeformer`: what it draws, `SetCageMeshContent`, `CreateEditableMeshAsync`, `GetDeformedCFrameAsync` | Built | |
-| `WrapTextureTransfer`, `CreateTextureInCageSpaceAsync`, `CreateTextureInTargetSpaceAsync` | Not built | They need `EditableImage` |
+| `WrapTextureTransfer`, `CreateTextureInCageSpaceAsync`, `CreateTextureInTargetSpaceAsync` | Not built | They draw on an `EditableImage` through a cage, which nothing here does |
 | `Color`, `DebugMode` | Not built | Studio's aids. Scripts may not use them |
 
 ## HumanoidDescription

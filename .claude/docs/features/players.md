@@ -11,14 +11,14 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `LocalPlayer`, `NumPlayers`, `GetPlayers`, `GetPlayerFromCharacter`, `GetPlayerByUserId` | Built | |
 | `PlayerAdded`, `PlayerRemoving` | Built | |
 | `CharacterAutoLoads`, `RespawnTime` | Built | |
-| `GetNameFromUserIdAsync`, `GetUserIdFromNameAsync` | Partial | Know the players who are here; for anyone else they fail |
+| `GetNameFromUserIdAsync`, `GetUserIdFromNameAsync` | Platform | Know the players who are here; for anyone else they fail |
 | `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Partial | What the user [chose](../design/appearance.md#a-players-own-look), or else our default look |
 | `CreateHumanoidModelFromDescription` and its `Async` form | Built | R15, or an R6 body of our own |
 | `GetUserThumbnailAsync` | Platform | No picture, and not ready |
 | `MaxPlayers` | Built | What the server was started with (`--max-players`); one more is refused |
 | `PreferredPlayers` | Partial | Held; the coordinator fills a server up to `MaxPlayers` |
 | `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync` | Platform | Fail, as when the platform is down |
-| `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Not built | Fail. A game can keep its own list in a data store and `Kick` |
+| `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Platform | Fail. A game can keep its own list in a data store and `Kick` |
 | `BubbleChat`, `ClassicChat` | Not built | With chat |
 
 ## Player
@@ -45,8 +45,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Idled` | Built | [With input](input.md#the-rest) |
 | `OnTeleport` | Built | [On both sides](../design/teleports.md#what-scripts-see) |
 | `Chatted` | Not built | Can be connected. It fires for what a player says in the chat, which [is not built](index.md#common); no public method of a script says anything as a player |
-| `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Not built | They need Server Authority and avatar settings |
-| `SaveNumber`, `LoadNumber` and the rest of the older data saving | Not built | Roblox no longer keeps what they save |
+| `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Platform | They need Server Authority and avatar settings |
+| `SaveNumber`, `LoadNumber` and the rest of the older data saving | Platform | Roblox no longer keeps what they save |
 
 ## StarterPlayer
 

@@ -2,7 +2,7 @@
 
 The detail of the Camera row of the [feature list](index.md). How it is built is in [input and the camera](../design/input-and-camera.md#the-camera) and, for the default camera, [client scripts](../design/client-scripts.md#the-camera-script).
 
-Each line is Built, Partial or Not built, as in the feature list. None of it has been compared with Studio; [what to verify](../design/to-verify.md) lists the guesses.
+Each line is Built, Partial or Not built, as in the feature list. A line marked Platform needs a headset, a menu or an account that a game of its own does not have, and gives what its note says. None of it has been compared with Studio; [what to verify](../design/to-verify.md) lists the guesses.
 
 ## Camera
 
@@ -12,7 +12,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `FieldOfView`, `DiagonalFieldOfView`, `MaxAxisFieldOfView`, `FieldOfViewMode` | Built | Setting one works out the others |
 | `CameraType` | Built | Every item, by [the camera script](../design/client-scripts.md#the-camera-script) |
 | `CameraSubject` | Built | A `Humanoid`, a part or a seat. It cannot be nil |
-| `HeadLocked`, `HeadScale`, `VRTiltAndRollEnabled` | Partial | Held: there is no headset |
+| `HeadLocked`, `HeadScale`, `VRTiltAndRollEnabled` | Platform | Held: there is no headset |
 | `ProjectionType`, `OrthographicMode`, `OrthographicSize` | Built | Everything is drawn along lines side by side, with the interface in the world, shadows and highlights. What is behind the camera does not show, nor what is over 10,000 studs before it; the sky is one colour, that of the way it looks |
 | `ViewStretch` | Built | 0.5 to 2: things look that many times as wide, or as tall where the size of an orthographic picture is its width. **Proposed:** that 2 makes them wider and not narrower |
 | `WorldToViewportPoint`, `WorldToScreenPoint`, `ViewportPointToRay`, `ScreenPointToRay` | Built | |
@@ -33,4 +33,4 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `Humanoid.CameraOffset` | Built | |
 | Mouse, keyboard, touch, trackpad and gamepad | Built | |
 | Following a vehicle | Built | |
-| `Player:GetCameraState` | Not built | It needs Server Authority |
+| `Player:GetCameraState` | Platform | It needs Server Authority |

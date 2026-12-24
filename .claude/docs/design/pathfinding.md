@@ -1,6 +1,6 @@
 # Pathfinding
 
-Part of the [headless core design](../core-design.md). What scripts get is listed in the [feature file](../features/pathfinding.md). The design is ours: public pages say what a path is like, not how it is found. The guesses are 700 to 717 in [to verify](to-verify.md).
+Part of the [headless core design](../core-design.md). What scripts get is listed in the [feature file](../features/pathfinding.md). The design is ours: public pages say what a path is like, not how it is found. The guesses are 342 to 359 in [to verify](to-verify.md).
 
 `placewright-path` holds the search. It knows nothing of the tree or of Rapier: whoever owns the solids hands them over through its `Source` trait. `crates/script/src/world/paths` feeds it and gives scripts its answers.
 

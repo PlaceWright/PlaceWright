@@ -425,17 +425,17 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Clouds cast no shadow on the ground, since no public page or staff announcement says Roblox's do.
 - 2026-12-24: Proposed: a `ControllerManager` works only while its character's `Humanoid` has `EvaluateStateMachine` off, by laws of ours, since the public pages give the settings and no sums.
 - 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.
-- 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 700 to 717 in the design's list to verify.
+- 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 342 to 359 in the design's list to verify.
 - 2026-12-24: Proposed: `ClickToMove` walks a path, and the character stays where it is if there is none.
-- 2026-12-24: Proposed: the list of players is a default script of our own look; its order, its four columns, its short numbers and when it starts closed are listed as 820 to 825 in the design's list to verify.
+- 2026-12-24: Proposed: the list of players is a default script of our own look; its order, its four columns, its short numbers and when it starts closed are listed as 422 to 427 in the design's list to verify.
 - 2026-12-24: `LoadCharacter` and its kin yield. Proposed: until the next step.
 - 2026-12-24: Seats, team spawns and dropped tools go by a character's limbs, within the distance of `Touched`.
 - 2026-12-24: Proposed: a mood animation loops at `Core` priority, and `StaticFacialAnimation` holds it at its beginning and lets nothing else move the face.
 - 2026-12-24: `EditableImage` is a canvas kept with the tree and named as content, so whatever takes an image takes one. The renderer is given only what changed.
 - 2026-12-24: Meshes and images the running game makes go from the server to clients alone, before the change or the remote that names them. Content a client made arrives as `Content.none`.
 - 2026-12-24: `Destroy` of an `EditableMesh` or `EditableImage` clears what shows it.
-- 2026-12-24: Proposed: how `EditableImage` lays points, edges and projections, and how `ComposeDecalAsync` flattens layers, listed as 780 to 796 in the design's list to verify.
-- 2026-12-24: Proposed: layered clothing is fitted by sums of our own in `placewright-mesh`, from the pairing by image coordinates that the public pages describe; each client makes the mesh once and bends it by the limbs. What is guessed is 800 to 816 in the design's list to verify.
+- 2026-12-24: Proposed: how `EditableImage` lays points, edges and projections, and how `ComposeDecalAsync` flattens layers, listed as 388 to 404 in the design's list to verify.
+- 2026-12-24: Proposed: layered clothing is fitted by sums of our own in `placewright-mesh`, from the pairing by image coordinates that the public pages describe; each client makes the mesh once and bends it by the limbs. What is guessed is 405 to 421 in the design's list to verify.
 - 2026-12-24: Proposed: the default character gets no `WrapTarget`s until it has cages of our own; `Stiffness` and `TargetShaping` are left out.
 - 2026-12-24: A teleport is asked of the coordinator by the game server and answered with a seat and a ticket for each player. The data goes with the client and its hash in the ticket. Proposed: at most 1 MiB of data, 30 seconds for a client to go, our loading screen between the two servers, and reserved servers forgotten when the coordinator stops.
 - 2026-12-24: The wire's revision is 8: the ping says the time on the server, and made files may be images, may end with the poses of a face and may come before a remote that names them.

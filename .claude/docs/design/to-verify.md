@@ -303,98 +303,98 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
 334. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
 335. Whether characters feel the air.
-760. How the poses of a face are mixed: whether moves and turns are added, and whether a combination counts by the product of its controls. The design does both.
-761. What `EditableMesh:SetFacsPose` does with no bones, what `GetFacsPose` gives for a unit with no pose, and the errors for a bone that is not virtual, a unit given twice and a left and a right one together. The design clears it, gives two empty tables, and refuses all three.
-762. Whether a `Bone` in a head overrides its face. The design says so.
-763. Whether a `Mask` of an animation graph takes the controls of a face by their names, or with `Head`. The design takes either.
-764. How an R15 animation is fitted to a rig that a `HumanoidRigDescription` describes: whether turns are carried from T-pose to T-pose, what a clavicle or a spine that the animation has not does, and what `OriginOffset` and each joint's `Size` and range do. The design carries turns, holds such joints in the T-pose, and ignores the rest.
-765. Whether a pose with a described rig's own name for a joint is used as it is. The design uses it.
-766. What each finger's angles are for a control of `DigitsRigDescription`, how long its last bone is taken to be, which way each of `Y` and `Z` turns, what `Range` and `Size` do, and what `GetFingerControl` gives before anything was set. The design is in [fingers](rig-and-animation.md#rigs-that-descriptions-describe).
-767. The error of the finger methods for an index that is not 1 to 5. The design raises one of its own.
-740. What each mover, `PlaneConstraint` and `RigidConstraint` with `Visible` on looks like, how long its arrows are, and whether one of no strength is drawn. The design's [looks](constraints.md#what-is-drawn) are ours.
-741. Whether a press on a handle reaches `UserInputService` with `gameProcessedEvent` true, and whether one nobody listens to is pressed through. The design says yes to both.
-742. Whether `Handles` and `ArcHandles` tell of the button coming up when the pointer has left them, and whether they tell of other handles coming under the pointer while they are pulled. The design says yes, and no.
-743. Whether `Handles.MouseDrag`'s distance is positive outwards on every face, whether it goes on by where the handle was when pressed after the part moves, and whether `ArcHandles.MouseDrag`'s angle goes on past half a turn. The design says yes to all three.
-744. Whether solid parts hide `Handles` and `ArcHandles` from the eye and the pointer. The design says yes.
-745. How wide a `SelectionPartLasso` is and whether it is hidden by parts. The design draws 3 pixels, hidden.
-746. Whether `Clouds` cast a shadow on the ground. The design casts none, as no public source says they do.
-720. Whether a `ControllerManager` moves a character whose `Humanoid` has `EvaluateStateMachine` on, or is dead. The design has it do nothing.
-721. From where `GroundOffset` and `SearchDistance` are measured. The design takes the underside of the root part, and its front for a ladder.
-722. Whether a `GroundController` that loses its floor stops being `Active`. The design says so.
-723. How strongly and how softly a `GroundController` lifts, and how `Friction` limits it. The design takes out height at 20 a second with up to 4,000 studs a second squared, and lets it push across with the mixed friction times its weight.
-724. How far a `ClimbController` holds the part from what it climbs. The design leaves half a stud.
-725. How a `SwimController` lays the body for a `FacingDirection`, and how fast it gains speed. The design turns the top that way with the front down, and takes 0.2 seconds.
-726. The shape a `ControllerPartSensor` looks with, whether it sees parts that do not collide, and how its classic modes differ. The design sends a ball as wide as the part, passes those by, and has them look alike.
-727. What `OnSensorOutputChanged` does for a sensor nobody reads. The design fires it only when something reads the sensor.
-728. Where `CenterOfPressure` is measured from, and what `AtmosphereSensor` says with `FluidForces` off. The design measures from the centre of mass, and tells the air of `Workspace` all the same.
-729. What of a character collides while a manager moves it. The design takes a box about its head and trunk.
-730. Which joints a `VehicleSeat` counts and turns, and whether it holds the wheels of one nobody sits in. The design takes `Rotate`, `RotateP` and `RotateV`, and lets those of an empty seat with no pedals set run free.
-731. What the units of `Torque` and `TurnSpeed` are. The design takes studs a second squared and radians a second.
-732. Whether `Humanoid.TargetPoint` crosses to the server. The design keeps it on the client.
-700. How high a step an agent walks up without jumping, and how steep a slope. The design takes 1.9 studs and 60 degrees.
-701. How high, how far down and how wide an agent jumps. The design takes 6.5 studs up, 20 down and what the default character's jump reaches.
-702. How deep water is before a path swims, and how high its points are there. The design takes one step, 1.9 studs, and the surface.
-703. How far from a floor an end of a path may be. The design takes the floor nearest, up to about 3 studs aside, 16 below the point and 2 above it.
-704. Whether a jump is told by the waypoint it leaves from or the one it lands on. The design marks the landing, and a climb and a link at their far ends.
-705. What the `Label` of a waypoint on plain ground is. The design leaves it empty.
-706. Whether characters are in the way of a path. The design leaves out every part under a model with a `Humanoid`, and collision groups altogether.
-707. How much room a path leaves round corners, and how narrow a doorway may be. The design lets an agent through one a little narrower than twice its radius.
-708. How long a jump costs over walking, before `Costs`. The design adds 10 studs.
-709. Whether the action at the end of a climb is `Walk` or `Custom`. The design gives `Walk` with the label `Climb`.
-710. How much a path may take before it is given up as `NoPath`. The design looks at 250,000 floors.
-711. What `Path.Status` is before anything is computed. The design gives `NoPath`.
-712. Which index `Blocked` gives. The design gives the waypoint that the closed stretch leads to, the first if several closed at once.
-713. Which cost counts where modifiers overlap, or where a label and a material both have one. The design takes a label's over the material's, and the dearest of several labels.
-714. Whether a modifier's part that does not collide must touch the ground. The design counts one that floats up to a step above it.
-715. What `ComputeRawPathAsync` gives for a path longer than its limit. The design cuts it and gives `ClosestOutOfRange`.
-716. The words of the errors for wrong agent parameters, whether an unknown key raises one, and the error of `CheckOcclusionAsync` for a start out of range.
-717. What `ClickToMove` does where there is no path. The design leaves the character where it is.
-820. How the list of players is ordered: by the first stat, the greatest first, and ties by who joined first. The design does so, with text after numbers and a missing stat last.
-821. How many stats the list of players shows at most. The design shows four.
-822. Whether a team with nobody on it is headed in the list, in which order teams come, and whether the heading of players on no team is `Neutral`. The design heads every team, in the order of `Teams`, and the rest last.
-823. How the list writes large numbers, fractions and values that are no numbers, and what a team's total is for them.
-824. On which touch screens the list starts closed. The design closes it where the shorter side is 500 pixels or less.
-825. Whether an `IsPrimary` that is false counts. The design reads its value.
-826. How long `LoadCharacterAsync` yields. The design goes on in the next step.
-827. Whether a mood animation loops at `Core` priority, and which moment of it a face with `StaticFacialAnimation` shows. The design takes the first.
-828. Whether a character sits down when its root part or a held tool touches a seat. The design counts the root part and not the tool.
-780. What a new `EditableImage` holds. The design takes clear black.
-781. Whether a whole number is the middle of a pixel or its corner for `DrawCircle`, `DrawLine`, `DrawRectangle` and `DrawImage`, and how a number between is rounded. The design takes the middle for the first two and the pixel the point is in for the others.
-782. How wide the soft edge of a circle and a line is, and how thick a line is. The design takes half a pixel each side, and one pixel.
-783. Which way `DrawImageTransformed` turns, and where its edges fall. The design turns clockwise and lays the image by its edges.
-784. Whether combining is done on sRGB numbers. The design does so.
-785. The sums of `SoftLight` and of `NormalMapBlend`. The design takes the W3C's soft light, and brings the blended normal back to a length of one.
-786. What a pixel partly covered by `Overwrite` becomes. The design mixes the two, each weighed by its alpha.
-787. Whether `Position` of a projector is the middle of its box or its near side, and what is drawn on the far side of a mesh. The design takes the middle, and draws all in the box within the `FadeAngle`.
-788. How `DrawImageProjected` fades up to `FadeAngle`, and what it and `BlendIntensity` are if not given. The design takes 90 degrees and 1, and 180 for `SampleImageProjected`.
-789. What `CreateEditableImageAsync` makes of an image of over 1024 pixels. The design makes it smaller by a whole number.
-790. The words of the errors of `EditableImage`, and what its methods do with a region partly outside. The design raises an error for pixels read or written, and leaves out what is drawn outside.
-791. What an `ImageLabel`, a decal and a part show once their `EditableImage` is destroyed. The design shows no image.
-792. How `ComposeDecalAsync` takes layers of different sizes, and what is under the first layer's maps. The design makes each map as large as the largest, over full roughness, no metalness, a flat normal and no glow.
-793. How `UVScale` and `UVOffset` of a layer are applied. The design scales first, then moves, and repeats the maps.
-794. What the maps of a composed decal read as. The design has them read as `Opaque` content, where the reference says they are cleared.
-795. Which item `PromptCreatePlatformContentAsync` and `CreateAssetAsync` give where there is nowhere to upload. The design gives `UploadFailed`.
-796. What `Content` a client made reads as on the server. The design gives `Content.none`.
-800. Whether a part's `Size` stretches its cages. The design stretches a cage, with its origin, as it does the part's own mesh.
-801. How a point of a garment between the cages is carried. The design has it follow the nearest place on the inner cage, and turn as that does.
-802. What `Puffiness` does. The design has 1 lift a garment over all beneath it, 0 press those beneath flat, and below 0 press the garment itself flat, never under 3% of its thickness.
-803. What `ShrinkFactor` does. The design scales the height over the inner cage by one less it, so 1 is flat and -1 twice as thick.
-804. Which of two garments of one `Order` is under. The design takes the first in the tree.
-805. How a garment is worn on a body with no `WrapTarget`. The design keeps its shape and has it move with the limbs.
-806. What counts as the body. The design takes the nearest model, and in it the parts with a `WrapTarget` or an animated joint that are not worn or held.
-807. Whether a joint that is off still holds a garment to its body. The design counts it, and a body that comes apart keeps the last fit.
-808. What a garment with no bones does with `AutoSkin` off. The design fits it and leaves it rigid.
-809. How `AutoSkin` shares out weights where limbs meet. The design blends those of the nearest places on the body.
-810. Whether `BindOffset` moves the garment or its cages. The design moves the drawn mesh within them.
-811. How far the shape is kept where a fitting map is red. The design keeps each patch's shape by the share its red says.
-812. Which way a `WrapDeformer` works, and whether clothes fit it. The design goes from the `WrapTarget`'s cage to the deformer's, and lays clothes on that.
-813. What a `WrapDeformer`'s methods give where a cage is missing. The design gives the mesh and the frame as they were.
-814. What `CreateEditableMeshAsync` gives of a stretched part. The design gives the mesh in studs, as large as the part.
-815. What the world origins of a wrap in no part are. The design gives the origin itself.
-816. Whether `IsLayered` is corrected on the description given or on the copy the `Humanoid` keeps. The design corrects the copy.
 336. Which `TeleportState`s `OnTeleport` gives on each side, in which order, for a teleport a server's script asks for and one a client's own asks for. The design's order is in [teleports](teleports.md#what-scripts-see).
 337. Whether `TeleportAsync` raises, or only fires `TeleportInitFailed`, when no server is found, and what it returns without `TeleportOptions`. The design fires the event, and returns nothing.
 338. When `LocalPlayerArrivedFromTeleport` fires against `game.Loaded`, and where the arriving GUI is parented meanwhile. The design fires it first, and keeps the GUI under `CoreGui`.
 339. What `GetJoinData` holds for a client's own teleport, whether `Members` is there for a player sent alone, and what `TeleportData` keeps of an instance. The design leaves out where from and the data, gives `Members` for a group alone, and drops the instance with an error in the output.
 340. What a teleport does that names a `SpawnLocation` which is disabled, of another team or not there. The design spawns the player as usual.
 341. The words of the errors of `TeleportService`.
+342. How high a step an agent walks up without jumping, and how steep a slope. The design takes 1.9 studs and 60 degrees.
+343. How high, how far down and how wide an agent jumps. The design takes 6.5 studs up, 20 down and what the default character's jump reaches.
+344. How deep water is before a path swims, and how high its points are there. The design takes one step, 1.9 studs, and the surface.
+345. How far from a floor an end of a path may be. The design takes the floor nearest, up to about 3 studs aside, 16 below the point and 2 above it.
+346. Whether a jump is told by the waypoint it leaves from or the one it lands on. The design marks the landing, and a climb and a link at their far ends.
+347. What the `Label` of a waypoint on plain ground is. The design leaves it empty.
+348. Whether characters are in the way of a path. The design leaves out every part under a model with a `Humanoid`, and collision groups altogether.
+349. How much room a path leaves round corners, and how narrow a doorway may be. The design lets an agent through one a little narrower than twice its radius.
+350. How long a jump costs over walking, before `Costs`. The design adds 10 studs.
+351. Whether the action at the end of a climb is `Walk` or `Custom`. The design gives `Walk` with the label `Climb`.
+352. How much a path may take before it is given up as `NoPath`. The design looks at 250,000 floors.
+353. What `Path.Status` is before anything is computed. The design gives `NoPath`.
+354. Which index `Blocked` gives. The design gives the waypoint that the closed stretch leads to, the first if several closed at once.
+355. Which cost counts where modifiers overlap, or where a label and a material both have one. The design takes a label's over the material's, and the dearest of several labels.
+356. Whether a modifier's part that does not collide must touch the ground. The design counts one that floats up to a step above it.
+357. What `ComputeRawPathAsync` gives for a path longer than its limit. The design cuts it and gives `ClosestOutOfRange`.
+358. The words of the errors for wrong agent parameters, whether an unknown key raises one, and the error of `CheckOcclusionAsync` for a start out of range.
+359. What `ClickToMove` does where there is no path. The design leaves the character where it is.
+360. Whether a `ControllerManager` moves a character whose `Humanoid` has `EvaluateStateMachine` on, or is dead. The design has it do nothing.
+361. From where `GroundOffset` and `SearchDistance` are measured. The design takes the underside of the root part, and its front for a ladder.
+362. Whether a `GroundController` that loses its floor stops being `Active`. The design says so.
+363. How strongly and how softly a `GroundController` lifts, and how `Friction` limits it. The design takes out height at 20 a second with up to 4,000 studs a second squared, and lets it push across with the mixed friction times its weight.
+364. How far a `ClimbController` holds the part from what it climbs. The design leaves half a stud.
+365. How a `SwimController` lays the body for a `FacingDirection`, and how fast it gains speed. The design turns the top that way with the front down, and takes 0.2 seconds.
+366. The shape a `ControllerPartSensor` looks with, whether it sees parts that do not collide, and how its classic modes differ. The design sends a ball as wide as the part, passes those by, and has them look alike.
+367. What `OnSensorOutputChanged` does for a sensor nobody reads. The design fires it only when something reads the sensor.
+368. Where `CenterOfPressure` is measured from, and what `AtmosphereSensor` says with `FluidForces` off. The design measures from the centre of mass, and tells the air of `Workspace` all the same.
+369. What of a character collides while a manager moves it. The design takes a box about its head and trunk.
+370. Which joints a `VehicleSeat` counts and turns, and whether it holds the wheels of one nobody sits in. The design takes `Rotate`, `RotateP` and `RotateV`, and lets those of an empty seat with no pedals set run free.
+371. What the units of `Torque` and `TurnSpeed` are. The design takes studs a second squared and radians a second.
+372. Whether `Humanoid.TargetPoint` crosses to the server. The design keeps it on the client.
+373. What each mover, `PlaneConstraint` and `RigidConstraint` with `Visible` on looks like, how long its arrows are, and whether one of no strength is drawn. The design's [looks](constraints.md#what-is-drawn) are ours.
+374. Whether a press on a handle reaches `UserInputService` with `gameProcessedEvent` true, and whether one nobody listens to is pressed through. The design says yes to both.
+375. Whether `Handles` and `ArcHandles` tell of the button coming up when the pointer has left them, and whether they tell of other handles coming under the pointer while they are pulled. The design says yes, and no.
+376. Whether `Handles.MouseDrag`'s distance is positive outwards on every face, whether it goes on by where the handle was when pressed after the part moves, and whether `ArcHandles.MouseDrag`'s angle goes on past half a turn. The design says yes to all three.
+377. Whether solid parts hide `Handles` and `ArcHandles` from the eye and the pointer. The design says yes.
+378. How wide a `SelectionPartLasso` is and whether it is hidden by parts. The design draws 3 pixels, hidden.
+379. Whether `Clouds` cast a shadow on the ground. The design casts none, as no public source says they do.
+380. How the poses of a face are mixed: whether moves and turns are added, and whether a combination counts by the product of its controls. The design does both.
+381. What `EditableMesh:SetFacsPose` does with no bones, what `GetFacsPose` gives for a unit with no pose, and the errors for a bone that is not virtual, a unit given twice and a left and a right one together. The design clears it, gives two empty tables, and refuses all three.
+382. Whether a `Bone` in a head overrides its face. The design says so.
+383. Whether a `Mask` of an animation graph takes the controls of a face by their names, or with `Head`. The design takes either.
+384. How an R15 animation is fitted to a rig that a `HumanoidRigDescription` describes: whether turns are carried from T-pose to T-pose, what a clavicle or a spine that the animation has not does, and what `OriginOffset` and each joint's `Size` and range do. The design carries turns, holds such joints in the T-pose, and ignores the rest.
+385. Whether a pose with a described rig's own name for a joint is used as it is. The design uses it.
+386. What each finger's angles are for a control of `DigitsRigDescription`, how long its last bone is taken to be, which way each of `Y` and `Z` turns, what `Range` and `Size` do, and what `GetFingerControl` gives before anything was set. The design is in [fingers](rig-and-animation.md#rigs-that-descriptions-describe).
+387. The error of the finger methods for an index that is not 1 to 5. The design raises one of its own.
+388. What a new `EditableImage` holds. The design takes clear black.
+389. Whether a whole number is the middle of a pixel or its corner for `DrawCircle`, `DrawLine`, `DrawRectangle` and `DrawImage`, and how a number between is rounded. The design takes the middle for the first two and the pixel the point is in for the others.
+390. How wide the soft edge of a circle and a line is, and how thick a line is. The design takes half a pixel each side, and one pixel.
+391. Which way `DrawImageTransformed` turns, and where its edges fall. The design turns clockwise and lays the image by its edges.
+392. Whether combining is done on sRGB numbers. The design does so.
+393. The sums of `SoftLight` and of `NormalMapBlend`. The design takes the W3C's soft light, and brings the blended normal back to a length of one.
+394. What a pixel partly covered by `Overwrite` becomes. The design mixes the two, each weighed by its alpha.
+395. Whether `Position` of a projector is the middle of its box or its near side, and what is drawn on the far side of a mesh. The design takes the middle, and draws all in the box within the `FadeAngle`.
+396. How `DrawImageProjected` fades up to `FadeAngle`, and what it and `BlendIntensity` are if not given. The design takes 90 degrees and 1, and 180 for `SampleImageProjected`.
+397. What `CreateEditableImageAsync` makes of an image of over 1024 pixels. The design makes it smaller by a whole number.
+398. The words of the errors of `EditableImage`, and what its methods do with a region partly outside. The design raises an error for pixels read or written, and leaves out what is drawn outside.
+399. What an `ImageLabel`, a decal and a part show once their `EditableImage` is destroyed. The design shows no image.
+400. How `ComposeDecalAsync` takes layers of different sizes, and what is under the first layer's maps. The design makes each map as large as the largest, over full roughness, no metalness, a flat normal and no glow.
+401. How `UVScale` and `UVOffset` of a layer are applied. The design scales first, then moves, and repeats the maps.
+402. What the maps of a composed decal read as. The design has them read as `Opaque` content, where the reference says they are cleared.
+403. Which item `PromptCreatePlatformContentAsync` and `CreateAssetAsync` give where there is nowhere to upload. The design gives `UploadFailed`.
+404. What `Content` a client made reads as on the server. The design gives `Content.none`.
+405. Whether a part's `Size` stretches its cages. The design stretches a cage, with its origin, as it does the part's own mesh.
+406. How a point of a garment between the cages is carried. The design has it follow the nearest place on the inner cage, and turn as that does.
+407. What `Puffiness` does. The design has 1 lift a garment over all beneath it, 0 press those beneath flat, and below 0 press the garment itself flat, never under 3% of its thickness.
+408. What `ShrinkFactor` does. The design scales the height over the inner cage by one less it, so 1 is flat and -1 twice as thick.
+409. Which of two garments of one `Order` is under. The design takes the first in the tree.
+410. How a garment is worn on a body with no `WrapTarget`. The design keeps its shape and has it move with the limbs.
+411. What counts as the body. The design takes the nearest model, and in it the parts with a `WrapTarget` or an animated joint that are not worn or held.
+412. Whether a joint that is off still holds a garment to its body. The design counts it, and a body that comes apart keeps the last fit.
+413. What a garment with no bones does with `AutoSkin` off. The design fits it and leaves it rigid.
+414. How `AutoSkin` shares out weights where limbs meet. The design blends those of the nearest places on the body.
+415. Whether `BindOffset` moves the garment or its cages. The design moves the drawn mesh within them.
+416. How far the shape is kept where a fitting map is red. The design keeps each patch's shape by the share its red says.
+417. Which way a `WrapDeformer` works, and whether clothes fit it. The design goes from the `WrapTarget`'s cage to the deformer's, and lays clothes on that.
+418. What a `WrapDeformer`'s methods give where a cage is missing. The design gives the mesh and the frame as they were.
+419. What `CreateEditableMeshAsync` gives of a stretched part. The design gives the mesh in studs, as large as the part.
+420. What the world origins of a wrap in no part are. The design gives the origin itself.
+421. Whether `IsLayered` is corrected on the description given or on the copy the `Humanoid` keeps. The design corrects the copy.
+422. How the list of players is ordered: by the first stat, the greatest first, and ties by who joined first. The design does so, with text after numbers and a missing stat last.
+423. How many stats the list of players shows at most. The design shows four.
+424. Whether a team with nobody on it is headed in the list, in which order teams come, and whether the heading of players on no team is `Neutral`. The design heads every team, in the order of `Teams`, and the rest last.
+425. How the list writes large numbers, fractions and values that are no numbers, and what a team's total is for them.
+426. On which touch screens the list starts closed. The design closes it where the shorter side is 500 pixels or less.
+427. Whether an `IsPrimary` that is false counts. The design reads its value.
+428. How long `LoadCharacterAsync` yields. The design goes on in the next step.
+429. Whether a mood animation loops at `Core` priority, and which moment of it a face with `StaticFacialAnimation` shows. The design takes the first.
+430. Whether a character sits down when its root part or a held tool touches a seat. The design counts the root part and not the tool.

@@ -38,7 +38,7 @@ An `AccessoryDescription` or `BodyPartDescription` may hold the thing itself, as
 
 ## Layered clothing
 
-A garment is a `MeshPart` with a `WrapLayer`, whose inner cage is `ReferenceMeshContent` and outer cage `CageMeshContent`. It is bent so that its inner cage lies on the outer cage of what is under it: the `WrapTarget`s of the body, then each lower layer by `Order`. Points of two cages with the same image coordinates are the same point of the body. **Proposed:** all of how, which is ours; what the public pages leave open is 800 to 816 in the [list to verify](to-verify.md).
+A garment is a `MeshPart` with a `WrapLayer`, whose inner cage is `ReferenceMeshContent` and outer cage `CageMeshContent`. It is bent so that its inner cage lies on the outer cage of what is under it: the `WrapTarget`s of the body, then each lower layer by `Order`. Points of two cages with the same image coordinates are the same point of the body. **Proposed:** all of how, which is ours; what the public pages leave open is 405 to 421 in the [list to verify](to-verify.md).
 
 - `placewright-mesh` (`wrap`) does the sums. `fit` takes the limbs, the layers and the garment and gives one mesh in the space of the garment's part. Each vertex moves with the nearest place on the inner cage, as that place moves and turns.
 - Its bones are the limbs, named `#0`, `#1` and so on, the bones in them (`#0/Name`) and its own. A garment made with bones named as the limbs or their bones takes those; `AutoSkin` gives it the weights of the body under it.

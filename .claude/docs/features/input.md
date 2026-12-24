@@ -2,7 +2,7 @@
 
 The detail of the Input row and of the Touch and gamepad controls row of the [feature list](index.md). How it is built is in [input and the camera](../design/input-and-camera.md), [client scripts](../design/client-scripts.md) for the default controls, and [the browser client](../design/browser-client.md#input).
 
-Each line is Built, Partial or Not built, as in the feature list. None of it has been compared with Studio; [what to verify](../design/to-verify.md) lists the guesses.
+Each line is Built, Partial or Not built, as in the feature list. A line marked Platform needs a headset, a menu or an account that a game of its own does not have, and gives what its note says. None of it has been compared with Studio; [what to verify](../design/to-verify.md) lists the guesses.
 
 ## UserInputService
 
@@ -15,8 +15,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `IsKeyDown`, `GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed` | Built | |
 | `GetMouseLocation`, `GetMouseDelta`, `MouseDeltaSensitivity` | Built | |
 | `MouseBehavior`, `MouseIconEnabled` | Built | The arrow does not show under `LockCenter`; a `MouseIcon` does. A browser holds the mouse only once the player has clicked or pressed a key, and lets it go at Escape |
-| `MouseIcon` | Built | An image from the pack, drawn by its middle at its own size |
-| `MouseIconContent` | Not built | `MouseIcon` does the same |
+| `MouseIcon`, `MouseIconContent` | Built | An image from the pack, drawn by its middle at its own size. The one is a view of the other |
 | `ModalEnabled` | Built | Hides the touch controls |
 | `JumpRequest`, `WindowFocused`, `WindowFocusReleased` | Built | |
 | `GetStringForKeyCode` | Partial | Keys are named as on a US keyboard; buttons as the gamepad prints them |
@@ -30,7 +29,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `GetDeviceAcceleration`, `GetDeviceGravity`, `GetDeviceRotation` and their three `Changed` events | Partial | From a browser on a phone. An iPhone tells only a page that has asked the player, which ours does not. A desktop has no sensors |
 | `OnScreenKeyboardVisible`, `OnScreenKeyboardPosition`, `OnScreenKeyboardSize` | Built | In a browser |
 | `GetFocusedTextBox`, `TextBoxFocused`, `TextBoxFocusReleased` | Built | |
-| `VREnabled`, `UserHeadCFrame`, `GetUserCFrame`, `UserCFrameChanged`, `RecenterUserHeadCFrame` | Partial | There is no headset: false, no turn, and the event never fires |
+| `VREnabled`, `UserHeadCFrame`, `GetUserCFrame`, `UserCFrameChanged`, `RecenterUserHeadCFrame` | Platform | There is no headset: false, no turn, and the event never fires |
 
 ## InputObject
 
@@ -71,7 +70,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `Hit`, `Origin`, `UnitRay`, `Target`, `TargetSurface`, `TargetFilter` | Built | |
 | `X`, `Y`, `ViewSizeX`, `ViewSizeY`, `Icon` | Built | |
 | `Button1Down`, `Button1Up`, `Button2Down`, `Button2Up`, `Move`, `Idle`, `WheelForward`, `WheelBackward`, `KeyDown`, `KeyUp` | Built | A tap is a click of the first button |
-| `PluginMouse` | Not built | For plugins |
+| `PluginMouse` | Platform | For plugins |
 
 ## HapticService and HapticEffect
 
@@ -88,9 +87,9 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `AddSelectionParent`, `AddSelectionTuple`, `RemoveSelectionGroup` | Built | |
 | `TouchControlsEnabled` | Built | |
 | `GetGuiInset`, `GetInsetArea`, `TopbarInset`, `ViewportDisplaySize` | Built | |
-| `PreferredTransparency`, `PreferredTextSize`, `ReducedMotionEnabled` | Partial | There are no settings: 1, medium and false |
-| `MenuIsOpen`, `MenuOpened`, `MenuClosed`, the emotes and inspect menus, `SendNotification` | Partial | There is no such menu: false, and nothing happens |
-| `IsTenFootInterface` | Partial | False |
+| `PreferredTransparency`, `PreferredTextSize`, `ReducedMotionEnabled` | Platform | There are no settings: 1, medium and false |
+| `MenuIsOpen`, `MenuOpened`, `MenuClosed`, the emotes and inspect menus, `SendNotification` | Platform | There is no such menu: false, and nothing happens |
+| `IsTenFootInterface` | Platform | False |
 
 ## The rest
 
