@@ -665,6 +665,7 @@ impl BrowserClient {
             departure.place, departure.answer.server
         ));
         self.client = None;
+        self.audio.silence();
         let connection = connect(&departure.answer.address)?;
         let pack = self.pack.as_deref();
         let mut client = client_of(connection, pack, Some(&self.audio), self.size)?;
