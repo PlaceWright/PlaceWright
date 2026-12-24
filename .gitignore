@@ -23,3 +23,6 @@ CLAUDE.local.md
 
 # The meshes fixture's downloaded assets: the owner's own art, fetched by the wizard.
 /fixtures/places/05-meshes/assets/
+
+# The public assets fixture's downloaded assets: other people's, never ours to publish.
+/fixtures/places/10-public-assets/assets/
