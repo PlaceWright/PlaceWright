@@ -381,8 +381,8 @@ fn check_lists_the_baseplate_and_refuses_a_bad_project() {
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stderr(&output).contains(
-            "bad.toml:5: places.id must be a whole number from 0 to 4294967295, written \
-             without quotes, as id = 0"
+            "bad.toml:5: places.id must be a whole number from 1 to 9007199254740991, written \
+             without quotes, as id = 1"
         ),
         "{}",
         stderr(&output)

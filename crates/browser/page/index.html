@@ -54,6 +54,7 @@
   const status = (window.placewright = {
     started: false, frames: 0, firstFrameMs: null, error: null, shown: false,
     joined: false, connected: false, replicated: 0, images: 0, imagesPending: 0, user: 0,
+    teleports: 0,
     // When each step of loading ended, in milliseconds from the page's start.
     timings: {},
   });
@@ -82,7 +83,15 @@
       if (status.loaded) return;
       status.loaded = true;
       this.box.classList.add("done");
-      setTimeout(() => this.box.remove(), 500);
+      setTimeout(() => { if (status.loaded) this.box.remove(); }, 500);
+    },
+    // Shown again, over the world the player is teleported to.
+    again() {
+      status.loaded = false;
+      status.drawnAt = undefined;
+      for (const step of ["connected", "letIn", "presented", "loaded"]) delete status.timings[step];
+      this.box.classList.remove("done");
+      if (!this.box.isConnected) document.body.append(this.box);
     },
     failed(text, title) {
       this.box.classList.remove("done");
@@ -171,6 +180,10 @@
         if (fit()) client.resize(canvas.width, canvas.height);
         input.before();
         client.frame(now);
+        if (client.travelled()) {
+          loading.again();
+          status.teleports += 1;
+        }
         // Whether the frame drew every block as it looks, which it does not while the
         // renderer's shaders are still being compiled.
         status.whole = client.whole();

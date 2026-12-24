@@ -4310,6 +4310,7 @@ dependencies = [
  "placewright-native",
  "placewright-netstore",
  "placewright-pack",
+ "placewright-packager",
  "placewright-place",
  "placewright-quic",
  "placewright-replication",

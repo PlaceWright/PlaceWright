@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use placewright_packager::outputs;
-use placewright_testkit::{places, process};
+use placewright_testkit::{places, process, travel};
 
 /// Says what the game server holds once its scripts have started.
 const SERVER: &str = r#"
@@ -35,28 +35,37 @@ fn folder(name: &str) -> PathBuf {
 
 /// Plays for a while with the scripts above, and gives what the scripts printed.
 fn play(dir: &Path, program: &Path, game: &[&str]) -> Vec<String> {
-    // The packager marks no Windows program as one to run, which Linux asks for.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    allow(program);
     let server = dir.join("server.luau");
     let client = dir.join("client.luau");
     std::fs::write(&server, SERVER).unwrap();
     std::fs::write(&client, CLIENT).unwrap();
-    let output = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(game)
+        .arg("--server-script")
+        .arg(&server)
+        .arg("--script")
+        .arg(&client);
+    let said = run(command, 150, &dir.join("save"));
+    let mut lines: Vec<String> = said
+        .lines()
+        .filter(|line| line.starts_with("server") || line.starts_with("client"))
+        .map(str::to_owned)
+        .collect();
+    lines.sort();
+    lines
+}
+
+/// Runs a game hidden for that many frames, and gives what it printed.
+fn run(mut command: Command, frames: u32, save: &Path) -> String {
+    let output = command
         .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
         // No picture is looked at, so little is drawn: on a machine that draws in
         // software a frame at full size and detail takes most of a second.
         .args(["--hidden", "--quality", "1", "--size", "320x180"])
-        .args(["--frames", "150", "--save"])
-        .arg(dir.join("save"))
-        .arg("--server-script")
-        .arg(&server)
-        .arg("--script")
-        .arg(&client)
+        .args(["--frames", &frames.to_string(), "--save"])
+        .arg(save)
         .output()
         .unwrap();
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -65,13 +74,30 @@ fn play(dir: &Path, program: &Path, game: &[&str]) -> Vec<String> {
         "{said}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let mut lines: Vec<String> = said
-        .lines()
-        .filter(|line| line.starts_with("server") || line.starts_with("client"))
-        .map(str::to_owned)
-        .collect();
-    lines.sort();
-    lines
+    said
+}
+
+/// The folder of the packager's runtimes, with this build's player as the one for
+/// Windows.
+fn runtimes(dir: &Path) -> outputs::Runtimes {
+    let folder = dir.join("runtimes");
+    let windows = folder.join(outputs::WINDOWS);
+    std::fs::create_dir_all(&windows).unwrap();
+    let player = Path::new(env!("CARGO_BIN_EXE_placewright-player"));
+    std::fs::copy(player, windows.join("placewright-player.exe")).unwrap();
+    outputs::Runtimes { folder }
+}
+
+/// Lets a program the packager wrote be run: it marks no Windows program as one to
+/// run, which Linux asks for.
+fn allow(program: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = program;
 }
 
 #[test]
@@ -88,13 +114,8 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let project = placewright_packager::read(&project).unwrap();
     let built =
         placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
-    // The runtimes: this build's player, as the one for Windows.
-    let runtimes = dir.join("runtimes");
-    let windows = runtimes.join(outputs::WINDOWS);
-    std::fs::create_dir_all(&windows).unwrap();
     let player = Path::new(env!("CARGO_BIN_EXE_placewright-player"));
-    std::fs::copy(player, windows.join("placewright-player.exe")).unwrap();
-    let runtimes = outputs::Runtimes { folder: runtimes };
+    let runtimes = runtimes(&dir);
     let out = dir.join("out");
     let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
     assert!(written.skipped.is_empty(), "{:?}", written.skipped);
@@ -123,6 +144,24 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     }
     let attached = play(&folder("attached"), &exe, &[]);
     assert_eq!(raw, attached);
+}
+
+#[test]
+fn a_packaged_game_of_two_places_teleports_its_player_between_them() {
+    let dir = folder("two-places");
+    let project = placewright_packager::read(&travel::write(&dir).unwrap()).unwrap();
+    let built =
+        placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
+    let out = dir.join("out");
+    outputs::write(&project, &built, &runtimes(&dir), &out).unwrap();
+    let exe = out.join(outputs::STANDALONE_FOLDER).join("Two Places.exe");
+    allow(&exe);
+    let said = run(Command::new(&exe), 900, &dir.join("save"));
+    let checks: Vec<&str> = said
+        .lines()
+        .filter(|line| line.starts_with("check"))
+        .collect();
+    assert_eq!(checks, travel::CHECKS, "{said}");
 }
 
 /// Appends a made-up certificate table to a Windows exe and points its headers'

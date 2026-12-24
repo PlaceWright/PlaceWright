@@ -32,15 +32,15 @@ mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
+use placewright_client::{limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
-use placewright_roles::CoordinatorLink;
+use placewright_roles::{CoordinatorLink, ServerAddress};
 use placewright_scene::images::ImageFeed;
 use placewright_script::{Outcome, OutputLevel, Runtime};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
-use placewright_view::join::{AnswerWait, Step, GAME, PLACE};
+use placewright_view::join::{AnswerWait, Step, Target};
 use placewright_view::work::Budget;
 use placewright_view::{Loading, Mouse, Shot, WorldView};
 use wasm_bindgen::prelude::*;
@@ -73,6 +73,10 @@ type FarEnd = (Box<dyn Listener>, Option<Box<dyn Connection>>);
 pub struct BrowserClient {
     /// `None` once the player has left.
     client: Option<Client>,
+    /// The client pack the game's content comes from.
+    pack: Option<String>,
+    /// Whether the player has been teleported since the page last asked.
+    travelled: bool,
     /// Whether the player's own scripts have been started, once the server said
     /// which player is the client's.
     scripts_started: bool,
@@ -186,15 +190,16 @@ fn guest_key() -> Result<GuestKey, JsError> {
 /// How long the page waits for its client pack's index before it joins.
 const INDEX_WAIT_MS: i32 = 30_000;
 
-/// The build id of the client pack at `pack`, from its index. `None` if the pack has
-/// no index there, as in development with no pack; the runtime's own id is kept.
-async fn game_build(pack: &str) -> Result<Option<String>, String> {
+/// The build id of the client pack at `pack` and what a join asks for, from its index.
+/// `None` if the pack has no index there, as in development with no pack; the runtime's
+/// own id is kept.
+async fn game_of(pack: &str) -> Result<Option<(String, Target)>, String> {
     let mut loader = scene::loader(pack);
     let mut waited = 0;
     loop {
         loader.poll(f64::from(waited) / 1000.0);
         if let Some(index) = loader.index() {
-            return Ok(Some(index.build.clone()));
+            return Ok(Some((index.build.clone(), Target::of(Some(index)))));
         }
         match loader.failure() {
             Some(placewright_pack::LoadError::Missing { .. }) => return Ok(None),
@@ -223,6 +228,38 @@ fn tell(progress: Option<&js_sys::Function>, step: Step) {
         let words = JsValue::from_str(step.words());
         let _ = progress.call2(&JsValue::NULL, &JsValue::from_str(name), &words);
     }
+}
+
+/// Opens a connection to a game server.
+fn connect(address: &ServerAddress) -> Result<Box<dyn Connection>, JsError> {
+    placewright_transport::web::WebTransportConnector::new()
+        .connect(&address.0)
+        .map_err(|error| JsError::new(&limits::cannot_connect(&error.to_string())))
+}
+
+/// A client on a connection, its content from the client pack at `pack` and its sounds,
+/// if they are heard, on `audio`.
+fn client_of(
+    connection: Box<dyn Connection>,
+    pack: Option<&str>,
+    audio: Option<&audio::PageAudio>,
+    [width, height]: [u32; 2],
+) -> Result<Client, JsError> {
+    let mut client =
+        Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
+    give_page_time(&client.runtime)?;
+    client
+        .runtime
+        .set_viewport_size([width as f32, height as f32]);
+    if let Some(pack) = pack {
+        if let Some(audio) = audio {
+            client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
+        }
+        client.set_fonts(FontFeed::new(scene::loader(pack)));
+        client.set_animations(AnimationFeed::new(scene::loader(pack)));
+        client.set_meshes(MeshFeed::new(scene::loader(pack)));
+    }
+    Ok(client)
 }
 
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
@@ -258,8 +295,11 @@ pub async fn start(
         Some(coordinator) => {
             // The game's build is in its client pack: read it before asking to join,
             // so that a coordinator of another build of the game refuses this one.
+            // It gives the game's id and its start place's too.
+            let mut target = Target::default();
             if let Some(pack) = pack.as_deref() {
-                if let Some(build) = game_build(pack).await.map_err(|e| JsError::new(&e))? {
+                if let Some((build, of)) = game_of(pack).await.map_err(|e| JsError::new(&e))? {
+                    target = of;
                     placewright_roles::build::set_game(&build).map_err(|e| JsError::new(&e))?;
                     log(&format!("placewright-browser: the game is build {build}"));
                 }
@@ -268,7 +308,7 @@ pub async fn start(
             let clock = page_clock()?;
             let asked = clock();
             let wait = AnswerWait::from(asked);
-            link.ask_join(GAME, PLACE);
+            link.ask_join(target.game, target.place);
             let mut told = None;
             let (answer, user) = loop {
                 if let Some(joined) = link.poll_join() {
@@ -294,9 +334,7 @@ pub async fn start(
                 (clock() - asked) * 1000.0
             ));
             user_id = Some(user.user.0);
-            let connection = placewright_transport::web::WebTransportConnector::new()
-                .connect(&answer.address.0)
-                .map_err(|error| JsError::new(&limits::cannot_connect(&error.to_string())))?;
+            let connection = connect(&answer.address)?;
             (connection, Some(answer.ticket), None)
         }
         None => {
@@ -310,18 +348,17 @@ pub async fn start(
             (connection, None, Some((far_end, far)))
         }
     };
-    let mut client =
-        Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
-    give_page_time(&client.runtime)?;
+    // A joined client's sounds come from its client pack.
+    let audio = audio::PageAudio::default();
+    let content = pack.as_deref();
+    let heard = joining.then_some(&audio);
+    let mut client = client_of(connection, content, heard, [width, height])?;
     if let Some(ticket) = &ticket {
         // The server answers with the place and then with which player is the
         // client's, or closes the connection if it refuses the ticket.
         client.join(ticket).map_err(|error| JsError::new(&error))?;
     }
 
-    client
-        .runtime
-        .set_viewport_size([width as f32, height as f32]);
     log(&format!(
         "placewright-browser: drawing with {}",
         renderer.description()
@@ -334,18 +371,10 @@ pub async fn start(
         (false, Some(pack)) => (Some(PackScene::open(pack)), None),
         (_, None) => (None, None),
     };
-    // A joined client's sounds come from its client pack.
-    let audio = audio::PageAudio::default();
-    if let (true, Some(pack)) = (joining, pack.as_deref()) {
-        client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
-    }
-    if let Some(pack) = pack.as_deref() {
-        client.set_fonts(FontFeed::new(scene::loader(pack)));
-        client.set_animations(AnimationFeed::new(scene::loader(pack)));
-        client.set_meshes(MeshFeed::new(scene::loader(pack)));
-    }
     Ok(BrowserClient {
         client: Some(client),
+        pack,
+        travelled: false,
         scripts_started: false,
         renderer,
         world: WorldView::new(images),
@@ -401,6 +430,9 @@ impl BrowserClient {
         self.world
             .step(client, now, &budget, &mut ())
             .map_err(error)?;
+        if let Some(departure) = client.take_departure() {
+            return self.depart(departure);
+        }
         self.hold_pointer();
         let Some(client) = &mut self.client else {
             return Ok(());
@@ -455,6 +487,12 @@ impl BrowserClient {
             }
         }
         Ok(())
+    }
+
+    /// Whether the player has been teleported to another game server since this was last
+    /// asked: the page then shows its loading screen again.
+    pub fn travelled(&mut self) -> bool {
+        std::mem::take(&mut self.travelled)
     }
 
     /// When joined, what the loading screen says after the last frame, as JSON:
@@ -615,5 +653,31 @@ impl BrowserClient {
     /// The device the picture is drawn with.
     pub fn renderer(&self) -> String {
         self.renderer.description()
+    }
+}
+
+impl BrowserClient {
+    /// Goes with a teleported player to the server its own names: the client is closed,
+    /// whose server hears the player leave, and another made that joins the next.
+    fn depart(&mut self, departure: Departure) -> Result<(), JsError> {
+        log(&format!(
+            "placewright-browser: teleported to place {} on game server {}",
+            departure.place, departure.answer.server
+        ));
+        self.client = None;
+        let connection = connect(&departure.answer.address)?;
+        let pack = self.pack.as_deref();
+        let mut client = client_of(connection, pack, Some(&self.audio), self.size)?;
+        client
+            .join_from(departure)
+            .map_err(|error| JsError::new(&error))?;
+        self.client = Some(client);
+        self.world = WorldView::new(pack.map(|pack| ImageFeed::new(scene::loader(pack))));
+        self.scripts_started = false;
+        self.loading = None;
+        self.playing = false;
+        self.ready = false;
+        self.travelled = true;
+        Ok(())
     }
 }

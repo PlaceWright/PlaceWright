@@ -6,7 +6,8 @@ use std::rc::Rc;
 use placewright_pack::bundle::{Trailer, TRAILER_LEN};
 use placewright_pack::{
     image, Fetch, Hash, Index, IndexError, Kind, LoadError, Loaded, Loader, Location, MemoryFetch,
-    Pack, PackBuilder, Reply, Saves, Side, Sides, Span, INDEX_PATH, MAX_ATTEMPTS, RETRY_DELAYS,
+    Pack, PackBuilder, Place, Reply, Saves, Side, Sides, Span, INDEX_PATH, MAX_ATTEMPTS,
+    RETRY_DELAYS,
 };
 
 const BUILD: &str = "test-build";
@@ -251,7 +252,7 @@ fn an_index_of_a_newer_version_is_refused_with_a_clear_message() {
     let mut text = whole()
         .index
         .write()
-        .replacen("placewright-pack 1", "placewright-pack 7", 1);
+        .replacen("placewright-pack 2", "placewright-pack 7", 1);
     // Whatever else a newer index changed, it is named by its version.
     text.push_str("something new\n");
     assert_eq!(
@@ -268,7 +269,7 @@ fn an_index_of_a_newer_version_is_refused_with_a_clear_message() {
     assert_eq!(
         error.to_string(),
         "the game's files are a newer version (pack version 7) than this copy of the game \
-         reads (up to 1). Get the current version of the game and try again"
+         reads (up to 2). Get the current version of the game and try again"
     );
     assert_eq!(loader.failure(), Some(&error));
 
@@ -276,7 +277,7 @@ fn an_index_of_a_newer_version_is_refused_with_a_clear_message() {
     let mut bundle = whole().bundle();
     let at = bundle.len() - TRAILER_LEN as usize;
     let mut trailer = Trailer::read(&bundle[at..]).unwrap();
-    trailer.version = 2;
+    trailer.version = 3;
     bundle[at..].copy_from_slice(&trailer.to_bytes());
     let mut fetch = MemoryFetch::new();
     fetch.insert("game.pwpack", bundle);
@@ -284,8 +285,41 @@ fn an_index_of_a_newer_version_is_refused_with_a_clear_message() {
     loader.request("placewright://rigs/default");
     assert_eq!(
         settle(&mut loader)[0].result,
-        Err(LoadError::Index(IndexError::Newer { version: 2 }))
+        Err(LoadError::Index(IndexError::Newer { version: 3 }))
     );
+}
+
+#[test]
+fn the_games_id_and_its_places_are_in_every_sides_pack() {
+    let place = |id, start| Place {
+        id,
+        max_players: 12,
+        start,
+    };
+    let of = |places: Vec<Place>| {
+        let mut pack = builder();
+        pack.set_places(77, places);
+        pack
+    };
+    let places = vec![place(5, false), place(9, true)];
+    for sides in [Sides::BOTH, Sides::CLIENT, Sides::SERVER] {
+        let pack = of(places.clone()).build(BUILD, sides).unwrap();
+        let read = Index::parse(pack.index.write().as_bytes()).unwrap();
+        assert_eq!((read.game_id, &read.places), (77, &places));
+        assert_eq!(read.start_place(), Some(&place(9, true)));
+    }
+    // Players start in one place, and an id names one place.
+    for wrong in [
+        vec![place(5, false)],
+        vec![place(5, true), place(9, true)],
+        vec![place(5, true), place(5, false)],
+    ] {
+        let text = match of(wrong).build(BUILD, Sides::BOTH) {
+            Ok(pack) => pack.index.write(),
+            Err(_) => continue,
+        };
+        assert!(Index::parse(text.as_bytes()).is_err(), "{text}");
+    }
 }
 
 #[test]
