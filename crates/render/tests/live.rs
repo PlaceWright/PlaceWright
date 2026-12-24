@@ -29,6 +29,7 @@ fn frame() -> Frame {
         color: Color::WHITE,
         transparency: 0.0,
         cast_shadow: false,
+        faded_here: false,
         material: Material::SmoothPlastic,
         reflectance: 0.0,
         finish: Default::default(),

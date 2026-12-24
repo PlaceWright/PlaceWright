@@ -277,7 +277,7 @@ fn a_place_that_brings_its_own_scripts_gets_no_default_on_either_side() {
         place.set_parent(container, Some(starter)).unwrap();
         local_script(&mut place, name, "", container);
     }
-    let (server, client) = joined(place);
+    let (server, mut client) = joined(place);
     client.start_scripts(Wanted::ALL).unwrap();
 
     let theirs = server.runtime().model().borrow();

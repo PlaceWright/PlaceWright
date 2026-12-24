@@ -193,7 +193,7 @@ The four tiers:
 3. It returns the server's address and a signed, short-lived ticket.
 4. The client connects directly to the game server, which verifies the ticket itself.
 
-A teleport is the same request made by a game server on the player's behalf. Game traffic never passes through the coordinator.
+A [teleport](design/teleports.md) is the same request made by a game server on the player's behalf. Game traffic never passes through the coordinator.
 
 ### Roblox services and what stands behind them
 
@@ -201,7 +201,7 @@ A teleport is the same request made by a game server on the player's behalf. Gam
 |---|---|
 | `DataStoreService` | Keyed store with atomic `UpdateAsync` (a transaction with a version check) |
 | `MemoryStoreService`, `MessagingService` | In coordinator memory on one machine; Redis on many |
-| `TeleportService` | The coordinator's join request |
+| `TeleportService` | The coordinator, asked by the game server |
 | `Players` and `UserId` | The identity provider |
 | `MarketplaceService` | A payment provider hook |
 | `TextService` filtering | A moderation hook the developer must fill |

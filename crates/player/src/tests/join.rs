@@ -243,6 +243,11 @@ impl Turns for Panics {
     }
 }
 
+/// Where the answers go to a server that asks its coordinator nothing.
+fn unanswered() -> mpsc::Sender<(u64, placewright_roles::ServerReply)> {
+    mpsc::channel().0
+}
+
 struct Idles;
 
 impl Turns for Idles {
@@ -258,6 +263,8 @@ fn spec() -> ServerSpec {
         server: SERVER,
         ticket_key: TicketKey([0; 32]),
         max_players: 50,
+        job: "job".to_owned(),
+        private_server: None,
     }
 }
 
@@ -278,7 +285,7 @@ fn exit_of(launcher: &mut InProcessLauncher) -> Vec<ServerReport> {
 fn a_server_thread_that_panics_is_reported_as_failed() {
     let mut launcher = InProcessLauncher::new(|_| {
         let address = ServerAddress("panics".to_owned());
-        let thread = ServerThread::spawn(address, || Ok(Panics { turns: 0 }))?;
+        let thread = ServerThread::spawn(address, unanswered(), || Ok(Panics { turns: 0 }))?;
         Ok(Box::new(thread))
     });
     launcher.start(&spec()).unwrap();
@@ -291,13 +298,14 @@ fn a_server_thread_that_panics_is_reported_as_failed() {
 
 #[test]
 fn a_server_thread_that_cannot_start_or_panics_starting_is_an_error_of_start() {
-    let error = ServerThread::spawn(ServerAddress("x".to_owned()), || {
+    let error = ServerThread::spawn(ServerAddress("x".to_owned()), unanswered(), || {
         Err::<Idles, _>("no place".to_owned())
     })
     .err();
     assert_eq!(error.as_deref(), Some("no place"));
     let error = ServerThread::spawn(
         ServerAddress("x".to_owned()),
+        unanswered(),
         || -> Result<Idles, String> { panic!("at once") },
     )
     .err()
@@ -308,7 +316,9 @@ fn a_server_thread_that_cannot_start_or_panics_starting_is_an_error_of_start() {
 #[test]
 fn a_stopped_server_thread_is_reported_as_stopped() {
     let mut launcher = InProcessLauncher::new(|_| {
-        let thread = ServerThread::spawn(ServerAddress("idles".to_owned()), || Ok(Idles))?;
+        let thread = ServerThread::spawn(ServerAddress("idles".to_owned()), unanswered(), || {
+            Ok(Idles)
+        })?;
         Ok(Box::new(thread))
     });
     launcher.start(&spec()).unwrap();
@@ -349,6 +359,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     let (place, save) = files("join-and-leave");
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
+        places: roles::Places::of(None),
         place: crate::session::roles::PlaceFrom::File(place),
         scripts: vec![("hello".to_owned(), "print('hello')".to_owned())],
         failed: Arc::clone(&failed),
@@ -456,6 +467,7 @@ fn a_client_of_another_build_is_refused_with_words_for_the_player() {
     let join = ToServer::Join {
         build_id: "old-build".to_owned(),
         ticket: ticket(&user()).0,
+        data: Vec::new(),
     };
     connection.send_message(Channel::Reliable, &join).unwrap();
     let (code, reason) = closed_by(&mut server, &connection);
@@ -497,6 +509,7 @@ fn a_join_without_a_build_id_is_refused_and_not_misread() {
     let mut frame = placewright_transport::encode(&ToServer::Join {
         build_id: placewright_roles::BUILD_ID.to_owned(),
         ticket: ticket(&user()).0,
+        data: Vec::new(),
     })
     .unwrap();
     frame[0] = 2;
@@ -510,6 +523,7 @@ fn an_unreadable_message_after_joining_is_only_dropped() {
     let join = ToServer::Join {
         build_id: placewright_roles::BUILD_ID.to_owned(),
         ticket: ticket(&user()).0,
+        data: Vec::new(),
     };
     connection.send_message(Channel::Reliable, &join).unwrap();
     server.pump_steps(0);

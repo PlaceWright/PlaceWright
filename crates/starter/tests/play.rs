@@ -267,8 +267,10 @@ fn the_wheel_zooms_between_the_limits_and_all_the_way_in_is_first_person() {
     assert!((world.camera_distance() - 0.5).abs() < 0.01);
     // First person: the mouse is held and the character is not drawn.
     assert_eq!(world.runtime.mouse_behavior(), MouseBehavior::LockCenter);
-    // First person holds the mouse but keeps the usual pointer.
+    // The arrow does not show while the mouse is held so, and what the game set of the
+    // pointer stays as it was.
     assert_eq!(world.runtime.mouse_icon(), "");
+    assert!(world.runtime.mouse_icon_enabled());
     for part in ["Head", "UpperTorso", "LeftFoot", "HumanoidRootPart"] {
         assert_eq!(local_modifier(&world, part), Value::Number(1.0), "{part}");
     }

@@ -40,6 +40,13 @@
 //!   `navigator.getGamepads` of the driver's own, which the page reads as it would the
 //!   browser's.
 //!
+//! - In the ninth, the servers of a packaged game of two places teleport the browser's
+//!   player from one to the other and back; the client then plays and leaves as in the
+//!   second.
+//!
+//! - In the tenth, `tests/browser/pointer.mjs` watches the page's cursor and its pointer lock while the
+//!   right button turns the camera and in first person.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -53,7 +60,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use placewright_testkit::remotes;
+use placewright_testkit::{remotes, travel};
 use support::{folder, Process};
 
 /// How long the page has to finish.
@@ -364,6 +371,32 @@ fn remotes_and_a_players_parts_cross_to_a_browser() {
     let done = done.expect("the page did not finish");
     assert!(done.contains(r#""ok":true"#), "{checks:#?}");
     for check in remotes::CHECKS {
+        assert!(log.contains(check), "no `{check}` in {log}");
+    }
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browsers_player_is_teleported_between_places() {
+    let dir = folder("browser", "teleports");
+    let web = client_web(&dir);
+    let project = placewright_packager::read(&travel::write(&dir).unwrap()).unwrap();
+    let built =
+        placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
+    std::fs::remove_dir_all(web.join("pack")).unwrap();
+    for (pack, folder) in [
+        (&built.client, web.join("pack")),
+        (&built.server, dir.join("pack")),
+    ] {
+        placewright_assets::write_folder(pack, &folder).unwrap();
+    }
+    let running = run(&dir, &web, Some(&dir.join("pack")), &[]);
+    let page = format!("{}/client-check.html?trips=2", running.url);
+    let Said { checks, done, .. } = open(&dir, &page, true);
+    let log = stop(running, 1).join("\n");
+    let done = done.expect("the page did not finish");
+    assert!(done.contains(r#""ok":true"#), "{checks:#?}");
+    for check in travel::CHECKS {
         assert!(log.contains(check), "no `{check}` in {log}");
     }
 }
@@ -725,6 +758,28 @@ fn a_browser_plays_by_touch_and_by_gamepad() {
     ] {
         assert!(field(what) > least, "{what} is too little: {done}");
     }
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browser_has_one_pointer_and_none_in_first_person() {
+    let dir = folder("browser", "pointer");
+    let web = client_web(&dir);
+    let place = dir.join("pointer.rbxlx");
+    std::fs::write(&place, remotes::scripted("", "")).unwrap();
+    let running = run(&dir, &web, Some(&place), &[]);
+    let done = drive("pointer", &running.url, &dir.join("page"));
+    stop(running, 1);
+    assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
+    let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
+    // What the page wears and what the picture holds are the same, pixel for pixel, on a
+    // display of this scale.
+    assert_eq!(field("scale"), 1.25);
+    assert!(field("arrowHas") > 100.0, "{done}");
+    assert!(field("arrowThere") >= field("arrowHas") * 0.98, "{done}");
+    assert!(field("arrowInFirstPerson") < 0.5, "{done}");
+    assert!(field("turned") > 5.0, "{done}");
+    assert!(field("turnedWhileFree") < 0.5, "{done}");
 }
 
 #[test]

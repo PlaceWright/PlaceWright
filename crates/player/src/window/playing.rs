@@ -65,6 +65,9 @@ impl App {
             Ok(frame) => frame,
             Err(words) => return self.failed(words, Some(game)),
         };
+        if let Some(departure) = game.client.take_departure() {
+            return self.depart(*game, departure);
+        }
         if !game.shown {
             // The screen goes once a whole frame of the world can be presented.
             // Natively every frame is whole.

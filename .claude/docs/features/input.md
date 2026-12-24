@@ -14,7 +14,7 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `GetLastInputType`, `LastInputTypeChanged` | Built | |
 | `IsKeyDown`, `GetKeysPressed`, `IsMouseButtonPressed`, `GetMouseButtonsPressed` | Built | |
 | `GetMouseLocation`, `GetMouseDelta`, `MouseDeltaSensitivity` | Built | |
-| `MouseBehavior`, `MouseIconEnabled` | Built | |
+| `MouseBehavior`, `MouseIconEnabled` | Built | The arrow does not show under `LockCenter`; a `MouseIcon` does. A browser holds the mouse only once the player has clicked or pressed a key, and lets it go at Escape |
 | `MouseIcon` | Built | An image from the pack, drawn by its middle at its own size |
 | `MouseIconContent` | Not built | `MouseIcon` does the same |
 | `ModalEnabled` | Built | Hides the touch controls |

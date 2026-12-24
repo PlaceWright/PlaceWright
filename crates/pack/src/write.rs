@@ -6,7 +6,7 @@ use std::fmt;
 use crate::bundle::{Trailer, TRAILER_LEN};
 use crate::encoding;
 use crate::hash::Hash;
-use crate::index::{Asset, Index, Kind, Piece, Saves, Side, Sides, VERSION};
+use crate::index::{Asset, Index, Kind, Piece, Place, Saves, Side, Sides, VERSION};
 use crate::{piece_path, INDEX_PATH};
 
 /// Gathers assets for a pack.
@@ -15,6 +15,8 @@ pub struct PackBuilder {
     assets: BTreeMap<String, (Kind, Vec<u8>)>,
     aliases: BTreeMap<String, String>,
     game: Option<String>,
+    game_id: u64,
+    places: Vec<Place>,
     saves: Option<Saves>,
     plain: bool,
 }
@@ -67,6 +69,12 @@ impl PackBuilder {
     /// Names the game the pack is for. The name must be one line.
     pub fn set_game(&mut self, name: &str) {
         self.game = Some(name.to_owned());
+    }
+
+    /// Says the game's id and its places, of which one is the start.
+    pub fn set_places(&mut self, game: u64, places: Vec<Place>) {
+        self.game_id = game;
+        self.places = places;
     }
 
     /// Says where the game's player side keeps a player's saves. The folder must be
@@ -148,6 +156,8 @@ impl PackBuilder {
                 build: build.to_owned(),
                 sides,
                 game: self.game.clone(),
+                game_id: self.game_id,
+                places: self.places.clone(),
                 saves: self.saves.clone(),
                 pieces,
                 assets,

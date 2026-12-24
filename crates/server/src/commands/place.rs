@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use placewright_native::{files, loose};
@@ -54,9 +55,11 @@ pub struct Options {
     launched: bool,
     ticket_key: Option<TicketKey>,
     max_players: Option<usize>,
-    game: GameId,
-    place_id: PlaceId,
+    game: Option<GameId>,
+    place_id: Option<PlaceId>,
     server: ServerId,
+    job: Option<String>,
+    private_server: String,
     save: Option<String>,
     data_url: Option<String>,
     redis_url: Option<String>,
@@ -73,9 +76,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut launched = false;
     let mut ticket_key = None;
     let mut max_players = None;
-    let mut game = 0;
-    let mut place_id = 0;
+    let mut game = None;
+    let mut place_id = None;
     let mut server = 0;
+    let mut job = None;
+    let mut private_server = String::new();
     let mut save = None;
     let mut data_url = None;
     let mut redis_url = None;
@@ -96,9 +101,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 ticket_key = Some(TicketKey(key));
             }
             "--max-players" => max_players = Some(flags::number(arg, &value("a number")?)?),
-            "--game-id" => game = flags::number(arg, &value("a number")?)?,
-            "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
+            "--game-id" => game = Some(flags::number(arg, &value("a number")?)?),
+            "--place-id" => place_id = Some(flags::number(arg, &value("a number")?)?),
             "--server-id" => server = flags::number(arg, &value("a number")?)?,
+            "--job-id" => job = Some(value("an id")?),
+            "--private-server-id" => private_server = value("an id")?,
             "--save" => save = Some(value("a folder")?),
             "--data-url" => data_url = Some(value("a URL")?),
             "--redis-url" => redis_url = Some(value("a URL")?),
@@ -129,9 +136,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         launched,
         ticket_key,
         max_players,
-        game: GameId(game),
-        place_id: PlaceId(place_id),
+        game: game.map(GameId),
+        place_id: place_id.map(PlaceId),
         server: ServerId(server),
+        job,
+        private_server,
         save,
         data_url: data_url.or_else(|| from_env(DATA_URL_VAR)),
         redis_url: redis_url.or_else(|| from_env(REDIS_URL_VAR)),
@@ -244,10 +253,12 @@ pub fn run(options: &Options) -> Result<(), String> {
     }
     let path = &options.place;
     let classes = Rc::new(placewright_classdata::class_db());
-    // A server pack gives its start place, and the game's build, which the server
+    // A server pack gives its start place, or the one asked for, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let (model, meshes, animations) = if pack::take_build(path.as_ref())? {
-        let model = pack::start_place(path.as_ref(), &classes)?;
+    let packed = pack::take_build(path.as_ref())?;
+    let places = pack::places(Some(path.as_ref()), options.game, options.place_id)?;
+    let (model, meshes, animations) = if packed {
+        let model = pack::place(path.as_ref(), places.start, &classes)?;
         let loader = || pack::loader(path.as_ref());
         (model, loader(), loader())
     } else {
@@ -268,7 +279,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         Some(url) => Box::new(PostgresDataStore::connect(url).map_err(|error| error.to_string())?),
         None => Box::new(SqliteDataStore::open_in(&save).map_err(|error| error.to_string())?),
     };
-    let stores = stores(options.game, data, options.redis_url.as_deref())?;
+    let stores = stores(places.game, data, options.redis_url.as_deref())?;
     // With no key from a coordinator, the server checks tickets against a key whose
     // private half is thrown away, so it admits none.
     let key = match &options.ticket_key {
@@ -277,22 +288,28 @@ pub fn run(options: &Options) -> Result<(), String> {
     };
     let gate = TicketGate::new(
         &key,
-        options.game,
-        options.place_id,
+        places.game,
+        places.start,
         options.server,
         wall_clock(),
     )?;
+    let known = places.all.iter().find(|(id, _)| *id == places.start);
     // A launched server tells its launcher; one run by hand writes the word out.
     let launched = options.launched;
+    let (answers, replies) = mpsc::channel();
     let door = Door {
         gate,
-        max_players: options.max_players,
+        max_players: options.max_players.or(known.and_then(|(_, most)| *most)),
         notices: Box::new(
             move |notice: &ServerNotice| match control::notice_line(notice) {
                 Some(line) if launched => println!("{line}"),
                 _ => eprintln!("placewright-server: for the coordinator: {notice:?}"),
             },
         ),
+        job: options.job.clone().unwrap_or_else(host::new_job_id),
+        private_server: options.private_server.clone(),
+        // Only a launched server has a coordinator that answers.
+        replies: launched.then_some(replies),
     };
     let address = options
         .listen
@@ -303,7 +320,11 @@ pub fn run(options: &Options) -> Result<(), String> {
         address,
         mut moves,
     } = listen(&address, options.host.as_deref(), launched)?;
-    let stop = Stop::listen(launched)?;
+    let stop = Stop::listen_with(launched, move |line| {
+        let answer = control::parse_answer(line);
+        // A server that is gone waits for no answer.
+        answer.is_some_and(|answer| answers.send(answer).is_ok())
+    })?;
 
     let failed = Rc::new(Cell::new(false));
     let sink = {

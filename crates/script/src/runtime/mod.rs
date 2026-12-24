@@ -276,6 +276,8 @@ pub(crate) struct Shared {
     has_finalizers: Cell<bool>,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
+    /// The teleports asked for and what players brought here.
+    pub(crate) teleport: crate::teleport::TeleportState,
     /// Every `Sound` in the game and what the host's output was told of it.
     pub(crate) sound: crate::playback::sound::SoundState,
     /// What was asked of effects, and the explosions to set off.
@@ -666,7 +668,7 @@ fn clean_traceback(text: &str) -> String {
 ///
 /// The host must hold no borrow of the `DataModel` while it calls a method here.
 pub struct Runtime {
-    lua: Lua,
+    pub(crate) lua: Lua,
     pub(crate) shared: Rc<Shared>,
 }
 
@@ -736,6 +738,7 @@ impl Runtime {
             finish: OnceCell::new(),
             has_finalizers: Cell::new(false),
             stores: crate::stores::StoreState::default(),
+            teleport: Default::default(),
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
             lighting: crate::lighting::LightingState::default(),
@@ -807,6 +810,7 @@ impl Runtime {
         crate::stores::register(&lua, &shared, &raw)?;
         crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
         crate::solid::register(&lua, &shared, &raw)?;
+        crate::teleport::register(&lua, &shared, &raw)?;
         crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
@@ -973,6 +977,8 @@ impl Runtime {
         crate::interface::gui::attach(&self.shared, player);
         let first = starting::start_first(&self.shared, &self.lua, player);
         self.resumption_point();
+        crate::teleport::arrived(&self.shared);
+        self.resumption_point();
         starting::loaded(&self.shared, player);
         self.resumption_point();
         let started = starting::start_client(&self.shared, &self.lua, player);
@@ -1010,7 +1016,7 @@ impl Runtime {
         &self,
         user: &placewright_players::User,
     ) -> Result<InstanceId, placewright_players::Error> {
-        self.join(user, true)
+        self.join(user, true, |_, _| {})
     }
 
     /// A player joins a game server: as [`add_local_player`](Self::add_local_player),
@@ -1020,18 +1026,23 @@ impl Runtime {
         &self,
         user: &placewright_players::User,
     ) -> Result<InstanceId, placewright_players::Error> {
-        self.join(user, false)
+        self.join(user, false, |_, _| {})
     }
 
-    fn join(
+    /// `known` is called with the player before anybody hears of it.
+    pub(crate) fn join(
         &self,
         user: &placewright_players::User,
         local: bool,
+        known: impl FnOnce(&Shared, InstanceId),
     ) -> Result<InstanceId, placewright_players::Error> {
         let player = {
             let mut server = self.shared.players.borrow_mut();
             server.add_player(&mut self.shared.model.borrow_mut(), user, local)
         };
+        if let Ok(player) = player {
+            known(&self.shared, player);
+        }
         // The listeners of `PlayerAdded` run before the character is loaded.
         self.resumption_point();
         let player = player?;
@@ -1090,15 +1101,6 @@ impl Runtime {
     /// Whether every function that was to run at the end has ended.
     pub fn is_closed(&self) -> bool {
         closing::is_over(&self.shared)
-    }
-
-    /// Names the running server, which `game.JobId` tells. A server names itself with
-    /// something no other has, and a client says what its server told it.
-    pub fn set_job_id(&self, id: &str) {
-        let mut model = self.shared.model.borrow_mut();
-        let root = model.root();
-        // Fails only for an instance that is gone, and the root never is.
-        let _ = model.set_unchecked(root, "JobId", Value::string(id));
     }
 
     /// Does what a player's client asks for its character, if it may.

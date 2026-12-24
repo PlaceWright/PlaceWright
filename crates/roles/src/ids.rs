@@ -4,11 +4,11 @@ use std::fmt;
 
 /// One game: a set of places with shared data. Every key, registry entry and join
 /// carries it, so that one coordinator or data store can serve many games.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GameId(pub u64);
 
 /// One place of a game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PlaceId(pub u64);
 
 /// One user, the same at every login: `Player.UserId`.

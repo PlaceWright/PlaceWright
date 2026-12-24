@@ -193,13 +193,15 @@ local function subjectPoint(camera)
 	return nil
 end
 
--- What the hand holds is seen in first person too.
+-- A character's parts, what it wears and the images on them. What the hand holds is seen
+-- in first person too.
 local function setModifier(character, modifier)
 	if not character or character.Parent == nil then
 		return
 	end
 	for _, part in character:GetDescendants() do
-		if part:IsA("BasePart") and not part:FindFirstAncestorOfClass("Tool") then
+		local drawn = part:IsA("BasePart") or part:IsA("Decal")
+		if drawn and not part:FindFirstAncestorOfClass("Tool") then
 			part.LocalTransparencyModifier = modifier
 		end
 	end
@@ -471,11 +473,10 @@ local function update(dt)
 		setFaded({})
 	end
 	local fade = math.clamp((FADE_BELOW - distance) / (FADE_BELOW - HIDE_BELOW), 0, 1)
-	if firstPerson then
-		fade = 1
-	end
 	local character = humanoid and humanoid.Parent
-	setHidden(if fade > 0 and not vehicle then character else nil, fade)
+	-- From inside a vehicle only first person hides who drives it.
+	local fades = fade > 0 and (firstPerson or not vehicle)
+	setHidden(if fades then character else nil, fade)
 	-- A swimmer lies along the way it swims, whichever way the camera looks, and who sits
 	-- faces as the seat does.
 	local state = humanoid and humanoid:GetState()

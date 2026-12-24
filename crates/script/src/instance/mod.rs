@@ -164,6 +164,7 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
                 .chain(crate::interface::SIGNALS)
                 .chain([&crate::camera::SIGNALS])
                 .chain(&crate::remote::SIGNALS)
+                .chain(&crate::teleport::SIGNALS)
                 .chain(crate::playback::animation::SIGNALS)
                 .chain(crate::characters::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {

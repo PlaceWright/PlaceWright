@@ -100,6 +100,16 @@ fn add_game(builder: &mut ClassDbBuilder) {
     for name in ["JobId", "PrivateServerId", "ServerRegion", "VIPServerId"] {
         builder.add_default(game, name, Value::string(""));
     }
+    for name in ["PrivateServerId", "ReservedServerAccessCode"] {
+        builder.add_default("TeleportAsyncResult", name, Value::string(""));
+    }
+    builder
+        .add_default(
+            "TeleportService",
+            "CustomizedTeleportUI",
+            Value::Bool(false),
+        )
+        .add_default("Player", "PartyId", Value::string(""));
     for (property, enum_name, item) in [
         ("CreatorType", "CreatorType", 0),
         ("Genre", "Genre", 0),

@@ -38,6 +38,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [transport.md](design/transport.md) | Working on the transport interface, the message frame, the loopback or the transport conformance checks |
 | [quic-and-webtransport.md](design/quic-and-webtransport.md) | Working on QUIC, WebTransport, certificates and server addresses, or the browser's transport and its checks |
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
+| [teleports.md](design/teleports.md) | Working on `TeleportService`, reserved servers, teleport data, or how a player goes from one game server to another |
 | [tickets-and-build-id.md](design/tickets-and-build-id.md) | Working on join tickets or the build id |
 | [data-store.md](design/data-store.md) | Working on the data store, the SQLite store or the Postgres store |
 | [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on the messaging and memory store roles or Redis |

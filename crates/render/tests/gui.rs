@@ -478,6 +478,7 @@ fn block(distance: f32) -> Block {
         color: Color::WHITE,
         transparency: 0.0,
         cast_shadow: false,
+        faded_here: false,
         material: Material::SmoothPlastic,
         reflectance: 0.0,
         finish: Default::default(),
@@ -811,4 +812,24 @@ fn what_five_thousand_quads_cost() {
         vec![screen(shapes(quads.clone()))]
     });
     run("no interface", &mut Vec::new);
+}
+
+#[test]
+fn the_pointer_has_the_colours_of_its_image_on_every_kind_of_target() {
+    for encodes in [true, false] {
+        let Some(mut renderer) = support::renderer(64, 64, encodes) else {
+            return;
+        };
+        let wanted = [20, 90, 200];
+        let [r, g, b] = wanted;
+        renderer.set_image("pointer", &Image::from_fn(8, 8, |_, _| [r, g, b, 255]));
+        let mut frame = frame(Vec::new());
+        frame.pointer = Some(Pointer {
+            image: "pointer".into(),
+            position: [20.0, 20.0],
+            size: [8.0, 8.0],
+        });
+        let image = renderer.capture(&frame).unwrap();
+        close(rgb(&image, 23, 23), wanted, 1);
+    }
 }

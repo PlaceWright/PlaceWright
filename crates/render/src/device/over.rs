@@ -121,7 +121,7 @@ fn pointer_place(pointer: &Pointer, size: [f32; 2], encodes: bool) -> [f32; POIN
         down(top),
         across(left + pointer.size[0]),
         down(top + pointer.size[1]),
-        if encodes { 1.0 } else { 0.0 },
+        if encodes { 0.0 } else { 1.0 },
         0.0,
         0.0,
         0.0,
@@ -139,7 +139,7 @@ mod tests {
             position: [47.6, 10.2],
             size: [32.0, 20.0],
         };
-        let place = pointer_place(&pointer, [200.0, 100.0], true);
+        let place = pointer_place(&pointer, [200.0, 100.0], false);
         // Left 48, top 10, right 80, bottom 30, with up positive.
         for (got, wanted) in place.iter().zip([-0.52, 0.8, -0.2, 0.4, 1.0]) {
             assert!((got - wanted).abs() < 1e-6, "{place:?}");

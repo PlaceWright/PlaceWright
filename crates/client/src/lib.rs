@@ -24,8 +24,10 @@ use placewright_replication::{
     tracks_differ, Applied, Change, Interpolator, Mirror, Movement, NetId, ToClient, ToServer,
     TrackReport,
 };
-use placewright_roles::Ticket;
-use placewright_script::{OutputLevel, OutputSink, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_roles::{GameId, PlaceId, Ticket};
+use placewright_script::{
+    Here, OutputLevel, OutputSink, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT,
+};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::interface::attach_interface;
 use placewright_starter::starter;
@@ -42,10 +44,12 @@ mod parts;
 mod remotes;
 mod smooth;
 pub mod sound;
+mod teleports;
 
 pub use fonts::FontFeed;
 pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
+pub use teleports::Departure;
 
 pub struct Client {
     pub runtime: Runtime,
@@ -106,6 +110,11 @@ pub struct Client {
     meshes: Option<MeshFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
+    /// What the player brought from the server it was teleported from, until the scripts
+    /// are given it.
+    luggage: Option<teleports::Luggage>,
+    /// Where the server has said the player goes next.
+    departure: Option<Departure>,
 }
 
 /// A character that moved further than this in one step, in studs, was put somewhere
@@ -178,6 +187,7 @@ impl Client {
         runtime.follow_server();
         runtime.feed_animations();
         runtime.carry_remotes();
+        runtime.carry_teleports();
         // A client moves its own player's character, and those the server gives it
         // that are no player's.
         let (entered, world) = simulation::attach_client(&runtime, |model, character| {
@@ -216,6 +226,8 @@ impl Client {
             animations: AnimationFeed::default(),
             meshes: None,
             sounds: None,
+            luggage: None,
+            departure: None,
         })
     }
 
@@ -232,6 +244,10 @@ impl Client {
         let message = ToServer::Join {
             build_id: build_id.to_owned(),
             ticket: ticket.0.clone(),
+            data: self
+                .luggage
+                .as_ref()
+                .map_or_else(Vec::new, |luggage| luggage.data.clone()),
         };
         self.join_sent = Some((self.clock)());
         self.connection
@@ -374,11 +390,13 @@ impl Client {
     }
 
     /// Whether the game has the default loading screen taken away before the world is
-    /// ready: a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`, or there is
+    /// ready: a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`, the player
+    /// brought an interface to show on the way from another place, or there is
     /// something in `ReplicatedFirst` and the player was let in more than
     /// [`limits::OWN_SCREEN_AFTER`] ago, `waited` being how long.
     pub fn removes_loading_screen(&self, waited: f64) -> bool {
         self.runtime.loading_screen_removed()
+            || self.runtime.shows_arriving_gui()
             || waited > limits::OWN_SCREEN_AFTER && {
                 let model = self.runtime.model().borrow();
                 let first = model.service("ReplicatedFirst");
@@ -608,8 +626,20 @@ impl Client {
                         applied = true;
                     }
                 }
-                Ok(ToClient::LocalPlayer { player, job }) => {
-                    self.runtime.set_job_id(&job);
+                Ok(ToClient::Teleport(word)) => {
+                    self.teleport_told(word);
+                    applied = true;
+                }
+                Ok(ToClient::LocalPlayer { player, server }) => {
+                    self.runtime.set_here(&Here {
+                        job: server.job,
+                        game: GameId(server.game),
+                        place: PlaceId(server.place),
+                        private_server: server.private_server,
+                    });
+                    if !server.arrived {
+                        self.luggage = None;
+                    }
                     let Some(player) = self.mirror.instance(player) else {
                         return Err("the game server named a player it never sent".to_owned());
                     };
@@ -845,11 +875,12 @@ impl Client {
     /// player's characters, and starts the player's client scripts. The
     /// server must have said which player is the client's. Everything else the
     /// starter containers give a player was copied by the server, and arrived.
-    pub fn start_scripts(&self, wanted: Wanted) -> Result<(), String> {
+    pub fn start_scripts(&mut self, wanted: Wanted) -> Result<(), String> {
         let fail = |error: &dyn std::fmt::Display| format!("cannot start the client: {error}");
         let player = self
             .player
             .ok_or_else(|| fail(&"the game server has named no player"))?;
+        self.unpack();
         let runtime = &self.runtime;
         defaults::install(&mut runtime.model().borrow_mut(), wanted)
             .map_err(|error| fail(&error))?;

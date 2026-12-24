@@ -5,6 +5,7 @@ use placewright_core::value::CFrame;
 use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
 use crate::messages::remote::WireRemote;
+use crate::messages::teleport::{read_joining, ServerFacts, TeleportWish, TeleportWord};
 use crate::messages::wire::{
     floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId, WireValue,
 };
@@ -49,9 +50,8 @@ pub enum ToClient {
     /// Changes to apply in order. A list is whole once a message with `last` set has
     /// arrived; a client applies nothing of it before then.
     Changes { changes: Vec<Change>, last: bool },
-    /// Which `Player` is the client's own, and the running server's name, which
-    /// `game.JobId` tells.
-    LocalPlayer { player: NetId, job: String },
+    /// Which `Player` is the client's own, and which server this is.
+    LocalPlayer { player: NetId, server: ServerFacts },
     /// The server put the root part of the client's own character somewhere the
     /// client did not say: a server script moved it, or the server refused where the
     /// client said it was. The client puts it there, and from then on says
@@ -102,6 +102,8 @@ pub enum ToClient {
     /// A mesh or an image the running game made, as a file of its kind, which what comes
     /// after this names. One of no bytes the server has let go of.
     Made { name: String, bytes: Vec<u8> },
+    /// What becomes of the teleport of the client's player.
+    Teleport(TeleportWord),
 }
 
 /// Where the server has another player's character at one of its turns.
@@ -182,7 +184,12 @@ pub enum ToServer {
     /// gave, as bytes the client does not read (empty if it has none). The server
     /// refuses another build, and takes who is joining from the ticket alone. The
     /// build id comes first and stays first, so a server of any build can read it.
-    Join { build_id: String, ticket: Vec<u8> },
+    /// `data` is what the player was teleported with, empty for none.
+    Join {
+        build_id: String,
+        ticket: Vec<u8>,
+        data: Vec<u8>,
+    },
     /// Where the client's simulation has put its own character. Sent as a datagram
     /// while it moves, and once more on the reliable channel when it comes to rest.
     Moved(Movement),
@@ -226,6 +233,8 @@ pub enum ToServer {
         about: Option<NetId>,
         numbers: [f32; 2],
     },
+    /// A script of the client has its player go to another place.
+    Teleport(TeleportWish),
 }
 
 const CHANGES: u8 = 1;
@@ -241,6 +250,7 @@ const OWN: u8 = 10;
 const DISOWN: u8 = 11;
 const CLOCK: u8 = 12;
 const MADE: u8 = 13;
+const TELEPORT: u8 = 14;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -250,6 +260,7 @@ const CLIENT_REMOTE: u8 = 5;
 const PARTS: u8 = 6;
 const SOUND: u8 = 7;
 const ASK: u8 = 8;
+const WISH: u8 = 9;
 
 const SERVICE: u8 = 1;
 const CREATE: u8 = 2;
@@ -333,6 +344,7 @@ impl Message for ToClient {
             ToClient::Own { .. } => OWN,
             ToClient::Disown { .. } => DISOWN,
             ToClient::Made { .. } => MADE,
+            ToClient::Teleport(_) => TELEPORT,
         }
     }
 
@@ -345,9 +357,9 @@ impl Message for ToClient {
                     write_change(out, change);
                 }
             }
-            ToClient::LocalPlayer { player, job } => {
+            ToClient::LocalPlayer { player, server } => {
                 out.u64(player.0);
-                out.str(job);
+                server.write(out);
             }
             ToClient::Correct {
                 correction,
@@ -398,6 +410,7 @@ impl Message for ToClient {
                 out.str(name);
                 out.bytes(bytes);
             }
+            ToClient::Teleport(word) => word.write(out),
         }
     }
 
@@ -417,7 +430,7 @@ impl Message for ToClient {
             }
             LOCAL_PLAYER => ToClient::LocalPlayer {
                 player: NetId(payload.u64()?),
-                job: payload.str()?.to_owned(),
+                server: ServerFacts::read(payload)?,
             },
             CORRECT => ToClient::Correct {
                 correction: payload.u32()?,
@@ -465,6 +478,7 @@ impl Message for ToClient {
                 name: payload.str()?.to_owned(),
                 bytes: payload.bytes()?.to_vec(),
             },
+            TELEPORT => ToClient::Teleport(TeleportWord::read(payload)?),
             other => return Err(FrameError::UnknownKind(other)),
         })
     }
@@ -588,14 +602,20 @@ impl Message for ToServer {
             ToServer::Parts { .. } => PARTS,
             ToServer::Sound { .. } => SOUND,
             ToServer::Ask { .. } => ASK,
+            ToServer::Teleport(_) => WISH,
         }
     }
 
     fn encode_payload(&self, out: &mut Writer) {
         match self {
-            ToServer::Join { build_id, ticket } => {
+            ToServer::Join {
+                build_id,
+                ticket,
+                data,
+            } => {
                 out.str(build_id);
                 out.bytes(ticket);
+                out.bytes(data);
             }
             ToServer::Moved(movement) => {
                 out.u32(movement.sequence);
@@ -621,6 +641,7 @@ impl Message for ToServer {
                 write_tracks(out, tracks);
             }
             ToServer::Remote(remote) => remote.write(out),
+            ToServer::Teleport(wish) => wish.write(out),
             ToServer::Sound {
                 sound,
                 playing,
@@ -661,6 +682,7 @@ impl Message for ToServer {
             JOIN => ToServer::Join {
                 build_id: payload.str()?.to_owned(),
                 ticket: payload.bytes()?.to_vec(),
+                data: read_joining(payload)?,
             },
             MOVED => ToServer::Moved(Movement {
                 sequence: payload.u32()?,
@@ -681,6 +703,7 @@ impl Message for ToServer {
                 tracks: read_tracks(payload)?,
             },
             CLIENT_REMOTE => ToServer::Remote(WireRemote::read(payload)?),
+            WISH => ToServer::Teleport(TeleportWish::read(payload)?),
             SOUND => ToServer::Sound {
                 sound: NetId(payload.u64()?),
                 playing: payload.u8()? != 0,

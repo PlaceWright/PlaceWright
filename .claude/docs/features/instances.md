@@ -46,7 +46,9 @@ Everything here is Built unless its note says otherwise. None of it has been com
 | `Loaded`, `IsLoaded` | False only while a client's scripts in `ReplicatedFirst` start; see [loading](../design/remotes.md#loading) |
 | `BindToClose`, `OnClose`, `Close` | See [the end of a game](../design/instance-tree.md#the-end-of-a-game) |
 | `JobId` | A UUID for each running server, the same on its clients |
-| `PlaceId`, `GameId`, `CreatorId`, `PlaceVersion`, `PrivateServerId`, `PrivateServerOwnerId`, `CreatorType`, `MatchmakingType` | 0 or empty: a standalone game has no page these name. `CreatorType` and `MatchmakingType` read their defaults |
+| `PlaceId`, `GameId` | The ids of the [project file](../packager.md); 0 without them |
+| `PrivateServerId`, `PrivateServerOwnerId` | The id of a [reserved server](../design/teleports.md#which-server), empty elsewhere. No player owns a server: 0 |
+| `CreatorId`, `PlaceVersion`, `CreatorType`, `MatchmakingType` | 0: a standalone game has no page these name. `CreatorType` and `MatchmakingType` read their defaults |
 | `ItemChanged`, `GetMessage`, `GetRemoteBuildMode`, `IsGearTypeAllowed` | |
 | `SavePlace` | Raises: a running game does not change its place file |
 | `AllowedGearTypeChanged`, `ClientMemoryPressureChanged`, `GraphicsQualityChangeRequest`, `ServerLifecycleChanged`, `ServerLowMemoryWarning`, `ServerRestartScheduled` | Can be connected to and never fire |

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{GameId, PlaceId, ServerAddress, ServerId, TicketKey};
+use crate::{GameId, PlaceId, ServerAddress, ServerId, ServerReply, TicketKey};
 
 /// The server a coordinator asks a launcher for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,6 +11,10 @@ pub struct ServerSpec {
     pub place: PlaceId,
     /// The id the coordinator has given the new server.
     pub server: ServerId,
+    /// The server's name among all that ever run, which scripts read as `game.JobId`.
+    pub job: String,
+    /// Its `PrivateServerId`, if it is reserved.
+    pub private_server: Option<String>,
     /// What the server checks the coordinator's tickets with.
     pub ticket_key: TicketKey,
     /// The most players it takes.
@@ -120,6 +124,10 @@ pub trait Launcher {
     /// [`poll`](Launcher::poll) sees that it has exited.
     fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
 
+    /// Carries the coordinator's answer to what a server asked, numbered as the server
+    /// numbered it. A server that is gone hears nothing.
+    fn tell(&mut self, game: GameId, server: ServerId, number: u64, reply: &ServerReply);
+
     /// Every server this launcher runs, in the order they were started, each with
     /// where clients reach it now.
     fn servers(&self) -> Vec<ServerStatus>;
@@ -148,6 +156,9 @@ pub trait RunningServer {
 
     /// Asks it to stop. It need not have stopped when this returns.
     fn stop(&mut self);
+
+    /// Hands it the coordinator's answer to what it asked under that number.
+    fn tell(&mut self, number: u64, reply: &ServerReply);
 
     /// `None` while it runs; once it has exited, whether it ended cleanly or with
     /// what error.
@@ -220,6 +231,12 @@ impl Launcher for InProcessLauncher {
         Ok(())
     }
 
+    fn tell(&mut self, game: GameId, server: ServerId, number: u64, reply: &ServerReply) {
+        if let Some(tracked) = self.find(game, server) {
+            tracked.server.tell(number, reply);
+        }
+    }
+
     fn servers(&self) -> Vec<ServerStatus> {
         self.servers
             .iter()
@@ -277,7 +294,10 @@ pub(crate) mod fake {
 
     /// The test's hold on every server a launcher from [`launcher`] has started.
     #[derive(Clone, Default)]
-    pub struct Started(Rc<RefCell<Vec<(ServerSpec, End)>>>);
+    pub struct Started(Rc<RefCell<Vec<(ServerSpec, End)>>>, Told);
+
+    /// What each server was told, with the number it asked under.
+    type Told = Rc<RefCell<Vec<(ServerId, u64, ServerReply)>>>;
 
     /// How a server has ended, once it has, and where it is now.
     type End = Rc<RefCell<Option<Result<(), String>>>>;
@@ -296,6 +316,11 @@ pub(crate) mod fake {
                 .iter()
                 .map(|(spec, _)| spec.clone())
                 .collect()
+        }
+
+        /// What the servers were told since the last time.
+        pub fn told(&self) -> Vec<(ServerId, u64, ServerReply)> {
+            std::mem::take(&mut *self.1.borrow_mut())
         }
 
         /// Makes a server exit by itself.
@@ -322,6 +347,7 @@ pub(crate) mod fake {
         server: ServerId,
         address: ServerAddress,
         end: End,
+        told: Told,
     }
 
     impl RunningServer for Fake {
@@ -338,6 +364,10 @@ pub(crate) mod fake {
         fn stop(&mut self) {
             self.end.borrow_mut().get_or_insert(Ok(()));
         }
+        fn tell(&mut self, number: u64, reply: &ServerReply) {
+            let told = (self.server, number, reply.clone());
+            self.told.borrow_mut().push(told);
+        }
         fn exited(&mut self) -> Option<Result<(), String>> {
             self.end.borrow().clone()
         }
@@ -353,6 +383,7 @@ pub(crate) mod fake {
                 server: spec.server,
                 address: ServerAddress(format!("fake:{}", spec.server)),
                 end,
+                told: Rc::clone(&seen.1),
             }))
         });
         (launcher, started)
@@ -370,6 +401,8 @@ mod tests {
             game: GAME,
             place: PlaceId(1),
             server: ServerId(server),
+            job: format!("job{server}"),
+            private_server: None,
             ticket_key: TicketKey([0; 32]),
             max_players: 50,
         }

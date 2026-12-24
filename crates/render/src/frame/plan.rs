@@ -157,8 +157,11 @@ pub(crate) struct Draw {
 pub(crate) struct Plan {
     pub instances: Vec<f32>,
     pub draws: Vec<Draw>,
-    /// The instances that cast shadows: solid blocks, each drawn whole.
+    /// The instances that cast shadows, each drawn whole.
     pub casters: Range<u32>,
+    /// The corners and the instances of those that cast shadows and are not drawn
+    /// solid, one entry for each shape.
+    pub faded: Vec<(Range<u32>, Range<u32>)>,
     /// Where the draws of what can be seen through begin: the water goes before them.
     pub clear_from: usize,
 }
@@ -166,14 +169,16 @@ pub(crate) struct Plan {
 impl Plan {
     /// The draws that fill a shadow map: the corners and the instances of each.
     pub fn shadow_draws(&self) -> impl Iterator<Item = (Range<u32>, Range<u32>)> + '_ {
-        self.draws
+        let solid = self
+            .draws
             .iter()
             .filter(|draw| draw.writes_depth)
             .map(|draw| {
                 let end = draw.instances.end.min(self.casters.end);
                 (draw.vertices.clone(), draw.instances.start..end)
             })
-            .filter(|(_, instances)| !instances.is_empty())
+            .filter(|(_, instances)| !instances.is_empty());
+        self.faded.iter().cloned().chain(solid)
     }
 }
 
@@ -297,8 +302,9 @@ pub(crate) fn has_patterned(frame: &Frame, stand: &dyn Fn(&Block) -> Stand) -> b
 /// drawn in place of: of those only the ones that can be seen through are planned, in
 /// their place among the others that can.
 ///
-/// The solid blocks that cast shadows come first among the instances, as
-/// [`Plan::casters`].
+/// The blocks that cast shadows come first among the instances, as [`Plan::casters`]:
+/// those that are faded for this player, which only the shadow maps draw as solid, and
+/// then the solid ones.
 ///
 /// The order is: every solid block, in one draw for each shape among those that cast
 /// shadows and one for each among the rest; the surfaces on solid blocks, one draw for
@@ -326,6 +332,16 @@ pub(crate) fn plan(
     // Those that cast shadows first, and those of one shape together; otherwise in
     // the order given.
     solid.sort_by_key(|block| (!block.cast_shadow, block.shape));
+    let mut faded: Vec<&Block> = clear.iter().copied().filter(|b| b.casts_faded()).collect();
+    faded.sort_by_key(|block| block.shape);
+    for same in faded.chunk_by(|a, b| a.shape == b.shape) {
+        let start = plan.count();
+        for block in same {
+            plan.push_block(block);
+        }
+        plan.faded
+            .push((meshes.whole(same[0].shape), start..plan.count()));
+    }
 
     for same in solid.chunk_by(|a, b| a.shape == b.shape) {
         let start = plan.count();
@@ -341,7 +357,8 @@ pub(crate) fn plan(
             model: None,
         });
     }
-    plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
+    let casters = solid.iter().filter(|block| block.cast_shadow).count();
+    plan.casters = 0..(faded.len() + casters) as u32;
 
     let has = |surface: &Surface| has_image(&surface.image);
     type Group<'a> = Vec<(&'a Block, Laid<'a>)>;
@@ -449,6 +466,7 @@ mod tests {
             color: Color::new(1.0, 0.5, 0.0),
             transparency,
             cast_shadow: true,
+            faded_here: false,
             material: Material::Plastic,
             reflectance: 0.0,
             finish: [Finish::Smooth; 6],
@@ -710,6 +728,27 @@ mod tests {
                 (Some("mark"), 30..36, 4..5),
             ]
         );
+    }
+
+    #[test]
+    fn a_block_hidden_from_this_player_alone_is_in_the_shadow_maps_and_nowhere_else() {
+        let hidden = |faded_here| Block {
+            faded_here,
+            ..block(-1.0, 1.0, Vec::new())
+        };
+        let frame = frame(vec![
+            hidden(true),
+            hidden(false),
+            block(-2.0, 0.0, Vec::new()),
+        ]);
+        let plan = plan(&frame, &|_| false);
+        // The hidden one, then the solid one; the one that is clear in the game casts
+        // none.
+        assert_eq!(plan.casters, 0..2);
+        let shadows: Vec<_> = plan.shadow_draws().map(|(_, of)| of).collect();
+        assert_eq!(shadows, [0..1, 1..2]);
+        let drawn: Vec<_> = plan.draws.iter().map(|d| d.instances.clone()).collect();
+        assert_eq!((drawn.len(), &drawn[0]), (1, &(1..2)));
     }
 
     #[test]

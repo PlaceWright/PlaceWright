@@ -392,3 +392,9 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 814. What `CreateEditableMeshAsync` gives of a stretched part. The design gives the mesh in studs, as large as the part.
 815. What the world origins of a wrap in no part are. The design gives the origin itself.
 816. Whether `IsLayered` is corrected on the description given or on the copy the `Humanoid` keeps. The design corrects the copy.
+336. Which `TeleportState`s `OnTeleport` gives on each side, in which order, for a teleport a server's script asks for and one a client's own asks for. The design's order is in [teleports](teleports.md#what-scripts-see).
+337. Whether `TeleportAsync` raises, or only fires `TeleportInitFailed`, when no server is found, and what it returns without `TeleportOptions`. The design fires the event, and returns nothing.
+338. When `LocalPlayerArrivedFromTeleport` fires against `game.Loaded`, and where the arriving GUI is parented meanwhile. The design fires it first, and keeps the GUI under `CoreGui`.
+339. What `GetJoinData` holds for a client's own teleport, whether `Members` is there for a player sent alone, and what `TeleportData` keeps of an instance. The design leaves out where from and the data, gives `Members` for a group alone, and drops the instance with an error in the output.
+340. What a teleport does that names a `SpawnLocation` which is disabled, of another team or not there. The design spawns the player as usual.
+341. The words of the errors of `TeleportService`.

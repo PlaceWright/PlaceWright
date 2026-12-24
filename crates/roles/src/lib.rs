@@ -48,6 +48,10 @@ pub use coordinator::launcher::{
     ServerSpec, ServerState, ServerStatus, Unreachable,
 };
 pub use coordinator::link::{CoordinatorLink, InProcessLink, Joined};
+pub use coordinator::teleport::{
+    uuid, Arrival, Destination, Refused, Reservation, ServerAsk, ServerReply, Teleport,
+    TeleportError, Teleported, MOST_TELEPORTED,
+};
 pub use coordinator::ticket::{Seat, Ticket, TicketIssuer, TicketKey};
 pub use coordinator::{
     Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, NoticeSink,

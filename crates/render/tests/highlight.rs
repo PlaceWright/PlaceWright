@@ -31,6 +31,7 @@ fn block(at: [f32; 2], away: f32, size: [f32; 2]) -> Block {
         color: Color::new(0.4, 0.4, 0.4),
         transparency: 0.0,
         cast_shadow: false,
+        faded_here: false,
         material: Material::SmoothPlastic,
         reflectance: 0.0,
         finish: Default::default(),

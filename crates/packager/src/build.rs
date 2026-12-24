@@ -7,11 +7,11 @@ use std::fmt;
 
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
-use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
+use placewright_pack::{Hash, Index, Kind, Pack, Place, Side, Sides};
 
 use crate::asset_refs::assets::{self, Asset, Files, Seen};
 use crate::asset_refs::references;
-use crate::project::Project;
+use crate::project::{PlaceEntry, Project};
 use crate::report::{self, PlaceReport};
 use crate::shipping::icon;
 
@@ -120,6 +120,13 @@ pub fn build(
 
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);
+    let start = project.start_place().id;
+    let place = |entry: &PlaceEntry| Place {
+        id: entry.id,
+        max_players: entry.max_players,
+        start: entry.id == start,
+    };
+    builder.set_places(project.game_id, project.places.iter().map(place).collect());
     if let Some(saves) = &project.player_saves {
         builder.set_saves(saves.clone());
     }

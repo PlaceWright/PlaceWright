@@ -14,7 +14,7 @@ use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use placewright_roles::{LaunchError, RunningServer, ServerAddress};
+use placewright_roles::{LaunchError, RunningServer, ServerAddress, ServerReply};
 
 /// How long a port found held by another program is tried only after every other.
 pub const SET_ASIDE_FOR: Duration = Duration::from_secs(60);
@@ -264,6 +264,9 @@ impl RunningServer for OnPort {
     fn stop(&mut self) {
         self.server.stop();
     }
+    fn tell(&mut self, number: u64, reply: &ServerReply) {
+        self.server.tell(number, reply);
+    }
     fn exited(&mut self) -> Option<Result<(), String>> {
         self.server.exited()
     }
@@ -451,6 +454,7 @@ mod tests {
                 self.0.clone()
             }
             fn stop(&mut self) {}
+            fn tell(&mut self, _: u64, _: &ServerReply) {}
             fn exited(&mut self) -> Option<Result<(), String>> {
                 self.1.get().then_some(Ok(()))
             }
@@ -475,6 +479,8 @@ mod tests {
             server: ServerId(server),
             ticket_key: TicketKey([0; 32]),
             max_players: 50,
+            job: String::new(),
+            private_server: None,
         };
         assert_eq!(launcher.start(&spec(1)).unwrap().0, "at:100");
         assert_eq!(launcher.start(&spec(2)), Err(LaunchError::Full));

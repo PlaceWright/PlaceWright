@@ -352,3 +352,91 @@ fn a_face_wears_the_mood_its_description_names_under_other_animations() {
     assert_eq!(face(5), "1.00 0.60");
     assert!(!world.playing().contains(&"mood".to_owned()));
 }
+
+/// Puts on a character a face, a hat with an image on it, and a tool in the hand.
+const DRESSED: &str = r#"
+    local character = game.Players.LocalPlayer.Character
+    local function made(class, name, parent)
+        local new = Instance.new(class)
+        new.Name, new.Parent = name, parent
+        return new
+    end
+    made("Decal", "TestFace", character.Head)
+    local hat = made("Accessory", "TestHat", character)
+    local handle = made("MeshPart", "Handle", hat)
+    made("Texture", "Band", handle)
+    made("Decal", "Mark", made("Part", "Handle", made("Tool", "TestTool", character)))
+"#;
+
+/// How hidden the character's parts and images are, and those of the tool: one number of
+/// each if they are all alike.
+const FADES: &str = r#"
+    local fades = { {}, {} }
+    for _, drawn in game.Players.LocalPlayer.Character:GetDescendants() do
+        if drawn:IsA("BasePart") or drawn:IsA("Decal") then
+            local held = drawn:FindFirstAncestorOfClass("Tool") ~= nil
+            fades[if held then 2 else 1][drawn.LocalTransparencyModifier or 0] = true
+        end
+    end
+    for _, found in fades do
+        for value in found do print(value) end
+    end
+"#;
+
+#[test]
+fn a_character_of_any_rig_fades_as_the_camera_closes_in_and_the_tool_it_holds_does_not() {
+    use placewright_rig::bundled::{classic_rig, default_rig};
+    // As it comes, and as a place's own: of six parts, and one with parts of no rig.
+    let own = |rig: placewright_rig::Rig, more: bool| {
+        let mut model = place();
+        let starter = model.service("StarterPlayer").unwrap();
+        let character = rig.build(&mut model).unwrap();
+        let name = placewright_core::Value::string("StarterCharacter");
+        model.set(character, "Name", name).unwrap();
+        model.set_parent(character, Some(starter)).unwrap();
+        if more {
+            let head = model.find_first_child(character, "Head").unwrap().unwrap();
+            for class in ["MeshPart", "WedgePart"] {
+                let part = model.create(class).unwrap();
+                model.set_parent(part, Some(head)).unwrap();
+            }
+        }
+        World::over(model, Wanted::ALL)
+    };
+    let worlds = [
+        World::new(),
+        own(classic_rig().unwrap(), false),
+        own(default_rig().unwrap(), true),
+    ];
+    for world in worlds {
+        world.frames(30);
+        world.eval(DRESSED);
+        for (distance, wanted) in [
+            (12.0, 0.0),
+            (2.6, 0.0),
+            (2.25, 0.25),
+            (2.0, 0.5),
+            (1.75, 0.75),
+            (1.5, 1.0),
+            (0.5, 1.0),
+            (6.0, 0.0),
+        ] {
+            world.eval(&format!(
+                "local player = game.Players.LocalPlayer
+                player.CameraMinZoomDistance = 0.5
+                player.CameraMaxZoomDistance = {distance}
+                player.CameraMinZoomDistance = {distance}"
+            ));
+            world.frames(120);
+            let at = world.camera_distance();
+            assert!((at - distance).abs() < 0.05, "{at} for {distance}");
+            let fades = world.eval(FADES);
+            let [body, tool] = &fades[..] else {
+                panic!("not all alike at {distance}: {fades:?}");
+            };
+            let body: f32 = body.parse().unwrap();
+            assert!((body - wanted).abs() < 0.03, "{body} at {distance}");
+            assert_eq!(tool, "0", "at {distance}");
+        }
+    }
+}

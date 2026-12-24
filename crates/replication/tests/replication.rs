@@ -10,7 +10,8 @@ use placewright_core::value::{
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
     Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId,
-    RemoteMovement, Replicator, ToClient, ToServer, TrackReport, Verdict, WireValue, MAX_CHANGES,
+    RemoteMovement, Replicator, ServerFacts, TeleportWish, ToClient, ToServer, TrackReport,
+    Verdict, WireValue, MAX_CHANGES,
 };
 use placewright_transport::{decode, encode, Channel, FrameError, LOOPBACK_MAX_DATAGRAM};
 
@@ -231,7 +232,13 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
         },
         ToClient::LocalPlayer {
             player: NetId(7),
-            job: "job".to_owned(),
+            server: ServerFacts {
+                job: "job".to_owned(),
+                game: 5,
+                place: 9_876_543_210_123,
+                private_server: "id".to_owned(),
+                arrived: true,
+            },
         },
         ToClient::Correct {
             correction: 3,
@@ -267,7 +274,9 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             }],
         },
     ];
-    for message in &to_client {
+    let words = placewright_replication::teleport::samples();
+    let words = words.into_iter().map(ToClient::Teleport);
+    for message in to_client.iter().chain(&words.collect::<Vec<_>>()) {
         assert_eq!(
             &decode::<ToClient>(&encode(message).unwrap()).unwrap(),
             message
@@ -277,7 +286,14 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
         ToServer::Join {
             build_id: "build-7".to_owned(),
             ticket: vec![1, 2, 3, 250],
+            data: vec![7],
         },
+        ToServer::Teleport(TeleportWish {
+            place: 9_876_543_210_123,
+            job: "job".to_owned(),
+            spawn: "North".to_owned(),
+            data: vec![7],
+        }),
         ToServer::Moved(Movement {
             sequence: 9,
             correction: 2,
@@ -320,7 +336,8 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
     }
 
     // The movement a client says every frame is a small datagram.
-    let movement = encode(&to_server[1]).unwrap();
+    let moved = |message: &&ToServer| matches!(message, ToServer::Moved { .. });
+    let movement = encode(to_server.iter().find(moved).unwrap()).unwrap();
     assert_eq!(movement.len(), 98);
     assert!(movement.len() <= LOOPBACK_MAX_DATAGRAM);
     // So is the movement of another player's character the server tells.

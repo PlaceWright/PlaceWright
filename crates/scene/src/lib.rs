@@ -138,6 +138,7 @@ fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
         color: FORCE_FIELD_COLOR,
         transparency: 0.0,
         cast_shadow: false,
+        faded_here: false,
         material: Material::ForceField,
         reflectance: 0.0,
         finish: [Finish::Smooth; 6],
@@ -295,6 +296,7 @@ fn block(
         },
         transparency: transparency(model, id),
         cast_shadow: model.read(id).flag("CastShadow", true),
+        faded_here: own_transparency(model, id) <= 0.0 && transparency(model, id) > 0.0,
         material,
         reflectance: model.read(id).number("Reflectance", 0.0),
         finish: if matches!(shape, Shape::Ball | Shape::Cylinder) {
@@ -350,12 +352,17 @@ fn material(model: &DataModel, id: InstanceId) -> Material {
 /// takes its share of what the transparency lets through.
 fn transparency(model: &DataModel, id: InstanceId) -> f32 {
     let of = model.read(id);
-    let own = of.number_or_infinite("Transparency", 0.0);
+    let own = own_transparency(model, id);
     let local = of.number_or_infinite("LocalTransparencyModifier", 0.0);
     if local <= 0.0 {
         return own;
     }
     1.0 - (1.0 - own.clamp(0.0, 1.0)) * (1.0 - local.clamp(0.0, 1.0))
+}
+
+/// How see-through a part or a decal is to everyone.
+fn own_transparency(model: &DataModel, id: InstanceId) -> f32 {
+    model.read(id).number_or_infinite("Transparency", 0.0)
 }
 
 /// Where an instance's `CFrame` puts it.

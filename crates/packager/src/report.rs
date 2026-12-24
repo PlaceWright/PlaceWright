@@ -10,6 +10,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_place::{Format, SkipReason};
 
 use crate::asset_refs::references::{self, AssetKind, Resolution};
+use crate::place_ids::Evidence;
 use crate::scripts;
 
 /// What a place holds.
@@ -34,6 +35,8 @@ pub struct PlaceReport {
     /// The numbers looked at as ids and not taken for them, as `Full.Name:line: 12 is too
     /// small to be taken as an asset id`.
     pub refused: Vec<String>,
+    /// What the scripts say of the ids of the game's places.
+    pub place_ids: Evidence,
     /// What the loader left out, as `Name (Class): why`.
     pub skipped: Vec<String>,
     /// The properties a pack cannot carry, as `Full.Name.Property (type)`: values of
@@ -172,7 +175,8 @@ fn describe(
         .filter(|&&id| scripts::is_script(model, id))
         .map(|&id| (model.full_name(id).unwrap_or_default(), class_of(id)))
         .collect();
-    let (uses, made, refused) = find_uses(model);
+    let (scan, place_ids) = scripts::scan(model);
+    let (uses, made, refused) = find_uses(model, scan);
     PlaceReport {
         file: path.to_owned(),
         format,
@@ -183,6 +187,7 @@ fn describe(
         uses,
         made,
         refused,
+        place_ids,
         not_carried: not_carried(model),
         skipped: skipped
             .iter()
@@ -221,13 +226,12 @@ fn not_carried(model: &DataModel) -> Vec<String> {
 
 /// Every use of an asset in a tree's properties and scripts, in tree order; where a
 /// script makes a reference's id as it runs; and the numbers not taken for ids.
-fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
+fn find_uses(model: &DataModel, scan: scripts::Scan) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
     let full_name = |id| model.full_name(id).unwrap_or_default();
     let place = |spot: &scripts::Spot| match &spot.field {
         Some(field) => format!("{}.{field}", full_name(spot.object)),
         None => full_name(spot.object),
     };
-    let scan = scripts::scan(model);
     let graphs =
         placewright_rig::graph::clips_named(model, model.root(), &placewright_place::attributes);
     let mut in_graphs = graphs.into_iter().peekable();

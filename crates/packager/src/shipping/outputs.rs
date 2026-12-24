@@ -656,10 +656,20 @@ fn game_server_settings(text: &mut String, port: u16, here: bool, host: &str) {
 /// servers kept, plain HTTP or a certificate, and the browser client's files.
 fn joining_settings(text: &mut String, project: &Project, plain: bool, browser: bool) {
     let most = project.start_place().max_players;
+    let _ = match project.places.len() {
+        0 | 1 => writeln!(
+            text,
+            "max-players = {most}              # the most players one game server takes"
+        ),
+        _ => writeln!(
+            text,
+            "# max-players = {most}            # the most players one game server takes, of \
+             every place; without it, what the project gives each"
+        ),
+    };
     let _ = writeln!(
         text,
-        "max-players = {most}              # the most players one game server takes\n\
-         keep-empty-servers = false\n\
+        "keep-empty-servers = false\n\
          ready-server = false           # keep one game server started before anyone joins\n\
          # allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
     );
