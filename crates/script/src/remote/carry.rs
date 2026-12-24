@@ -103,7 +103,12 @@ pub(crate) fn remote(
     lua: &Lua,
     values: &[LuaValue],
 ) -> mlua::Result<Vec<Argument>> {
-    carry_all(shared, lua, values, &|value| match value {
+    carry_all(shared, lua, values, &leaf_of)
+}
+
+/// What a value that is no table crosses as, if it can.
+fn leaf_of(value: &LuaValue) -> Option<RemoteLeaf> {
+    match value {
         LuaValue::Buffer(buffer) => Some(RemoteLeaf::Buffer(buffer.to_vec().into())),
         LuaValue::UserData(data) if data.is::<EnumRef>() => {
             let of = data.borrow::<EnumRef>().ok()?;
@@ -113,7 +118,35 @@ pub(crate) fn remote(
             Ok(Value::Nil | Value::TweenInfo(_)) | Err(_) => None,
             Ok(value) => Some(RemoteLeaf::Value(value)),
         },
-    })
+    }
+}
+
+/// Copies a value for another server, where nothing of this one is: with an instance, a
+/// function or the like left out, and the types of what was.
+pub(crate) fn between_servers(
+    shared: &Shared,
+    lua: &Lua,
+    value: &LuaValue,
+) -> mlua::Result<(Argument, Vec<String>)> {
+    let removed = std::cell::RefCell::new(Vec::new());
+    let leaf = |value: &LuaValue| {
+        let kept =
+            leaf_of(value).filter(|leaf| !matches!(leaf, RemoteLeaf::Value(Value::Instance(_))));
+        if kept.is_none() && !value.is_nil() {
+            removed
+                .borrow_mut()
+                .push(crate::values::script_type_name(value).to_string());
+        }
+        kept
+    };
+    let mut copied = carry_all(shared, lua, std::slice::from_ref(value), &leaf)?;
+    let copied = copied.pop().unwrap_or(Carried::Nil);
+    Ok((copied, removed.into_inner()))
+}
+
+/// A script's own copy of what came from another server.
+pub(crate) fn copy(shared: &Shared, lua: &Lua, value: &Argument) -> mlua::Result<LuaValue> {
+    uncarry(lua, value, &|leaf| arrived(shared, lua, leaf))
 }
 
 /// One copy under way.

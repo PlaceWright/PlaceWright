@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use crate::{GameId, PlaceId, ServerId, UserId};
+use crate::{Arrival, GameId, PlaceId, ServerId, UserId};
 
 /// A signed, short-lived pass into one game server, as bytes. Only the issuer and the
 /// server that checks it read them.
@@ -37,6 +37,8 @@ pub struct Seat {
     pub name: String,
     /// `Player.DisplayName`.
     pub display_name: String,
+    /// Where the user was teleported from, if they were.
+    pub arrival: Option<Arrival>,
 }
 
 /// Makes tickets. The coordinator holds one.
@@ -46,6 +48,10 @@ pub trait TicketIssuer {
 
     /// The key a game server checks this issuer's tickets with.
     fn key(&self) -> TicketKey;
+
+    /// Bytes nobody without the issuer's private key can guess, never the same twice:
+    /// what a server's `JobId` and a reserved server's id are made of.
+    fn random(&mut self) -> [u8; 16];
 }
 
 /// An issuer for tests that signs nothing: its ticket is the seat's server and user
@@ -65,6 +71,17 @@ pub(crate) mod fake {
 
         fn key(&self) -> TicketKey {
             TicketKey([7; 32])
+        }
+
+        /// Counts, for tests.
+        fn random(&mut self) -> [u8; 16] {
+            thread_local! {
+                static DRAWN: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
+            }
+            DRAWN.with(|drawn| {
+                drawn.set(drawn.get() + 1);
+                drawn.get().to_be_bytes()
+            })
         }
     }
 }

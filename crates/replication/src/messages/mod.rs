@@ -4,5 +4,6 @@ pub mod close;
 pub mod message;
 pub mod remote;
 pub mod snapshot;
+pub mod teleport;
 pub mod terrain;
 pub mod wire;

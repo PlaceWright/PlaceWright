@@ -10,21 +10,22 @@ use std::rc::Rc;
 use placewright_core::remote::{Argument, RemoteLeaf, RemoteMessage};
 use placewright_core::value::{CFrame, UDim, UDim2};
 use placewright_core::{ClassDbBuilder, DataModel, Value};
+use placewright_login::servers::{Ask, Reply};
 use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
 use placewright_replication::{
-    Change, Movement, NetId, PartReport, RemoteMovement, ToClient, ToServer, TrackReport,
-    WireRemote, WireValue,
+    Change, Movement, NetId, PartReport, RemoteMovement, ServerFacts, TeleportWish, ToClient,
+    ToServer, TrackReport, WireRemote, WireValue,
 };
 use placewright_roles::build::WIRE_REVISION;
 use placewright_roles::{
-    Challenge, GameId, JoinAnswer, PlaceId, Seat, ServerAddress, ServerId, Ticket, TicketIssuer,
-    UserId, UserRecord,
+    Arrival, Challenge, Destination, GameId, JoinAnswer, PlaceId, Seat, ServerAddress, ServerAsk,
+    ServerId, ServerReply, Teleport, Teleported, Ticket, TicketIssuer, UserId, UserRecord,
 };
 use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("5", 1_299_466_326);
+const RECORDED: (&str, u32) = ("6", 581_590_821);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -159,7 +160,13 @@ fn frames() -> Vec<Vec<u8>> {
         },
         ToClient::LocalPlayer {
             player: NetId(7),
-            job: "job".to_owned(),
+            server: ServerFacts {
+                job: "job".to_owned(),
+                game: 5,
+                place: 6,
+                private_server: "id".to_owned(),
+                arrived: true,
+            },
         },
         ToClient::Correct {
             correction: 3,
@@ -197,6 +204,9 @@ fn frames() -> Vec<Vec<u8>> {
     ] {
         frames.push(frame(&message));
     }
+    for word in placewright_replication::teleport::samples() {
+        frames.push(frame(&ToClient::Teleport(word)));
+    }
     for used in remotes() {
         frames.push(frame(&ToClient::Remote(used.clone())));
         frames.push(frame(&ToServer::Remote(used)));
@@ -205,7 +215,14 @@ fn frames() -> Vec<Vec<u8>> {
         ToServer::Join {
             build_id: "build".to_owned(),
             ticket: vec![1, 2, 3],
+            data: vec![4],
         },
+        ToServer::Teleport(TeleportWish {
+            place: 6,
+            job: "job".to_owned(),
+            spawn: "North".to_owned(),
+            data: vec![4],
+        }),
         ToServer::Moved(Movement {
             sequence: 9,
             correction: 2,
@@ -293,16 +310,54 @@ fn frames() -> Vec<Vec<u8>> {
     ] {
         frames.push(frame(&message));
     }
+    let user = UserRecord {
+        user: UserId(6),
+        name: "Ada".to_owned(),
+        display_name: "Ada L".to_owned(),
+    };
+    let teleport = ServerAsk::Teleport(Teleport {
+        place: PlaceId(5),
+        to: Destination::Server("job".to_owned()),
+        players: vec![user],
+        spawn: "North".to_owned(),
+        data: Some([8; 32]),
+        by_server: true,
+    });
+    let answer = JoinAnswer {
+        server: ServerId(3),
+        address: ServerAddress("quic://127.0.0.1:1/sha256:00".to_owned()),
+        ticket: Ticket(vec![4, 5]),
+    };
+    let went = ServerReply::Teleported(Teleported {
+        place: PlaceId(5),
+        job: "job".to_owned(),
+        private_server: "id".to_owned(),
+        access_code: "code".to_owned(),
+        seats: vec![(UserId(6), answer)],
+    });
+    frames.push(frame(&Ask(teleport)));
+    frames.push(frame(&Reply(went)));
     let mut signer = TicketSigner::from_seed([3; 32], Box::new(|| 1_000));
-    let ticket = signer.issue(&Seat {
+    let seat = Seat {
         game: GameId(1),
         place: PlaceId(2),
         server: ServerId(3),
         user: UserId(4),
         name: "Ada".to_owned(),
         display_name: "Ada L".to_owned(),
+        arrival: None,
+    };
+    frames.push(signer.issue(&seat).0);
+    let arrival = Some(Arrival {
+        game: GameId(1),
+        place: PlaceId(5),
+        members: vec![UserId(4), UserId(7)],
+        spawn: "North".to_owned(),
+        data: Some([8; 32]),
+        access_code: "code".to_owned(),
+        by_server: true,
     });
-    frames.push(ticket.0);
+    frames.push(signer.issue(&Seat { arrival, ..seat }).0);
     frames
 }
 

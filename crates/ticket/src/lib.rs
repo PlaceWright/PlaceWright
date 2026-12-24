@@ -17,11 +17,13 @@ use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey, SIGNATURE_LENGTH};
-use placewright_roles::{GameId, PlaceId, Seat, ServerId, Ticket, TicketIssuer, TicketKey, UserId};
+use placewright_roles::{
+    Arrival, GameId, PlaceId, Seat, ServerId, Ticket, TicketIssuer, TicketKey, UserId,
+};
 use placewright_transport::{FrameError, Reader, Writer};
 
 /// The first byte of every ticket: the layout it is written in.
-pub const TICKET_VERSION: u8 = 1;
+pub const TICKET_VERSION: u8 = 2;
 
 /// How long a ticket admits its holder, from the moment it is issued, in milliseconds.
 pub const TICKET_LIFETIME_MS: u64 = 30_000;
@@ -68,6 +70,7 @@ impl Claims {
         out.u64(self.seat.user.0 as u64);
         out.str(&self.seat.name);
         out.str(&self.seat.display_name);
+        write_arrival(&mut out, self.seat.arrival.as_ref());
         out.u64(self.issued_ms);
         out.u64(self.expires_ms);
         for byte in self.nonce {
@@ -90,6 +93,7 @@ impl Claims {
                 user: UserId(input.u64()? as i64),
                 name: input.str()?.to_owned(),
                 display_name: input.str()?.to_owned(),
+                arrival: read_arrival(&mut input)?,
             },
             issued_ms: input.u64()?,
             expires_ms: input.u64()?,
@@ -102,6 +106,50 @@ impl Claims {
         }
         Ok(claims)
     }
+}
+
+fn write_arrival(out: &mut Writer, arrival: Option<&Arrival>) {
+    out.u8(u8::from(arrival.is_some()));
+    let Some(arrival) = arrival else {
+        return;
+    };
+    out.u64(arrival.game.0);
+    out.u64(arrival.place.0);
+    out.u32(arrival.members.len() as u32);
+    for member in &arrival.members {
+        out.u64(member.0 as u64);
+    }
+    out.str(&arrival.spawn);
+    out.bytes(arrival.data.as_ref().map_or(&[], |hash| &hash[..]));
+    out.str(&arrival.access_code);
+    out.u8(u8::from(arrival.by_server));
+}
+
+fn read_arrival(input: &mut Reader<'_>) -> Result<Option<Arrival>, FrameError> {
+    if input.u8()? == 0 {
+        return Ok(None);
+    }
+    let game = GameId(input.u64()?);
+    let place = PlaceId(input.u64()?);
+    let count = input.u32()?;
+    let members: Result<Vec<UserId>, FrameError> = (0..count)
+        .map(|_| Ok(UserId(input.u64()? as i64)))
+        .collect();
+    Ok(Some(Arrival {
+        game,
+        place,
+        members: members?,
+        spawn: input.str()?.to_owned(),
+        data: match input.bytes()? {
+            [] => None,
+            hash => Some(
+                hash.try_into()
+                    .map_err(|_| FrameError::Payload("a hash of another length".to_owned()))?,
+            ),
+        },
+        access_code: input.str()?.to_owned(),
+        by_server: input.u8()? != 0,
+    }))
 }
 
 /// Makes tickets: the coordinator's half. It holds the private key.
@@ -162,6 +210,17 @@ impl TicketIssuer for TicketSigner {
 
     fn key(&self) -> TicketKey {
         TicketKey(self.key.verifying_key().to_bytes())
+    }
+
+    /// The start of a signature over a counter: nobody without the private key can make
+    /// it, and no two are alike.
+    fn random(&mut self) -> [u8; 16] {
+        self.issued += 1;
+        let mut drawn = b"placewright random\n".to_vec();
+        drawn.extend_from_slice(&self.nonce_prefix);
+        drawn.extend_from_slice(&self.issued.to_le_bytes());
+        let signature = self.key.sign(&drawn).to_bytes();
+        std::array::from_fn(|at| signature[at])
     }
 }
 
@@ -303,6 +362,23 @@ mod tests {
             user: UserId(-12),
             name: "Ada".to_owned(),
             display_name: "Ada L".to_owned(),
+            arrival: None,
+        }
+    }
+
+    /// A seat of somebody teleported here.
+    fn arriving() -> Seat {
+        Seat {
+            arrival: Some(Arrival {
+                game: GAME,
+                place: PlaceId(9_876_543_210_123),
+                members: vec![UserId(-12), UserId(4)],
+                spawn: "North".to_owned(),
+                data: Some([5; 32]),
+                access_code: "code".to_owned(),
+                by_server: true,
+            }),
+            ..seat()
         }
     }
 
@@ -319,6 +395,8 @@ mod tests {
         let ticket = signer.issue(&seat());
         assert_eq!(gate.admit(&ticket.0), Ok(seat()));
         assert_eq!(gate.admit(&ticket.0), Err(Refusal::Used));
+        let arrived = signer.issue(&arriving());
+        assert_eq!(gate.admit(&arrived.0), Ok(arriving()));
         // A second ticket for the same seat is another ticket.
         assert_eq!(gate.admit(&signer.issue(&seat()).0), Ok(seat()));
     }
@@ -327,13 +405,22 @@ mod tests {
     fn the_layout_is_as_documented() {
         let (mut signer, _, _) = pair();
         let ticket = signer.issue(&seat()).0;
-        // Version, four ids, two names, two times, nonce, signature.
+        // Version, four ids, two names, no arrival, two times, nonce, signature.
         let names = 4 + 3 + 4 + 5;
-        assert_eq!(ticket.len(), 1 + 4 * 8 + names + 2 * 8 + NONCE_LEN + 64);
+        assert_eq!(ticket.len(), 1 + 4 * 8 + names + 1 + 2 * 8 + NONCE_LEN + 64);
         assert_eq!(ticket[0], TICKET_VERSION);
         assert_eq!(&ticket[1..9], &3u64.to_le_bytes());
         let claims = Claims::decode(&ticket[..ticket.len() - 64]).unwrap();
         assert_eq!(claims.expires_ms - claims.issued_ms, TICKET_LIFETIME_MS);
+    }
+
+    #[test]
+    fn random_bytes_are_never_the_same_twice() {
+        let (mut signer, _, _) = pair();
+        let drawn: std::collections::HashSet<_> = (0..100).map(|_| signer.random()).collect();
+        assert_eq!(drawn.len(), 100);
+        let mut stranger = TicketSigner::from_seed([1; 32], Box::new(|| 0));
+        assert!(!drawn.contains(&stranger.random()));
     }
 
     #[test]
