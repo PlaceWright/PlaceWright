@@ -2,7 +2,7 @@
 
 The detail of the Characters, Seats and vehicles, and Avatars rows of the [feature list](index.md). How they are built is in [the character](../design/character.md), [seats, tools and teams](../design/seats-tools-teams.md) and [appearance](../design/appearance.md).
 
-Each line is Built, Partial or Not built, as in the feature list.
+Each line is Built, Partial or Not built, as in the feature list. A line marked Platform needs the platform's own services, which a game of its own does not have.
 
 ## Humanoid: movement
 
@@ -16,8 +16,8 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `FloorMaterial`, `RootPart` | Built | |
 | `GetMoveVelocity`, `GetRelativeVelocityAtFloor` | Built | |
 | `CameraOffset` | Built | The default camera reads it |
-| `TargetPoint` | Partial | Held; the `Mouse` that sets it is not built |
-| `EvaluateStateMachine` | Built | Off, the character is left to physics and the script |
+| `TargetPoint` | Built | Where the player last clicked or tapped with a tool in the hand. On that client only |
+| `EvaluateStateMachine` | Built | Off, the character is left to physics, the script and a [`ControllerManager`](#controllers) |
 | Climbing trusses and ladders | Built | A ladder is parts with gaps of 0.25 to 2.5 studs |
 | Swimming | Built | In terrain water |
 | Being carried | Built | By a floor that moves or a part with a velocity |
@@ -75,9 +75,9 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `AutomaticScalingEnabled` and the six scale values | Built | R15 only, as documented |
 | `BuildRigFromAttachments`, `ReplaceBodyPartR15`, `GetBodyPartR15`, `GetLimb` | Built | |
 | `RigType` | Built | R6 and R15, from a `StarterCharacter` or a made model |
-| `CollisionType` | Not built | Held. Deprecated; every character is a capsule |
+| `CollisionType` | Not built | Held. Deprecated, and scripts may not write it; every character collides as `InnerBox` says, the same whatever it wears |
 | `UsesAvatarCollider` | Built | False, as in a place with no avatar rules |
-| `ApplyAvatarRulesAsync` | Not built | There are no avatar settings |
+| `ApplyAvatarRulesAsync` | Platform | There are no avatar settings |
 | `AddStatus`, `AddCustomStatus` and the rest of the statuses | Not built | Roblox calls them unfinished and says not to use them |
 
 ## What is worn
@@ -104,14 +104,29 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `MoodAnimation`, `StaticFacialAnimation`, `UseAvatarSettings` | Not built | Held |
 | Emotes, equipped emotes and their events | Built | |
 
+## Controllers
+
+How they work is in [controllers and sensors](../design/controllers.md).
+
+| Member | Status | Note |
+|---|---|---|
+| `ControllerManager`: `ActiveController`, `BaseMoveSpeed`, `BaseTurnSpeed`, `FacingDirection`, `MovingDirection`, `UpDirection`, `RootPart`, `GroundSensor`, `ClimbSensor` | Built | On the side that simulates the part. Its page has no methods, so there is no `GetControllers` |
+| `ControllerBase`: `Active`, `MoveSpeedFactor`, `BalanceRigidityEnabled` | Built | |
+| `GroundController`, `AirController`, `ClimbController`, `SwimController` | Built | Every member their pages describe. `StandForce`, `StandSpeed` and `AccelerationLean` are on no page and are held |
+| `SensorBase`: `UpdateType`, `Sense`, `OnSensorOutputChanged` | Built | |
+| `ControllerPartSensor`: `SensedPart`, `SensedMaterial`, `HitFrame`, `HitNormal`, `SearchDistance`, `SensorMode`, `LadderSearchHeight`, `LadderSearchOffset` | Built | The classic modes look as the others do |
+| `BuoyancySensor`: `FullySubmerged`, `TouchingSurface` | Built | |
+| `AtmosphereSensor`: `AirDensity`, `RelativeWindVelocity` | Built | |
+| `FluidForceSensor`: `Force`, `Torque`, `CenterOfPressure`, `EvaluateAsync` | Built | By our own law of the air. Zero for a living character, which feels none |
+
 ## Seats
 
 | Member | Status | Note |
 |---|---|---|
 | `Seat`: `Sit`, `Occupant`, `Disabled`, the seat weld, sitting by touch, jumping out | Built | |
 | `VehicleSeat`: the same, and `Throttle`, `Steer`, `ThrottleFloat`, `SteerFloat` | Built | From the driver's controls, on the server too |
-| `VehicleSeat`: `MaxSpeed`, `Torque`, `TurnSpeed`, `AreHingesDetected` | Not built | Held. The seat turns no motors by itself; a script drives constraints from the pedals |
-| `HeadsUpDisplay` | Not built | No speed is shown |
+| `VehicleSeat`: `MaxSpeed`, `Torque`, `TurnSpeed`, `AreHingesDetected` | Built | It turns the [hinges it finds](../design/controllers.md#vehicles). A `HingeConstraint` is for a script to drive |
+| `HeadsUpDisplay` | Built | By [a default script](../design/client-scripts.md#the-speed-display) |
 | The weight of a rider | Built | A seat feels its rider. The rider's own body hits nothing |
 
 ## The player's own avatar

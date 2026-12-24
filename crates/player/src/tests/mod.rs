@@ -28,6 +28,7 @@ use crate::client::Client;
 use crate::server::{Door, GameServer};
 
 mod changes;
+mod controllers;
 mod costs;
 mod frames;
 mod friends;

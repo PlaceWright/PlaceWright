@@ -31,6 +31,7 @@ pub(super) fn sit<W: PhysicsWorld>(
     let held = seat.zip(weld.filter(|weld| body.left_seat != Some(*weld)));
     let read = model.read(humanoid);
     let (jump, sits) = (read.flag("Jump", false), read.flag("Sit", false));
+    let evaluates = read.flag("EvaluateStateMachine", true);
     let may_jump = humanoid::state_enabled(model, humanoid, HumanoidState::Jumping);
     let Some((seat, weld)) = held else {
         if body.form == Form::Seated {
@@ -39,6 +40,9 @@ pub(super) fn sit<W: PhysicsWorld>(
             }
             let _ = model.set(humanoid, "Sit", Value::Bool(false));
             enter(model, humanoid, body, HumanoidState::GettingUp);
+        } else if !evaluates {
+            // Its states are for scripts to set.
+            return false;
         } else if body.state == HumanoidState::Seated {
             if !sits && before != HumanoidState::Seated {
                 let _ = model.set(humanoid, "Sit", Value::Bool(true));

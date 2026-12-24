@@ -228,6 +228,26 @@ fn damage_and_the_dead_state_kill_too() {
 }
 
 #[test]
+fn a_death_that_is_not_the_classic_one_leaves_the_body_whole() {
+    let world = World::joined();
+    world.run(
+        r#"
+        local player = game:GetService("Players").LocalPlayer
+        print(player.Character.Humanoid.BreakJointsOnDeath)
+        game:GetService("StarterPlayer").ClassicDeath = false
+        player:LoadCharacter()
+        print(player.Character.Humanoid.BreakJointsOnDeath)
+        player.Character.Humanoid.Health = 0
+        "#,
+    );
+    world.steps(2);
+    assert_eq!(world.printed(), ["true", "false"]);
+    let body = world.character().unwrap();
+    let neck = world.child(world.child(body, "Head").unwrap(), "Neck");
+    assert!(neck.is_some());
+}
+
+#[test]
 fn load_character_replaces_the_character_at_once() {
     let world = World::joined();
     world.run(WATCH);

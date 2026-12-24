@@ -414,3 +414,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
 - 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
 - 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.
+- 2026-12-24: Proposed: a `ControllerManager` works only while its character's `Humanoid` has `EvaluateStateMachine` off, by laws of ours, since the public pages give the settings and no sums.
+- 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.

@@ -7,6 +7,8 @@ use placewright_physics::{
     BodyId, GroundHit, Motion, PhysicsWorld, TerrainMaterials, TerrainWater,
 };
 
+use crate::follow::speed_due;
+
 use super::body::{turn_towards, yaw_towards, Body, Form};
 use super::climb::climb;
 use super::loose::{loose, rises};
@@ -192,6 +194,7 @@ pub(super) fn drive_one<W: PhysicsWorld>(
 
     // What the script asked for since the last step. A state it may not enter is none.
     let before = body.state;
+    let evaluates = model.read(humanoid).flag("EvaluateStateMachine", true);
     let asked = humanoid::state(model, humanoid);
     let mut jump = false;
     if asked != body.state {
@@ -202,6 +205,10 @@ pub(super) fn drive_one<W: PhysicsWorld>(
                 let _ = model.set(humanoid, "PlatformStand", Value::Bool(true));
             }
             enter(model, humanoid, body, asked);
+            // What scripts make of the states is this side's own.
+            if !evaluates {
+                body.entered.pop();
+            }
         } else {
             humanoid::set_state(model, humanoid, body.state);
         }
@@ -211,6 +218,9 @@ pub(super) fn drive_one<W: PhysicsWorld>(
         || loose(model, world, humanoid, body, tick, before)
     {
         let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3(direction));
+        if !evaluates && body.form != Form::Seated {
+            tell_speed(model, world, humanoid, body, before);
+        }
         return;
     }
     let Some(velocity) = world.linear_velocity(id) else {
@@ -454,6 +464,28 @@ pub(super) fn drive_one<W: PhysicsWorld>(
             body.reported_speed = now;
             model.fire_named(humanoid, "Running", &[Value::Number(f64::from(now))]);
         }
+    }
+}
+
+/// Tells the speed of a character whose states a script sets, as `Running` and its kin
+/// tell it of one that walks.
+fn tell_speed<W: PhysicsWorld>(
+    model: &mut DataModel,
+    world: &W,
+    humanoid: InstanceId,
+    body: &mut Body,
+    before: HumanoidState,
+) {
+    let velocity = world.linear_velocity(BodyId::Instance(body.root));
+    let due = speed_due(
+        body.state,
+        velocity.unwrap_or_default(),
+        body.reported_speed,
+        before != body.state,
+    );
+    if let Some((signal, now)) = due {
+        body.reported_speed = now;
+        model.fire_named(humanoid, signal, &[Value::Number(f64::from(now))]);
     }
 }
 

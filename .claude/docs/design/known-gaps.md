@@ -17,7 +17,7 @@ These are not built. Each is needed by the milestone named.
 14. **Some input falls short.** Keys are named as on a US keyboard, there is no input method editor on a desktop, a trackpad's pan is a wheel, the motors in triggers do not run, a phone does not shake, and a browser hears only gamepads of the standard layout. [The input list](../features/input.md) has every member.
 17. **A click is walked to in a straight line,** with jumps over what is low, and given up at a wall: there is no pathfinding. The default player module has no `GetCameras`.
 19. **A `Humanoid` falls over only when told to,** as one box and not limb by limb. It does not trip, and a swimmer's or climber's capsule stays upright while its body leans.
-20. **A character is a capsule** with its colliding limbs beside it, so an arm that a script has collide is a box or a hull and the torso is round. In a seat it hits nothing. `CollisionType` is not read.
+20. **A character is a capsule** with its colliding limbs beside it, so an arm that a script has collide is a box or a hull and the torso is round. In a seat it hits nothing. `CollisionType` is not read. One moved by a [`ControllerManager`](controllers.md) is a box about the head and the trunk.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
 24. **A hidden character casts no shadow,** because no see-through block does.
@@ -32,9 +32,9 @@ These are not built. Each is needed by the milestone named.
 33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, and there is no darkening in corners. Of the lights in the world, 24 shadow maps' worth cast shadows, a `PointLight` taking six of them, and parts that can be seen through cast none.
 34. **Reflections are only the sky.** Smooth and reflective things mirror its images or its six colours, and nothing mirrors the scene.
 36. **No model reaches a game by its asset id.** An accessory, a classic shirt's model or a limb that a `HumanoidDescription` names by id needs `Runtime::add_model`, which no host calls: the packager bakes no models, and the pack has no kind for one. Layered clothing is hung as it is, not fitted.
-37. **A dead character whose joints are kept** (`BreakJointsOnDeath` false) stands where it died, in the air too.
+37. **A dead character whose joints are kept** (`BreakJointsOnDeath` false) falls over as one stiff body, and not limb by limb.
 38. **`LoadCharacter` does not yield.** `Player.Presence` says `Connected` from the start.
-39. **Seats, team spawns and dropped tools find a character by one box,** upright from its feet to its head, and not by its limbs. A `VehicleSeat` turns no motors and does not count its hinges.
+39. **Seats, team spawns and dropped tools find a character by one box,** upright from its feet to its head, and not by its limbs.
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.

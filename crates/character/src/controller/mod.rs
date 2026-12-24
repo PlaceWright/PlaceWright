@@ -336,7 +336,7 @@ impl Characters {
                 riders.extend(rider(model, *humanoid, *root, &shape, figure.mass));
                 continue;
             }
-            if ours.is_some_and(|body| body.form == Form::Loose) {
+            if ours.is_some_and(Body::turns_freely) {
                 continue;
             }
             let last = self.presses.get(humanoid).copied();
@@ -504,7 +504,7 @@ impl Characters {
             body.launched = velocity[1] > body.written_velocity[1];
             body.written_velocity = velocity;
         }
-        if spin != body.written_spin && body.form == Form::Loose {
+        if spin != body.written_spin && body.turns_freely() {
             world.set_angular_velocity(id, spin);
             body.written_spin = spin;
         }
@@ -558,9 +558,10 @@ impl Characters {
                 let _ = model.set_quietly(body.root, humanoid::ROOT_VELOCITY, value);
                 body.written_velocity = velocity;
             }
-            let spin = match body.form {
-                Form::Loose => world.angular_velocity(id).unwrap_or_default(),
-                _ => [0.0; 3],
+            let spin = if body.turns_freely() {
+                world.angular_velocity(id).unwrap_or_default()
+            } else {
+                [0.0; 3]
             };
             if spin != body.written_spin && spin.iter().all(|n| n.is_finite()) {
                 let _ = model.set_quietly(body.root, ROOT_SPIN, Value::Vector3(spin));

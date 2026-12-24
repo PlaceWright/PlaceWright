@@ -319,5 +319,9 @@ fn apply_starter_settings(model: &mut DataModel, character: InstanceId) -> Resul
             Ok(value) => model.set(humanoid, to, value)?,
         }
     }
+    // Without the classic death a body stays whole when it dies.
+    if !model.read(starter_player).flag("ClassicDeath", true) {
+        model.set(humanoid, "BreakJointsOnDeath", Value::Bool(false))?;
+    }
     Ok(())
 }

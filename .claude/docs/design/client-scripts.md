@@ -32,7 +32,7 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Seven `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Eight `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
@@ -40,6 +40,7 @@ Seven `LocalScript`s and a `ModuleScript`, original Luau written against the scr
 | `PlayerModule` | `player_module.luau` | `StarterPlayerScripts` | `DefaultControl` is |
 | `DefaultCamera` | `camera.luau` | `StarterPlayerScripts` | The same, with `DefaultCamera` |
 | `DefaultTools` | `tools.luau` | `StarterPlayerScripts` | It holds a child named `DefaultTools` |
+| `DefaultSpeed` | `speed.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSpeed` |
 | `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
 | `DefaultSelection` | `selection.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSelection` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
@@ -139,7 +140,11 @@ Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim o
 
 ## The tool bar
 
-`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the tools and its right trigger uses one, and a tap in the world does as a click. Its look is our own.
+`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the tools and its right trigger uses one, and a tap in the world does as a click. A tool's `ToolTip` is shown over it while the mouse is on it. Its look is our own.
+
+## The speed display
+
+`DefaultSpeed` shows how fast the `VehicleSeat` the player sits in goes, as a number and as a bar up to its `MaxSpeed`, over the tool bar, while the seat's `HeadsUpDisplay` is on.
 
 ## Names and health
 
