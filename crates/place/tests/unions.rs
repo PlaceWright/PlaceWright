@@ -269,3 +269,112 @@ fn what_a_union_needs_beside_it_is_told() {
     let kept = model.children(workspace).unwrap()[0];
     assert_eq!(needed_by_union(&model, kept), needed);
 }
+
+/// The boxes and, but for how finely round things are cut, the volumes are Studio's own
+/// of the same parts.
+#[test]
+fn a_part_is_what_the_mesh_in_it_has_it_look_as() {
+    use std::f32::consts::PI;
+    let size = [5.0, 6.0, 8.0];
+    let mesh = |class: &str, kind: u32, scale: [f32; 3], offset: [f32; 3]| {
+        let [scale, offset] = [scale, offset].map(|[x, y, z]| Vector3::new(x, y, z));
+        let mesh = InstanceBuilder::new(class)
+            .with_property("Scale", scale)
+            .with_property("Offset", offset);
+        match class {
+            "SpecialMesh" => mesh.with_property("MeshType", Enum::from_u32(kind)),
+            _ => mesh,
+        }
+    };
+    let (one, none) = ([1.0; 3], [0.0; 3]);
+    let ball = PI / 6.0;
+    let round = PI / 4.0;
+    for (within, wanted, volume) in [
+        (mesh("SpecialMesh", 2, one, none), size, 120.0),
+        (mesh("SpecialMesh", 3, one, none), size, 240.0 * ball),
+        (
+            mesh("SpecialMesh", 3, [2.0, 1.0, 0.5], [1.0, 2.0, 3.0]),
+            [10.0, 6.0, 4.0],
+            240.0 * ball,
+        ),
+        (
+            mesh("SpecialMesh", 4, one, none),
+            [5.0, 6.0, 6.0],
+            180.0 * round,
+        ),
+        (
+            mesh("SpecialMesh", 4, [1.0, 2.0, 1.0], none),
+            [5.0, 8.0, 8.0],
+            320.0 * round,
+        ),
+        (mesh("SpecialMesh", 6, one, none), size, 240.0),
+        (
+            mesh("CylinderMesh", 0, one, none),
+            [5.0, 6.0, 5.0],
+            150.0 * round,
+        ),
+        (
+            mesh("CylinderMesh", 0, [2.0, 0.5, 1.0], none),
+            [8.0, 3.0, 8.0],
+            192.0 * round,
+        ),
+        (
+            mesh("BlockMesh", 0, [0.5, 0.5, 2.0], none),
+            [2.5, 3.0, 16.0],
+            120.0,
+        ),
+    ] {
+        let of = part("Part", size, at(0.0, 0.0, 0.0), RED).with_child(within);
+        let whole = union("UnionOperation", wanted, at(0.0, 0.0, 0.0), vec![of]);
+        let (_, _, unions) = made(vec![whole]);
+        assert_eq!(unions.boxes, []);
+        let (found, sides) = measure(&unions.meshes[0].1);
+        assert!((found / volume - 1.0).abs() < 0.04, "{found} for {volume}");
+        assert!(
+            (0..3).all(|n| (sides[n] - wanted[n]).abs() < 0.05),
+            "{sides:?}"
+        );
+    }
+    // Studio joins no head.
+    let of =
+        part("Part", size, at(0.0, 0.0, 0.0), RED).with_child(mesh("SpecialMesh", 0, one, none));
+    let (_, _, unions) = made(vec![union(
+        "UnionOperation",
+        size,
+        at(0.0, 0.0, 0.0),
+        vec![of],
+    )]);
+    assert!(
+        unions.boxes[0].1.contains("the type Head"),
+        "{:?}",
+        unions.boxes
+    );
+}
+
+/// Where the ball and the upright cylinder of a wheel are: a slice of the one, and a hole
+/// along X by the other, laid down.
+#[test]
+fn a_wheel_is_round() {
+    let ball = InstanceBuilder::new("SpecialMesh").with_property("MeshType", Enum::from_u32(3));
+    let tyre = part("Part", [4.0, 6.0, 6.0], at(0.0, 0.0, 0.0), BLUE).with_child(ball);
+    let lying = CFrame::new(
+        Vector3::new(0.0, 0.0, 0.0),
+        Matrix3::new(
+            Vector3::new(0.0, 1.0, 0.0),
+            Vector3::new(-1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ),
+    );
+    let hole = part("Part", [2.0, 5.0, 2.0], lying, RED)
+        .with_child(InstanceBuilder::new("CylinderMesh"))
+        .with_property("Tags", Tags::from(vec!["rbxNegate".to_owned()]));
+    let size = [3.771, 6.0, 6.0];
+    let wheel = union("UnionOperation", size, at(0.0, 0.0, 0.0), vec![tyre, hole]);
+    let (_, _, unions) = made(vec![wheel]);
+    let mesh = placewright_mesh::read(&unions.meshes[0].1).unwrap();
+    // Nothing is nearer the axle than the hole, nor in the corners of the box.
+    for vertex in &mesh.vertices {
+        let [_, y, z] = vertex.position;
+        assert!((0.9..3.01).contains(&y.hypot(z)), "{:?}", vertex.position);
+    }
+}

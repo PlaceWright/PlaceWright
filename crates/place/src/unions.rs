@@ -10,11 +10,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use placewright_core::part::PartShape;
 use placewright_core::{union, ClassDb, DataModel, InstanceId, Reader, Value};
 use placewright_mesh::{Join, Solid};
 use placewright_pack::{ids, Hash};
-use placewright_solid::{color_of, fills, form_of, is_negated, TOO_MANY};
+use placewright_solid::{color_of, fills, is_negated, Form, TOO_MANY};
 
 use crate::{detect, load_model, Format};
 
@@ -313,7 +312,7 @@ impl Maker<'_> {
             let solid = self.mesh(of)?;
             fills(&solid.colored(color_of(of)), size)
         } else {
-            form_of(PartShape::of(of.model, of.id), size).colored(color_of(of))
+            Form::of(of, size)?.solid().colored(color_of(of))
         };
         Ok(solid.placed([1.0; 3], place.rotation, place.position))
     }

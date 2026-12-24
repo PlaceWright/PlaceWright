@@ -3,12 +3,11 @@
 use std::rc::Rc;
 
 use placewright_core::made::{mesh_of, middle_of, Made as Store};
-use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::{union, Reader};
 use placewright_mesh::Solid;
 
-use crate::form::{color_of, fills, form_of, is_negated, moved};
+use crate::form::{color_of, fills, is_negated, moved, Form};
 use crate::Outcome;
 
 /// One part an operation is of. It is what the part was when the operation began,
@@ -16,7 +15,8 @@ use crate::Outcome;
 #[derive(Clone, Debug)]
 pub struct Piece {
     name: Rc<str>,
-    shape: PartShape,
+    /// What it is where it has no mesh of its own.
+    form: Form,
     mesh: Option<Rc<str>>,
     pub(crate) size: [f32; 3],
     middle: [f32; 3],
@@ -42,13 +42,18 @@ impl Piece {
         };
         let is_mesh = part.is("MeshPart");
         let is_union = part.is(union::CLASS);
+        let mesh = mesh_of(part);
+        let form = match Form::of(part, size) {
+            Err(why) if mesh.is_none() => return Err(why),
+            form => form.unwrap_or_default(),
+        };
         let named = |name: &str| part.content(name).is_some_and(|name| !name.is_empty());
         // The faces of a union have colours of their own but if it is told otherwise.
         let own = is_union && !part.flag("UsePartColor", false);
         Ok(Piece {
             name,
-            shape: PartShape::of(part.model, part.id),
-            mesh: mesh_of(part),
+            form,
+            mesh,
             size,
             middle: middle_of(part),
             frame,
@@ -69,7 +74,7 @@ impl Piece {
     /// as it is to physics.
     pub(crate) fn solid(&self, store: &Store) -> Outcome<Solid> {
         let Some(name) = &self.mesh else {
-            let solid = form_of(self.shape, self.size);
+            let solid = self.form.solid();
             return Ok(Some(solid.colored(self.color.unwrap_or([255; 3]))));
         };
         let came = store.file(name).map(Ok).or_else(|| store.from_pack(name));

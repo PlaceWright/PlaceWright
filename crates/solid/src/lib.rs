@@ -12,7 +12,7 @@ mod make;
 mod piece;
 mod swap;
 
-pub use form::{color_of, fills, form_of, is_negated};
+pub use form::{color_of, fills, is_negated, Form};
 pub use fragment::{sites, Around, Fragments, Sites};
 pub use keep::{constraints_to_preserve, Keep, Kept, Welds};
 pub use make::{Made, Options, Work};

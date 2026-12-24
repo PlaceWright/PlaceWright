@@ -86,6 +86,7 @@ So the parts are read and put together again, by the same [solid modelling](soli
 - A negative is a `NegateOperation`, or a part tagged `rbxNegated` or `rbxNegate`. All the others are united first, or crossed for an `IntersectOperation`, and then the negatives are cut out.
 - A union whose parts are in an asset (`Content` names it) has them from the project's assets, as `<id>.rbxm`. Those parts can name assets of their own, unions and meshes, which are taken from there too.
 - A solid that is not within 3% or 0.05 studs of the `InitialSize` the file states is thrown away, so a misread is a box and a warning and never a wrong shape.
+- A part with a `SpecialMesh`, `CylinderMesh` or `BlockMesh` in it is joined as that looks, with its `Scale` and `Offset`, as measured in Studio: a `Sphere` fills its whole box, and of several meshes the last counts. The types Studio refuses, such as `Head` and `FileMesh`, are refused.
 - A union that cannot be made keeps its box. The packager's report and the hosts' warnings name it and say why. The honest way out for the developer is to export the union as a mesh from Studio and use a `MeshPart`.
 - Without `UsePartColor` each face has the colour of the part it is from (`Shade::Paint`), the negative's on a cut; with it the part's own (`Shade::None`). `SmoothingAngle` smooths the edges under that angle, in the mesh the [feed](#loading) makes as `<mesh>#smooth=<degrees>`.
 
