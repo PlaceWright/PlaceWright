@@ -16,18 +16,32 @@ use crate::runtime::Shared;
 const MOST: usize = 7;
 
 /// How large a button is, in pixels.
-const SIZE: i32 = 52;
+const SIZE: i32 = 45;
 
-/// Where the middle of each button is, from the lower right corner of the screen: around
-/// the jump button, the nearest to the thumb first.
+/// Where the corner of each button is in their frame, in the order they are taken, as
+/// observed in Studio.
 const PLACES: [[i32; 2]; MOST] = [
-    [-150, -62],
-    [-136, -124],
-    [-76, -160],
-    [-212, -62],
-    [-200, -128],
-    [-150, -190],
-    [-76, -224],
+    [123, 70],
+    [216, 65],
+    [180, 160],
+    [85, -25],
+    [185, -25],
+    [30, 60],
+    [185, 260],
+];
+
+/// The rings a button is drawn with, from its edge inwards: how far in each begins, how
+/// thick it is, how light and how clear.
+const RINGS: [[f64; 4]; 9] = [
+    [0.0, 2.0, 0.37, 0.0],
+    [2.0, 1.0, 1.0, 0.52],
+    [3.0, 1.0, 1.0, 0.57],
+    [4.0, 1.0, 1.0, 0.64],
+    [5.0, 1.0, 1.0, 0.7],
+    [6.0, 1.5, 1.0, 0.76],
+    [7.5, 1.5, 1.0, 0.81],
+    [9.0, 2.0, 1.0, 0.85],
+    [11.0, 11.5, 1.0, 0.9],
 ];
 
 /// The buttons there are.
@@ -86,7 +100,10 @@ pub(super) fn settle(shared: &Shared) {
                     .iter()
                     .filter_map(|(_, id)| model.read(*id).udim2("Position"))
                     .collect();
-                let free = PLACES.iter().map(place).find(|at| !taken.contains(at));
+                let free = PLACES
+                    .iter()
+                    .map(|at| pixels(at[0], at[1]))
+                    .find(|at| !taken.contains(at));
                 let (true, Some(at)) = (made.len() < MOST, free) else {
                     continue;
                 };
@@ -107,19 +124,12 @@ fn pixels(x: i32, y: i32) -> UDim2 {
 }
 
 fn whole() -> UDim2 {
-    let one = UDim {
-        scale: 1.0,
-        offset: 0,
-    };
-    UDim2 { x: one, y: one }
+    share(1.0, 1.0)
 }
 
-fn place(at: &[i32; 2]) -> UDim2 {
-    let from_end = |offset| UDim { scale: 1.0, offset };
-    UDim2 {
-        x: from_end(at[0]),
-        y: from_end(at[1]),
-    }
+fn share(x: f32, y: f32) -> UDim2 {
+    let of = |scale| UDim { scale, offset: 0 };
+    UDim2 { x: of(x), y: of(y) }
 }
 
 fn add(
@@ -154,7 +164,8 @@ fn frame(model: &mut DataModel, state: &Buttons) -> Option<InstanceId> {
     let frame = [
         ("Name", Value::string("ContextButtonFrame")),
         ("BackgroundTransparency", Value::Number(1.0)),
-        ("Size", Value::UDim2(whole())),
+        ("Position", Value::UDim2(share(0.7, 0.5))),
+        ("Size", Value::UDim2(share(0.3, 0.5))),
     ];
     let frame = add(model, screen, "Frame", &frame).ok()?;
     state.frame.set(Some(frame));
@@ -164,11 +175,10 @@ fn frame(model: &mut DataModel, state: &Buttons) -> Option<InstanceId> {
 fn make(model: &mut DataModel, frame: InstanceId, at: UDim2) -> Result<InstanceId, Error> {
     let button = [
         ("Name", Value::string("ContextActionButton")),
-        ("AnchorPoint", Value::Vector2([0.5, 0.5])),
         ("Position", Value::UDim2(at)),
         ("Size", Value::UDim2(pixels(SIZE, SIZE))),
-        ("BackgroundColor3", Value::Color3([0.12, 0.13, 0.16])),
-        ("BackgroundTransparency", Value::Number(0.4)),
+        ("BackgroundColor3", Value::Color3([0.0; 3])),
+        ("BackgroundTransparency", Value::Number(0.94)),
         ("BorderSizePixel", Value::Int(0)),
     ];
     let button = add(model, frame, "ImageButton", &button)?;
@@ -182,12 +192,25 @@ fn make(model: &mut DataModel, frame: InstanceId, at: UDim2) -> Result<InstanceI
         "UICorner",
         &[("CornerRadius", Value::UDim(round))],
     )?;
-    let ring = [
-        ("Color", Value::Color3([1.0; 3])),
-        ("Transparency", Value::Number(0.55)),
-        ("Thickness", Value::Number(1.5)),
-    ];
-    add(model, button, "UIStroke", &ring)?;
+    for [from, thickness, light, clear] in RINGS {
+        let offset = UDim {
+            scale: -(from / f64::from(SIZE)) as f32,
+            offset: 0,
+        };
+        let ring = [
+            ("Color", Value::Color3([light as f32; 3])),
+            ("Transparency", Value::Number(clear)),
+            ("Thickness", Value::Number(thickness)),
+            // On its border, and inwards from it.
+            ("ApplyStrokeMode", Value::enum_item("ApplyStrokeMode", 1)),
+            (
+                "BorderStrokePosition",
+                Value::enum_item("BorderStrokePosition", 2),
+            ),
+            ("BorderOffset", Value::UDim(offset)),
+        ];
+        add(model, button, "UIStroke", &ring)?;
+    }
     let label = [
         ("BackgroundTransparency", Value::Number(1.0)),
         ("Size", Value::UDim2(whole())),
@@ -197,9 +220,12 @@ fn make(model: &mut DataModel, frame: InstanceId, at: UDim2) -> Result<InstanceI
     let title = add(model, button, "TextLabel", &label)?;
     for (name, value) in [
         ("Name", Value::string("ActionTitle")),
+        // `SourceSansBold`.
+        ("Font", Value::enum_item("Font", 4)),
         ("Text", Value::string("")),
         ("TextColor3", Value::Color3([1.0; 3])),
-        ("TextSize", Value::Number(15.0)),
+        ("TextStrokeTransparency", Value::Number(0.0)),
+        ("TextSize", Value::Number(18.0)),
         ("TextWrapped", Value::Bool(true)),
     ] {
         model.set(title, name, value)?;
@@ -222,8 +248,6 @@ fn dress(model: &mut DataModel, button: InstanceId, action: &Action) {
     }
     if let Some(at) = action.position {
         let _ = model.set(button, "Position", Value::UDim2(at));
-        // Where a script puts one is its corner.
-        let _ = model.set(button, "AnchorPoint", Value::Vector2([0.0; 2]));
     }
 }
 

@@ -443,3 +443,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: The older movers, the mass of meshes and unions, `Velocity`, and the size and lie of particles follow what was measured in Studio, in place of laws of our own that were proposed.
 - 2026-12-24: Proposed: Ogg Vorbis sounds are decoded with `lewton` (MIT or Apache-2.0); MP3 and FLAC are still refused.
 - 2026-12-24: Proposed: MP3 sounds are decoded with `nanomp3` (MIT or Apache-2.0); `symphonia` is MPL-2.0. FLAC is still refused.
+- 2026-12-24: The owner decided that the interface a game gets by default (the speed display, the tool bar, the list of players, names and health, the touch controls, the selection) looks and works exactly as Studio's, in place of a look of our own. It is measured from what Studio shows and drawn by us: no script, image or font of Roblox's, and no logo or top bar.

@@ -50,7 +50,7 @@ Most games use several of these.
 | Meshes and unions | Built | `MeshPart` and `SpecialMesh` draw mesh files of versions 1 to 7, with their image or a whole `SurfaceAppearance`, decals, and bent to where their `Bone`s stand, which animations move. A union is made again from the parts it was made of, drawn and collided with; no real one has been tried yet. Scripts join, cut, sweep and break parts, and make and change meshes with `EditableMesh` and images with [`EditableImage`](parts.md#editableimage). Lesser levels of detail are drawn far away, where the mesh file holds them | [parts](parts.md#meshpart), [meshes](../design/meshes.md), [solid modelling](../design/solid-modelling.md) |
 | Asset download | Partial | Places and scripts are searched for asset ids, those joined to a prefix from a variable, table or module among them; ids can be added by hand; the wizard downloads them with the developer's key or takes files by hand. PNG, JPEG, WAV and mesh files and animations reach the game; other images and sounds and models are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
 | Utility services | Partial | `Debris:AddItem`. No `HttpService` (JSON, GUIDs, requests) or `ContentProvider` | [scheduler-and-luau](../design/scheduler-and-luau.md#the-luau-binding) |
-| Tools | Partial | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated`, grips, dropping and picking up, on both sides, and our own tool bar. The bar has no dragging and no more than ten tools | [players](players.md#tools) |
+| Tools | Partial | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated`, grips, dropping and picking up, on both sides, and the tool bar with its panel. On a touch screen nothing opens the panel | [players](players.md#tools) |
 | Teams and leaderboards | Built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats`, and the list of players on the screen | [players](players.md#teams) |
 | Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |
 | Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
@@ -74,7 +74,7 @@ Some games need one or two of these.
 | Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, `LocalizationService` and its tables | |
 | Material variants | Not built | `MaterialService`, `MaterialVariant`, custom terrain materials | |
 | Graphics quality | Partial | Levels 1 to 10 and automatic, as `--quality` sets. No settings menu, and scripts cannot read `UserGameSettings.SavedQualityLevel` or `settings().Rendering.QualityLevel` | [rendering](../design/rendering.md#quality-levels) |
-| Touch and gamepad controls | Built | The default controls for touch, in our own design, and for gamepads, on a desktop and in a browser | [input](input.md#the-default-controls) |
+| Touch and gamepad controls | Built | The default controls for touch and for gamepads, on a desktop and in a browser | [input](input.md#the-default-controls) |
 
 ## Niche
 

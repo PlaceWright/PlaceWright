@@ -153,16 +153,18 @@ fn a_thumb_walks_and_another_finger_turns_the_camera_meanwhile() {
     let gui = "game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame";
     assert_eq!(
         world.eval(&format!(
-            "print({gui}.Thumbstick.Visible, {gui}.JumpButton.Visible)"
+            "print({gui}.Thumbstick.Visible, {gui}.Trail.Visible, {gui}.JumpButton.Visible)"
         )),
-        ["false true"]
+        ["true false true"]
     );
     world.push(touch(1, TouchPhase::Began, 200.0, 550.0));
     world.push(touch(1, TouchPhase::Moved, 200.0, 420.0));
     world.frames(30);
     assert_eq!(
-        world.eval(&format!("print({gui}.Thumbstick.Visible)")),
-        ["true"]
+        world.eval(&format!(
+            "print({gui}.Thumbstick.Visible, {gui}.Trail.Visible)"
+        )),
+        ["false true"]
     );
     let went = moved(&world, 60);
     assert!((length(went) - 16.0).abs() < 0.3, "{went:?}");

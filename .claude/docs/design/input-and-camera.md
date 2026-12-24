@@ -83,7 +83,7 @@ After the interface, an input goes down one list, highest priority first: the ac
 
 - What the interface sank, and what is typed, reaches no action.
 - An action unbound while its input is held is told `Cancel`.
-- `BindAction` with a touch button makes one on a touch screen, a round button of our own design in `PlayerGui.ContextActionGui`, up to seven round the jump button.
+- `BindAction` with a touch button makes one on a touch screen, a round button as Studio's in `PlayerGui.ContextActionGui`, up to seven. They are 45 pixels wide, at Studio's places in a frame over the lower right 0.3 by 0.5 of the screen; `SetPosition` places a button's corner in that frame.
 - An `InputAction`'s `Bool` is pressed from `PressedThreshold` and released under `ReleasedThreshold`; an axis or a direction is the sum of its bindings. `Pressed` or `Released` fires before `StateChanged`.
 
 The code is in the script crate's `interface` folder: `input` the order of a frame and the delivery, `devices` gamepads and sensors, `touch` the gestures, `actions` and `bindings` the two action systems, `mouse`, `haptics` and `navigation`.

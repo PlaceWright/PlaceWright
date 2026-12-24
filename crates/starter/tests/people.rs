@@ -41,10 +41,12 @@ fn the_number_keys_the_mouse_and_backspace_work_the_tools() {
     let slots = world.eval(
         r#"
         local gui = game.Players.LocalPlayer.PlayerGui.DefaultTools
-        for _, slot in gui:GetChildren() do print(slot.Text, slot.Visible) end
+        for _, slot in gui.Bar:GetChildren() do
+            if slot.Visible then print(slot.Number.Text, slot.Title.Text) end
+        end
         "#,
     );
-    assert_eq!(slots, ["Sword true", "Torch true"]);
+    assert_eq!(slots, ["1 Sword", "2 Torch"]);
     press(&world, Key::One);
     assert_eq!(held(), "Sword");
     world.frames(20);
@@ -66,6 +68,77 @@ fn the_number_keys_the_mouse_and_backspace_work_the_tools() {
         world.eval("print(workspace.Sword.Handle.Position.Y > 0)"),
         ["true"]
     );
+}
+
+#[test]
+fn a_place_in_the_row_keeps_its_number_and_the_panel_holds_the_rest() {
+    let world = World::new();
+    world.frames(30);
+    world.eval(
+        r#"
+        for at = 1, 13 do
+            local tool = Instance.new("Tool")
+            tool.Name, tool.RequiresHandle = "T" .. at, false
+            tool.Parent = game.Players.LocalPlayer.Backpack
+        end
+        "#,
+    );
+    let shown = |of: &str| {
+        world.frames(3);
+        world
+            .eval(&format!(
+                "local gui = game.Players.LocalPlayer.PlayerGui.DefaultTools
+                local texts = {{}}
+                for _, slot in gui.{of}:GetChildren() do
+                    if slot.Visible then table.insert(texts, slot.Title.Text) end
+                end
+                print(gui.Panel.Visible, table.concat(texts, ' '))"
+            ))
+            .remove(0)
+    };
+    assert_eq!(shown("Bar"), "false T1 T2 T3 T4 T5 T6 T7 T8 T9 T10");
+    press(&world, Key::Backquote);
+    assert_eq!(shown("Panel.List"), "true T11 T12 T13");
+
+    // One is dragged over another, and the two change places.
+    let middle = |of: &str| -> [f32; 2] {
+        let at = world.eval(&format!(
+            "local slot = game.Players.LocalPlayer.PlayerGui.DefaultTools.{of}
+            local at = slot.AbsolutePosition + slot.AbsoluteSize / 2
+            print(at.X) print(at.Y + 58)"
+        ));
+        [at[0].parse().unwrap(), at[1].parse().unwrap()]
+    };
+    let (from, to) = (middle("Panel.List.Spare2"), middle("Bar['4']"));
+    let go = |at: [f32; 2]| {
+        world.push(InputEvent::MouseMove {
+            position: at,
+            delta: [1.0, 0.0],
+        });
+        world.frames(1);
+    };
+    go(from);
+    world.push(InputEvent::MouseButtonDown(MouseButton::Left));
+    world.frames(1);
+    go([to[0], to[1] - 30.0]);
+    go(to);
+    world.push(InputEvent::MouseButtonUp(MouseButton::Left));
+    assert_eq!(shown("Bar"), "true T1 T2 T3 T12 T5 T6 T7 T8 T9 T10");
+    assert_eq!(shown("Panel.List"), "true T11 T4 T13");
+    let held = "print(game.Players.LocalPlayer.Character:FindFirstChildOfClass('Tool'))";
+    assert_eq!(world.eval(held), ["nil"], "a drag is no click");
+
+    world.eval("game.Players.LocalPlayer.PlayerGui.DefaultTools.Panel.Search.Text = 't1'");
+    assert_eq!(shown("Panel.List"), "true T11 T13");
+    press(&world, Key::Backquote);
+    for name in ["T2", "T11", "T4", "T13"] {
+        world.eval(&format!(
+            "game.Players.LocalPlayer.Backpack.{name}:Destroy()"
+        ));
+    }
+    assert_eq!(shown("Bar"), "false T1 T3 T12 T5 T6 T7 T8 T9 T10");
+    press(&world, Key::Three);
+    assert_eq!(world.eval(held), ["T3"]);
 }
 
 #[test]
@@ -97,7 +170,7 @@ fn a_click_with_a_tool_in_the_hand_is_noted_and_its_tip_is_shown_under_the_mouse
         world.frames(2);
         world.eval(
             r#"
-            local slots = game.Players.LocalPlayer.PlayerGui.DefaultTools
+            local slots = game.Players.LocalPlayer.PlayerGui.DefaultTools.Bar
             print(slots["1"].Tip.Visible and slots["1"].Tip.Text, slots["2"].Tip.Visible)
             "#,
         )
@@ -110,7 +183,7 @@ fn a_click_with_a_tool_in_the_hand_is_noted_and_its_tip_is_shown_under_the_mouse
     };
     assert_eq!(tip(), ["false false"]);
     over(610.0);
-    assert_eq!(tip(), [" Cuts  false"]);
+    assert_eq!(tip(), ["Cuts false"]);
     // The other says nothing of itself.
     over(675.0);
     assert_eq!(tip(), ["false false"]);
@@ -125,7 +198,7 @@ fn the_speed_of_the_vehicle_it_drives_is_shown() {
         world.eval(
             r#"
             local gui = game.Players.LocalPlayer.PlayerGui:FindFirstChild("DefaultSpeed")
-            print(gui and gui.Enabled, gui and gui.Back.Speed.Text, gui and gui.Back.Track.Bar.Size.X.Scale)
+            print(gui and gui.Enabled, gui and gui.Back.Speed.Text, gui and gui.Back.Panel.Track.Lit.Size.X.Scale)
             "#,
         )
     };
@@ -142,9 +215,9 @@ fn the_speed_of_the_vehicle_it_drives_is_shown() {
         seat.AssemblyLinearVelocity = Vector3.new(0, 0, -20)
         "#,
     );
-    assert_eq!(shown(), ["true Speed 20 0.5"]);
+    assert_eq!(shown(), ["true 20 0.5"]);
     world.eval("workspace.Cart.HeadsUpDisplay = false");
-    assert_eq!(shown(), ["false Speed 20 0.5"]);
+    assert_eq!(shown(), ["false 20 0.5"]);
 }
 
 #[test]
