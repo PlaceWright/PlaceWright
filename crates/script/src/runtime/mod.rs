@@ -800,6 +800,7 @@ impl Runtime {
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
         crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
+        crate::solid::register(&lua, &shared, &raw)?;
         crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
