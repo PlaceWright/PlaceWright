@@ -64,6 +64,13 @@ impl Laid {
         Laid(self.0.map(|[x, y, z, off]| [x / by, y / by, z / by, off]))
     }
 
+    /// The same with every point at the start of the image.
+    pub(super) fn without_image(&self) -> Laid {
+        let mut rows = self.0;
+        rows[..NORMAL].fill([0.0; 4]);
+        Laid(rows)
+    }
+
     /// The same with the triangle facing the other way.
     pub(super) fn turned(&self) -> Laid {
         let mut rows = self.0;

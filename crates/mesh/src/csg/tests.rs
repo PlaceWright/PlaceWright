@@ -210,11 +210,11 @@ fn a_mesh_that_is_cut_keeps_its_image_and_shading() {
     }
     let turned = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]];
     let to = [5.0, 0.0, 0.0];
-    let solid = Solid::of_mesh(&mesh, [1, 2, 3]).placed([4.0, 2.0, 2.0], turned, to);
+    let solid = Solid::of_mesh(&mesh, [255; 3]).placed([4.0, 2.0, 2.0], turned, to);
     let cutter = at(Solid::block(), [9.0, 9.0, 3.0], [5.0, 0.0, 1.5]);
     let cut = solid.join(&cutter, Join::Subtract).unwrap();
     takes(&cut, 8.0);
-    let made = cut.into_own_mesh();
+    let made = cut.clone().into_own_mesh();
     // It lies along -Z, from 0 to -2, and X in the mesh is -Z here.
     for vertex in &made.vertices {
         let along = 0.5 - f64::from(vertex.position[2] - 1.0) / 4.0;
@@ -224,6 +224,12 @@ fn a_mesh_that_is_cut_keeps_its_image_and_shading() {
         } else {
             assert_eq!((vertex.uv, vertex.color), ([0.0; 2], [255; 4]));
         }
+    }
+    let tinted = cut.colored([255, 0, 51]).without_image().into_own_mesh();
+    let of = tinted.vertices.iter().zip(&made.vertices);
+    for (tinted, plain) in of.filter(|(_, plain)| plain.normal[2] < 0.5) {
+        assert_eq!(tinted.uv, [0.0; 2]);
+        assert_eq!(tinted.color, [plain.color[0], 0, 1, 255]);
     }
 }
 
@@ -262,4 +268,13 @@ fn what_is_very_large_or_small_is_cut_as_surely() {
         assert!((share - (1.0 - eighth)).abs() < 1e-5, "{share} at {wide}");
         assert!(cut.is_closed());
     }
+}
+
+#[test]
+fn how_far_a_point_is_from_the_surface() {
+    let block = Solid::block();
+    assert_eq!(block.distance([0.0; 3]), 0.5);
+    assert_eq!(block.distance([0.25, 2.5, 0.0]), 2.0);
+    assert_eq!(block.distance([3.5, 4.5, 0.0]), 5.0);
+    assert_eq!(Solid::default().distance([0.0; 3]), f64::INFINITY);
 }

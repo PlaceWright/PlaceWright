@@ -12,6 +12,7 @@ mod cells;
 mod hull;
 mod laid;
 mod merge;
+mod near;
 mod seams;
 mod shapes;
 mod split;
@@ -227,6 +228,15 @@ impl Solid {
         self
     }
 
+    /// The solid with the start of an image, and no more of it, over all of its faces.
+    pub fn without_image(mut self) -> Solid {
+        let mut relaid = Relaid::default();
+        for face in &mut self.faces {
+            face.laid = relaid.of(&face.laid, Laid::without_image);
+        }
+        self
+    }
+
     /// The solid stretched by `size` along each axis, then turned by the rows of
     /// `rotation`, then moved. A size of nothing along an axis leaves nothing of it.
     pub fn placed(&self, size: [f32; 3], rotation: [[f32; 3]; 3], position: [f32; 3]) -> Solid {
@@ -415,7 +425,7 @@ impl Solid {
     }
 
     /// The same, but each face that is of a [mesh](Self::of_mesh) keeps that mesh's image
-    /// coordinates, shading and colours, and every other is white.
+    /// coordinates and shading, and its colours tinted by the face's.
     pub fn into_own_mesh(self) -> Mesh {
         self.to_mesh(true)
     }
@@ -441,12 +451,18 @@ impl Solid {
             let [r, g, b] = face.color;
             let flat = Vertex {
                 normal: face.plane.normal.map(|n| n as f32),
-                color: if own { [255; 4] } else { [r, g, b, 255] },
+                color: [r, g, b, 255],
                 ..Vertex::default()
             };
             let laid = face.laid.as_ref().filter(|_| own);
             let mut add = |at: Point| {
-                let mut vertex = laid.map_or(flat, |laid| laid.at(at, face.plane.normal));
+                let mut vertex = laid.map_or(flat, |laid| {
+                    let mut vertex = laid.at(at, face.plane.normal);
+                    for (own, tint) in vertex.color.iter_mut().zip(face.color) {
+                        *own = (u16::from(*own) * u16::from(tint) / 255) as u8;
+                    }
+                    vertex
+                });
                 vertex.position = [0, 1, 2].map(|axis| (at[axis] - middle[axis]) as f32);
                 let ([x, y, z], [nx, ny, nz]) = (vertex.position, vertex.normal);
                 let [u, v] = vertex.uv;

@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Crates that must build for the browser.
-CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-sound -p placewright-text -p placewright-gui -p placewright-terrain -p placewright-mesh -p placewright-login -p placewright-simulation -p placewright-client -p placewright-view -p placewright-browser -p placewright-pack)
+CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-sound -p placewright-text -p placewright-gui -p placewright-terrain -p placewright-mesh -p placewright-solid -p placewright-login -p placewright-simulation -p placewright-client -p placewright-view -p placewright-browser -p placewright-pack)
 
 # The script crate compiles Luau's C++, which needs the WASI SDK for the browser.
 # REQUIRE_WASI_SDK=1 (set in CI) makes a missing SDK an error instead of a skip.
@@ -15,7 +15,7 @@ elif [[ "${REQUIRE_WASI_SDK:-0}" == 1 ]]; then
     exit 1
 else
     echo "check: WASI SDK missing, skipping the browser build of placewright-script" >&2
-    WASM_CRATES=(-p placewright-core -p placewright-classdata -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-sound -p placewright-text -p placewright-gui -p placewright-terrain -p placewright-mesh -p placewright-login -p placewright-pack)
+    WASM_CRATES=(-p placewright-core -p placewright-classdata -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-sound -p placewright-text -p placewright-gui -p placewright-terrain -p placewright-mesh -p placewright-solid -p placewright-login -p placewright-pack)
 fi
 
 # Luau's wasm compiler flags must not reach the native build.

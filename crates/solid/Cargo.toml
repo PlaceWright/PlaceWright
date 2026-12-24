@@ -1,0 +1,18 @@
+[package]
+name = "placewright-solid"
+description = "Solid modelling: what parts are as solids, and the parts made by joining, cutting and breaking them."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-mesh.workspace = true
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+
+[lints]
+workspace = true

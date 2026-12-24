@@ -13,6 +13,7 @@ placewright-classdata.workspace = true
 placewright-rig.workspace = true
 # Unions are made into meshes, each named by the hash of its bytes.
 placewright-mesh.workspace = true
+placewright-solid.workspace = true
 placewright-pack.workspace = true
 placewright-replication.workspace = true
 rbx_types.workspace = true
