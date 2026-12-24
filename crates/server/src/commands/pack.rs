@@ -1,15 +1,15 @@
 //! The server pack the packager writes, as `place` and `run` read it: its build,
-//! which the server says and compares from startup on, and its start place.
+//! which the server says and compares from startup on, and the game's places.
 
 use std::path::Path;
 use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel};
 use placewright_native::files;
-use placewright_pack::ids::START_PLACE;
+use placewright_pack::ids;
 use placewright_pack::{Fetch, FetchError, Index, Loader, Location, Reply, Side, Span, INDEX_PATH};
 use placewright_replication::snapshot;
-use placewright_roles::BUILD_ID;
+use placewright_roles::{GameId, PlaceId, BUILD_ID};
 
 /// Whether `path` is a pack laid out as a folder rather than a place file.
 fn is_pack(path: &Path) -> bool {
@@ -70,21 +70,79 @@ pub fn loader(folder: &Path) -> Loader {
         .expect_side(Side::Server)
 }
 
-/// The start place of the server pack in `folder`, read into a tree.
-pub fn start_place(folder: &Path, classes: &Rc<ClassDb>) -> Result<DataModel, String> {
+/// Which game and which of its places a command is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Places {
+    pub game: GameId,
+    /// The place players who join the game start in.
+    pub start: PlaceId,
+    /// Each place, and the most players a server of it takes where that is known.
+    pub all: Vec<(PlaceId, Option<usize>)>,
+}
+
+/// The places of what is at `path`: those a server pack's index names, or for a place
+/// file, or for nothing, the one with the ids given, 0 without. The ids are a pack's to
+/// say: others given beside it are an error.
+pub fn places(
+    path: Option<&Path>,
+    game: Option<GameId>,
+    place: Option<PlaceId>,
+) -> Result<Places, String> {
+    let index = match path.filter(|path| is_pack(path)) {
+        Some(folder) => Some(read_index(folder)?),
+        None => None,
+    };
+    let Some((index, start)) = index
+        .as_ref()
+        .and_then(|index| Some((index, index.start_place()?)))
+    else {
+        let start = place.unwrap_or_default();
+        return Ok(Places {
+            game: game.unwrap_or_default(),
+            start,
+            all: vec![(start, None)],
+        });
+    };
+    if let Some(other) = game.filter(|game| game.0 != index.game_id) {
+        return Err(format!(
+            "the pack is of the game with the id {}, not {other}: leave the game's id out",
+            index.game_id
+        ));
+    }
+    let all: Vec<_> = index
+        .places
+        .iter()
+        .map(|place| (PlaceId(place.id), Some(place.max_players as usize)))
+        .collect();
+    if let Some(other) = place.filter(|id| all.iter().all(|(known, _)| known != id)) {
+        return Err(format!("the pack has no place with the id {other}"));
+    }
+    Ok(Places {
+        game: GameId(index.game_id),
+        start: place.unwrap_or(PlaceId(start.id)),
+        all,
+    })
+}
+
+/// A place of the server pack in `folder`, read into a tree.
+pub fn place(folder: &Path, place: PlaceId, classes: &Rc<ClassDb>) -> Result<DataModel, String> {
     let index = read_index(folder)?;
-    if index.resolve(START_PLACE).is_none() {
-        return Err(format!("`{}` holds no start place", folder.display()));
+    let id = match index.places.is_empty() {
+        true => ids::START_PLACE.to_owned(),
+        false => ids::place(place.0),
+    };
+    if index.resolve(&id).is_none() {
+        return Err(format!("`{}` holds no place {place}", folder.display()));
     }
     let mut loader = loader(folder);
-    loader.request(START_PLACE);
+    loader.request(&id);
     // The index comes with the first poll and the place with the next.
     let loaded = (0..3)
         .find_map(|_| loader.poll(0.0).pop())
-        .ok_or_else(|| format!("`{}`: the start place did not load", folder.display()))?;
+        .ok_or_else(|| format!("`{}`: place {place} did not load", folder.display()))?;
     let bytes = loaded
         .result
-        .map_err(|error| format!("cannot read the start place: {error}"))?;
+        .map_err(|error| format!("cannot read place {place}: {error}"))?;
     let decode_other = Some(placewright_classdata::wire::decode_other as _);
     snapshot::read_place(&bytes, classes, decode_other)
 }

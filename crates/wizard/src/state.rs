@@ -6,6 +6,8 @@
 //! the file is written by [`Project::to_toml`], so a field the wizard does not know
 //! is kept when it saves.
 
+mod place_ids;
+
 use std::path::{Path, PathBuf};
 
 use placewright_packager::assets::{id_of_file, Status};
@@ -18,6 +20,9 @@ use placewright_packager::{icon, ids, inspect, PlaceReport, Resolution};
 
 use crate::assets::{Assets, Services, Typed};
 use crate::build::{Report, Running};
+
+pub use place_ids::PlaceId;
+use place_ids::PlaceIds;
 
 /// How the single-player game is made, if it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +127,7 @@ pub struct Wizard {
     summaries: Vec<PlaceSummary>,
     /// The packager's report of each place, in the project's order.
     reports: Vec<PlaceReport>,
+    ids: PlaceIds,
     assets: Assets,
     step: Step,
     changed: bool,
@@ -154,6 +160,7 @@ impl Wizard {
             saved: None,
             summaries: Vec::new(),
             reports: Vec::new(),
+            ids: PlaceIds::default(),
             assets: Assets::default(),
             step: Step::Start,
             changed: false,
@@ -219,7 +226,7 @@ impl Wizard {
     /// reading and checks, and what it finds in each place.
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         let path = &absolute(path);
-        let project = match project::read(path) {
+        let project = match project::read_unfinished(path) {
             Ok(project) => project,
             Err(error) => return self.refuse(error.to_string()),
         };
@@ -247,9 +254,10 @@ impl Wizard {
         self.saved = Some(path.to_owned());
         self.summaries = summaries;
         self.reports = reports;
+        // An id the file lacks and the scripts tell is a change to save.
+        self.changed = self.take_ids_given();
         self.assets.start_again();
         self.step = Step::Places;
-        self.changed = false;
         self.out = None;
         self.log.clear();
         self.report = None;
@@ -286,23 +294,17 @@ impl Wizard {
             Ok((_, report)) => report,
             Err(message) => return self.refuse(message),
         };
-        let id = self
-            .project
-            .places
-            .iter()
-            .map(|place| place.id + 1)
-            .max()
-            .unwrap_or(1);
         let first = self.project.places.is_empty();
         let file = self.relative(path);
         self.project.places.push(PlaceEntry {
-            id,
+            id: project::NO_ID,
             file,
             start: first,
             max_players: project::DEFAULT_MAX_PLAYERS,
         });
         self.summaries.push(PlaceSummary::of(&report));
         self.reports.push(report);
+        self.place_id_added();
         if self.project.name.trim().is_empty() {
             if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
                 if project::check_name(stem).is_ok() {
@@ -329,6 +331,7 @@ impl Wizard {
                 first.start = true;
             }
         }
+        self.place_id_removed(index);
         self.changed = true;
         // A folder that cannot be read is told of by the notice it sets.
         let _ = self.look_at_assets();
@@ -343,24 +346,7 @@ impl Wizard {
             place.start = i == index;
         }
         self.changed = true;
-    }
-
-    /// Gives a place the id teleports name it by; each place has its own.
-    pub fn set_place_id(&mut self, index: usize, id: u64) -> Result<(), String> {
-        if index >= self.project.places.len() || self.project.places[index].id == id {
-            return Ok(());
-        }
-        if id > u64::from(u32::MAX) {
-            return self.refuse(format!("a place's id is from 0 to {}", u32::MAX));
-        }
-        if self.project.places.iter().any(|place| place.id == id) {
-            return self.refuse(format!(
-                "another place has the id {id}. Give each place its own id"
-            ));
-        }
-        self.project.places[index].id = id;
-        self.changed = true;
-        self.look_at_assets()
+        self.place_ids_changed();
     }
 
     /// How many players one server of a place takes, from 1 to the most allowed.
@@ -721,6 +707,12 @@ impl Wizard {
             Step::Places if self.project.places.is_empty() => {
                 Some("Add the place files that make up the game.".to_owned())
             }
+            Step::Places => (0..self.project.places.len()).find_map(|index| {
+                let problem = self.place_id(index)?.problem?;
+                let file = &self.project.places[index].file;
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                Some(format!("{name}: {problem}"))
+            }),
             Step::Assets => self.assets.list().iter().find_map(|asset| {
                 let Status::Clash(names) = &asset.status else {
                     return None;

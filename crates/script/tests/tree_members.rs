@@ -110,7 +110,10 @@ fn a_child_that_takes_the_name_ends_the_wait() {
 #[test]
 fn the_root_says_what_a_game_no_website_hosts_is() {
     let world = World::real();
-    world.runtime.set_job_id("a-job");
+    world.runtime.set_here(&placewright_script::Here {
+        job: "a-job".to_owned(),
+        ..Default::default()
+    });
     let printed = world.printed(
         r#"
         print(game.PlaceId, game.GameId, game.CreatorId, game.PlaceVersion, game.JobId)

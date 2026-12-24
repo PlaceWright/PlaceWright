@@ -3,12 +3,40 @@
 //! answer is waited for. The host polls, in its own way.
 
 use placewright_client::limits;
+use placewright_pack::Index;
 use placewright_roles::{GameId, PlaceId};
 
-/// The game and the place a join asks for: a place that was never published has the
-/// game id and the place id 0.
+/// The ids of a place file played by itself, which no project gives any.
 pub const GAME: GameId = GameId(0);
 pub const PLACE: PlaceId = PlaceId(0);
+
+/// The game and the place a join asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub game: GameId,
+    pub place: PlaceId,
+}
+
+impl Default for Target {
+    fn default() -> Target {
+        Target {
+            game: GAME,
+            place: PLACE,
+        }
+    }
+}
+
+impl Target {
+    /// The start place of the game a pack was made for; for no pack, or one made for no
+    /// game, the place that is played by itself.
+    pub fn of(index: Option<&Index>) -> Target {
+        let start = index.and_then(|index| Some((index.game_id, index.start_place()?.id)));
+        start.map_or_else(Target::default, |(game, place)| Target {
+            game: GameId(game),
+            place: PlaceId(place),
+        })
+    }
+}
 
 /// The step a join is on, as a loading screen tells it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

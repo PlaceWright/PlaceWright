@@ -17,7 +17,7 @@ use super::options::Options;
 use crate::dev::timings::Timings;
 use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
-use crate::session::roles::{self, Roles, ServerSetup};
+use crate::session::roles::{self, Roles, ServerSetup, Target};
 use crate::session::{pack, saves};
 use crate::window::app::{App, Coming, Phase, Setup};
 
@@ -143,6 +143,8 @@ pub fn run(options: &Options) -> Result<(), Failure> {
                 None => save?,
             };
             let setup = ServerSetup {
+                // A place file is played by itself, whatever pack gives its content.
+                places: roles::Places::of(index.as_ref().filter(|_| options.place.is_none())),
                 place,
                 scripts: server_scripts,
                 failed: Arc::clone(&server_failed),
@@ -215,6 +217,10 @@ pub fn run(options: &Options) -> Result<(), Failure> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App {
         setup: Setup {
+            target: match &options.place {
+                Some(_) => Target::default(),
+                None => Target::of(index.as_ref()),
+            },
             name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
             title,
             found,

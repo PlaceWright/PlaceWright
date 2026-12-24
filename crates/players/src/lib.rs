@@ -25,6 +25,7 @@
 //! The design is in `.claude/docs/design/players.md`.
 
 pub mod appearance;
+mod arriving;
 mod health;
 pub mod remote;
 mod request;
@@ -35,5 +36,6 @@ pub mod teams;
 pub mod tools;
 mod touch;
 
+pub use arriving::ArriveAt;
 pub use request::Request;
 pub use server::{Error, Ping, Server, User};

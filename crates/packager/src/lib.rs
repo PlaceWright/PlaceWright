@@ -9,12 +9,14 @@
 //!   refers to, its scripts' among them;
 //! - [`assets`] lists the assets a project's places name with the files the developer
 //!   supplies for them, and puts those in the packs;
+//! - [`place_ids`] works out from the scripts which id each place of a game has;
 //! - [`build::build`] bakes the packs, saying each step through a callback;
 //! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes,
 //!   and [`outputs::report`] says what it made in the command's words.
 
 mod asset_refs;
 pub mod build;
+pub mod place_ids;
 pub mod project;
 pub mod report;
 pub mod scripts;

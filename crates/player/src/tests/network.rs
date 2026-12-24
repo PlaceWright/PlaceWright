@@ -57,7 +57,7 @@ pub(super) const PLACE: &str = r#"<roblox version="4">
 </roblox>
 "#;
 
-fn server_program() -> PathBuf {
+pub(super) fn server_program() -> PathBuf {
     let program = build_folder().join(format!(
         "placewright-server{}",
         std::env::consts::EXE_SUFFIX

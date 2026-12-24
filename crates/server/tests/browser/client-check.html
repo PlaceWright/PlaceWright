@@ -21,7 +21,10 @@
   const PRESENTED_LIMIT_MS = 3000;
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const frame = document.getElementById("game");
-  const join = new URLSearchParams(location.search).get("join");
+  const asked = new URLSearchParams(location.search);
+  const join = asked.get("join");
+  // How often the game's servers teleport the player before it stays: `?trips=<n>`.
+  const trips = Number(asked.get("trips") ?? 0);
   frame.src = join ? `index.html?join=${encodeURIComponent(join)}` : "index.html?join";
   const result = { ok: false };
   const waitFor = async (what, done, ms) => {
@@ -37,6 +40,10 @@
     }
   };
   try {
+    if (trips > 0) {
+      await waitFor("the teleports", (s) => s.teleports >= trips, 45_000);
+      say(`teleported ${trips} times`);
+    }
     let status = await waitFor("the join", (s) => s.joined && s.replicated > 0, 45_000);
     say(`joined with ${status.replicated} instances replicated, drawn with ${status.renderer}`);
     const joinedAt = status.frames;

@@ -4301,6 +4301,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "ctrlc",
+ "placewright-assets",
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
@@ -4310,6 +4311,7 @@ dependencies = [
  "placewright-native",
  "placewright-netstore",
  "placewright-pack",
+ "placewright-packager",
  "placewright-place",
  "placewright-quic",
  "placewright-replication",
@@ -4452,6 +4454,7 @@ name = "placewright-view"
 version = "0.0.0"
 dependencies = [
  "placewright-client",
+ "placewright-pack",
  "placewright-render",
  "placewright-roles",
  "placewright-scene",

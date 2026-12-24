@@ -19,6 +19,7 @@ mod remote;
 mod runtime;
 mod solid;
 mod stores;
+mod teleport;
 mod values;
 mod world;
 
@@ -34,6 +35,7 @@ pub use runtime::{
     DEFAULT_SCRIPT_TIMEOUT,
 };
 pub use stores::Stores;
+pub use teleport::{Belongings, Here, Leaving, TeleportAsk, TeleportNews, Wish};
 pub use world::camera::CameraView;
 
 /// The registry name under which the glue's metamethods are kept.

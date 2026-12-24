@@ -19,6 +19,16 @@ use crate::asset_refs::ids::{self, Sure};
 /// The project file's name.
 pub const FILE_NAME: &str = "placewright.toml";
 
+/// The largest id a place or a game may have, 2^53 - 1: the largest whole number a
+/// script holds exactly.
+pub const LARGEST_ID: u64 = (1 << 53) - 1;
+
+/// The id of a place that has none yet.
+pub const NO_ID: u64 = 0;
+
+/// The id of a game's one place when the project does not say.
+pub const ONLY_ID: u64 = 1;
+
 /// The players a place's server takes when the project does not say.
 pub const DEFAULT_MAX_PLAYERS: u32 = 50;
 
@@ -116,7 +126,8 @@ pub struct Project {
 /// One place of the game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaceEntry {
-    /// The place's id, which teleports name it by.
+    /// The place's id, which teleports name it by. [`NO_ID`] is one not given yet, in a
+    /// project of several places; [`read`] and [`parse`] refuse it.
     pub id: u64,
     /// The place file, from the project file's folder.
     pub file: PathBuf,
@@ -247,6 +258,16 @@ const TABLES: [(&str, bool); 5] = [
 /// Reads and checks a project file. A place file it names must be there; whether it
 /// is a place is found when it is loaded.
 pub fn read(path: &Path) -> Result<Project, ProjectError> {
+    read_with(path, true)
+}
+
+/// Reads a project file as [`read`] does, but lets places have no id yet: each such one of
+/// several has [`NO_ID`]. It is for what tells the developer the ids.
+pub fn read_unfinished(path: &Path) -> Result<Project, ProjectError> {
+    read_with(path, false)
+}
+
+fn read_with(path: &Path, needs_ids: bool) -> Result<Project, ProjectError> {
     let text = std::fs::read_to_string(path).map_err(|error| ProjectError {
         file: path.to_owned(),
         line: None,
@@ -254,7 +275,7 @@ pub fn read(path: &Path) -> Result<Project, ProjectError> {
             "cannot read the project file: {error}. Give the path of a {FILE_NAME} file"
         ),
     })?;
-    let project = parse(path, &text)?;
+    let project = parse_with(path, &text, needs_ids)?;
     let there = |what: &str, given: &Path, file: &Path, line: Option<usize>| {
         if file.is_file() {
             return Ok(());
@@ -313,6 +334,10 @@ fn place_lines(text: &str) -> Vec<Option<usize>> {
 /// Checks a project file's text. `path` is where it was read from: the errors name
 /// it, and the places' files are found from its folder.
 pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
+    parse_with(path, text, true)
+}
+
+fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, ProjectError> {
     let checker = Checker { path, text };
     let spanned = toml_edit::Document::parse(text).map_err(|error| {
         let line = error.span().map(|span| line_of(text, span.start));
@@ -357,7 +382,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         return Err(checker.error(checker.value_line(game, "name"), message));
     }
     let game_id = checker
-        .integer(game, "game", "id", 0, u64::from(u32::MAX))?
+        .integer(game, "game", "id", 0, LARGEST_ID)?
         .unwrap_or(0);
     let key = checker
         .string(game, "game", "key", "a folder, as key = \"game-key\"")?
@@ -400,7 +425,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         }
     }
 
-    let places = checker.places(root, &mut notes)?;
+    let places = checker.places(root, needs_ids, &mut notes)?;
 
     let mut outputs = Outputs::default();
     let mut coordinator = None;
@@ -770,7 +795,12 @@ impl Project {
             }
             let one = self.places.len() == 1;
             for (table, place) in places.iter_mut().zip(&self.places) {
-                put(table, "id", false, (place.id as i64).into());
+                if place.id == NO_ID && !one {
+                    table.remove("id");
+                } else {
+                    let default = one && place.id == ONLY_ID;
+                    put(table, "id", default, (place.id as i64).into());
+                }
                 let file = path_text(&place.file);
                 put(table, "file", false, file.as_str().into());
                 put(table, "start", !place.start || one, place.start.into());
@@ -1123,13 +1153,14 @@ impl Checker<'_> {
     fn places(
         &self,
         root: &dyn TableLike,
+        needs_ids: bool,
         notes: &mut Vec<Note>,
     ) -> Result<Vec<PlaceEntry>, ProjectError> {
         let Some(item) = root.get("places") else {
             return Err(self.error(
                 None,
                 "there is no [[places]] entry, so the game has no place. Add one for each place \
-                 file:\n\n[[places]]\nid = 1\nfile = \"My Game.rbxl\"",
+                 file:\n\n[[places]]\nfile = \"My Game.rbxl\"",
             ));
         };
         let Some(array) = item.as_array_of_tables() else {
@@ -1144,16 +1175,27 @@ impl Checker<'_> {
         for table in array.iter() {
             let header = self.line(table.span());
             self.note_fields(table, "places.", &PLACE_FIELDS, notes);
-            let id = self
-                .integer(table, "places", "id", 0, u64::from(u32::MAX))?
-                .ok_or_else(|| {
-                    self.error(
+            let one = array.len() == 1;
+            let given = table.get("id").and_then(Item::as_integer);
+            let id = if one && given == Some(0) {
+                // Nothing goes by the id of a game's one place.
+                Some(0)
+            } else {
+                self.integer(table, "places", "id", 1, LARGEST_ID)?
+            };
+            let id =
+                match id {
+                    Some(id) => id,
+                    None if one => ONLY_ID,
+                    None if !needs_ids => NO_ID,
+                    None => return Err(self.error(
                         header,
-                        "this place has no id. Give each place the id teleports name it by, \
-                         as id = 1",
-                    )
-                })?;
-            if !ids.insert(id) {
+                        "this place has no id. With several places each needs the id teleports \
+                         name it by, as id = 123456. Run `placewright-cli check` on this file, or \
+                         open it in the wizard, to see which id the game's scripts say it has",
+                    )),
+                };
+            if id != NO_ID && !ids.insert(id) {
                 return Err(self.error(
                     self.value_line(table, "id"),
                     &format!("two places have the id {id}. Give each place its own id"),

@@ -32,6 +32,20 @@ pub fn small_place(folder: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// Writes a small place with one script into a folder.
+pub fn place_with_script(folder: &Path, name: &str, source: &str) -> PathBuf {
+    let path = folder.join(name);
+    let script = format!(
+        "  <Item class=\"Script\" referent=\"RBX5\"><Properties><string name=\"Name\">Main</string>\
+         <ProtectedString name=\"Source\"><![CDATA[{source}]]></ProtectedString></Properties>\
+         </Item>\n  </Item>\n</roblox>"
+    );
+    let text = SMALL_PLACE.replace("  </Item>\n</roblox>", &script);
+    assert_ne!(text, SMALL_PLACE);
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
 /// A runtimes folder of this program's build, as `scripts/fill-runtimes.sh` lays one
 /// out. The servers and the browser client's files are a few bytes each: which are
 /// there is what matters. The player is a few bytes too, or, with `real_player` on

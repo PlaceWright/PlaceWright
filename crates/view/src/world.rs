@@ -13,6 +13,7 @@ use placewright_scene::images::ImageFeed;
 use placewright_scene::{Adornments, EffectsCache, TerrainCache};
 use placewright_simulation::pace::Pace;
 
+use crate::loading::IMAGE_WAIT;
 use crate::mouse::Mouse;
 use crate::work::{Budget, Work};
 
@@ -78,6 +79,8 @@ pub struct WorldView {
     turn: Option<Work>,
     /// Whether the client held its steps as the last frame began.
     held: bool,
+    /// When the interface of a teleport was first shown over this world.
+    arriving_since: Option<f64>,
     /// How many pieces of what the last picture needed the renderer had still to
     /// ready.
     graphics_left: usize,
@@ -103,6 +106,7 @@ impl WorldView {
             last_turn: Work::Graphics,
             turn: None,
             held: false,
+            arriving_since: None,
             // Not known to be ready until a picture has been.
             graphics_left: 1,
             images_given: 0,
@@ -137,7 +141,22 @@ impl WorldView {
             client.build_terrain(&mut budget.in_turn(building))
         });
         meter.part("client", || client.frame(steps, self.passed))?;
+        self.finish_arriving(client, now);
         Ok(self.passed)
+    }
+
+    /// Takes away the interface that a teleport showed on the way, once the place can be
+    /// seen without it, as the loading screen would go.
+    fn finish_arriving(&mut self, client: &Client, now: f64) {
+        if !client.runtime.shows_arriving_gui() {
+            return;
+        }
+        let since = *self.arriving_since.get_or_insert(now);
+        let images = self.images_left() > 0 && now - since <= IMAGE_WAIT;
+        let held = self.held || client.holds_steps();
+        if !images && !held && self.terrain_left(client) == 0 && self.graphics_left == 0 {
+            client.runtime.arriving_gui_done();
+        }
     }
 
     /// The pointer the picture is to hold, if the system's own is not to show: an image

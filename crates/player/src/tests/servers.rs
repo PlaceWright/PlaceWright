@@ -140,7 +140,10 @@ fn a_server_stops_once_what_is_bound_to_its_close_has_run() {
     let mut served = crate::host::Served::start(
         place(),
         Box::new(listener),
-        door(),
+        Door {
+            job: crate::host::new_job_id(),
+            ..door()
+        },
         stores(),
         sink,
         &[("closing".to_owned(), script.to_owned())],
@@ -160,17 +163,12 @@ fn a_server_stops_once_what_is_bound_to_its_close_has_run() {
 fn a_client_knows_its_servers_job_id() {
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let name = |runtime: &placewright_script::Runtime| runtime.set_job_id("this one");
-    let mut server = GameServer::start_prepared(
-        place(),
-        Box::new(listener),
-        door(),
-        stores(),
-        quiet,
-        || 0.0,
-        name,
-    )
-    .unwrap();
+    let door = Door {
+        job: "this one".to_owned(),
+        ..door()
+    };
+    let mut server =
+        GameServer::start(place(), Box::new(listener), door, stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
     client.join(&ticket(&user())).unwrap();

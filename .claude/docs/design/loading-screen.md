@@ -46,6 +46,8 @@ While the world's images are decoded, the bar is filled to the share of the imag
 
 The screen goes once a whole frame of the world can be presented: the player is let in, instances have arrived, no image the picture names is awaited or waits to be decoded or handed over, or 15 seconds have passed since the player was let in, the terrain the client has been sent is meshed and its body built, and the renderer has nothing left to ready for the frame. In a place that [streams](client-and-server.md#streaming-the-terrain) that is only the chunks sent with the tree, those near the player; the rest come in play. The client's frames run under the screen meanwhile, so the world and its images arrive as they would in the game; recorded input and `--frames` count from when it goes.
 
+A player who is [teleported](teleports.md) sees the screen again from `Connecting to the game server…` on, until the next place can be seen. An interface brought along by the teleport replaces it as soon as the renderer can draw.
+
 ## Its timeline
 
 `--timings` prints the load's timeline on standard error, in seconds from the start: when the pack's index is read, the roles started, the window opened, the graphics device made, on its thread, the renderer made, the first frame drawn, each step the screen shows, the player let in, the game's files read, the steps held and run again, and the world shown; and every frame over 50 ms, with what it spent its time on (`join`, `terrain body`, `client`, `picture and terrain mesh`, `images`, `images to the renderer`, `graphics`, `draw`); and at the end of the run what the frames of play cost, part by part ([how](rendering.md#the-player)). So anyone can see where a load spends its time without changing code.

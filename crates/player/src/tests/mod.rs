@@ -50,6 +50,7 @@ mod replicated;
 mod servers;
 mod solid;
 mod sound;
+mod teleports;
 mod terrain;
 mod walking;
 
@@ -109,6 +110,9 @@ fn door() -> Door {
         max_players: None,
         gate: TicketGate::new(&key, GAME, PLACE, SERVER, clock_at(NOW)).unwrap(),
         notices: Box::new(|_| {}),
+        job: "job".to_owned(),
+        private_server: String::new(),
+        replies: None,
     }
 }
 
@@ -133,6 +137,7 @@ fn seat(user: &User) -> Seat {
         user: UserId(user.user_id),
         name: user.name.clone(),
         display_name: user.display_name.clone(),
+        arrival: None,
     }
 }
 

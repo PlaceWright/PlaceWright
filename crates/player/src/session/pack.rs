@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use placewright_assets::{disk, FileFetch, BUNDLE_EXTENSION};
 use placewright_native::loose;
-use placewright_pack::ids::{GAME_ICON, START_PLACE};
+use placewright_pack::ids::{self, GAME_ICON, START_PLACE};
 use placewright_pack::{Fetch, Index, Loaded, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
-use placewright_roles::BUILD_ID;
+use placewright_roles::{PlaceId, BUILD_ID};
 
 use super::saves;
 
@@ -25,15 +25,6 @@ const START_TURN: Duration = Duration::from_millis(2);
 
 /// How long the player waits for the game's start place from its pack.
 const PLACE_WAIT: Duration = Duration::from_secs(60);
-
-/// The place a packaged game starts in, as its pack holds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StartPlace {
-    /// The baked place, which `placewright_assets::content::read_place` reads.
-    pub bytes: Vec<u8>,
-    /// The game's name, if the pack's index gives one.
-    pub game: Option<String>,
-}
 
 /// Where the game's pack is, in the order it is looked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,23 +192,21 @@ pub fn missing(program: &Path) -> String {
     )
 }
 
-/// The place the game starts in, from its pack, with the game's name. Waits for it,
-/// at most [`PLACE_WAIT`].
-pub fn start_place(found: &Found) -> Result<StartPlace, String> {
+/// A place of the game from its pack, baked, which
+/// `placewright_assets::content::read_place` reads: the start place for `None`. Waits
+/// for it, at most [`PLACE_WAIT`].
+pub fn place(found: &Found, place: Option<PlaceId>) -> Result<Vec<u8>, String> {
+    let (id, name) = match place {
+        Some(place) => (ids::place(place.0), format!("place {place}")),
+        None => (START_PLACE.to_owned(), "start place".to_owned()),
+    };
     let mut loader = found.loader(Side::Server)?;
-    loader.request(START_PLACE);
-    let (place, game) = wait_for(
-        &mut loader,
-        Instant::now(),
-        PLACE_WAIT,
-        |loader, mut came| {
-            let game = loader.index().and_then(|index| index.game.clone());
-            came.pop().map(|loaded| (loaded.result, game))
-        },
-    )?
-    .ok_or("the game's start place did not load in time")?;
-    let bytes = place.map_err(|error| format!("cannot read the game's start place: {error}"))?;
-    Ok(StartPlace { bytes, game })
+    loader.request(&id);
+    let place = wait_for(&mut loader, Instant::now(), PLACE_WAIT, |_, mut came| {
+        came.pop().map(|loaded| loaded.result)
+    })?
+    .ok_or_else(|| format!("the game's {name} did not load in time"))?;
+    place.map_err(|error| format!("cannot read the game's {name}: {error}"))
 }
 
 /// A pack's files, each its path in the pack and its bytes.

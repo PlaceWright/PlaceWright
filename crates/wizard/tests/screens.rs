@@ -463,6 +463,65 @@ fn the_light_look_is_drawn_too() {
 }
 
 #[test]
+fn a_developer_sees_the_guessed_ids_and_types_over_one() {
+    use eframe::egui::accesskit::Role;
+
+    let folder = common::folder("screens-place-ids");
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    let to = |id: &str| {
+        format!(
+            "local T = game:GetService(\"TeleportService\")\nT:Teleport({id}, player)\n\
+             T:Teleport(store:GetAsync(\"last\"), player)"
+        )
+    };
+    let lobby = common::place_with_script(&folder, "Lobby.rbxlx", &to("7000000000002"));
+    wizard.add_place(&lobby).unwrap();
+    let mut harness = harness((wizard, TestDialogs::default()), eframe::egui::Theme::Dark);
+    harness.run();
+    // A game of one place is asked for no id.
+    assert!(harness.query_by_label("Place id").is_none());
+
+    let arena = common::place_with_script(&folder, "Arena.rbxlx", &to("7000000000001"));
+    harness.state_mut().0.add_place(&arena).unwrap();
+    harness.run();
+    harness.get_by_label_contains("Your scripts say 7000000000001, most likely.");
+    let fields = || Role::TextInput;
+    assert_eq!(
+        harness
+            .get_all_by_role_and_label(fields(), "Place id")
+            .count(),
+        2
+    );
+    picture(&mut harness, "3-places-ids");
+    harness
+        .get_by_label("Lobby: Workspace.Main:3: Teleport: the id comes from a data store")
+        .scroll_to_me();
+    harness.run();
+    picture(&mut harness, "3-places-ids-untold");
+
+    // A digit more in the second.
+    let field = harness
+        .get_all_by_role_and_label(fields(), "Place id")
+        .nth(1)
+        .unwrap();
+    field.scroll_to_me();
+    harness.run();
+    let field = harness
+        .get_all_by_role_and_label(fields(), "Place id")
+        .nth(1)
+        .unwrap();
+    field.focus();
+    field.type_text("5");
+    harness.run();
+    assert_eq!(harness.state().0.project().places[1].id, 70_000_000_000_025);
+    button(&harness, "Use 7000000000002").click();
+    harness.run();
+    assert_eq!(harness.state().0.project().places[1].id, 7_000_000_000_002);
+    assert!(harness.state().0.can_next());
+}
+
+#[test]
 fn a_developer_downloads_the_assets_and_gives_the_rest() {
     use eframe::egui::accesskit::Role;
 

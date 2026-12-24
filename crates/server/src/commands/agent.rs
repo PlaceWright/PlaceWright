@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use placewright_http::agent::{
     self, AgentClient, AgentError, AgentSecret, AgentServer, Do, Event, News, Order,
 };
+use placewright_login::servers;
 use placewright_roles::{
     hex, Exit, GameId, LaunchError, Launcher, PlaceId, ServerId, ServerNotice, ServerReport,
     ServerSpec, ServerState, TicketKey,
@@ -142,6 +143,17 @@ pub fn serve(
                         user: user.0,
                     });
                 }
+                ServerNotice::Asked {
+                    game,
+                    server,
+                    number,
+                    ask,
+                } => events.push(Event::Asked {
+                    game: game.0,
+                    server: server.0,
+                    number,
+                    ask: servers::ask_word(&ask),
+                }),
                 other => eprintln!("warning: the agent does not know {other:?}"),
             }
         }
@@ -187,6 +199,8 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
             server,
             ticket_key,
             max_players,
+            job,
+            private_server,
         } => {
             let Some(key) = hex::decode_array(&ticket_key) else {
                 return Some(Event::NotStarted {
@@ -201,6 +215,8 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
                 server: ServerId(server),
                 ticket_key: TicketKey(key),
                 max_players,
+                job,
+                private_server,
             };
             Some(match launcher.start(&spec) {
                 Ok(address) => Event::Started {
@@ -221,6 +237,18 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
                     }
                 }
             })
+        }
+        Do::Tell {
+            game,
+            server,
+            number,
+            reply,
+        } => {
+            match servers::read_reply(&reply) {
+                Some(reply) => launcher.tell(GameId(game), ServerId(server), number, &reply),
+                None => eprintln!("warning: an answer of the coordinator does not read"),
+            }
+            None
         }
         Do::Stop { game, server } => {
             // One already gone is reported as gone.

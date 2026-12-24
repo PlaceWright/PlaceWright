@@ -8,6 +8,8 @@
 //!   one purpose; [`verify`] checks it.
 //! - [`wire`] holds the request and answer frames between a client and its
 //!   coordinator, the coordinator's [`serve`], and the client's helpers.
+//! - [`servers`] writes what a game server asks of its coordinator, and the answer, as
+//!   text for whatever carries it between their processes.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets, randomness of its own or the wall clock. `clippy.toml` in this
@@ -16,6 +18,7 @@
 //! The design is in `.claude/docs/design/identity.md`.
 
 mod key;
+pub mod servers;
 pub mod wire;
 
 pub use key::{proof_message, verify, GuestKey, KeyStore, MemoryKeyStore, LOGIN_PURPOSE, SEED_LEN};

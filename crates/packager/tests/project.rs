@@ -123,7 +123,7 @@ fn a_bad_project_file_is_refused_naming_the_line_and_what_to_do() {
         ),
         (
             "[game]\nname = \"G\"\n[[places]]\nid = \"one\"\nfile = \"a.rbxl\"",
-            "game/placewright.toml:4: places.id must be a whole number from 0 to 4294967295",
+            "game/placewright.toml:4: places.id must be a whole number from 1 to 9007199254740991",
         ),
         (
             "[game]\nname = \"G\"\n[[places]]\nid = 1\n[[places]]\nid = 1\nfile = \"b.rbxl\"",
@@ -153,6 +153,57 @@ fn a_bad_project_file_is_refused_naming_the_line_and_what_to_do() {
             "for {text:?}\n got: {got}\nwant: {expected}"
         );
     }
+}
+
+#[test]
+fn a_places_id_may_be_any_real_one_and_only_one_place_may_leave_it_out() {
+    let game = |places: &str| format!("[game]\nname = \"G\"\nid = 9007199254740991\n{places}");
+    let place = |id: &str, file: &str| format!("[[places]]\n{id}file = \"{file}\"\n");
+    let one = game(&place("", "a.rbxl"));
+    let project = parse(&one).unwrap();
+    assert_eq!((project.places[0].id, project.game_id), (1, (1 << 53) - 1));
+    assert_eq!(project.to_toml(), one, "the id is not written unasked");
+
+    let start = "start = true\n";
+    let two = |a: &str, b: &str| game(&(place(a, "a.rbxl") + start + &place(b, "b.rbxl")));
+    let text = two("id = 9007199254740991\n", "id = 70000000000001\n");
+    let project = parse(&text).unwrap();
+    assert_eq!(project.places[1].id, 70_000_000_000_001);
+    assert_eq!(project.to_toml(), text);
+
+    let missing = error(&two("id = 5\n", ""));
+    assert!(missing.contains(":8: this place has no id"), "{missing}");
+    assert!(missing.contains("placewright-cli check"), "{missing}");
+    for wrong in ["id = 0\n", "id = 9007199254740992\n"] {
+        assert!(error(&two("id = 5\n", wrong))
+            .contains(":9: places.id must be a whole number from 1 to 9007199254740991"));
+    }
+}
+
+#[test]
+fn a_project_whose_places_have_no_ids_yet_is_read_to_be_told_them() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("project-unfinished");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["A.rbxlx", "B.rbxlx"] {
+        std::fs::write(folder.join(name), "<roblox version=\"4\"></roblox>").unwrap();
+    }
+    let file = folder.join(project::FILE_NAME);
+    let text = "[game]\nname = \"G\"\n\n[[places]]\nfile = \"A.rbxlx\"\nstart = true\n\n\
+                [[places]]\nfile = \"B.rbxlx\"\n";
+    std::fs::write(&file, text).unwrap();
+    assert!(project::read(&file).is_err());
+    let mut unfinished = project::read_unfinished(&file).unwrap();
+    assert!(unfinished.places.iter().all(|p| p.id == project::NO_ID));
+    assert_eq!(unfinished.to_toml(), text);
+    unfinished.places[0].id = 5;
+    unfinished.places[1].id = 6;
+    let ids: Vec<u64> = parse(&unfinished.to_toml())
+        .unwrap()
+        .places
+        .iter()
+        .map(|place| place.id)
+        .collect();
+    assert_eq!(ids, [5, 6]);
 }
 
 #[test]
@@ -225,7 +276,7 @@ fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
     let text = new.to_toml();
     assert_eq!(
         text,
-        "[game]\nname = \"Fresh\"\n\n[[places]]\nid = 1\nfile = \"Fresh.rbxl\"\nmax-players = 12\n"
+        "[game]\nname = \"Fresh\"\n\n[[places]]\nfile = \"Fresh.rbxl\"\nmax-players = 12\n"
     );
     let back = parse(&text).unwrap();
     assert_eq!(back.name, "Fresh");

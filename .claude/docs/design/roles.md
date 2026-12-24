@@ -18,7 +18,9 @@ The traits are synchronous and single-threaded, like the rest of the engine: no 
 | `ServerId` | `u64` | One running game server. The coordinator gives them out and never gives one twice |
 | `ServerAddress` | `String` | Where a client reaches a game server. Only the launcher that made it and the transport that connects to it read it |
 
-Game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
+Game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there; a packaged game's are its project file's, which its [pack's index](../packs.md#the-index) holds.
+
+A server also has a `JobId`, a random UUID, and a reserved server a `PrivateServerId`: scripts and teleports name servers by them, and never by `ServerId`.
 
 ## Coordinator
 
@@ -26,6 +28,7 @@ Game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are 
 trait Coordinator {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError>;
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId);
+    fn asked(&mut self, game: GameId, server: ServerId, number: u64, ask: &ServerAsk);
     fn servers(&self, game: GameId) -> Vec<ServerRecord>;
     fn report(&mut self, report: &ServerReport);
     fn poll(&mut self);
@@ -35,6 +38,7 @@ trait Coordinator {
 - A `JoinRequest` is a game, a place and the user's `UserRecord`, as the [identity role](identity.md) gave it. A `JoinAnswer` is the server's id, its address and a [ticket](tickets-and-build-id.md#tickets) for the user's seat there, new with every answer.
 - `join` answers, in order: the server of that place the user already has a seat in; the first server of that place with room, where the user gets a seat; a new server, started by a launcher. It fails with `UnknownPlace`, `NoLauncher` (`no machine can host a server of the game yet: try again later`) or `Launch`.
 - `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players, as Roblox closes a server once it is empty. A developer can have a place keep its empty servers instead: `WhenEmpty::Keep`, set per place with `set_when_empty`, leaves the server running for the next players.
+- `asked` is something a game server asks: a [teleport](teleports.md) of its players, a reserved server, or where a user is. It is answered through `tell` of the launcher that runs the server.
 - `servers` lists one game's `ServerRecord`s: game, place, server, address, the users seated, the most it takes, and `closing`.
 - `report` is a launcher's word that a server has exited, and the server is forgotten. Word of a server it does not know changes nothing, so the same exit may be told twice.
 - `poll` asks every launcher what has exited, in case one could not say so itself, and forgets a launcher that does not answer, with its servers. It also takes each server's address anew from its launcher's `servers`, since a server can move, as a QUIC server does with each [new certificate](quic-and-webtransport.md#certificates-and-addresses). `join` polls first, so a server that has exited is never given out, and one that has moved is given out where it is now.
@@ -64,6 +68,7 @@ trait CoordinatorLink {
 trait Launcher {
     fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError>;
     fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
+    fn tell(&mut self, game: GameId, server: ServerId, number: u64, reply: &ServerReply);
     fn servers(&self) -> Vec<ServerStatus>;
     fn report_to(&mut self, sink: ReportSink);
     fn watch(&mut self);
@@ -71,7 +76,8 @@ trait Launcher {
 }
 ```
 
-- A `ServerSpec` is the game, the place, the id the coordinator has given the new server and the `TicketKey` the server checks tickets with.
+- A `ServerSpec` is the game, the place, the id the coordinator has given the new server, its `JobId`, its `PrivateServerId` if it is reserved, and the `TicketKey` the server checks tickets with.
+- `tell` carries the coordinator's answer to what a server asked, with the number it asked under. A server that is gone hears nothing.
 - `servers` lists every server the launcher runs, as a `ServerStatus`: game, place, server, the address it is at now and a state, `Running` or `Stopping`.
 - `start` fails with `Full` when the launcher has no room, `Unreachable` when its machine does not answer, or `Failed` with words.
 - `stop` asks a server to stop. It stays listed as `Stopping` until it is seen to have exited.
@@ -84,12 +90,12 @@ A server that still runs but has stopped answering is not told apart from a heal
 
 ## The player's wiring
 
-The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`, and, on a thread of its own named `coordinator`, a `TicketSigner` with a new key, a `LocalIdentity`, an `InProcessLauncher`, and an `InProcessCoordinator` that signs with that signer and knows the one place, with room for one player. The client's link to them is a `LinkThread`: an ask goes to the thread over a channel and returns at once, the thread asks the `InProcessLink` and polls it every 5 milliseconds, and its answers come back over another channel. So starting the game server, which reads the place before the join is answered, never holds up the window, however large the place. Dropping the `LinkThread` ends its thread, which drops the coordinator and so stops its servers, and waits for that.
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`, and, on a thread of its own named `coordinator`, a `TicketSigner` with a new key, a `LocalIdentity`, an `InProcessLauncher`, and an `InProcessCoordinator` that signs with that signer and knows every place of the game, each with room for one player. The client's link to them is a `LinkThread`: an ask goes to the thread over a channel and returns at once, the thread asks the `InProcessLink` and polls it every 5 milliseconds, and its answers come back over another channel. So starting the game server, which reads the place before the join is answered, never holds up the window, however large the place. Dropping the `LinkThread` ends its thread, which drops the coordinator and so stops its servers, and waits for that.
 
 The launcher starts each game server on a thread of its own:
 
 1. It listens on the network at `local:` and the server's id, the address the coordinator answers a join with, so a client can connect the moment the join is answered.
-2. `host::ServerThread::spawn` starts the thread, named `game server` and the address, with a start function that captures only what is `Send`: the spec, the setup, the listener, the save folder and a channel back to the coordinator. On the thread it reads the place into a tree of its own, from a file or from the start place of a [pack](../packs.md#how-a-packaged-game-finds-its-pack) (`PlaceFrom`), so neither is read before the window opens, opens its own `SqliteDataStore` in the save folder, makes a `TicketGate` from the spec's key, starts the [`GameServer`](client-and-server.md) and runs the `--server-script` files. `spawn` returns once the start function has: a server that cannot start, or that panics starting, is an error of `start`, and the join fails with it.
+2. `host::ServerThread::spawn` starts the thread, named `game server` and the address, with a start function that captures only what is `Send`: the spec, the setup, the listener, the save folder and a channel back to the coordinator. On the thread it reads the place into a tree of its own, from a file or, for the place the spec names, from a [pack](../packs.md#how-a-packaged-game-finds-its-pack) (`PlaceFrom`), so neither is read before the window opens, opens its own `SqliteDataStore` in the save folder, makes a `TicketGate` from the spec's key, starts the [`GameServer`](client-and-server.md) and runs the `--server-script` files. `spawn` returns once the start function has: a server that cannot start, or that panics starting, is an error of `start`, and the join fails with it.
 3. The thread then gives the server turns until it is asked to stop: takes what its clients sent, runs the steps its own `Pace` on the machine's clock says are due, tells each client what changed, polls the data store, and sleeps until the next step is due, at least 1 and at most 50 milliseconds.
 
 `ServerThread` is what the launcher holds as a `RunningServer`. `stop` sets a flag the thread reads before every turn. `exited` is `None` while the thread runs; once it has ended it is `Ok` if it was stopped, and `Err` with the panic's message if it panicked, which the launcher reports as `Exit::Failed`. A failed server also marks the run failed, as a script error does. Dropping a `ServerThread` stops it and waits for its thread, so the server's data store is closed before the process goes on.
@@ -104,7 +110,7 @@ A server reaches the coordinator through the `NoticeSink` in its [`Door`](client
 
 `Roles::hosting(setup, save folder, ip)` is the wiring of a player that also takes in friends on the local network, chosen by `--host`. It is what the [`run` command](server-executable.md#the-run-command) wires, in the player's process, with each game server on a thread instead of a child process:
 
-- A thread named `coordinator` holds an `InProcessCoordinator` that knows the one place, with room for 8 players to a server (`FRIENDS_TO_A_SERVER`), wrapped in `Hearing`; a `GuestIdentity` whose records are a `SqliteUserRecords` in the save folder; and the [API](http-api.md), served by `face::Face` (in `placewright-server`'s library, shared with `run`) over HTTPS at `ip` on a port the system chooses. Its loop is `run`'s: answer each request, poll the coordinator every 20 milliseconds.
+- A thread named `coordinator` holds an `InProcessCoordinator` that knows every place of the game, with room for 8 players to a server (`FRIENDS_TO_A_SERVER`) or as many as the place takes, if fewer, wrapped in `Hearing`; a `GuestIdentity` whose records are a `SqliteUserRecords` in the save folder; and the [API](http-api.md), served by `face::Face` (in `placewright-server`'s library, shared with `run`) over HTTPS at `ip` on a port the system chooses. Its loop is `run`'s: answer each request, poll the coordinator every 20 milliseconds.
 - Its HTTPS key is a [game key](http-api.md#the-game-key) the player makes and keeps in its save folder, `game-key.pem`, the first time it takes in friends. A player has no game's private key to serve with, and must not: the friends trust this one by the [join code](http-api.md#join-codes).
 - Its `InProcessLauncher` starts each game server on a thread as above, listening with a `QuicListener` at `ip` on a port the system chooses, with a certificate made then, and answers joins with `quic://` and that address.
 - The player itself then joins through `Roles::joining` as any friend does, logging in as the guest whose key is in its save folder, its `HttpsClient` pinned to the whole key.
@@ -119,4 +125,4 @@ The first time a player takes in friends on a network address, Windows Firewall 
 
 ### After the wiring
 
-Every wiring the player then does the same: asks the link to join game 0, place 0, polls until the answer comes (at most 90 seconds, since a coordinator elsewhere may start a server first), connects, and when the window closes waits on `poll_left`. A refusal ends the run with its words for the player.
+Every wiring the player then does the same: asks the link to join the game's start place (game 0, place 0 without a pack), polls until the answer comes (at most 90 seconds, since a coordinator elsewhere may start a server first), connects, [follows its player](teleports.md) to each server it is teleported to, and when the window closes waits on `poll_left`. A refusal ends the run with its words for the player.

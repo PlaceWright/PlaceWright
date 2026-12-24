@@ -36,12 +36,13 @@ use placewright_http::{
 };
 use placewright_identity::GuestIdentity;
 use placewright_native::loose;
-use placewright_pack::Side;
+use placewright_pack::{Index, Side};
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
     InProcessMemoryHub, InProcessMessageHub, Joined, LaunchError, LocalIdentity, Login, PlaceId,
-    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId, BUILD_ID,
+    RunningServer, ServerAddress, ServerId, ServerNotice, ServerReply, ServerSpec, UserId,
+    BUILD_ID,
 };
 use placewright_script::{terminal_output, Stores};
 use placewright_simulation::MeshFeed;
@@ -53,7 +54,10 @@ use crate::face::{Asked, Face};
 use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
 use crate::server::Door;
+use crate::teleports::Replies;
 
+pub use placewright_view::join::Target;
+#[cfg(test)]
 pub use placewright_view::join::{GAME, PLACE};
 
 /// The most players one game server takes when friends join: a party on one
@@ -72,17 +76,57 @@ pub enum PlaceFrom {
     /// A baked place, and a name for it in messages: a test's.
     #[cfg(test)]
     Baked { name: String, bytes: Arc<Vec<u8>> },
-    /// The start place of the game's pack, read from it when the server starts, and
-    /// a name for it in messages.
+    /// The place of the game's pack that the server is of, read from it when the server
+    /// starts, and a name for the game in messages.
     Pack {
         name: String,
         found: crate::session::pack::Found,
     },
 }
 
-/// What a game server is started with, besides its place.
+/// The game a coordinator of this process has, and its places.
+#[derive(Clone, Debug)]
+pub struct Places {
+    /// The game, and the place players who join it start in.
+    pub target: Target,
+    /// Each place, and the most players a server of it takes, if its project says.
+    pub all: Vec<(PlaceId, Option<usize>)>,
+}
+
+impl Places {
+    /// The places the game's pack names; for no pack, the place that is played by itself.
+    pub fn of(index: Option<&Index>) -> Places {
+        let target = Target::of(index);
+        let named = index.map_or(&[][..], |index| &index.places);
+        let mut all: Vec<_> = named
+            .iter()
+            .map(|place| (PlaceId(place.id), Some(place.max_players as usize)))
+            .collect();
+        if all.is_empty() {
+            all.push((target.place, None));
+        }
+        Places { target, all }
+    }
+
+    /// The place as a pack names it; `None` where the pack names none and holds one alone.
+    fn named(&self, place: PlaceId) -> Option<PlaceId> {
+        let known = |(id, most): &(PlaceId, Option<usize>)| *id == place && most.is_some();
+        self.all.iter().any(known).then_some(place)
+    }
+
+    /// Tells a coordinator of them, each taking `most` players to a server at most.
+    fn tell(&self, coordinator: &mut InProcessCoordinator, most: usize) {
+        for (place, takes) in &self.all {
+            let takes = takes.map_or(most, |takes| takes.min(most));
+            coordinator.add_place(self.target.game, *place, takes);
+        }
+    }
+}
+
+/// What a game server is started with.
 #[derive(Clone)]
 pub struct ServerSetup {
+    pub places: Places,
     pub place: PlaceFrom,
     /// Scripts to run on the server once the place's own have started: each a name
     /// and its source.
@@ -131,14 +175,15 @@ impl Roles {
 }
 
 /// The link of one player to a coordinator and launcher of its own, made on the
-/// thread [`LinkThread`] runs them on: one place, whose server reads `setup` and keeps
-/// its data in `save`, listening on `network`.
+/// thread [`LinkThread`] runs them on: the places of `setup`, whose servers
+/// keep their data in `save`, listening on `network`.
 fn single_player_link(
     setup: ServerSetup,
     save: &Path,
     network: &LoopbackNetwork,
 ) -> Result<Box<dyn CoordinatorLink>, String> {
     let (tell, notices) = mpsc::channel();
+    let places = setup.places.clone();
     let servers = Servers::new(setup, save, tell);
     let launcher = {
         let network = network.clone();
@@ -155,7 +200,7 @@ fn single_player_link(
     let signer = TicketSigner::generate(wall_clock())?;
     let mut coordinator = InProcessCoordinator::new(Box::new(signer));
     coordinator.add_launcher(Box::new(launcher));
-    coordinator.add_place(GAME, PLACE, 1);
+    places.tell(&mut coordinator, 1);
     let coordinator = Hearing::new(Box::new(coordinator), notices);
     // Alone, the player is the fixed local user.
     let identity = Box::new(LocalIdentity::default());
@@ -401,6 +446,7 @@ fn coordinate(
     ready: &mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
     let (tell, notices) = mpsc::channel();
+    let places = setup.places.clone();
     let servers = Servers::new(setup, save, tell);
     let launcher = InProcessLauncher::new(move |spec| {
         let identity = ServerIdentity::generate()?;
@@ -413,7 +459,7 @@ fn coordinate(
     let signer = TicketSigner::generate(wall_clock())?;
     let mut coordinator = InProcessCoordinator::new(Box::new(signer));
     coordinator.add_launcher(Box::new(launcher));
-    coordinator.add_place(GAME, PLACE, FRIENDS_TO_A_SERVER);
+    places.tell(&mut coordinator, FRIENDS_TO_A_SERVER);
     let mut coordinator = Hearing::new(Box::new(coordinator), notices);
     let records = SqliteUserRecords::open_in(save)?;
     let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
@@ -429,7 +475,7 @@ fn coordinate(
             }
             Ok(Asked::Servers(answer)) => {
                 coordinator.poll();
-                let _ = answer.send(coordinator.servers(GAME));
+                let _ = answer.send(coordinator.servers(places.target.game));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -476,9 +522,10 @@ impl Servers {
             self.hubs.clone(),
             self.tell.clone(),
         );
-        let start = move || start_server(&spec, &setup, listener, &save, &hubs, tell);
+        let (answers, replies) = mpsc::channel();
+        let start = move || start_server(&spec, &setup, listener, &save, &hubs, tell, replies);
         Ok(Box::new(LocalServer {
-            thread: ServerThread::spawn(address, start)?,
+            thread: ServerThread::spawn(address, answers, start)?,
             failed: Arc::clone(&self.setup.failed),
         }))
     }
@@ -500,6 +547,10 @@ impl RunningServer for LocalServer {
         self.thread.stop();
     }
 
+    fn tell(&mut self, number: u64, reply: &ServerReply) {
+        self.thread.tell(number, reply);
+    }
+
     fn exited(&mut self) -> Option<Result<(), String>> {
         let exit = self.thread.exited();
         if let Some(Err(_)) = &exit {
@@ -519,13 +570,8 @@ fn start_server(
     save: &Path,
     hubs: &Hubs,
     tell: mpsc::Sender<ServerNotice>,
+    replies: Replies,
 ) -> Result<Served, String> {
-    if (spec.game, spec.place) != (GAME, PLACE) {
-        return Err(format!(
-            "place {} of game {} is not the one opened",
-            spec.place, spec.game
-        ));
-    }
     let classes = Rc::new(placewright_classdata::class_db());
     // The place, and what the server reads of its content while it runs: the meshes its
     // parts collide as, and the game's own animations.
@@ -545,8 +591,8 @@ fn start_server(
             (model, None, None)
         }
         PlaceFrom::Pack { name, found } => {
-            let start = crate::session::pack::start_place(found)?;
-            let model = placewright_assets::content::read_place(&start.bytes, &classes)
+            let bytes = crate::session::pack::place(found, setup.places.named(spec.place))?;
+            let model = placewright_assets::content::read_place(&bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
             let loader = || found.loader(Side::Server).map(Some);
             (model, loader()?, loader()?)
@@ -569,6 +615,9 @@ fn start_server(
     let door = Door {
         gate,
         max_players: Some(spec.max_players),
+        job: spec.job.clone(),
+        private_server: spec.private_server.clone().unwrap_or_default(),
+        replies: Some(replies),
         notices: Box::new(move |notice| {
             // A coordinator that is gone has nobody left to tell.
             let _ = tell.send(notice.clone());

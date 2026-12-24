@@ -28,7 +28,7 @@ mod window;
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.
-use placewright_server::{face, hearing, host, server};
+use placewright_server::{face, hearing, host, server, teleports};
 // The client, which the browser client runs too.
 use placewright_client as client;
 

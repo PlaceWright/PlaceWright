@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use placewright_packager::assets::{self, Seen};
 use placewright_packager::outputs::{self, Runtimes};
-use placewright_packager::project::Saves;
+use placewright_packager::project::{PlaceEntry, Saves};
 use placewright_packager::{project, Hosting, Project};
 use placewright_roles::BUILD_ID;
 
@@ -70,14 +70,20 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
         let (_, report) = placewright_packager::inspect(&path).map_err(CliError::failed)?;
         return crate::print(&report.to_string());
     }
-    let project = read_project(&path)?;
+    // Places whose ids are not known yet are what `check` helps with.
+    let project =
+        project::read_unfinished(&path).map_err(|error| CliError::failed(error.to_string()))?;
     let mut text = describe(&project);
     let mut reports = Vec::new();
     for place in &project.places {
         let (_, report) =
             placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
-        let _ = write!(text, "\nplace {}: {report}", place.id);
+        let _ = write!(text, "\n{}: {report}", named(place));
         reports.push(report);
+    }
+    let ids = placewright_packager::place_ids::report(&project, &reports);
+    if !ids.is_empty() {
+        let _ = write!(text, "\n{ids}");
     }
     let (list, files) =
         assets::of_project(&project, &reports, &mut Seen::default()).map_err(CliError::failed)?;
@@ -94,6 +100,14 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
         let _ = writeln!(text, "  {name}: not named for an asset id, so not used");
     }
     crate::print(&text)
+}
+
+/// A place by its id, or as one that has none yet.
+fn named(place: &PlaceEntry) -> String {
+    match place.id {
+        project::NO_ID => "place with no id".to_owned(),
+        id => format!("place {id}"),
+    }
 }
 
 /// What a project file says, a line a field.
@@ -119,8 +133,8 @@ fn describe(project: &Project) -> String {
     for place in &project.places {
         let _ = writeln!(
             text,
-            "place {}: {}{}, at most {} players a server",
-            place.id,
+            "{}: {}{}, at most {} players a server",
+            named(place),
             place.file.display(),
             if place.start { ", the start place" } else { "" },
             place.max_players

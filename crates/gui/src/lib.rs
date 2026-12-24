@@ -140,14 +140,18 @@ impl Default for Gui {
 }
 
 impl Gui {
-    /// Shows a player's interfaces: those in its `PlayerGui`, and those of the
-    /// `Workspace`. From then on this reads the tree's journal, so nothing else may.
+    /// Shows a player's interfaces: those in its `PlayerGui`, those of the `Workspace`,
+    /// and what a teleport put in `CoreGui` to show on the way. From then on this reads the tree's journal, so nothing else may.
     pub fn attach(&mut self, model: &mut DataModel, player: InstanceId) {
         model.record_changes();
         model.take_changes();
         self.player = Some(player);
         let own = model.find_first_child_of_class(player, "PlayerGui");
-        let places = [own.ok().flatten(), model.service("Workspace")];
+        let places = [
+            own.ok().flatten(),
+            model.service("Workspace"),
+            model.service("CoreGui"),
+        ];
         self.tree.places = places.into_iter().flatten().collect();
         for place in self.tree.places.clone() {
             self.tree.take_in(model, place);

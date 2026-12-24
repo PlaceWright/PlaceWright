@@ -5,5 +5,6 @@ pub(crate) mod made;
 pub mod message;
 pub mod remote;
 pub mod snapshot;
+pub mod teleport;
 pub mod terrain;
 pub mod wire;
