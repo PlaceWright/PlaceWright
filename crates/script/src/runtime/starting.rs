@@ -338,6 +338,7 @@ pub(crate) fn loaded(shared: &Rc<Shared>, player: InstanceId) {
         }
     }
     let root = shared.model.borrow().root();
+    crate::world::persistent_loaded(shared, player);
     crate::runtime::signal::fire(shared, root, "Loaded", &[]);
 }
 

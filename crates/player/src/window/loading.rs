@@ -148,7 +148,7 @@ impl App {
             runtime.add_animation(id, clip.clone());
         }
         for (path, source) in &self.setup.sources {
-            if runtime.run_source(path, source) == Outcome::Failed {
+            if runtime.run_file(path, source, "LocalScript") == Outcome::Failed {
                 self.failed.set(true);
             }
         }

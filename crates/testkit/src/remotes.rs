@@ -2,11 +2,12 @@
 //! for tests that carry them between two programs.
 
 /// What the server says once each thing has worked.
-pub const CHECKS: [&str; 6] = [
+pub const CHECKS: [&str; 7] = [
     "check: loose true",
     "check: event back 7",
     "check: function 42 true",
     "check: ping true",
+    "check: time true",
     "check: the player simulates the block",
     "check: all heard",
 ];
@@ -39,6 +40,8 @@ event.OnServerEvent:Connect(function(player, what, ...)
         event:FireClient(player, "back", ...)
     elseif what == "kick" then
         player:Kick("Enough for today")
+    elseif what == "time" then
+        print("check: time", math.abs(workspace:GetServerTimeNow() - ...) < 1)
     elseif what == "done" then
         while workspace.Block:GetNetworkOwner() ~= player do task.wait() end
         print("check: the player simulates the block")
@@ -76,6 +79,7 @@ event:FireServer("function", twice, block == workspace.Block)
 local began = os.clock()
 while player:GetNetworkPing() <= 0 and os.clock() - began < 3 do task.wait() end
 event:FireServer("ping", player:GetNetworkPing() > 0)
+event:FireServer("time", workspace:GetServerTimeNow())
 event:FireServer("done")
 "#;
 

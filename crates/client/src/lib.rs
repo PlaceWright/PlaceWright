@@ -703,7 +703,10 @@ impl Client {
                     Made::of(&model).told(&model, &name, bytes);
                 }
                 Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
-                Ok(ToClient::Ping { seconds }) => {
+                Ok(ToClient::Ping { seconds, time }) => {
+                    // It was half the way there and back on its way here.
+                    let on_its_way = f64::from(seconds) / 2.0;
+                    self.runtime.hear_server_time(time + on_its_way);
                     if let Some(player) = self.player {
                         self.runtime.set_ping(player, f64::from(seconds));
                     }

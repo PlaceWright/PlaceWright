@@ -84,7 +84,7 @@ impl Served {
         let server =
             GameServer::start_prepared(model, listener, door, stores, sink, clock, give_real_time)?;
         for (name, source) in scripts {
-            if server.run_source(name, source) == Outcome::Failed {
+            if server.run_file(name, source) == Outcome::Failed {
                 failed();
             }
         }

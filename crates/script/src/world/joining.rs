@@ -23,12 +23,13 @@ const BOTH: [(&str, Method); 4] = [
     ("makeJoints", make_all),
 ];
 
-const WORKSPACE: [(&str, Method); 6] = [
+const WORKSPACE: [(&str, Method); 7] = [
     ("JoinToOutsiders", join_to_outsiders),
     ("UnjoinFromOutsiders", unjoin_from_outsiders),
     ("GetNumAwakeParts", awake),
     ("GetPhysicsThrottling", throttling),
     ("GetRealPhysicsFPS", rate),
+    ("GetServerTimeNow", server_time),
     ("PGSIsEnabled", is_solved),
 ];
 
@@ -297,6 +298,10 @@ fn throttling(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> mlua::Result<Mu
 
 fn rate(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
     STEPS.into_lua_multi(lua)
+}
+
+fn server_time(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
+    s.server_time().into_lua_multi(lua)
 }
 
 fn is_solved(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {

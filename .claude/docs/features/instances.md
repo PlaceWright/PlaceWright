@@ -19,6 +19,8 @@ Everything here is Built unless its note says otherwise. None of it has been com
 | `AddTag`, `RemoveTag`, `HasTag`, `GetTags` | Tags load from place files and replicate |
 | `GetAttribute`, `SetAttribute`, `GetAttributes`, `GetAttributeChangedSignal` | |
 | `GetPropertyChangedSignal`, `IsPropertyModified`, `ResetPropertyToDefault` | |
+| `PredictionMode` | Reads `Automatic`, and is not set by a script. There is no Server Authority to foresee for |
+| `UniqueId`, `GetDebugId` | Not for a game's scripts on Roblox either, only for its own and for plugins: they raise |
 | `GetStyled`, `GetStyledPropertyChangedSignal` | No style sheet is applied, so they give the property itself |
 | `Changed`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `AttributeChanged`, `Destroying`, `StyledPropertiesChanged` | |
 | The older spellings: `children`, `getChildren`, `clone`, `destroy`, `remove`, `findFirstChild`, `isA`, `isDescendantOf`, `className`, `archivable`, `childAdded` | |
@@ -34,6 +36,17 @@ Everything here is Built unless its note says otherwise. None of it has been com
 | `BreakJoints`, `MakeJoints` | A part has them too; see [physics](physics.md). A `Humanoid` that needs its neck dies when it is broken |
 | `GetPrimaryPartCFrame`, `SetPrimaryPartCFrame`, `GetModelCFrame`, `GetModelSize`, `ResetOrientationToIdentity`, `SetIdentityOrientation`, `move`, `moveTo`, `breakJoints`, `makeJoints` | The older members |
 | `AddPersistentPlayer`, `RemovePersistentPlayer`, `GetPersistentPlayers`, `ModelStreamingMode`, `LevelOfDetail` | Kept, and do nothing: the whole tree is sent to every client |
+
+## `Workspace`
+
+The queries are in [physics](physics.md#queries), the camera in [camera](camera.md) and the terrain in [terrain](terrain.md).
+
+| Member | Note |
+|---|---|
+| `GetServerTimeNow` | The time on the server, which a client follows once a second and little by little, and which never goes back |
+| `PersistentLoaded` | On the server as a player joins, after `PlayerAdded` and before the character; on a client just before `game.Loaded`. The whole place is sent, so the persistent models are there with the rest |
+| `DistributedGameTime`, `GetNumAwakeParts`, `GetPhysicsThrottling`, `GetRealPhysicsFPS`, `PGSIsEnabled` | The simulation is never slowed below the game: 100 and 60 |
+| `JoinToOutsiders`, `UnjoinFromOutsiders` | |
 
 `Folder`, `Configuration` and `WorldModel` have no script members of their own here.
 

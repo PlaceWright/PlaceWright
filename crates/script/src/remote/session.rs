@@ -179,6 +179,17 @@ impl Runtime {
         }
     }
 
+    /// Says what the time on the server is now, in seconds since the start of 1970, for a
+    /// client's `Workspace:GetServerTimeNow`.
+    pub fn hear_server_time(&self, time: f64) {
+        self.shared.hear_server_time(time);
+    }
+
+    /// The time on the server, in seconds since the start of 1970, as scripts are told it.
+    pub fn server_time(&self) -> f64 {
+        self.shared.server_time()
+    }
+
     /// Whether a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`.
     pub fn loading_screen_removed(&self) -> bool {
         self.shared.remote.session.screen_removed.get()

@@ -17,6 +17,7 @@ use placewright_core::humanoid;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, ClassTags, PropertyInfo, PropertyTags, Value, ValueType};
 use placewright_terrain::{Material, NEW_PLACE_COLORS};
+use rbx_reflection::PropertyKind;
 use rbx_types::{Color3uint8, MaterialColors, SecurityCapabilities, TerrainMaterials, Variant};
 
 /// The older names of enum items, as the public API dump lists them: the enum, the older name and the item's number.
@@ -120,6 +121,27 @@ fn add_game(builder: &mut ClassDbBuilder) {
     }
 }
 
+/// Adds that a face is at rest and that nothing said how an instance is foreseen.
+fn add_faces(builder: &mut ClassDbBuilder) {
+    let face = "FaceControls";
+    let class = crate::names::database().classes.get(face);
+    for property in class.iter().flat_map(|class| class.properties.values()) {
+        if matches!(property.kind, PropertyKind::Canonical { .. }) {
+            builder.add_default(face, property.name, Value::Number(0.0));
+        }
+    }
+    // The database lacks the property.
+    let mode = "PredictionMode";
+    let mut prediction = PropertyInfo::new(mode, ValueType::Enum(mode.into()));
+    prediction.default = Some(Value::enum_item(mode, 0));
+    prediction.tags = PropertyTags {
+        read_only: true,
+        does_not_serialize: true,
+        ..PropertyTags::default()
+    };
+    builder.add_property("Instance", prediction);
+}
+
 /// Adds what a new controller, sensor and vehicle seat say.
 fn add_controllers(builder: &mut ClassDbBuilder) {
     let nothing = Value::Vector3([0.0; 3]);
@@ -155,6 +177,7 @@ fn add_wraps(builder: &mut ClassDbBuilder) {
 
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
+    add_faces(builder);
     add_user_settings(builder);
     add_game(builder);
     add_controllers(builder);

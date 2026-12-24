@@ -1,7 +1,7 @@
 //! What time it is. This crate reads no clock: the host gives one, and without one time
 //! is the scheduler's, from zero, so a run is the same each time.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use mlua::{Function, Table};
@@ -16,7 +16,16 @@ type Offset = Rc<dyn Fn(f64) -> f64>;
 pub(crate) struct Clock {
     now: RefCell<Option<Read>>,
     offset: RefCell<Option<Offset>>,
+    /// Seconds the server's clock is ahead of this side's, once it has said.
+    ahead: Cell<Option<f64>>,
+    /// The last time of the server a script was given.
+    told: Cell<f64>,
 }
+
+/// How far off the server's clock may be found to be, in seconds, and still be followed
+/// little by little, and how much of that it goes at a time.
+const NEAR: f64 = 1.0;
+const EASE: f64 = 0.1;
 
 impl Clock {
     pub(crate) fn set(&self, now: Read) {
@@ -49,6 +58,27 @@ impl Shared {
             Some(now) => now(),
             None => self.scheduler.borrow().time(),
         }
+    }
+
+    /// The time on the server, in seconds since the start of 1970, which never goes back.
+    /// This side's own where it is the server, or has not heard yet.
+    pub(crate) fn server_time(&self) -> f64 {
+        let clock = &self.clock;
+        let now = self.unix_time() + clock.ahead.get().unwrap_or(0.0);
+        clock.told.set(now.max(clock.told.get()));
+        clock.told.get()
+    }
+
+    /// Hears what the time on the server is now.
+    pub(crate) fn hear_server_time(&self, time: f64) {
+        if !time.is_finite() {
+            return;
+        }
+        let ahead = time - self.unix_time();
+        let follow = |was: f64| was + (ahead - was) * EASE;
+        let was = self.clock.ahead.get();
+        let was = was.filter(|was| (ahead - was).abs() < NEAR);
+        self.clock.ahead.set(Some(was.map_or(ahead, follow)));
     }
 
     /// Seconds from any fixed moment, as fine as the host's clock is.

@@ -37,7 +37,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
 | `ToClient::Terrain` | 7 | Reliable | A `Terrain` and chunks of its grid that changed, as `SmoothGrid` lays out a grid; see [the terrain](#the-terrain) |
 | `ToClient::Remote` | 8 | Reliable; unreliable for an `UnreliableRemoteEvent` | An event, an invocation or an answer: see [remotes](remotes.md) |
-| `ToClient::Ping` | 9 | Unreliable | The client's round trip in seconds, once a second |
+| `ToClient::Ping` | 9 | Unreliable | The client's round trip in seconds and the time on the server, once a second |
 | `ToClient::Own` | 10 | Reliable | A group of [loose parts](characters-over-the-wire.md#loose-parts) the client simulates: its number, an epoch and the parts |
 | `ToClient::Disown` | 11 | Reliable | The number of a group it no longer simulates |
 | `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |

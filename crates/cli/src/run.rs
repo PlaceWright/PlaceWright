@@ -108,7 +108,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         .add_local_player(&placewright_script::User::default())
         .map_err(|error| CliError::failed(format!("the player cannot join: {error}")))?;
     for (path, source) in &sources {
-        if runtime.run_source(path, source) == Outcome::Failed {
+        if runtime.run_file(path, source, "Script") == Outcome::Failed {
             failed.set(true);
         }
     }

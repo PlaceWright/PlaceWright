@@ -44,7 +44,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `GetMouse` | Built | [The mouse](input.md#mouse) |
 | `Idled` | Built | [With input](input.md#the-rest) |
 | `OnTeleport` | Built | [On both sides](../design/teleports.md#what-scripts-see) |
-| `Chatted` | Not built | Can be connected |
+| `Chatted` | Not built | Can be connected. It fires for what a player says in the chat, which [is not built](index.md#common); no public method of a script says anything as a player |
 | `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Not built | They need Server Authority and avatar settings |
 | `SaveNumber`, `LoadNumber` and the rest of the older data saving | Not built | Roblox no longer keeps what they save |
 

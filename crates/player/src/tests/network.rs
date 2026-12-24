@@ -473,7 +473,7 @@ fn remotes_and_a_players_parts_cross_between_two_processes() {
     let run = Run::start_in(&folder, &[]);
     let mut ada = join(&run, "Ada");
     let started = Instant::now();
-    while !run.process.said().contains(remotes::CHECKS[5]) {
+    while !run.process.said().contains(remotes::CHECKS[6]) {
         play(&mut [&mut ada], 0.05);
         assert!(started.elapsed() < PATIENCE, "{}", run.process.said());
     }

@@ -239,6 +239,11 @@ impl GameServer {
         self.animations = animations;
     }
 
+    /// Runs a file of source on the server, as a `Script`'s.
+    pub fn run_file(&self, path: &str, source: &str) -> Outcome {
+        self.runtime.run_file(path, source, "Script")
+    }
+
     /// Runs a chunk of source on the server.
     pub fn run_source(&self, chunk_name: &str, source: &str) -> Outcome {
         self.runtime.run_source(chunk_name, source)
@@ -574,7 +579,8 @@ impl GameServer {
         if let Some(seconds) = client.connection.round_trip() {
             self.runtime.set_ping(player, seconds);
             let seconds = seconds as f32;
-            self.send_to(index, &ToClient::Ping { seconds });
+            let time = self.runtime.server_time();
+            self.send_to(index, &ToClient::Ping { seconds, time });
         }
     }
 

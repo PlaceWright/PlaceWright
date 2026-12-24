@@ -948,6 +948,25 @@ impl Runtime {
         outcome
     }
 
+    /// Runs a file of source as [`run_source`](Self::run_source) does, with `script` set to
+    /// a new instance of `class` that is named after the file and is not in the tree.
+    pub fn run_file(&self, path: &str, source: &str, class: &str) -> Outcome {
+        let file = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let name = file.rsplit_once('.').map_or(file, |(name, _)| name);
+        let script = {
+            let mut model = self.shared.model.borrow_mut();
+            let made = model.create(class).ok();
+            if let Some(id) = made {
+                let _ = model.set(id, "Name", Value::string(name));
+            }
+            made
+        };
+        let code = Code::Text(source.to_owned());
+        let outcome = self.shared.start(&self.lua, path, &code, script);
+        self.resumption_point();
+        outcome
+    }
+
     /// Runs this place's server scripts: starts each enabled `Script` under `Workspace`
     /// and `ServerScriptService`, and those whose `RunContext` is Server under
     /// `ReplicatedStorage` too, each in its own thread with `script` set and its full name
@@ -1042,6 +1061,8 @@ impl Runtime {
         };
         if let Ok(player) = player {
             known(&self.shared, player);
+            // The whole place goes to its client at once.
+            crate::world::persistent_loaded(&self.shared, player);
         }
         // The listeners of `PlayerAdded` run before the character is loaded.
         self.resumption_point();

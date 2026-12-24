@@ -83,8 +83,8 @@ pub enum ToClient {
     /// A server script used a remote, or answered this client's call.
     Remote(WireRemote),
     /// How long a message takes to this client and back, in seconds, as the server
-    /// measured it.
-    Ping { seconds: f32 },
+    /// measured it, and the time on the server, in seconds since the start of 1970.
+    Ping { seconds: f32, time: f64 },
     /// When the server had things as the list of changes that comes next says, by its
     /// clock: sent before a list that says where parts are, which the client shows a
     /// moment later and between one list and the next.
@@ -391,7 +391,10 @@ impl Message for ToClient {
                 out.bytes(chunks);
             }
             ToClient::Remote(remote) => remote.write(out),
-            ToClient::Ping { seconds } => out.f32(*seconds),
+            ToClient::Ping { seconds, time } => {
+                out.f32(*seconds);
+                out.f64(*time);
+            }
             ToClient::Clock { time } => out.f64(*time),
             ToClient::Own {
                 group,
@@ -460,6 +463,7 @@ impl Message for ToClient {
             SERVER_REMOTE => ToClient::Remote(WireRemote::read(payload)?),
             PING => ToClient::Ping {
                 seconds: payload.f32()?,
+                time: payload.f64()?,
             },
             CLOCK => ToClient::Clock {
                 time: payload.f64()?,

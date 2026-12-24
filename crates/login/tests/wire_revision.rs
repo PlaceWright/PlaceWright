@@ -25,7 +25,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("8", 679_573_322);
+const RECORDED: (&str, u32) = ("8", 2_455_691_770);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -193,7 +193,10 @@ fn frames() -> Vec<Vec<u8>> {
             terrain: NetId(12),
             chunks: vec![1, 2],
         },
-        ToClient::Ping { seconds: 0.25 },
+        ToClient::Ping {
+            seconds: 0.25,
+            time: 1.5e9,
+        },
         ToClient::Clock { time: 2.5 },
         ToClient::Own {
             group: 4,
