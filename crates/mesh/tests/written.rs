@@ -221,6 +221,7 @@ fn a_skeleton_reads_and_bends_the_mesh() {
         let rest = Pose {
             bones: vec![still("low", 0.0), still("high", 2.0)],
             scale: [1.0; 3],
+            ..Pose::default()
         };
         assert_eq!(mesh.posed(&rest).vertices, mesh.vertices);
 
@@ -235,6 +236,7 @@ fn a_skeleton_reads_and_bends_the_mesh() {
         let twice = Pose {
             bones: vec![still("low", 0.0), still("high", 4.0)],
             scale: [2.0; 3],
+            ..Pose::default()
         };
         assert_eq!(mesh.posed(&twice).vertices, mesh.vertices);
 
@@ -242,6 +244,7 @@ fn a_skeleton_reads_and_bends_the_mesh() {
         let moved = Pose {
             bones: vec![still("low", 5.0)],
             scale: [1.0; 3],
+            ..Pose::default()
         };
         assert_eq!(mesh.posed(&moved).vertices[2].position, [0.0, 9.0, 0.0]);
     }

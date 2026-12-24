@@ -6,6 +6,7 @@ mod assets;
 mod batches;
 mod editable;
 mod editing;
+mod facs;
 mod operations;
 
 pub(crate) use editable::content_field;

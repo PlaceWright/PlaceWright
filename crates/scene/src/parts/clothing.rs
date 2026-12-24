@@ -241,6 +241,7 @@ pub(crate) fn body_mesh(model: &DataModel, part: InstanceId) -> Option<Box<Model
         mesh: asset(model, mesh, "MeshId", "MeshContent")?,
         fit: Fit::Times,
         pose: Vec::new(),
+        face: Vec::new(),
         double_sided: false,
         shade: Shade::default(),
         fidelity: Fidelity::default(),

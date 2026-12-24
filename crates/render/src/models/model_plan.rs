@@ -6,6 +6,8 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
+use placewright_mesh::Mesh;
+
 use crate::device::make::{bind, bytes};
 use crate::frame::plan::drawable;
 use crate::lighting::shadow::{self, Cascade, Cast};
@@ -148,6 +150,9 @@ fn level_at(fidelity: Fidelity, away: f32, levels: usize) -> usize {
 fn pose_key(model: &Model, stretch: [f32; 3]) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     stretch.map(f32::to_bits).hash(&mut hasher);
+    for (control, share) in &model.face {
+        (control, share.to_bits()).hash(&mut hasher);
+    }
     for (name, bone) in &model.pose {
         name.hash(&mut hasher);
         bone.position.map(f32::to_bits).hash(&mut hasher);
@@ -359,7 +364,11 @@ impl ModelPainter {
         let mut pose = 0;
         // The box round what is drawn, in the mesh's own space.
         let (mut box_low, mut box_high) = (low, high);
-        if held.bends.is_some() && !model.pose.is_empty() {
+        let bends = held.bends.as_ref();
+        let is_posed = |mesh: &Mesh| {
+            !model.pose.is_empty() || !(model.face.is_empty() || mesh.face.is_empty())
+        };
+        if bends.is_some_and(|mesh| is_posed(mesh)) {
             pose = pose_key(model, stretch);
             let on_device = held.bend.as_ref().zip(held.bends.as_ref());
             if let Some((bend, bones_of)) = on_device {

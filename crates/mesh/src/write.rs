@@ -15,7 +15,7 @@ struct Subset {
 
 impl Mesh {
     /// The mesh as a mesh file, which [`read`](crate::read) gives back: of version 2.00,
-    /// or of 4.00 for one with a skeleton. Its lesser levels of detail are left out.
+    /// or of 4.00 for one with a skeleton, and after that how its face moves. Its lesser levels of detail are left out.
     pub fn write(&self) -> Vec<u8> {
         if !self.bones.is_empty() && self.weights.len() == self.vertices.len() {
             return self.write_skeletal();
@@ -151,6 +151,7 @@ impl Mesh {
                 out.extend(bone.to_le_bytes());
             }
         }
+        crate::face::write(&self.face, &mut out);
         out
     }
 }

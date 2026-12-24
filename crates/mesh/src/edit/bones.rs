@@ -17,7 +17,7 @@ pub(super) struct EditBone {
     /// The number of the bone it hangs from, 0 for none.
     parent: u32,
     rest: Frame,
-    is_virtual: bool,
+    pub(super) is_virtual: bool,
 }
 
 /// What a bone is made with.
@@ -31,7 +31,7 @@ pub struct NewBone {
     pub is_virtual: bool,
 }
 
-fn sound(frame: Frame) -> Outcome<Frame> {
+pub(super) fn sound(frame: Frame) -> Outcome<Frame> {
     if frame.is_finite() {
         Ok(frame)
     } else {
@@ -72,7 +72,7 @@ impl EditMesh {
         Ok(())
     }
 
-    fn bone(&self, id: Id) -> Outcome<&EditBone> {
+    pub(super) fn bone(&self, id: Id) -> Outcome<&EditBone> {
         let number = self.number(id, Kind::Bone)?;
         Ok(self.bones.get(number).ok_or("the bone is gone")?)
     }
@@ -113,6 +113,9 @@ impl EditMesh {
 
     pub fn set_bone_is_virtual(&mut self, id: Id, is_virtual: bool) -> Outcome<()> {
         self.bone_mut(id)?.is_virtual = is_virtual;
+        if !is_virtual {
+            self.leave_face(self.number(id, Kind::Bone)?);
+        }
         Ok(())
     }
 
@@ -145,6 +148,7 @@ impl EditMesh {
         self.may_change()?;
         let own = self.number(id, Kind::Bone)?;
         let gone = self.bones.remove(own).ok_or("the bone is gone")?;
+        self.leave_face(own);
         for number in self.bones.numbers().collect::<Vec<_>>() {
             if let Some(bone) = self.bones.get_mut(number).filter(|b| b.parent == own) {
                 bone.parent = gone.parent;

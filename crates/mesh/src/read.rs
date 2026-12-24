@@ -1,7 +1,7 @@
 //! The versions of the file and how each lays its parts out.
 
 use crate::bytes::{float, whole, Reader};
-use crate::{draco, Bone, Frame, Mesh, MeshError, Vertex, MOST_TRIANGLES, MOST_VERTICES};
+use crate::{draco, Bone, FacePose, Frame, Mesh, MeshError, Vertex, MOST_TRIANGLES, MOST_VERTICES};
 
 /// The most levels of detail taken from a file; the usual has four.
 const MOST_LEVELS: usize = 16;
@@ -39,6 +39,7 @@ struct Parts {
     /// last ends.
     levels: Vec<u32>,
     skin: Skin,
+    face: Vec<FacePose>,
 }
 
 type Influence = ([u8; 4], [u8; 4]);
@@ -92,6 +93,7 @@ impl Parts {
             lesser,
             bones,
             weights,
+            face: self.face,
         })
     }
 }
@@ -264,12 +266,14 @@ fn sized(r: &mut Reader, detailed: bool) -> Result<Parts, MeshError> {
         vertices: vertices(r, vertex_count, vertex)?,
         triangles: triangles(r, triangle_count)?,
         levels: levels(r, level_count)?,
-        skin: Skin::default(),
+        ..Parts::default()
     })
 }
 
 /// Versions 4 and 5: as version 3, with a skeleton. What version 5 adds, how a face
-/// moves, comes last and is not read.
+/// moves, comes last and is not read: no public page says how it is laid out but one
+/// that was worked out by reverse engineering. A mesh that a script made has its face
+/// there in a layout of [our own](crate::face::read).
 fn skeletal(r: &mut Reader) -> Result<Parts, MeshError> {
     let h = &mut header(r)?;
     let _how_simplified = h.u16()?;
@@ -289,6 +293,7 @@ fn skeletal(r: &mut Reader) -> Result<Parts, MeshError> {
     parts.skin.bones = bones(r, bone_count)?;
     parts.skin.names = r.take(name_size)?.to_vec();
     parts.skin.subsets = subsets(r, subset_count)?;
+    parts.face = crate::face::read(r, bone_count)?;
     Ok(parts)
 }
 

@@ -7,7 +7,7 @@ mod support;
 
 use std::rc::Rc;
 
-use placewright_mesh::{Bone, Frame as Rest, Mesh, Vertex};
+use placewright_mesh::{Bone, FacePose, Frame as Rest, Mesh, Vertex};
 use placewright_render::{
     Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fidelity, Fit, Frame, Image,
     Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape,
@@ -41,6 +41,7 @@ fn block(mesh: &str, size: [f32; 3]) -> Block {
             mesh: mesh.into(),
             fit: Fit::Fill,
             pose: Vec::new(),
+            face: Vec::new(),
             double_sided: false,
             skin: None,
             shade: Shade::Times,
@@ -411,4 +412,38 @@ fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
     assert!(smooth > 10 && hard <= 2, "{smooth} {hard}");
     let (_, glowing) = mixed(false, 2.0);
     assert!(glowing[0] > plain[0] + 40, "{glowing:?} {plain:?}");
+}
+
+/// The face of the strip: its upper bone goes a stud to the right.
+#[test]
+fn a_face_moves_alike_on_the_device_and_on_the_processor() {
+    let (Some(mut device), Some(mut processor)) = (renderer(SIZE, SIZE, true), on_processor())
+    else {
+        return;
+    };
+    let mut mesh = strip();
+    let aside = Rest {
+        position: [1.0, 0.0, 0.0],
+        ..Rest::IDENTITY
+    };
+    mesh.face = vec![FacePose {
+        controls: vec![25],
+        bones: vec![(1, aside)],
+    }];
+    let mut still = block("strip", [2.0, 4.0, 1.0]);
+    still.model.as_mut().unwrap().double_sided = true;
+    let mut moved = still.clone();
+    moved.model.as_mut().unwrap().face = vec![(25, 1.0)];
+    let mut draws = |of: &Block| {
+        [&mut device, &mut processor].map(|renderer| {
+            renderer.set_mesh("strip", Some(ModelMesh::new(mesh.clone())));
+            draw(renderer, &frame(vec![of.clone()], Vec::new()))
+        })
+    };
+    let ([a, b], [c, _]) = (draws(&moved), draws(&still));
+    assert!(differs(&a, &b) < 60, "{} pixels differ", differs(&a, &b));
+    // A stud and a half up and right of the middle: only the moved half is there.
+    assert_ne!(rgb(&a, 260, 140), [0; 3]);
+    assert_eq!(rgb(&c, 260, 140), [0; 3]);
+    assert_eq!(rgb(&a, 260, 260), [0; 3]);
 }

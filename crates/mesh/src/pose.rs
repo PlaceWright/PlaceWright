@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::face::steps;
 use crate::read::unit;
 use crate::Mesh;
 
@@ -64,19 +65,27 @@ pub struct Pose {
     pub bones: Vec<(std::rc::Rc<str>, Frame)>,
     /// How much larger the part is than its mesh, along each axis.
     pub scale: [f32; 3],
+    /// How far each of a face's [controls](crate::FACE_CONTROLS) is, by its number, 0
+    /// to 1. One not named is 0.
+    pub face: Vec<(u8, f32)>,
 }
 
 impl Mesh {
     /// For each bone, what takes a point of the mesh from where it rests to where `pose`
     /// has the bone, still at the mesh's own scale. A bone the pose does not name keeps
-    /// its place on its parent.
+    /// its place on its parent, moved as the poses of the face have it.
     pub fn moved(&self, pose: &Pose) -> Vec<Frame> {
         let mut named: HashMap<&str, &Frame> = HashMap::new();
         for (name, frame) in &pose.bones {
             named.entry(name).or_insert(frame);
         }
+        let face = if self.face.is_empty() || pose.face.is_empty() {
+            Vec::new()
+        } else {
+            steps(&self.face, &pose.face, self.bones.len())
+        };
         let mut moved: Vec<Frame> = Vec::with_capacity(self.bones.len());
-        for bone in &self.bones {
+        for (at, bone) in self.bones.iter().enumerate() {
             let found = named.get(bone.name.as_str()).map(|now| {
                 let mut now = **now;
                 for axis in 0..3 {
@@ -87,7 +96,17 @@ impl Mesh {
                 now.then(&bone.rest.inverse())
             });
             let from_parent = bone.parent.and_then(|parent| moved.get(parent).copied());
-            moved.push(found.or(from_parent).unwrap_or(Frame::IDENTITY));
+            let on_parent = || {
+                let on_parent = from_parent.unwrap_or(Frame::IDENTITY);
+                match face.get(at).copied().flatten() {
+                    Some(step) => {
+                        let stepped = bone.rest.then(&step).then(&bone.rest.inverse());
+                        on_parent.then(&stepped)
+                    }
+                    None => on_parent,
+                }
+            };
+            moved.push(found.unwrap_or_else(on_parent));
         }
         moved
     }

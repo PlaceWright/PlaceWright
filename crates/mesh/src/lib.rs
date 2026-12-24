@@ -10,12 +10,16 @@
 //! short, damaged or made to do harm: every one that does not read gives an error, and
 //! what is allocated is bounded by the bytes there are or by the most a mesh may have.
 //!
+//! How a face moves is read and written only for the meshes scripts make, after the rest
+//! of the file and in a layout of our own.
+//!
 //! This crate is client-safe: no files, threads or clocks.
 
 mod bytes;
 mod csg;
 mod draco;
 mod edit;
+mod face;
 mod pose;
 mod read;
 mod smooth;
@@ -25,6 +29,7 @@ use std::fmt;
 
 pub use csg::{Join, Solid};
 pub use edit::{EditMesh, Given, Id, Kind, NewBone, Spot};
+pub use face::{FacePose, FACE_CONTROLS};
 pub use pose::{Frame, Pose};
 pub use read::read;
 
@@ -50,6 +55,9 @@ pub struct Mesh {
     /// What moves each vertex: up to four bones and each one's share, which add up to
     /// 1. As many as there are vertices, or none when there are no bones.
     pub weights: Vec<[(u16, f32); 4]>,
+    /// How a face moves: the poses of its controls, and the corrective ones. Only a
+    /// mesh a script made has any.
+    pub face: Vec<FacePose>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

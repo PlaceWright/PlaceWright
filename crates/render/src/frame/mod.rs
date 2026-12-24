@@ -531,6 +531,10 @@ pub struct Model {
     /// Where the bones that bend the mesh are, by name, each in the block's own space.
     /// Empty for a mesh that is drawn as it was made.
     pub pose: Vec<(Rc<str>, Transform)>,
+    /// How far each of a face's controls is, by its number in
+    /// [`FACE_CONTROLS`](placewright_mesh::FACE_CONTROLS), 0 to 1: those that are not 0.
+    /// Only a mesh with a face to move heeds them.
+    pub face: Vec<(u8, f32)>,
     /// Whether the back of a face shows.
     pub double_sided: bool,
     /// The images on it. Without them it is drawn as the block's material.

@@ -23,6 +23,7 @@ impl EditMesh {
         }
         let mut made = EditMesh::default();
         let bones = made.take_skeleton(&mesh.bones);
+        made.take_poses(&mesh.face, &bones);
         let mut placed = HashMap::new();
         let mut normals = HashMap::new();
         let mut colors = HashMap::new();
@@ -90,6 +91,7 @@ impl EditMesh {
     pub fn to_mesh(&self) -> Mesh {
         let (bones, place) = self.skeleton();
         let mut mesh = Mesh {
+            face: self.face_poses(&place),
             bones,
             ..Mesh::default()
         };

@@ -203,3 +203,63 @@ fn a_skeleton_is_made() {
         ],
     );
 }
+
+#[test]
+fn the_poses_of_a_face_are_set_and_read() {
+    prints(
+        "local mesh = cube(1)
+        local Unit = Enum.FacsActionUnit
+        local head = mesh:AddBone({Name = 'Head', ParentId = 0, CFrame = CFrame.identity, Virtual = false})
+        local jaw = mesh:AddBone({Name = 'Jaw', ParentId = head, CFrame = CFrame.new(0, 1, 0), Virtual = true})
+        local lip = mesh:AddBone({Name = 'Lip', ParentId = jaw, CFrame = CFrame.new(0, 2, 0), Virtual = true})
+        mesh:SetFacsPose(Unit.JawDrop, {jaw}, {CFrame.new(0, -1, 0)})
+        mesh:SetFacsBonePose(Unit.JawDrop, lip, CFrame.new(0, 0, 3))
+        mesh:SetFacsBonePose(Unit.Pucker, lip, CFrame.new(0, 0, 4))
+        mesh:SetFacsCorrectivePose({Unit.Pucker, Unit.JawDrop}, {lip}, {CFrame.new(0, 0, 5)})
+        local bones, frames = mesh:GetFacsPose(Unit.JawDrop)
+        print(#bones, bones[2] == lip, frames[1].Position, frames[2].Position)
+        for _, unit in mesh:GetFacsPoses() do print(unit) end
+        local pairs = mesh:GetFacsCorrectivePoses()
+        print(#pairs, #pairs[1], pairs[1][1], pairs[1][2])
+        print(select(2, mesh:GetFacsCorrectivePose({Unit.JawDrop, Unit.Pucker}))[1].Position)
+        print(#mesh:GetFacsPose(Unit.TongueUp), #mesh:GetFacsPose(Unit.JawDrop))
+        print(pcall(mesh.SetFacsPose, mesh, Unit.JawDrop, {jaw}, {}))
+        print((pcall(mesh.SetFacsPose, mesh, Unit.JawDrop, {head}, {CFrame.identity})))
+        print((pcall(mesh.SetFacsCorrectivePose, mesh, {Unit.JawDrop}, {jaw}, {CFrame.identity})))
+        print((pcall(mesh.SetFacsCorrectivePose, mesh, {Unit.LeftCheekPuff, Unit.RightEyeClosed}, {jaw}, {CFrame.identity})))
+        local copy = Assets:CreateEditableMeshAsync(Content.fromObject(mesh))
+        print(#copy:GetFacsPoses())
+        mesh:Clear() print(#mesh:GetFacsPoses(), #mesh:GetFacsCorrectivePoses())",
+        &[
+            "2 true 0, -1, 0 0, 0, 3",
+            "Enum.FacsActionUnit.Pucker",
+            "Enum.FacsActionUnit.JawDrop",
+            "1 2 Enum.FacsActionUnit.Pucker Enum.FacsActionUnit.JawDrop",
+            "0, 0, 5",
+            "0 2",
+            "false the arrays must be of the same length",
+            "false",
+            "false",
+            "false",
+            "2",
+            "0 0",
+        ],
+    );
+}
+
+/// The numbers a face is told its controls by are those of the enum, and each is a
+/// property of `FaceControls`.
+#[test]
+fn a_face_is_moved_by_every_unit_there_is() {
+    let world = World::real();
+    let model = world.runtime.model();
+    let model = model.borrow();
+    let db = model.class_db();
+    for (number, name) in placewright_mesh::FACE_CONTROLS.iter().enumerate() {
+        let item = db.enum_item("FacsActionUnit", *name).unwrap();
+        assert_eq!(item.value as usize, number, "{name}");
+        assert!(db.property("FaceControls", name).is_some(), "{name}");
+    }
+    let after = placewright_mesh::FACE_CONTROLS.len() as u32;
+    assert!(db.enum_item("FacsActionUnit", after).is_none());
+}

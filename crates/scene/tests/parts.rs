@@ -303,3 +303,17 @@ fn a_part_of_a_mesh_a_script_edits_keeps_the_scale_it_was_made_at() {
     assert_eq!(block.size, [2.0, 1.0, 4.0]);
     assert_eq!(block.transform.position, [-2.0, 0.0, 0.0]);
 }
+
+#[test]
+fn a_head_is_drawn_with_its_face_controls() {
+    let mut tree = Tree::new();
+    let head = tree.part("MeshPart", [2.0; 3]);
+    tree.content(head, "MeshContent", "rbxassetid://1");
+    let face = tree.add("FaceControls", head);
+    let shown = |tree: &Tree| tree.blocks()[0].model.as_ref().unwrap().face.clone();
+    assert_eq!(shown(&tree), []);
+    for (name, share) in [("JawDrop", 0.5), ("LeftEyeClosed", 3.0)] {
+        tree.model.set(face, name, Value::Number(share)).unwrap();
+    }
+    assert_eq!(shown(&tree), [(25, 0.5), (43, 1.0)]);
+}

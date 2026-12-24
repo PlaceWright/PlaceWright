@@ -1,5 +1,5 @@
 use super::*;
-use crate::{read, Bone, Frame, Mesh, Solid};
+use crate::{read, Bone, Frame, Mesh, Pose, Solid};
 
 const CORNERS: [[f32; 3]; 4] = [
     [0.0, 0.0, 0.0],
@@ -269,4 +269,89 @@ fn many_bones_are_named_in_runs_of_few() {
     assert_eq!(back.bones, mesh.bones);
     let named = |mesh: &Mesh| mesh.weights.iter().map(|w| w[0]).collect::<Vec<_>>();
     assert_eq!(named(&back), named(&mesh));
+}
+
+#[test]
+fn a_face_is_posed_and_goes_with_its_mesh() {
+    const JAW: u8 = 25;
+    const LEFT_EYE: u8 = 43;
+    const RIGHT_EYE: u8 = 46;
+    let (mut mesh, corners, _) = card();
+    let mut bone = |name: &str, parent, is_virtual| {
+        let rest = Frame {
+            position: [0.0, 1.0, 0.0],
+            ..Frame::IDENTITY
+        };
+        let name = name.to_owned();
+        let bone = NewBone {
+            name,
+            parent,
+            rest,
+            is_virtual,
+        };
+        mesh.add_bone(bone).unwrap()
+    };
+    let head = bone("head", None, false);
+    let jaw = bone("jaw", Some(head), true);
+    for corner in &corners {
+        mesh.set_vertex_bones(*corner, &[jaw]).unwrap();
+        mesh.set_vertex_weights(*corner, &[1.0]).unwrap();
+    }
+    let down = Frame {
+        position: [0.0, -2.0, 0.0],
+        ..Frame::IDENTITY
+    };
+    mesh.set_face_pose(&[JAW], &[(jaw, down)]).unwrap();
+    mesh.set_face_bone(LEFT_EYE, jaw, down).unwrap();
+    // The order of the units does not matter, but which they are does.
+    mesh.set_face_pose(&[LEFT_EYE, JAW], &[(jaw, Frame::IDENTITY)])
+        .unwrap();
+    assert_eq!(mesh.face_pose(&[JAW, LEFT_EYE]).unwrap().len(), 1);
+    assert_eq!(mesh.faces_posed().count(), 3);
+    for wrong in [
+        &[LEFT_EYE, RIGHT_EYE][..],
+        &[JAW, JAW],
+        &[],
+        &[1, 2, 3, 4],
+        &[50],
+    ] {
+        assert!(mesh.set_face_pose(wrong, &[(jaw, down)]).is_err());
+    }
+    assert!(mesh.set_face_pose(&[JAW], &[(head, down)]).is_err());
+    assert!(mesh.set_face_pose(&[JAW], &[(jaw, down); 2]).is_err());
+
+    let bytes = mesh.to_mesh().write();
+    let back = read(&bytes).unwrap();
+    assert_eq!(back.face, mesh.to_mesh().face);
+    for cut in 1..60 {
+        assert!(read(&bytes[..bytes.len() - cut]).is_err());
+    }
+    let shown = |face: &[(u8, f32)], bones: Vec<(std::rc::Rc<str>, Frame)>| {
+        let pose = Pose {
+            bones,
+            scale: [1.0; 3],
+            face: face.to_vec(),
+        };
+        back.posed(&pose).vertices[0].position[1] - back.vertices[0].position[1]
+    };
+    assert_eq!(shown(&[], Vec::new()), 0.0);
+    assert_eq!(shown(&[(JAW, 0.5)], Vec::new()), -1.0);
+    assert_eq!(shown(&[(JAW, 1.0), (LEFT_EYE, 1.0)], Vec::new()), 0.0);
+    // What holds the bone carries it, and a bone that is told where it is stays there.
+    let raised = |name: &str| {
+        let at = Frame {
+            position: [0.0, 4.0, 0.0],
+            ..Frame::IDENTITY
+        };
+        vec![(name.into(), at)]
+    };
+    assert_eq!(shown(&[(JAW, 1.0)], raised("head")), 1.0);
+    assert_eq!(shown(&[(JAW, 1.0)], raised("jaw")), 3.0);
+
+    let taken = EditMesh::of_mesh(&back).unwrap();
+    assert_eq!(taken.faces_posed().count(), 3);
+    let again = taken.bone_named("jaw").unwrap();
+    assert_eq!(taken.bone_is_virtual(again), Ok(true));
+    mesh.remove_bone(jaw).unwrap();
+    assert_eq!(mesh.faces_posed().count(), 0);
 }

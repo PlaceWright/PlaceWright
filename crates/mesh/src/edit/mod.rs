@@ -10,13 +10,16 @@
 mod bones;
 mod convert;
 mod faces;
+mod facs;
 mod near;
 mod slots;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use slots::Slots;
+
+use crate::Frame;
 
 pub use bones::NewBone;
 pub use near::Spot;
@@ -139,6 +142,9 @@ pub struct EditMesh {
     uvs: Slots<[f32; 2]>,
     faces: Slots<Face>,
     bones: Slots<bones::EditBone>,
+    /// The poses of a face, by their controls: for each bone, by its number, where it
+    /// goes from where it rests.
+    face: BTreeMap<Vec<u8>, Vec<(u32, Frame)>>,
     triangles: usize,
     /// The normals worked out from the faces, until something moves.
     worked: RefCell<Option<HashMap<u32, [f32; 3]>>>,
@@ -348,6 +354,7 @@ impl EditMesh {
         self.uvs.clear();
         self.faces.clear();
         self.bones.clear();
+        self.face.clear();
         self.triangles = 0;
         self.moved();
         Ok(())

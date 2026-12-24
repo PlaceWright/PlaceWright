@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use placewright_core::{made, union, DataModel, InstanceId, Reader};
+use placewright_mesh::FACE_CONTROLS;
 use placewright_render::{
     AlphaMode, Color, Fidelity, Fit, Lay, Maps, Model, Shade, Skin, Transform,
 };
@@ -33,11 +34,25 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         mesh,
         fit: Fit::Fill,
         pose,
+        face: face(model, id),
         double_sided: model.read(id).flag("DoubleSided", false),
         skin,
         shade: Shade::default(),
         fidelity: fidelity(model.read(id)),
     }))
+}
+
+/// How far the `FaceControls` in a head has each control that is not at rest.
+fn face(model: &DataModel, head: InstanceId) -> Vec<(u8, f32)> {
+    let found = model.find_first_child_of_class(head, "FaceControls");
+    let Some(controls) = found.ok().flatten().map(|id| model.read(id)) else {
+        return Vec::new();
+    };
+    let shares = (0u8..).zip(FACE_CONTROLS).filter_map(|(control, name)| {
+        let share = controls.number(name, 0.0).clamp(0.0, 1.0);
+        (share > 0.0).then_some((control, share))
+    });
+    shares.collect()
 }
 
 /// The file a part's mesh is. Where in the part it lies is for the block to say. One
@@ -62,6 +77,7 @@ pub(crate) fn of_union(model: &DataModel, id: InstanceId) -> Option<(Box<Model>,
         mesh: smoothed(&file(&mesh), of.number("SmoothingAngle", 0.0)),
         fit: Fit::Fill,
         pose: Vec::new(),
+        face: Vec::new(),
         double_sided: false,
         shade: if one_color { Shade::None } else { Shade::Paint },
         fidelity: fidelity(of),
@@ -112,6 +128,7 @@ pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Mo
         mesh: model.read(mesh).content("MeshContent")?,
         fit: Fit::Times,
         pose: Vec::new(),
+        face: Vec::new(),
         double_sided: false,
         shade: Shade::default(),
         fidelity: Fidelity::default(),
@@ -141,6 +158,7 @@ pub(crate) fn of_made(mesh: Rc<str>) -> Box<Model> {
         mesh,
         fit: Fit::Fill,
         pose: Vec::new(),
+        face: Vec::new(),
         double_sided: false,
         shade: Shade::default(),
         fidelity: Fidelity::default(),

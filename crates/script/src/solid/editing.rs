@@ -10,19 +10,20 @@ use placewright_mesh::{EditMesh, Frame, Given, Id, Kind, NewBone, Spot};
 
 use super::batches;
 use super::editable::{ask, change, CLASS};
-use super::{flag, number};
+use super::{facs, flag, number};
 use crate::runtime::call::{add_methods, cannot_cast, fail, missing, or_fail, Args, Method};
 use crate::runtime::Shared;
 use crate::values::from_lua;
 
 pub(super) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let all = METHODS.iter().chain(batches::METHODS);
+    let all = METHODS.iter().chain(batches::METHODS).chain(facs::METHODS);
     all.map(|(name, _)| (*name, CLASS))
 }
 
 pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     add_methods(lua, shared, raw, CLASS, METHODS)?;
-    add_methods(lua, shared, raw, CLASS, batches::METHODS)
+    add_methods(lua, shared, raw, CLASS, batches::METHODS)?;
+    add_methods(lua, shared, raw, CLASS, facs::METHODS)
 }
 
 // ----- What methods take and give -----
@@ -35,7 +36,7 @@ pub(super) fn id_of(given: &LuaValue) -> mlua::Result<Id> {
     }
 }
 
-fn id(args: &Args, n: usize) -> mlua::Result<Id> {
+pub(super) fn id(args: &Args, n: usize) -> mlua::Result<Id> {
     match args.get(n) {
         LuaValue::Nil => missing(n),
         given => id_of(given),
@@ -107,8 +108,15 @@ fn uv(args: &Args, n: usize) -> mlua::Result<[f32; 2]> {
     }
 }
 
-fn frame(frame: CFrame) -> Frame {
+pub(super) fn frame(frame: CFrame) -> Frame {
     Frame {
+        position: frame.position,
+        rotation: frame.rotation,
+    }
+}
+
+pub(super) fn cframe(frame: Frame) -> CFrame {
+    CFrame {
         position: frame.position,
         rotation: frame.rotation,
     }
@@ -133,7 +141,7 @@ pub(super) fn list(lua: &Lua, ids: &[Id]) -> mlua::Result<LuaValue> {
         .into_lua(lua)
 }
 
-fn none(lua: &Lua) -> mlua::Result<MultiValue> {
+pub(super) fn none(lua: &Lua) -> mlua::Result<MultiValue> {
     ().into_lua_multi(lua)
 }
 
@@ -491,11 +499,8 @@ const METHODS: &[(&str, Method)] = &[
     ("GetBoneCFrame", |lua, s, this, args| {
         let id = id(args, 1)?;
         let rest = or_fail(ask(s, this, |mesh| mesh.bone_rest(id))?)?;
-        let rest = CFrame {
-            position: rest.position,
-            rotation: rest.rotation,
-        };
-        s.to_lua(lua, &Value::CFrame(rest))?.into_lua_multi(lua)
+        s.to_lua(lua, &Value::CFrame(cframe(rest)))?
+            .into_lua_multi(lua)
     }),
     ("SetBoneCFrame", |lua, s, this, args| {
         let (id, rest) = (id(args, 1)?, frame(args.cast_cframe(2)?));

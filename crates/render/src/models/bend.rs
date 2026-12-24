@@ -102,6 +102,7 @@ pub(super) fn pose_of(model: &Model, stretch: [f32; 3]) -> Pose {
             .map(|(name, bone)| (name.clone(), frame(bone)))
             .collect(),
         scale: stretch,
+        face: model.face.clone(),
     }
 }
 
@@ -220,6 +221,7 @@ mod tests {
             vertices: vec![vertex(0.0), vertex(1.0), vertex(0.5)],
             triangles: vec![[0, 1, 2]],
             lesser: Vec::new(),
+            face: Vec::new(),
             bones: vec![bone("a", 0.0), bone("b", 1.0)],
             weights: vec![
                 [(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)],
@@ -239,6 +241,7 @@ mod tests {
         let pose = Pose {
             bones: vec![("b".into(), turned)],
             scale: [1.0; 3],
+            ..Pose::default()
         };
         let bend = Bend::new(&mesh, &[0, 1, 2]);
         let (low, high) = bend.bounds(&mesh.moved(&pose)).unwrap();
