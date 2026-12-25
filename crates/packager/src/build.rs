@@ -138,7 +138,8 @@ pub fn build(
     };
     let details = placewright_native::details::Details {
         places: project.places.iter().map(named).collect(),
-        ..Default::default()
+        everyone: project.avatar.everyone,
+        choice: project.avatar.offer(),
     };
     details.add(&mut builder, &project.assets_folder())?;
 

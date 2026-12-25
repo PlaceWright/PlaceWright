@@ -140,6 +140,8 @@ impl Server {
             None => Some(self.plain_look(model).ok()?),
         };
         let look = made.or_else(|| self.look_of(model, player))?;
+        // What was chosen before and is no more gives way to what the rig has of its own.
+        let _ = self.as_new(model, character);
         let _ = self.dress(model, humanoid, look, false);
         if let Some(made) = made {
             let _ = model.destroy(made);

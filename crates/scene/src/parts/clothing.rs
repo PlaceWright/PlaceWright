@@ -204,10 +204,14 @@ pub(crate) fn surfaces(model: &DataModel, part: InstanceId, size: [f32; 3]) -> V
             show(Face::Front, piece_on(Face::Front, size, piece, [1.0; 2]));
             continue;
         }
+        // Where two parts of a limb meet, each ends in the row of the front they meet at,
+        // so no bare line shows between them.
+        let front = limb.pieces[5];
+        let row = |down: f32| [front[0], front[1] + down, front[2], 1.0];
         for (face, [x, y, wide, high]) in Face::ALL.into_iter().zip(*limb.pieces) {
             let piece = match face {
-                Face::Top if at.unwrap_or(0) != 0 => continue,
-                Face::Bottom if at.unwrap_or(last) != last => continue,
+                Face::Top if at.unwrap_or(0) != 0 => row(above * front[3]),
+                Face::Bottom if at.unwrap_or(last) != last => row((above + own) * front[3] - 1.0),
                 Face::Top | Face::Bottom => [x, y, wide, high],
                 _ => [x, y + above * high, wide, own * high],
             };

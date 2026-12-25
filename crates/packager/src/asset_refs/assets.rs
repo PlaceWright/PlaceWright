@@ -26,7 +26,7 @@ use placewright_place::{ModelFile, StandsFor};
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::asset_refs::videos::{self, Conversion, Programs};
-use crate::project::Project;
+use crate::project::{Avatar, Project, FILE_NAME};
 use crate::report::{self, MadeId, PlaceReport, Use};
 
 /// What is added to the name of a file another has taken the place of. Such a file is
@@ -902,9 +902,20 @@ pub fn of_project(
 }
 
 /// Every use of an asset in a project's places, by their reports in the project's
-/// order.
+/// order, and in what it offers its players to wear.
 pub fn uses(project: &Project, places: &[PlaceReport]) -> Vec<Use> {
     let several = places.len() > 1;
+    let offered = Avatar::LISTS.iter().zip(&project.avatar.offered);
+    let offered = offered.flat_map(|((field, _), ids)| {
+        let kind = match *field {
+            "hair" | "accessories" => AssetKind::Model,
+            _ => AssetKind::Clothing,
+        };
+        ids.iter().map(move |id| {
+            let at = format!("[avatar] {field} in {FILE_NAME}");
+            Use::at(references::reference_to(*id), at, Some(kind))
+        })
+    });
     project
         .places
         .iter()
@@ -916,6 +927,7 @@ pub fn uses(project: &Project, places: &[PlaceReport]) -> Vec<Use> {
                 used
             })
         })
+        .chain(offered)
         .collect()
 }
 

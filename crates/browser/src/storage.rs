@@ -1,5 +1,5 @@
 //! The guest key kept in the page's `localStorage`, so that a guest who loads the
-//! page again is the same user.
+//! page again is the same user, and beside it how the player chose to look.
 //!
 //! The item is the native key file's `plain` form: `placewright guest key 1 plain`, a
 //! line end, the seed in 64 lower-case hexadecimal digits and a line end. An item that
@@ -12,6 +12,21 @@ use web_sys::Storage;
 
 /// The item's name in the origin's storage.
 pub const ITEM: &str = "placewright.guest-key";
+
+/// The item that keeps how the player chose to look.
+const LOOK: &str = "placewright.look";
+
+/// What the player chose to look like in an earlier play, if they did and the page has
+/// storage it may use.
+pub fn look() -> Option<String> {
+    LocalKeyStore::open().ok()?.storage.get_item(LOOK).ok()?
+}
+
+/// Keeps what the player chose to look like for the next play.
+pub fn keep_look(look: &str) -> Result<(), String> {
+    let kept = LocalKeyStore::open()?.storage.set_item(LOOK, look);
+    kept.map_err(|error| format!("cannot keep your look: {error:?}"))
+}
 
 /// The item's first line.
 const FORM: &str = "placewright guest key 1 plain";

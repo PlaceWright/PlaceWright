@@ -174,6 +174,17 @@ impl Server {
         }
     }
 
+    /// Has a character of our own rig be as it was built, but for its size and what is on
+    /// it.
+    pub(super) fn as_new(
+        &mut self,
+        model: &mut DataModel,
+        character: InstanceId,
+    ) -> Result<(), Error> {
+        let rig = own_rig(&mut self.rig)?;
+        dress::as_new(model, rig, character).map_err(tree)
+    }
+
     /// The description that the character of a user who is here wears.
     fn worn_by_user(&self, model: &DataModel, user: i64) -> Option<InstanceId> {
         let players = model.service("Players")?;

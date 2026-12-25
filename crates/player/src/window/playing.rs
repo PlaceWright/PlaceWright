@@ -13,6 +13,7 @@ use super::app::{App, Phase};
 use super::view::capture;
 use crate::screens::menu::{self, Choice, Menu};
 use crate::session::game::Game;
+use crate::session::saves;
 
 /// How long a frame under the loading screen may spend on the work spread over
 /// frames, in seconds: building the terrain's body, meshing it, decoding images and
@@ -100,11 +101,17 @@ impl App {
                 return Phase::Playing(game);
             }
         }
+        if let Some(look) = game.client.take_look() {
+            if let Err(error) = saves::keep_look(&self.setup.save, &look) {
+                eprintln!("placewright-player: {error}");
+            }
+        }
         if let Some(menu) = &mut self.menu {
             let runtime = &game.client.runtime;
             menu.allow(menu::Allowed {
                 button: runtime.has_top_bar(),
                 reset: runtime.can_reset(),
+                look: game.client.offers_look(),
             });
         }
         match self.draw_menu() {
@@ -130,6 +137,12 @@ impl App {
                     menu.toggle();
                 }
                 game.client.runtime.reset_character();
+            }
+            Some(Choice::Look) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.toggle();
+                }
+                game.client.choose_look();
             }
             // As closing the window does.
             Some(Choice::Leave) => close = true,

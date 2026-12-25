@@ -796,6 +796,7 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::muted(ui, "Point at a setting or its ? to read more about it.");
     style::space_group(ui);
     let mut options = wizard.project().options;
+    let mut choose = wizard.project().avatar.choose;
     style::card_pair(
         ui,
         |ui| details(ui, wizard, dialogs),
@@ -823,9 +824,18 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
                  Escape. It has Resume, Leave and a switch for fullscreen. Hide it if your \
                  game has a menu of its own: the button goes, and Escape is your game's.",
             );
+            option(
+                ui,
+                &mut choose,
+                "Players choose their look",
+                "The first time a player is in the game it asks how they want to look: hair, \
+                 face, clothes, skin, height and width. They can change it in the core menu. \
+                 A place with a StarterCharacter of its own does not ask.",
+            );
         },
     );
     wizard.set_options(options);
+    wizard.set_choose_look(choose);
     style::space_group(ui);
     style::card(ui, |ui| {
         style::card_title(ui, "Saves");

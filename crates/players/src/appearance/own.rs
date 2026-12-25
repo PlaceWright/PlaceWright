@@ -48,7 +48,7 @@ macro_rules! pieces {
 
 /// Every piece, in the order a player is offered them. An id once given stays that
 /// piece's: the looks that players keep name it.
-pub const PIECES: [Piece; 28] = pieces![
+pub const PIECES: [Piece; 29] = pieces![
     101 "Short, brown" Hair "hair/short" BROWN;
     102 "Short, black" Hair "hair/short" BLACK;
     103 "Short, blond" Hair "hair/short" BLOND;
@@ -77,6 +77,7 @@ pub const PIECES: [Piece; 28] = pieces![
     401 "Navy" Pants "clothes/pants-navy" NONE;
     402 "Jeans" Pants "clothes/pants-jeans" NONE;
     403 "Shorts" Pants "clothes/pants-shorts" NONE;
+    404 "Joggers" Pants "clothes/pants-joggers" NONE;
 ];
 
 /// Each mesh of hair: its size and where its middle is, seen from that of the head, in

@@ -488,6 +488,14 @@ impl Wizard {
         }
     }
 
+    /// Whether the game's players choose how they look.
+    pub fn set_choose_look(&mut self, choose: bool) {
+        if self.project.avatar.choose != choose {
+            self.project.avatar.choose = choose;
+            self.changed = true;
+        }
+    }
+
     /// The game's version, as its exes carry it; empty for the default. One that
     /// cannot be is kept, and stops the step with the packager's words.
     pub fn set_version(&mut self, version: &str) {

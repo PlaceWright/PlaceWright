@@ -22,6 +22,7 @@ use crate::machine::{audio, graphics, input};
 use crate::screens::menu;
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
+use crate::session::saves;
 
 /// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
@@ -38,6 +39,7 @@ impl App {
                 failed,
                 client_started,
                 locale,
+                setup,
                 ..
             } = self;
             let mut make = |connection: Box<dyn Connection>| {
@@ -51,6 +53,7 @@ impl App {
                 )?;
                 give_real_time(&client.runtime);
                 client.set_locale(locale);
+                client.set_look(saves::look(&setup.save));
                 Ok(client)
             };
             self.timings.part("join", || {

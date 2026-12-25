@@ -126,6 +126,8 @@ pub struct Project {
     /// How the window of the single-player game and the client is: whether it has the
     /// core menu, and whether it starts filling the screen.
     pub options: GameOptions,
+    /// What players may choose of how they look, and what everyone wears.
+    pub avatar: Avatar,
     /// What the file says that is not acted on: fields kept for a later version,
     /// and fields this version does not know, each with its line.
     pub notes: Vec<Note>,
@@ -144,6 +146,61 @@ pub struct PlaceEntry {
     pub start: bool,
     /// How many players one server of this place takes.
     pub max_players: u32,
+}
+
+/// The table `[avatar]`: how the game's players look.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Avatar {
+    /// Whether players choose how they look.
+    pub choose: bool,
+    /// The id of the outfit everyone wears, which a choice is worn over.
+    pub everyone: Option<u64>,
+    /// Whether the engine's own hair, faces and clothes are offered.
+    pub originals: bool,
+    /// Whether the colour of the skin is.
+    pub colors: bool,
+    /// Whether height and width are.
+    pub size: bool,
+    /// The game's own things to choose, by asset id, in the order of [`Avatar::LISTS`].
+    pub offered: [Vec<u64>; 5],
+}
+
+impl Avatar {
+    /// The lists of ids a game offers: each one's field, and what it is in the pack's
+    /// offer, as `placewright_players::appearance::choice` reads it.
+    pub const LISTS: [(&'static str, &'static str); 5] = [
+        ("hair", "Hair"),
+        ("faces", "Faces"),
+        ("shirts", "Shirts"),
+        ("pants", "Pants"),
+        ("accessories", "Accessories"),
+    ];
+
+    /// The offer as a pack holds it, if players choose.
+    pub(crate) fn offer(&self) -> Option<serde_json::Value> {
+        let mut offer = serde_json::json!({
+            "Originals": self.originals,
+            "Colors": self.colors,
+            "Size": self.size,
+        });
+        for ((_, key), ids) in Avatar::LISTS.iter().zip(&self.offered) {
+            offer[*key] = ids.as_slice().into();
+        }
+        self.choose.then_some(offer)
+    }
+}
+
+impl Default for Avatar {
+    fn default() -> Self {
+        Avatar {
+            choose: true,
+            everyone: None,
+            originals: true,
+            colors: true,
+            size: true,
+            offered: Default::default(),
+        }
+    }
 }
 
 /// Which outputs to build.
@@ -263,13 +320,25 @@ const ASSET_FIELDS: [(&str, bool); 4] = [
     ("skipped-ids", true),
 ];
 const OPTION_FIELDS: [(&str, bool); 2] = [("hide-core-menu", true), ("fullscreen", true)];
+const AVATAR_FIELDS: [(&str, bool); 10] = [
+    ("choose", true),
+    ("everyone", true),
+    ("originals", true),
+    ("colors", true),
+    ("size", true),
+    ("hair", true),
+    ("faces", true),
+    ("shirts", true),
+    ("pants", true),
+    ("accessories", true),
+];
 const TABLES: [(&str, bool); 6] = [
     ("game", true),
     ("places", true),
     ("outputs", true),
     ("assets", true),
     ("options", true),
-    ("avatar", false),
+    ("avatar", true),
 ];
 
 /// Reads and checks a project file. A place file it names must be there; whether it
@@ -539,8 +608,8 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         let program = "the path of the program, as ffmpeg = \"C:/ffmpeg/bin/ffmpeg.exe\"";
         ffmpeg = checker.string(table, "assets", "ffmpeg", program)?;
         checker.not_empty(table, "assets", "ffmpeg", &ffmpeg, program)?;
-        extra_ids = checker.ids(table, "extra-ids")?;
-        skipped_ids = checker.ids(table, "skipped-ids")?;
+        extra_ids = checker.ids(table, "assets", "extra-ids")?;
+        skipped_ids = checker.ids(table, "assets", "skipped-ids")?;
     }
 
     let mut options = GameOptions::default();
@@ -551,6 +620,23 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         }
         if let Some(fullscreen) = checker.boolean(table, "options", "fullscreen")? {
             options.fullscreen = fullscreen;
+        }
+    }
+
+    let mut avatar = Avatar::default();
+    if let Some(table) = checker.table(root, "avatar", false)? {
+        checker.note_fields(table, "avatar.", &AVATAR_FIELDS, &mut notes);
+        for (field, on) in [
+            ("choose", &mut avatar.choose),
+            ("originals", &mut avatar.originals),
+            ("colors", &mut avatar.colors),
+            ("size", &mut avatar.size),
+        ] {
+            *on = checker.boolean(table, "avatar", field)?.unwrap_or(*on);
+        }
+        avatar.everyone = checker.integer(table, "avatar", "everyone", 1, LARGEST_ID)?;
+        for ((field, _), ids) in Avatar::LISTS.iter().zip(&mut avatar.offered) {
+            *ids = checker.ids(table, "avatar", field)?;
         }
     }
 
@@ -575,6 +661,7 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         extra_ids,
         skipped_ids,
         options,
+        avatar,
         notes,
         document,
     })
@@ -748,6 +835,7 @@ impl Project {
             extra_ids: Vec::new(),
             skipped_ids: Vec::new(),
             options: GameOptions::default(),
+            avatar: Avatar::default(),
             notes: Vec::new(),
             document: DocumentMut::new(),
         }
@@ -921,6 +1009,27 @@ impl Project {
                 );
                 let full = o.fullscreen;
                 put(table, "fullscreen", full == d.fullscreen, full.into());
+            }
+        }
+        let (a, d) = (&self.avatar, Avatar::default());
+        if root.contains_key("avatar") || *a != d {
+            let table = root.entry("avatar").or_insert_with(toml_edit::table);
+            if let Some(table) = table.as_table_like_mut() {
+                for (field, on, default) in [
+                    ("choose", a.choose, d.choose),
+                    ("originals", a.originals, d.originals),
+                    ("colors", a.colors, d.colors),
+                    ("size", a.size, d.size),
+                ] {
+                    put(table, field, on == default, on.into());
+                }
+                match a.everyone {
+                    Some(outfit) => put(table, "everyone", false, (outfit as i64).into()),
+                    None => drop(table.remove("everyone")),
+                }
+                for ((field, _), ids) in Avatar::LISTS.iter().zip(&a.offered) {
+                    put_ids(table, field, ids);
+                }
             }
         }
         document.to_string()
@@ -1193,14 +1302,19 @@ impl Checker<'_> {
     }
 
     /// A list of asset ids, each once.
-    fn ids(&self, table: &dyn TableLike, field: &str) -> Result<Vec<u64>, ProjectError> {
+    fn ids(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+    ) -> Result<Vec<u64>, ProjectError> {
         let Some(item) = table.get(field) else {
             return Ok(Vec::new());
         };
         let Some(array) = item.as_array() else {
             return Err(self.error(
                 self.value_line(table, field),
-                &format!("assets.{field} must be a list of asset ids, as {field} = [123, 456]"),
+                &format!("{within}.{field} must be a list of asset ids, as {field} = [123, 456]"),
             ));
         };
         let mut ids = Vec::new();
@@ -1212,7 +1326,7 @@ impl Checker<'_> {
                 self.error(
                     self.line(value.span()),
                     &format!(
-                        "assets.{field} holds what is not an asset id: {text} {why}. Give ids \
+                        "{within}.{field} holds what is not an asset id: {text} {why}. Give ids \
                          alone, as {field} = [123, 456]"
                     ),
                 )

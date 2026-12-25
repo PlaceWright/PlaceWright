@@ -456,6 +456,31 @@ fn undress(model: &mut DataModel, character: InstanceId, legs: bool) -> Result<(
     Ok(())
 }
 
+/// Gives a character of our own rig the colours and the drawn clothes back that it was
+/// built with, as a look put on it before may have taken them off.
+pub(crate) fn as_new(model: &mut DataModel, rig: &Rig, character: InstanceId) -> Result<(), Error> {
+    if let Some(colors) = model.find_first_child_of_class(character, "BodyColors")? {
+        model.destroy(colors)?;
+    }
+    let plain = rig.build(model)?;
+    for new in of_class(model, plain, "BasePart") {
+        let name = model.name(new)?;
+        let Some(part) = model.find_first_child(character, &name)? else {
+            continue;
+        };
+        let color = model.get(new, "Color")?;
+        model.set(part, "Color", color)?;
+        if &*name == "Head" {
+            continue;
+        }
+        let had = of_class(model, part, "Decal").len();
+        for decal in of_class(model, new, "Decal").into_iter().skip(had) {
+            model.set_parent(decal, Some(part))?;
+        }
+    }
+    model.destroy(plain)
+}
+
 /// Gives a game's own `Animate` script the animations the description names. Our own
 /// reads the description itself.
 fn animations(

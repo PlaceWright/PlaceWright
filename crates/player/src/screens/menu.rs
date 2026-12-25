@@ -1,6 +1,7 @@
 //! The core menu: the round button with the PlaceWright mark at the top left of the
 //! game, and the menu it opens over the game, with **Leave**, **Resume**, a switch for
-//! fullscreen and the graphics quality. It is laid out as the menu players know from Roblox, with nothing of
+//! fullscreen, the graphics quality and the player's look where the game lets it be chosen.
+//! It is laid out as the menu players know from Roblox, with nothing of
 //! Roblox's in it.
 //!
 //! It is given the input of the game before the game is, and says what of it is its
@@ -21,6 +22,8 @@ pub enum Choice {
     Resume,
     /// Resets the character.
     Reset,
+    /// Chooses how the player looks.
+    Look,
     Leave,
     /// Fills the screen, or goes back to a window.
     Fullscreen,
@@ -42,6 +45,9 @@ const MARK_HIGH: f32 = 26.0;
 /// The menu's size, in points, where the window has room for it.
 const SIZE: Vec2 = Vec2::new(640.0, 264.0);
 
+/// How much higher the row for the player's look makes it.
+const LOOK_ROW: f32 = 64.0;
+
 const BUTTON_FILL: Color32 = Color32::from_rgba_premultiplied(17, 17, 20, 235);
 const DIM: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
 const PANEL: Color32 = Color32::from_rgba_premultiplied(31, 32, 37, 245);
@@ -55,6 +61,8 @@ pub struct Allowed {
     /// The button at the top left, which goes with the top bar.
     pub button: bool,
     pub reset: bool,
+    /// Whether the player may choose how it looks.
+    pub look: bool,
 }
 
 impl Default for Allowed {
@@ -62,6 +70,7 @@ impl Default for Allowed {
         Allowed {
             button: true,
             reset: false,
+            look: false,
         }
     }
 }
@@ -172,9 +181,11 @@ impl Menu {
             return choice;
         }
         // Drawn smaller where the window has no room for it.
-        let room = (whole.size() - Vec2::splat(16.0)) / SIZE;
+        let more = if self.allowed.look { LOOK_ROW } else { 0.0 };
+        let size = SIZE + Vec2::new(0.0, more);
+        let room = (whole.size() - Vec2::splat(16.0)) / size;
         let k = room.x.min(room.y).clamp(0.1, 1.0);
-        let all = Rect::from_center_size(whole.center(), SIZE * k);
+        let all = Rect::from_center_size(whole.center(), size * k);
         let part = |left: f32, top: f32, wide: f32, high: f32| {
             Rect::from_min_size(
                 all.min + Vec2::new(left, top) * k,
@@ -251,6 +262,19 @@ impl Menu {
         }
         painter.text(value, Align2::CENTER_CENTER, state, font(18.0), TEXT);
 
+        if self.allowed.look {
+            let row = part(0.0, 188.0, SIZE.x, 56.0);
+            let (pressed, lit) = pressable(ui, row, "core-menu-look");
+            painter.rect_filled(row, CornerRadius::same((8.0 * k) as u8), over(PANEL, lit));
+            let left = Pos2::new(row.left() + 20.0 * k, row.center().y);
+            painter.text(left, Align2::LEFT_CENTER, "Your look", font(18.0), TEXT);
+            let value = Pos2::new(row.right() - 130.0 * k, row.center().y);
+            painter.text(value, Align2::CENTER_CENTER, "Change", font(18.0), TEXT);
+            if pressed {
+                choice = Some(Choice::Look);
+            }
+        }
+
         let reset = ("core-menu-reset", "Reset", None, Choice::Reset);
         let mut choices = vec![
             ("core-menu-leave", "Leave", None, Choice::Leave),
@@ -263,7 +287,7 @@ impl Menu {
         let wide = (SIZE.x - 16.0 * (many - 1.0)) / many;
         for (index, (id, words, hint, chosen)) in choices.into_iter().enumerate() {
             let left = index as f32 * (wide + 16.0);
-            let rect = part(left, 204.0, wide, 60.0);
+            let rect = part(left, 204.0 + more, wide, 60.0);
             let (clicked, lit) = pressable(ui, rect, id);
             let round = CornerRadius::same((8.0 * k) as u8);
             painter.rect_filled(rect, round, over(PANEL, lit));
@@ -542,6 +566,7 @@ mod tests {
             menu.allow(Allowed {
                 button: false,
                 reset: true,
+                look: false,
             });
             let reset = click(&mut menu, size, middle + low);
             assert_eq!(reset, Some(Choice::Reset));
@@ -549,6 +574,23 @@ mod tests {
             menu.toggle();
             assert!(!menu.takes(&InputEvent::MouseButtonDown(MouseButton::Left), ON, false));
         }
+    }
+
+    #[test]
+    fn the_look_has_a_row_where_it_may_be_chosen() {
+        let mut menu = Menu::default();
+        menu.toggle();
+        let size = [1280.0, 720.0];
+        // Under the quality, in a menu as much higher as the row is.
+        let row = Pos2::new(640.0, 360.0 - (SIZE.y + LOOK_ROW) / 2.0 + 216.0);
+        assert_eq!(click(&mut menu, size, row), None);
+        menu.allow(Allowed {
+            look: true,
+            ..Allowed::default()
+        });
+        assert_eq!(click(&mut menu, size, row), Some(Choice::Look));
+        let low = Pos2::new(700.0, 360.0 + (SIZE.y + LOOK_ROW) / 2.0 - 30.0);
+        assert_eq!(click(&mut menu, size, low), Some(Choice::Resume));
     }
 
     #[test]

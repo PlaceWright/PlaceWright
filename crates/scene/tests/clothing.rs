@@ -99,7 +99,13 @@ fn the_parts_of_a_limb_share_the_height_of_its_piece() {
     assert!(close(front(1), [217.0, 387.0, 281.0, 451.0]));
     assert!(close(front(2), [217.0, 451.0, 281.0, 483.0]));
     let ends = |n: usize| [Face::Top, Face::Bottom].map(|face| shown(&blocks[n], face).len());
-    assert_eq!([ends(0), ends(1), ends(2)], [[1, 0], [0, 0], [0, 1]]);
+    assert_eq!([ends(0), ends(1), ends(2)], [[1; 2]; 3]);
+    // Where two meet, each ends in the row of the front they meet at.
+    let end = |n: usize, face| shown(&blocks[n], face)[0].1;
+    assert!(close(end(0, Face::Top), [217.0, 289.0, 281.0, 353.0]));
+    assert!(close(end(0, Face::Bottom), [217.0, 386.0, 281.0, 387.0]));
+    assert!(close(end(1, Face::Top), [217.0, 387.0, 281.0, 388.0]));
+    assert!(close(end(2, Face::Bottom), [217.0, 485.0, 281.0, 549.0]));
 }
 
 #[test]

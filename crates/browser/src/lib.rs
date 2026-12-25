@@ -270,6 +270,7 @@ fn client_of(
     page_display().tell(&client.runtime, [width, height]);
     let language = web_sys::window().and_then(|window| window.navigator().language());
     client.set_locale(language.as_deref().unwrap_or_default());
+    client.set_look(storage::look());
     if let Some(pack) = pack {
         let fetches = client.fetches().clone();
         let loader = || scene::loader(pack).report_to(&fetches);
@@ -474,6 +475,9 @@ impl BrowserClient {
         let Some(client) = &mut self.client else {
             return Ok(());
         };
+        if let Some(Err(error)) = client.take_look().map(|look| storage::keep_look(&look)) {
+            console(OutputLevel::Warn, &format!("placewright-browser: {error}"));
+        }
         if !self.scripts_started && client.local_player().is_some() {
             self.scripts_started = true;
             self.loading = Some(Loading::new(now));

@@ -144,7 +144,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         .clone()
         .unwrap_or_else(|| "PlaceWright".to_owned());
     let mut hosting = None;
-    let roles = match &options.join {
+    let (roles, save) = match &options.join {
         None => {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (
@@ -193,9 +193,9 @@ pub fn run(options: &Options) -> Result<(), Failure> {
                 );
                 title = format!("{title} - friends join with {}", host.code);
                 hosting = Some(host);
-                roles
+                (roles, save)
             } else {
-                Roles::single_player(setup, &save)?
+                (Roles::single_player(setup, &save)?, save)
             }
         }
         Some(coordinator) => {
@@ -208,7 +208,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             let code = (!coordinator.contains("://") && options.game_key.is_none())
                 .then(|| placewright_http::JoinCode::parse(coordinator))
                 .transpose()?;
-            match code {
+            let roles = match code {
                 Some(code) => Roles::joining_code(&code, &save)?,
                 None => {
                     let key = options
@@ -218,7 +218,8 @@ pub fn run(options: &Options) -> Result<(), Failure> {
                         .transpose()?;
                     Roles::joining(coordinator, key, &save)?
                 }
-            }
+            };
+            (roles, save)
         }
     };
     // The game's content that every join needs, the default clips before any script
@@ -250,6 +251,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
             title,
             found,
+            save,
             clips,
             sources,
             fly: options.fly,
