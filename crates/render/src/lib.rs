@@ -44,8 +44,8 @@ pub use frame::{
 };
 pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{
-    GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
-    GuiPlace, GuiQuad, GuiShapes,
+    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes,
 };
 pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;

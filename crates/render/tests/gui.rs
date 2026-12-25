@@ -8,9 +8,10 @@ mod support;
 use std::rc::Rc;
 
 use placewright_render::{
-    Block, Camera, Color, Frame, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin,
-    GuiLayer, GuiPaint, GuiPlace, GuiQuad, GuiShapes, Image, Lighting, Material, PlainLight,
-    Pointer, Renderer, Shape, Sky, Transform, Viewport, WgpuRenderer,
+    Block, Camera, Color, Frame, GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup,
+    GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes, Image,
+    Lighting, Material, PlainLight, Pointer, Renderer, Shape, Sky, Transform, Viewport,
+    WgpuRenderer,
 };
 use support::{close, renderer, rgb};
 
@@ -79,7 +80,11 @@ type Check = fn(&mut WgpuRenderer);
 /// every shader there is.
 #[test]
 fn interfaces_are_drawn_as_they_are_asked_for() {
-    let checks: [(&str, Check); 20] = [
+    let checks: [(&str, Check); 21] = [
+        (
+            "a shadow is as dark in all as what casts it",
+            a_shadow_is_as_dark_in_all_as_what_casts_it,
+        ),
         (
             "a rectangle on whole pixels is crisp and colours are as given",
             a_rectangle_on_whole_pixels_is_crisp_and_colours_are_as_given,
@@ -1115,4 +1120,50 @@ fn metal_in_a_viewport_mirrors_its_sky_and_no_other(renderer: &mut WgpuRenderer)
     close(rgb(&image, 2, 2), [255; 3], 1);
     let [red, bright, blue] = rgb(&image, 48, 16);
     assert!(red.abs_diff(bright) < 4 && blue.abs_diff(bright) < 4);
+}
+
+fn a_shadow_is_as_dark_in_all_as_what_casts_it(renderer: &mut WgpuRenderer) {
+    let cast = |renderer: &mut WgpuRenderer, blur: f32, cast: GuiCast, corners: [f32; 4]| {
+        let mut quad = GuiQuad::filled([20.0, 20.0, 44.0, 44.0], BLACK);
+        quad.paint = GuiPaint::Shadow(GuiShadow { blur, cast });
+        quad.corners = corners;
+        picture(renderer, shapes(vec![quad]))
+    };
+    let at = |image: &Image, x: u32, y: u32| ink_at(image, x, y);
+    let soft = cast(renderer, 3.0, GuiCast::Whole, [0.0; 4]);
+    assert!((ink(&soft) - 576.0).abs() < 12.0, "{}", ink(&soft));
+    assert!(at(&soft, 32, 32) > 0.97);
+    let edge = (at(&soft, 19, 32) + at(&soft, 20, 32)) / 2.0;
+    assert!((edge - 0.5).abs() < 0.03, "{edge}");
+    assert!(at(&soft, 12, 32) < 0.03);
+    // With no blur it is the shape itself.
+    let crisp = cast(renderer, 0.0, GuiCast::Whole, [12.0; 4]);
+    let round = std::f32::consts::PI * 144.0;
+    assert!((ink(&crisp) - round).abs() < 10.0, "{}", ink(&crisp));
+    let shape = GuiShape {
+        offset: [0.0; 2],
+        half: [12.0; 2],
+        corners: [0.0; 4],
+    };
+    let outside = cast(renderer, 3.0, GuiCast::Outside(shape), [0.0; 4]);
+    assert_eq!(at(&outside, 21, 32), 0.0);
+    assert!(at(&outside, 19, 32) > 0.35);
+    // The shade in it is darkest at its edges, and goes with what casts it.
+    let into = cast(
+        renderer,
+        3.0,
+        GuiCast::Into(GuiShape {
+            offset: [6.0, 0.0],
+            ..shape
+        }),
+        [0.0; 4],
+    );
+    assert_eq!(at(&into, 18, 32), 0.0);
+    assert!(at(&into, 20, 32) > 0.9 && at(&into, 42, 32) < 0.1);
+    assert!((at(&into, 34, 20) - 0.43).abs() < 0.06);
+}
+
+/// How black one pixel of the white picture is.
+fn ink_at(image: &Image, x: u32, y: u32) -> f32 {
+    1.0 - f32::from(rgb(image, x, y)[0]) / 255.0
 }

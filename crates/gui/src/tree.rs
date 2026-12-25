@@ -244,6 +244,11 @@ pub(crate) struct Node {
     pub stretch: [f32; 2],
     /// The `GuiState` scripts were last told.
     pub mood: u32,
+    /// Whether its image has come, and whether scripts were told so.
+    pub loaded: bool,
+    pub told_loaded: bool,
+    /// The list of OpenType features they were last told of.
+    pub features: Rc<str>,
     /// Where scripts were last told it is.
     pub told: Option<Placed>,
 }
@@ -309,6 +314,15 @@ fn only_looks(property: &str) -> bool {
             | "ZIndex"
             | "ClearTextOnFocus"
             | "TextEditable"
+            | "TopImageContent"
+            | "MidImageContent"
+            | "BottomImageContent"
+            | "Selected"
+            | "Color3"
+            | "Thickness"
+            | "Transparency"
+            | "Closed"
+            | "PropertiesSerialize"
     )
 }
 
@@ -328,7 +342,7 @@ fn only_in_view(property: &str) -> bool {
 
 /// The components that change how their owner looks and not where anything is.
 fn only_looks_component(class: &str) -> bool {
-    matches!(class, "UICorner" | "UIStroke" | "UIGradient")
+    matches!(class, "UICorner" | "UIStroke" | "UIGradient" | "UIShadow")
 }
 
 impl Tree {
@@ -397,7 +411,10 @@ impl Tree {
     fn gather(&self, index: usize, direct: bool, found: &mut Vec<(usize, bool)>) {
         for &child in &self.get(index).children {
             match self.get(child).what {
-                What::Object(_) => found.push((child, direct)),
+                // A layout has no part in where a path is.
+                What::Object(ref object) => {
+                    found.push((child, direct && object.kind != Kind::Path));
+                }
                 What::Passage => self.gather(child, false, found),
                 _ => {}
             }
@@ -483,6 +500,9 @@ impl Tree {
             state: State::Idle,
             stretch: [0.0; 2],
             mood: 0,
+            loaded: false,
+            told_loaded: false,
+            features: "".into(),
             told: None,
         };
         if index == self.nodes.len() {
@@ -647,15 +667,21 @@ impl Tree {
                     return;
                 }
                 **object = Object::read(read, object.kind);
+                if property == "ImageContent" {
+                    node.loaded = false;
+                    self.moods.push(id);
+                }
                 if property == "Interactable" {
                     self.moods.push(id);
                 }
-                let node = self.get_mut(index);
                 if only_looks(property) {
                     self.repaint(index);
                 } else {
+                    if property == "Style" {
+                        self.reread_parts(model, index);
+                    }
                     if !matches!(property, "Position" | "Size" | "AnchorPoint" | "Rotation") {
-                        node.words = None;
+                        self.get_mut(index).words = None;
                     }
                     self.disturb(index);
                 }

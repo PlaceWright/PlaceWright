@@ -14,6 +14,7 @@ pub mod gesture;
 mod input;
 mod navigate;
 mod paging;
+pub mod path;
 mod solve;
 mod style;
 mod touch;
@@ -33,8 +34,8 @@ pub use navigate::Way;
 pub use paging::Turn;
 pub use solve::turn;
 pub use style::{
-    Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Sink,
-    Stroke, TextStyle, Typing,
+    Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,
+    Sink, Stroke, TextStyle, ThumbImage, Typing,
 };
 pub use tree::{Canvas, Placed, State, Where};
 pub use typing::Held;
@@ -285,6 +286,18 @@ impl Gui {
         model.take_changes();
     }
 
+    /// Notes that the image of an object has come: whoever draws it says so. Scripts are
+    /// told by its `IsLoaded` from the next [`refresh`](Self::refresh).
+    pub fn note_loaded(&mut self, id: InstanceId) {
+        let Some(index) = self.tree.find(id) else {
+            return;
+        };
+        if !self.tree.get(index).loaded {
+            self.tree.get_mut(index).loaded = true;
+            self.tree.moods.push(id);
+        }
+    }
+
     /// Writes what the pointer does to each object into the tree: its `GuiState`.
     fn tell_moods(&mut self, model: &mut DataModel) {
         for id in std::mem::take(&mut self.tree.moods) {
@@ -293,6 +306,10 @@ impl Gui {
             };
             let able = self.tree.object(index).is_some_and(|o| o.interactable);
             let node = self.tree.get_mut(index);
+            if node.loaded != node.told_loaded {
+                node.told_loaded = node.loaded;
+                let _ = model.set_unchecked(id, "IsLoaded", Value::Bool(node.loaded));
+            }
             let mood = match node.state {
                 _ if !able => 3,
                 State::Idle => 0,
@@ -320,6 +337,14 @@ impl Gui {
             let id = node.id;
             let place = node.place;
             let before = node.told;
+            let mut features: Option<Rc<str>> = None;
+            if self
+                .tree
+                .object(index)
+                .is_some_and(|o| o.kind == Kind::Path)
+            {
+                continue;
+            }
             if before.map(|b| b.position) != Some(place.position) {
                 say(id, "AbsolutePosition", Value::Vector2(place.position));
             }
@@ -339,6 +364,16 @@ impl Gui {
                     Value::String(words.layout.content.clone())
                 };
                 say(id, "ContentText", content);
+                if let What::Object(object) = &node.what {
+                    let list = object.text.as_ref().map(|text| &text.features);
+                    if list.is_some_and(|list| **list != *node.features) {
+                        features = list.cloned();
+                    }
+                }
+            }
+            if let Some(list) = &features {
+                let error = placewright_text::features_error(list);
+                say(id, "OpenTypeFeaturesError", Value::string(error));
             }
             if let What::Object(object) = &node.what {
                 if let Some(scroll) = &object.scroll {
@@ -353,6 +388,9 @@ impl Gui {
             let position = node.canvas.position;
             let node = self.tree.get_mut(index);
             node.told = Some(place);
+            if let Some(list) = features {
+                node.features = list;
+            }
             if let What::Object(object) = &mut node.what {
                 if let Some(scroll) = &mut object.scroll {
                     scroll.position = position;

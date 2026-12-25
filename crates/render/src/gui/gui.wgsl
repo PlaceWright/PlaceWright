@@ -33,6 +33,9 @@ const GROUP: u32 = 4u;
 // A viewport's picture, in sRGB numbers or in linear light.
 const VIEW: u32 = 5u;
 const LINEAR_VIEW: u32 = 6u;
+// A blurred box: outside another box, or, in the quad's own, outside the blurred one.
+const SHADOW: u32 = 7u;
+const INSET: u32 = 8u;
 
 const ROUND: u32 = 0u;
 const BEVEL: u32 = 1u;
@@ -45,13 +48,16 @@ struct Quad {
     @location(1) clip: vec4<f32>,
     @location(2) corners: vec4<f32>,
     @location(3) colour: vec4<f32>,
-    // Where on its image or texture: of the whole for an image, else in texels.
+    // Where on its image or texture: of the whole for an image, else in texels. For a
+    // shadow, the other box: its middle from the quad's, and half its sides, less than 0
+    // for none.
     @location(4) uv: vec4<f32>,
     // How often that repeats, or for a group the layer's pixel its texture starts at, then
-    // the cosine and sine of its turn.
+    // the cosine and sine of its turn. For a shadow, the first two corners of the other
+    // box; the last two are the last two of `band`.
     @location(5) tile_turn: vec4<f32>,
     // The band between two distances outside the edge, then for a group the texels to a
-    // pixel.
+    // pixel. For a shadow, first how far it is blurred: its standard deviation.
     @location(6) band: vec4<f32>,
     // Its paint, its join, 1 for a band, its gradient.
     @location(7) what: vec4<u32>,
@@ -66,7 +72,7 @@ struct Corner {
     @location(3) @interpolate(flat) corners: vec4<f32>,
     @location(4) @interpolate(flat) colour: vec4<f32>,
     @location(5) @interpolate(flat) uv: vec4<f32>,
-    @location(6) @interpolate(flat) tile: vec3<f32>,
+    @location(6) @interpolate(flat) tile: vec4<f32>,
     @location(7) @interpolate(flat) what: vec4<u32>,
 }
 
@@ -78,6 +84,9 @@ fn vertex(@builtin(vertex_index) index: u32, quad: Quad) -> Corner {
     var reach = quad.place.zw;
     if quad.what.z == 1u {
         reach += max(quad.band.y, 0.0);
+    }
+    if quad.what.x == SHADOW {
+        reach += quad.band.x * 3.0;
     }
     // Room for the edge to fade, as wide as a pixel of the picture is here.
     let plain = side * reach;
@@ -96,7 +105,7 @@ fn vertex(@builtin(vertex_index) index: u32, quad: Quad) -> Corner {
     out.corners = quad.corners;
     out.colour = quad.colour;
     out.uv = quad.uv;
-    out.tile = vec3<f32>(quad.tile_turn.xy, quad.band.z);
+    out.tile = vec4<f32>(quad.tile_turn.xy, quad.band.zw);
     out.what = quad.what;
     return out;
 }
@@ -126,24 +135,75 @@ fn outside(p: vec2<f32>, extent: vec2<f32>, radius: f32, join: u32) -> vec3<f32>
     return vec3<f32>(q.y - radius, 0.0, way.y);
 }
 
-// The share of the pixel the shape covers.
-fn covered(in: Corner, local_dx: vec2<f32>, local_dy: vec2<f32>) -> f32 {
-    let p = in.at.zw;
-    let extent = in.half_band.xy;
+// The radius of the corner of the quarter a pixel is in.
+fn radius_at(p: vec2<f32>, extent: vec2<f32>, corners: vec4<f32>) -> f32 {
+    let by_side = select(corners.xw, corners.yz, p.x >= 0.0);
+    return clamp(select(by_side.x, by_side.y, p.y >= 0.0), 0.0, min(extent.x, extent.y));
+}
+
+// The share of what is left of a place that a bell curve round it holds, twice over.
+fn left_of(x: vec2<f32>) -> vec2<f32> {
+    let a = abs(x);
+    var under = 1.0 + (0.278393 + (0.230389 + 0.078108 * a * a) * a) * a;
+    under *= under;
+    return 0.5 + 0.5 * sign(x) * (1.0 - 1.0 / (under * under));
+}
+
+// How much a box blurred by a bell curve `deep` wide covers `p`: exact along x, summed
+// down y.
+fn blurred(p: vec2<f32>, extent: vec2<f32>, corners: vec4<f32>, deep: f32) -> f32 {
+    if extent.x <= 0.0 || extent.y <= 0.0 {
+        return 0.0;
+    }
+    let radius = radius_at(p, extent, corners);
+    let start = clamp(-3.0 * deep, p.y - extent.y, p.y + extent.y);
+    let end = clamp(3.0 * deep, p.y - extent.y, p.y + extent.y);
+    let step = (end - start) / 8.0;
+    var sum = 0.0;
+    for (var i = 0.5; i < 8.0; i += 1.0) {
+        let y = start + step * i;
+        let into = min(extent.y - radius - abs(p.y - y), 0.0);
+        let half = extent.x - radius + sqrt(max(radius * radius - into * into, 0.0));
+        let ends = left_of((p.x + vec2<f32>(-half, half)) * 0.70710678 / deep);
+        sum += (ends.y - ends.x) * exp(-0.5 * y * y / (deep * deep));
+    }
+    return clamp(sum * step / (2.50662827 * deep), 0.0, 1.0);
+}
+
+// The share of the pixel a shadow covers.
+fn shaded(in: Corner, local_dx: vec2<f32>, local_dy: vec2<f32>) -> f32 {
+    let wide = max(length(local_dx), length(local_dy));
+    let deep = max(in.half_band.z, wide * 0.35);
+    let own = in.at.zw;
+    let other = own - in.uv.xy;
+    if in.what.x == INSET {
+        return covered(own, in.half_band, in.corners, vec2<u32>(0u), local_dx, local_dy)
+            * (1.0 - blurred(other, in.uv.zw, in.tile, deep));
+    }
+    var alpha = blurred(own, in.half_band.xy, in.corners, deep);
+    if in.uv.z >= 0.0 {
+        let box = vec4<f32>(in.uv.zw, 0.0, 0.0);
+        alpha *= 1.0 - covered(other, box, in.tile, vec2<u32>(0u), local_dx, local_dy);
+    }
+    return alpha;
+}
+
+// The share of the pixel at `p` that a shape covers: half its sides and its band, its
+// corners, and its join and whether it is only its band.
+fn covered(p: vec2<f32>, half_band: vec4<f32>, corners: vec4<f32>, join_band: vec2<u32>,
+    local_dx: vec2<f32>, local_dy: vec2<f32>) -> f32 {
+    let extent = half_band.xy;
     let wide = max(vec2<f32>(length(vec2<f32>(local_dx.x, local_dy.x)),
         length(vec2<f32>(local_dx.y, local_dy.y))), vec2<f32>(1e-6));
-    // The corner of the quarter the pixel is in.
-    let by_side = select(in.corners.xw, in.corners.yz, p.x >= 0.0);
-    let asked = select(by_side.x, by_side.y, p.y >= 0.0);
-    let radius = clamp(asked, 0.0, min(extent.x, extent.y));
-    let banded = in.what.z == 1u;
+    let radius = radius_at(p, extent, corners);
+    let banded = join_band.y == 1u;
     if !banded && radius == 0.0 {
         return between(p.x, -extent.x, extent.x, wide.x) * between(p.y, -extent.y, extent.y, wide.y);
     }
-    let edge = outside(p, extent, radius, in.what.y);
+    let edge = outside(p, extent, radius, join_band.x);
     let span = max(length(vec2<f32>(dot(edge.yz, local_dx), dot(edge.yz, local_dy))), 1e-6);
     if banded {
-        let band = in.half_band.zw;
+        let band = half_band.zw;
         return max(between(edge.x, band.x, band.y, span), 0.0);
     }
     // A shape thinner than the pixel covers no more of it than its own width.
@@ -248,7 +308,13 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
 
     let wide = max(vec2<f32>(length(vec2<f32>(dx.x, dy.x)), length(vec2<f32>(dx.y, dy.y))),
         vec2<f32>(1e-6));
-    var alpha = covered(in, dx.zw, dy.zw)
+    var cover = 0.0;
+    if in.what.x == SHADOW || in.what.x == INSET {
+        cover = shaded(in, dx.zw, dy.zw);
+    } else {
+        cover = covered(in.at.zw, in.half_band, in.corners, in.what.yz, dx.zw, dy.zw);
+    }
+    var alpha = cover
         * between(in.at.x, in.clip.x, in.clip.z, wide.x)
         * between(in.at.y, in.clip.y, in.clip.w, wide.y);
     if !(alpha > 0.0) {
@@ -257,7 +323,7 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
 
     var colour = in.colour;
     let paint = in.what.x;
-    if paint != SOLID {
+    if paint != SOLID && paint != SHADOW && paint != INSET {
         let whole = max(in.half_band.xy * 2.0, vec2<f32>(1e-6));
         let t = in.at.zw / whole + 0.5;
         let t_dx = dx.zw / whole;

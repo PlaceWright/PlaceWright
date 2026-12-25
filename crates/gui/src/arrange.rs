@@ -103,7 +103,7 @@ impl Solver<'_> {
                 .collect();
             let shown: Vec<Item> = items
                 .iter()
-                .filter(|(child, _, _)| self.shows(*child))
+                .filter(|(child, _, _)| self.shows(*child) && !self.is_path(*child))
                 .copied()
                 .collect();
             return Arranged {

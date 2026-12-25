@@ -7,7 +7,7 @@ use placewright_core::value::UDim2;
 use placewright_text::{Fonts, Request, TextLayout};
 
 use crate::arrange::Pages;
-use crate::style::{Aspect, Object, Parts};
+use crate::style::{Aspect, Kind, Object, Parts};
 use crate::tree::{Canvas, Placed, Tree, Words};
 
 /// What a parent tells an object: where to be, how it is turned and what shows.
@@ -33,9 +33,11 @@ pub(crate) fn lengths(udim: UDim2, whole: [f32; 2], scale: f32) -> [f32; 2] {
     ]
 }
 
-/// `UIPadding`'s left, top, right and bottom in pixels.
+/// `UIPadding`'s left, top, right and bottom in pixels, and what a ready-made look adds
+/// to each.
 pub(crate) fn padding(parts: &Parts, size: [f32; 2], scale: f32) -> [f32; 4] {
-    match parts.padding {
+    let own = parts.inset * scale;
+    let edges = match parts.padding {
         Some([left, top, right, bottom]) => [
             left.length(size[0], scale),
             top.length(size[1], scale),
@@ -43,7 +45,8 @@ pub(crate) fn padding(parts: &Parts, size: [f32; 2], scale: f32) -> [f32; 4] {
             bottom.length(size[1], scale),
         ],
         None => [0.0; 4],
-    }
+    };
+    edges.map(|edge| edge + own)
 }
 
 pub(crate) fn within(size: [f32; 2], padding: [f32; 4]) -> [f32; 2] {
@@ -162,6 +165,7 @@ impl Solver<'_> {
             y_align: style.y_align,
             max_graphemes: style.max_graphemes,
             direction: style.direction,
+            features: &style.features,
             ..Request::new(text, &style.face, style.size)
         };
         let layout = Rc::new(self.fonts.layout(&request));
@@ -175,6 +179,12 @@ impl Solver<'_> {
             });
         }
         Some(layout)
+    }
+
+    /// Whether a node is a `Path2D`, which takes no room.
+    pub fn is_path(&self, index: usize) -> bool {
+        let object = self.tree.object(index);
+        object.is_some_and(|object| object.kind == Kind::Path)
     }
 
     /// How large an object is in a parent with this much room.

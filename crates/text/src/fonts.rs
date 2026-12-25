@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use harfrust::Feature;
 use skrifa::Font;
 
 use crate::families::{self, Choice, File, FontRef, FONT_FILES};
@@ -20,7 +21,11 @@ pub struct Fonts {
     wanted: Vec<Rc<str>>,
     generation: u64,
     cuts: Vec<Cut>,
-    by_choice: HashMap<(FontRef, u16, u16), usize>,
+    by_choice: HashMap<(FontRef, u16, u16, usize), usize>,
+    /// The lists of features asked for, and which of them, counted from 1, the text being
+    /// laid out is shaped with: 0 for none.
+    features: Vec<(Box<str>, Rc<[Feature]>)>,
+    featured: usize,
 }
 
 /// A font family of the game's own, by asset id.
@@ -137,11 +142,32 @@ impl Fonts {
             slant: key.slant,
             line: None,
         };
+        self.featured = 0;
         let Some(cut) = self.cut(&choice) else {
             return GlyphImage::default();
         };
         let cut = &self.cuts[cut];
         raster::draw(&cut.outline(key.glyph), cut.units(), key)
+    }
+
+    /// Shapes what is laid out from now on with a list of features. One that is wrong
+    /// asks for none.
+    pub(crate) fn feature(&mut self, list: &str) {
+        self.featured = 0;
+        if list.is_empty() {
+            return;
+        }
+        let known = self.features.iter().position(|(known, _)| **known == *list);
+        self.featured = match known {
+            Some(at) => at + 1,
+            None => match crate::features::parse(list) {
+                Ok(features) if !features.is_empty() => {
+                    self.features.push((list.into(), features.into()));
+                    self.features.len()
+                }
+                _ => 0,
+            },
+        };
     }
 
     pub(crate) fn at(&self, cut: usize) -> &Cut {
@@ -154,14 +180,20 @@ impl Fonts {
 
     /// The cut a choice asks for, if its file is held; if not, the file is wanted.
     fn cut(&mut self, choice: &Choice) -> Option<usize> {
-        let key = (choice.file, choice.weight, choice.width);
+        let key = (choice.file, choice.weight, choice.width, self.featured);
         if let Some(at) = self.by_choice.get(&key) {
             return Some(*at);
         }
         let State::Held(font) = self.files.get(&choice.file)? else {
             return None;
         };
-        self.cuts.push(Cut::new(font, choice));
+        let features = self
+            .featured
+            .checked_sub(1)
+            .and_then(|at| self.features.get(at))
+            .map(|(_, features)| Rc::clone(features));
+        self.cuts
+            .push(Cut::new(font, choice, features.unwrap_or_default()));
         self.by_choice.insert(key, self.cuts.len() - 1);
         Some(self.cuts.len() - 1)
     }

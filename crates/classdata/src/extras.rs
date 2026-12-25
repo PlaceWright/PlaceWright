@@ -195,6 +195,13 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default("GuiBase2d", "AbsolutePosition", Value::Vector2([0.0; 2]))
         .add_default("GuiBase2d", "AbsoluteSize", Value::Vector2([0.0; 2]))
         .add_default("GuiBase2d", "AbsoluteRotation", Value::Number(0.0))
+        .add_default("GuiObject", "GuiState", Value::enum_item("GuiState", 0))
+        .add_default("ImageLabel", "IsLoaded", Value::Bool(false))
+        .add_default("ImageButton", "IsLoaded", Value::Bool(false))
+        .add_default("BillboardGui", "CurrentDistance", Value::Number(0.0))
+        .add_default("TextLabel", "OpenTypeFeaturesError", Value::string(""))
+        .add_default("TextButton", "OpenTypeFeaturesError", Value::string(""))
+        .add_default("TextBox", "OpenTypeFeaturesError", Value::string(""))
         .add_default(
             "UIGridStyleLayout",
             "AbsoluteContentSize",

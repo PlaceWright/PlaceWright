@@ -7,6 +7,8 @@ use placewright_core::value::{FontStyle, UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_text::{Align, Direction, Face, Truncate};
 
+use crate::path::PathStyle;
+
 /// A colour as red, green and blue, each from 0 to 1.
 pub type Colour = [f32; 3];
 
@@ -21,6 +23,9 @@ pub enum Kind {
     Box,
     /// It shows a world of its own.
     Viewport,
+    /// A `Path2D`: a line over the whole of what it is in, which the pointer goes
+    /// through.
+    Path,
 }
 
 /// The properties every GUI object has, and those of its own class.
@@ -63,6 +68,12 @@ pub struct Object {
     pub group: Option<(Colour, f32)>,
     /// A `ViewportFrame`'s `ImageColor3` and `ImageTransparency`.
     pub view: Option<(Colour, f32)>,
+    pub path: Option<Box<PathStyle>>,
+    /// The number of a ready-made look in place of its own background and border:
+    /// `Frame.Style` or `GuiButton.Style`. 0 is none.
+    pub preset: u32,
+    /// Whether a button with such a look shows that it is chosen.
+    pub selected: bool,
 }
 
 /// How much of the input over an object stops at it: `InputSink`.
@@ -88,6 +99,7 @@ pub struct TextStyle {
     pub x_align: Align,
     pub y_align: Align,
     pub direction: Direction,
+    pub features: Rc<str>,
     pub max_graphemes: Option<usize>,
     pub colour: Colour,
     pub transparency: f32,
@@ -139,6 +151,17 @@ pub struct ScrollStyle {
     /// When a finger may draw the canvas past its ends: while there is something to
     /// scroll, always or never.
     pub elastic: u32,
+    /// The images of a thumb's start, middle and end. None is drawn plain.
+    pub images: [ThumbImage; 3],
+}
+
+/// What a part of a scroll bar's thumb is drawn with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThumbImage {
+    /// The image Roblox gives every frame, which is not a game's own.
+    Usual,
+    Empty,
+    Own(Rc<str>),
 }
 
 fn axes(automatic: u32) -> [bool; 2] {
@@ -150,6 +173,9 @@ fn axes(automatic: u32) -> [bool; 2] {
 
 /// The class an instance's look is of, if it is a GUI object.
 pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
+    if read.is("Path2D") {
+        return Some(Kind::Path);
+    }
     if !read.is("GuiObject") {
         return None;
     }
@@ -172,6 +198,21 @@ pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
 
 impl Object {
     pub(crate) fn read(read: Reader<'_>, kind: Kind) -> Object {
+        let mut object = Object::read_own(read, kind);
+        if kind == Kind::Path {
+            // It has no box: its points are in that of what it is in.
+            let whole = UDim {
+                scale: 1.0,
+                offset: 0,
+            };
+            object.size = UDim2 { x: whole, y: whole };
+            object.background_transparency = 1.0;
+            object.path = Some(Box::new(PathStyle::read(read)));
+        }
+        object
+    }
+
+    fn read_own(read: Reader<'_>, kind: Kind) -> Object {
         let takes = matches!(kind, Kind::Button | Kind::Box | Kind::Scrolling);
         Object {
             kind,
@@ -220,6 +261,12 @@ impl Object {
                     read.number_or_infinite("ImageTransparency", 0.0),
                 )
             }),
+            path: None,
+            preset: match kind {
+                Kind::Frame | Kind::Button => read.item("Style", 0),
+                _ => 0,
+            },
+            selected: kind == Kind::Button && read.flag("Selected", false),
         }
     }
 }
@@ -262,6 +309,7 @@ impl TextStyle {
                 2 => Direction::RightToLeft,
                 _ => Direction::Auto,
             },
+            features: read.text("OpenTypeFeatures").unwrap_or_default(),
             max_graphemes: usize::try_from(read.whole("MaxVisibleGraphemes", -1)).ok(),
             colour: read.color("TextColor3", [1.0; 3]),
             transparency: read.number_or_infinite("TextTransparency", 0.0),
@@ -321,6 +369,19 @@ impl ScrollStyle {
             ],
             bar_left: read.item("VerticalScrollBarPosition", 0) == 1,
             elastic: read.item("ElasticBehavior", 0),
+            images: ["TopImageContent", "MidImageContent", "BottomImageContent"].map(|name| {
+                match read.content(name) {
+                    Some(image)
+                        if ["rbxasset://", "placewright://"]
+                            .iter()
+                            .any(|usual| image.starts_with(usual)) =>
+                    {
+                        ThumbImage::Usual
+                    }
+                    Some(image) => ThumbImage::Own(image),
+                    None => ThumbImage::Empty,
+                }
+            }),
         }
     }
 }
@@ -331,6 +392,11 @@ pub struct Parts {
     /// Top left, top right, bottom right, bottom left.
     pub corners: Option<[UDim; 4]>,
     pub strokes: Vec<Stroke>,
+    /// The one drawn first comes first.
+    pub shadows: Vec<Shadow>,
+    /// How far what is in a frame with a ready-made look keeps from its edges, in
+    /// pixels.
+    pub inset: f32,
     pub gradient: Option<Rc<Gradient>>,
     /// Left, top, right, bottom.
     pub padding: Option<[UDim; 4]>,
@@ -424,6 +490,25 @@ pub struct Stroke {
     pub position: u32,
     pub offset: UDim,
     pub gradient: Option<Rc<Gradient>>,
+    z: i64,
+}
+
+/// What a `UIShadow` says.
+#[derive(Clone, Debug)]
+pub struct Shadow {
+    /// Whether it is that of the words and not of the box.
+    pub text: bool,
+    /// Whether it falls into the box and not behind it.
+    pub into: bool,
+    /// Whether the part behind the box shows too.
+    pub behind: bool,
+    pub colour: Colour,
+    pub transparency: f32,
+    pub blur: UDim,
+    pub offset: UDim2,
+    pub spread: UDim2,
+    pub gradient: Option<Rc<Gradient>>,
+    z: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -584,9 +669,25 @@ impl Parts {
     /// Reads the components among an instance's children. Of two that do the same, the
     /// first counts, except that every stroke is drawn.
     pub(crate) fn read(model: &DataModel, id: InstanceId) -> Parts {
+        let own = model.read(id);
         let mut parts = Parts {
             scale: 1.0,
+            inset: match own.item("Style", 0) {
+                _ if !own.is("Frame") => 0.0,
+                1 | 4 | 5 => 15.0,
+                2 | 3 => 5.0,
+                6 => 8.0,
+                _ => 0.0,
+            },
             ..Parts::default()
+        };
+        let inner = |child| {
+            let inner = model.children(child).unwrap_or_default();
+            inner
+                .into_iter()
+                .map(|id| model.read(id))
+                .find(|inner| inner.is("UIGradient"))
+                .and_then(gradient)
         };
         let mut scaled = false;
         for child in model.children(id).unwrap_or_default() {
@@ -604,7 +705,6 @@ impl Parts {
                     ]);
                 }
                 "UIStroke" if read.flag("Enabled", true) => {
-                    let inner = model.children(child).unwrap_or_default();
                     parts.strokes.push(Stroke {
                         border: read.item("ApplyStrokeMode", 0) == 1,
                         colour: read.color("Color", [1.0; 3]),
@@ -614,11 +714,22 @@ impl Parts {
                         join: read.item("LineJoinMode", 0),
                         position: read.item("BorderStrokePosition", 0),
                         offset: read.udim("BorderOffset").unwrap_or_default(),
-                        gradient: inner
-                            .into_iter()
-                            .map(|id| model.read(id))
-                            .find(|inner| inner.is("UIGradient"))
-                            .and_then(gradient),
+                        gradient: inner(child),
+                        z: read.whole("ZIndex", 1),
+                    });
+                }
+                "UIShadow" if read.flag("Enabled", true) => {
+                    parts.shadows.push(Shadow {
+                        text: read.item("Mode", 0) == 1,
+                        into: read.flag("Inset", false),
+                        behind: read.flag("ShowBehindParent", true),
+                        colour: read.color("Color", [0.0; 3]),
+                        transparency: read.number_or_infinite("Transparency", 0.0),
+                        blur: read.udim("BlurRadius").unwrap_or_default(),
+                        offset: read.udim2("Offset").unwrap_or_default(),
+                        spread: read.udim2("Spread").unwrap_or_default(),
+                        gradient: inner(child),
+                        z: read.whole("ZIndex", -1),
                     });
                 }
                 "UIGradient" if parts.gradient.is_none() => parts.gradient = gradient(read),
@@ -684,6 +795,8 @@ impl Parts {
                 _ => {}
             }
         }
+        parts.strokes.sort_by_key(|stroke| stroke.z);
+        parts.shadows.sort_by_key(|shadow| shadow.z);
         parts
     }
 }

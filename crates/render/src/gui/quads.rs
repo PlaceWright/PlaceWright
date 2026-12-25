@@ -4,7 +4,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::gui::layer::FARTHEST;
-use crate::gui::{GuiGradient, GuiGradientShape, GuiGradientTile, GuiPaint, GuiQuad, GuiShapes};
+use crate::gui::{
+    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiPaint, GuiQuad, GuiShapes,
+};
 
 /// The bytes of one quad on the device.
 pub(super) const QUAD_BYTES: usize = 128;
@@ -76,7 +78,7 @@ pub(super) fn batches(
     let mut asked: Option<(&Rc<str>, bool)> = None;
     for index in range.start.min(end)..end {
         let texture = match &shapes.quads[index as usize].paint {
-            GuiPaint::Solid | GuiPaint::Glyph { .. } => Texture::Any,
+            GuiPaint::Solid | GuiPaint::Glyph { .. } | GuiPaint::Shadow(_) => Texture::Any,
             GuiPaint::Image { name, .. } | GuiPaint::View(name) => {
                 let known = asked.filter(|(last, _)| *last == name).map(|(_, has)| has);
                 let come = known.unwrap_or_else(|| has(name));
@@ -122,6 +124,8 @@ pub(super) fn encoded(
     linear: bool,
 ) -> [u8; QUAD_BYTES] {
     let mut scale = 0.0;
+    let mut spare = 0.0;
+    let mut deep = None;
     let (paint, uv, tile) = match &quad.paint {
         GuiPaint::Solid => (0, [0.0; 4], [1.0; 2]),
         GuiPaint::Glyph { uv } => (1, *uv, [1.0; 2]),
@@ -146,12 +150,41 @@ pub(super) fn encoded(
             scale = held.map_or(1.0, |(_, lies)| lies.scale);
             (4, uv, held.map_or([0.0; 2], |(_, lies)| lies.origin))
         }
+        GuiPaint::Shadow(shadow) => {
+            deep = Some(shadow.blur.max(0.0));
+            let (paint, other) = match shadow.cast {
+                GuiCast::Whole => (7, None),
+                GuiCast::Outside(shape) => (7, Some(shape)),
+                GuiCast::Into(shape) => (8, Some(shape)),
+            };
+            let Some(shape) = other else {
+                return encoded_as(quad, (7, [-1.0; 4], [0.0; 2]), [0.0; 2], deep, gradients);
+            };
+            let [x, y] = shape.offset;
+            let half = shape.half.map(|side| side.max(0.0));
+            [scale, spare] = [shape.corners[2], shape.corners[3]];
+            let corners = [shape.corners[0], shape.corners[1]];
+            (paint, [x, y, half[0], half[1]], corners)
+        }
     };
+    encoded_as(quad, (paint, uv, tile), [scale, spare], deep, gradients)
+}
+
+/// A quad's bytes, its paint made numbers: which it is, where it is read and how often,
+/// the last two numbers beside the band, and what stands in for the band.
+fn encoded_as(
+    quad: &GuiQuad,
+    (paint, uv, tile): (u32, [f32; 4], [f32; 2]),
+    [scale, spare]: [f32; 2],
+    deep: Option<f32>,
+    gradients: usize,
+) -> [u8; QUAD_BYTES] {
     let (sin, cos) = quad.rotation.to_radians().sin_cos();
     let clip = quad.clip.map(|edge| edge.clamp(-FARTHEST, FARTHEST));
-    let (low, high, join, banded) = match quad.band {
-        None => (0.0, 0.0, 0, 0),
-        Some((low, high, join)) => (low, high, join as u32, 1),
+    let (low, high, join, banded) = match (deep, quad.band) {
+        (Some(deep), _) => (deep, 0.0, 0, 0),
+        (None, None) => (0.0, 0.0, 0, 0),
+        (None, Some((low, high, join))) => (low, high, join as u32, 1),
     };
     let gradient = quad
         .gradient
@@ -164,7 +197,7 @@ pub(super) fn encoded(
         quad.colour,
         uv,
         [tile[0], tile[1], cos, sin],
-        [low, high, scale, 0.0],
+        [low, high, scale, spare],
     ];
     let mut out = [0; QUAD_BYTES];
     let words = floats

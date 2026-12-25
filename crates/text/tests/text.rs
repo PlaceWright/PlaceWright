@@ -822,3 +822,24 @@ fn draw_samples() {
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&picture).unwrap();
 }
+
+#[test]
+fn features_choose_other_glyphs_and_a_wrong_list_none() {
+    let mut fonts = Fonts::new();
+    let face = Face::from_name("SourceSansPro");
+    let glyphs = |fonts: &mut Fonts, features: &str| -> Vec<_> {
+        let request = Request {
+            features,
+            ..Request::new("a0", &face, 40.0)
+        };
+        let layout = layout(fonts, &request);
+        layout.glyphs.iter().map(|glyph| glyph.key).collect()
+    };
+    let plain = glyphs(&mut fonts, "");
+    let zero = glyphs(&mut fonts, "zero");
+    assert_eq!(plain[0], zero[0]);
+    assert_ne!(plain[1], zero[1]);
+    assert_ne!(fonts.raster(&plain[1]), fonts.raster(&zero[1]));
+    assert_eq!(glyphs(&mut fonts, "zero,nonsense"), plain);
+    assert_eq!(glyphs(&mut fonts, ""), plain);
+}

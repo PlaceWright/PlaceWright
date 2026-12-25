@@ -6,11 +6,12 @@ use std::rc::Rc;
 use placewright_core::input::MouseButton;
 use placewright_core::value::{CFrame, EnumValue, UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_gui::path::{write_points, ControlPoint, POINTS};
 use placewright_gui::{Gui, View};
 use placewright_pack::image::encode_png;
 use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
 use placewright_render::{
-    GuiGradient, GuiGradientShape, GuiLayer, GuiPaint, GuiPlace, GuiQuad, Lighting,
+    GuiCast, GuiGradient, GuiGradientShape, GuiLayer, GuiPaint, GuiPlace, GuiQuad, Lighting,
 };
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
@@ -423,4 +424,219 @@ fn a_gradient_runs_from_the_middle_to_the_edge_as_its_type_says() {
     let linear = read(&mut w, 0);
     assert_eq!(linear.shape, GuiGradientShape::Line);
     near([across(&linear, [200.0, 0.0])[0], 0.0], [1.0, 0.0]);
+}
+
+fn item(name: &str, value: u32) -> Value {
+    Value::Enum(EnumValue {
+        enum_name: name.into(),
+        value,
+    })
+}
+
+fn udim(offset: i32) -> Value {
+    Value::UDim(UDim { scale: 0.0, offset })
+}
+
+fn solid(quad: &GuiQuad) -> bool {
+    matches!(quad.paint, GuiPaint::Solid)
+}
+
+#[test]
+fn a_shadow_lies_behind_its_box_or_falls_into_it() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let set = [("Size", px(200, 100)), ("BorderSizePixel", Value::Int(0))];
+    let frame = w.put(screen, "Frame", &set);
+    let shadow = w.put(
+        frame,
+        "UIShadow",
+        &[
+            ("BlurRadius", udim(8)),
+            ("Offset", px(10, 20)),
+            ("Spread", px(4, 4)),
+        ],
+    );
+    let layers = w.paint();
+    let quads = &layers[0].shapes.quads;
+    assert!(solid(&quads[1]), "the box is over its shadow");
+    let GuiPaint::Shadow(cast) = &quads[0].paint else {
+        panic!("{:?}", quads[0].paint);
+    };
+    assert_eq!((cast.blur, &cast.cast), (4.0, &GuiCast::Whole));
+    assert_eq!(quads[0].centre, [110.0, 70.0]);
+    assert_eq!(quads[0].half, [104.0, 54.0]);
+    // Cut out where the box is, so a clear box does not show it.
+    w.model
+        .set(shadow, "ShowBehindParent", Value::Bool(false))
+        .unwrap();
+    let layers = w.paint();
+    let GuiPaint::Shadow(cast) = &layers[0].shapes.quads[0].paint else {
+        panic!();
+    };
+    let GuiCast::Outside(shape) = &cast.cast else {
+        panic!("{cast:?}");
+    };
+    assert_eq!((shape.offset, shape.half), ([-10.0, -20.0], [100.0, 50.0]));
+    w.model.set(shadow, "Inset", Value::Bool(true)).unwrap();
+    let layers = w.paint();
+    let quads = &layers[0].shapes.quads;
+    assert!(solid(&quads[0]));
+    let GuiPaint::Shadow(cast) = &quads[1].paint else {
+        panic!();
+    };
+    assert_eq!(quads[1].half, [100.0, 50.0]);
+    let GuiCast::Into(shape) = &cast.cast else {
+        panic!("{cast:?}");
+    };
+    assert_eq!((shape.offset, shape.half), ([10.0, 20.0], [96.0, 46.0]));
+}
+
+#[test]
+fn a_shadow_of_words_is_drawn_before_them_and_moved() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let label = w.put(
+        screen,
+        "TextLabel",
+        &[
+            ("Size", px(200, 100)),
+            ("Text", Value::string("i")),
+            ("BackgroundTransparency", Value::Number(1.0)),
+        ],
+    );
+    let glyphs = |w: &mut World| -> Vec<GuiQuad> {
+        w.paint();
+        for id in w.gui.fonts.take_wanted() {
+            let file = id.replace("placewright://", "../../assets/");
+            w.gui
+                .fonts
+                .supply(&id, std::fs::read(file).unwrap().into())
+                .unwrap();
+        }
+        let quads = w.paint()[0].shapes.quads.clone();
+        let glyph = |quad: &GuiQuad| !solid(quad);
+        quads.into_iter().filter(glyph).collect()
+    };
+    let alone = glyphs(&mut w);
+    assert_eq!(alone.len(), 1);
+    w.put(
+        label,
+        "UIShadow",
+        &[("Mode", item("ApplyShadowMode", 1)), ("Offset", px(5, 7))],
+    );
+    let both = glyphs(&mut w);
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[1].centre, alone[0].centre);
+    let [x, y] = alone[0].centre;
+    assert_eq!(both[0].centre, [x + 5.0, y + 7.0]);
+}
+
+#[test]
+fn a_path_is_a_thick_line_with_round_joints() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let point = |x: i32, y: i32| {
+        let Value::UDim2(position) = px(x, y) else {
+            unreachable!()
+        };
+        ControlPoint {
+            position,
+            ..ControlPoint::default()
+        }
+    };
+    let points = [point(0, 0), point(100, 0), point(100, 60)];
+    let path = w.put(
+        screen,
+        "Path2D",
+        &[
+            (POINTS, write_points(&points)),
+            ("Thickness", Value::Number(6.0)),
+        ],
+    );
+    let quads = w.paint()[0].shapes.quads.clone();
+    assert_eq!(quads.len(), 3, "two sides and a joint");
+    assert_eq!((quads[0].centre, quads[0].half), ([50.0, 0.0], [50.0, 3.0]));
+    assert_eq!(quads[1].rotation, 90.0);
+    assert_eq!((quads[2].centre, quads[2].half), ([100.0, 0.0], [3.0; 2]));
+    assert_eq!(quads[2].corners, [3.0; 4]);
+    w.model.set(path, "Closed", Value::Bool(true)).unwrap();
+    let quads = w.paint()[0].shapes.quads.clone();
+    assert_eq!(quads.len(), 6, "a side and a joint for each point");
+    w.model
+        .set(path, "Transparency", Value::Number(0.5))
+        .unwrap();
+    let layers = w.paint();
+    let shapes = &layers[0].shapes;
+    let main = &shapes.quads[shapes.main.start as usize..shapes.main.end as usize];
+    assert_eq!(main.len(), 1, "faded as one picture");
+    assert_eq!(main[0].colour[3], 0.5);
+}
+
+#[test]
+fn a_ready_made_look_replaces_the_background() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let red = Value::Color3([1.0, 0.0, 0.0]);
+    let set = [("Size", px(200, 100)), ("BackgroundColor3", red)];
+    let frame = w.put(screen, "Frame", &set);
+    let is_red = |layers: &[GuiLayer]| {
+        let quads = &layers[0].shapes.quads;
+        quads.iter().any(|quad| quad.colour == [1.0, 0.0, 0.0, 1.0])
+    };
+    assert!(is_red(&w.paint()));
+    for style in 1..=6 {
+        let style = item("FrameStyle", style);
+        w.model.set(frame, "Style", style).unwrap();
+        let layers = w.paint();
+        assert!(!is_red(&layers) && !layers[0].shapes.quads.is_empty());
+    }
+    let button = w.put(screen, "ImageButton", &[("Size", px(200, 100))]);
+    let mut seen = Vec::new();
+    for style in 1..=5 {
+        let style = item("ButtonStyle", style);
+        w.model.set(button, "Style", style).unwrap();
+        let quads = w.paint()[0].shapes.quads.clone();
+        assert!(!seen.contains(&quads));
+        seen.push(quads);
+    }
+    w.model.set(button, "Selected", Value::Bool(true)).unwrap();
+    assert_ne!(Some(&w.paint()[0].shapes.quads), seen.last());
+}
+
+#[test]
+fn a_scroll_bar_is_drawn_with_the_images_it_is_given() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let list = w.put(
+        screen,
+        "ScrollingFrame",
+        &[
+            ("Size", px(200, 100)),
+            ("CanvasSize", px(400, 400)),
+            ("ScrollBarThickness", Value::Int(10)),
+            ("TopImage", Value::string(PICTURE)),
+            ("MidImage", Value::string(PICTURE)),
+            ("BottomImage", Value::string("")),
+        ],
+    );
+    assert!(pictures(&w.paint()).is_empty(), "the image has not come");
+    let shown = pictures(&w.complete());
+    assert_eq!(shown.len(), 4, "a top and a middle on each bar");
+    let turned = shown.iter().filter(|(quad, ..)| quad.rotation == -90.0);
+    assert_eq!(turned.count(), 2);
+    let end = &shown[0].0;
+    assert_eq!(end.half, [5.0, 5.0]);
+    assert!(w.model.is_a(list, "ScrollingFrame").unwrap_or(false));
+}
+
+#[test]
+fn an_image_that_has_come_says_so() {
+    let mut w = World::new();
+    let label = picture(&mut w, (100, 100), 0);
+    w.paint();
+    let loaded = |w: &World| w.model.get(label, "IsLoaded").unwrap();
+    assert_eq!(loaded(&w), Value::Bool(false));
+    w.complete();
+    w.paint();
+    assert_eq!(loaded(&w), Value::Bool(true));
 }

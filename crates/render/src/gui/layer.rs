@@ -132,6 +132,37 @@ pub enum GuiPaint {
     /// What a group drew where the rectangle lies: the rectangle, turned or not, is a
     /// window on the group's `bounds`. In a group, only one that comes before it.
     Group(u32),
+    /// The rectangle blurred, or the shade that one blurred casts into it.
+    Shadow(GuiShadow),
+}
+
+/// A blurred shape. It takes no notice of the rectangle's `band`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuiShadow {
+    /// The standard deviation of its blur, in pixels.
+    pub blur: f32,
+    pub cast: GuiCast,
+}
+
+/// Where a [`GuiShadow`] shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GuiCast {
+    /// All round.
+    Whole,
+    /// Only outside this shape.
+    Outside(GuiShape),
+    /// The rectangle is not blurred but holds the shade: all of it shows but for this
+    /// shape, which is.
+    Into(GuiShape),
+}
+
+/// A rectangle beside another, turned as it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuiShape {
+    /// How far its middle is from the other's, along the other's own axes.
+    pub offset: [f32; 2],
+    pub half: [f32; 2],
+    pub corners: [f32; 4],
 }
 
 /// Colour and alpha that change over the plane, linear between stops.

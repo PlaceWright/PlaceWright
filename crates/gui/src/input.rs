@@ -179,6 +179,10 @@ impl Gui {
                 let Step::Object(index) = *step else {
                     continue;
                 };
+                let object = self.tree.object(index);
+                if object.is_some_and(|object| object.kind == Kind::Path) {
+                    continue;
+                }
                 let node = self.tree.get(index);
                 let place = node.place;
                 let own = turn(point, place.centre(), -place.rotation);
