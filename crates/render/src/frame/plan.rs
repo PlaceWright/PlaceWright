@@ -501,6 +501,7 @@ mod tests {
             adorns: Vec::new(),
             post: Default::default(),
             gui: Vec::new(),
+            viewports: Vec::new(),
             pointer: None,
             terrain: None,
             time: 0.0,

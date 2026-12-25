@@ -67,6 +67,7 @@ fn draw(renderer: &mut WgpuRenderer, blocks: &[Block], highlights: &[Highlight])
         time: 0.0,
         vignette: None,
         gui: Vec::new(),
+        viewports: Vec::new(),
         pointer: None,
         effects: None,
         adorns: Vec::new(),

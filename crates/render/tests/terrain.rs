@@ -64,6 +64,7 @@ fn frame(mesh: &Rc<TerrainMesh>, image: TerrainImage, lighting: Lighting) -> Fra
         time: 0.0,
         vignette: None,
         gui: Vec::new(),
+        viewports: Vec::new(),
         pointer: None,
         effects: None,
         adorns: Vec::new(),

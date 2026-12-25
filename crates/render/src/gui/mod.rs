@@ -16,6 +16,6 @@ mod quads;
 mod view;
 
 pub use layer::{
-    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
-    GuiShapes,
+    GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShapes,
 };

@@ -373,6 +373,8 @@ impl WgpuRenderer {
             mesh,
             instances,
             instance_room,
+            viewports: Default::default(),
+            given: 0,
             away: None,
             host_prepares: false,
             faults,

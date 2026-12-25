@@ -11,8 +11,8 @@ use placewright_gui::{
     turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, State, Step, Stroke, Where,
 };
 use placewright_render::{
-    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
-    GuiShapes, Lighting, Renderer,
+    GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShapes, Lighting, Renderer,
 };
 use placewright_text::{Fonts, GlyphKey, RectKind};
 
@@ -403,17 +403,37 @@ fn narrowed(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// A gradient over an object's box, turned with it.
+/// A gradient over an object's box, turned with it: along it by its rotation, or round its
+/// middle.
 fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
     let size = look.place.size;
     let angle = gradient.rotation.to_radians();
-    // The whole of the box is covered whichever way it is turned.
-    let span = (size[0] * angle.cos().abs() + size[1] * angle.sin().abs()).max(0.001)
-        * gradient.scale.max(0.001);
+    let scale = gradient.scale.max(0.001);
+    // How far it runs along its own way and across that.
+    let (span, wide, shape) = match gradient.shape {
+        1 => {
+            let radius = (size[0] + size[1]) / 4.0 * scale;
+            (radius, radius, GuiGradientShape::Round)
+        }
+        2 => (1.0, 1.0, GuiGradientShape::Sweep(scale.min(1.0))),
+        3 => (
+            size[0] / 2.0 * scale,
+            size[1] / 2.0 * scale,
+            GuiGradientShape::Round,
+        ),
+        // The whole of the box is covered whichever way it is turned.
+        _ => (
+            (size[0] * angle.cos().abs() + size[1] * angle.sin().abs()) * scale,
+            1.0,
+            GuiGradientShape::Line,
+        ),
+    };
+    let (span, wide) = (span.max(1e-6), wide.max(1e-6));
     let (sin, cos) = (gradient.rotation + look.place.rotation)
         .to_radians()
         .sin_cos();
     let along = [cos / span, sin / span];
+    let across = [-sin / wide, cos / wide];
     let centre = look.place.centre();
     let moved = turn(
         [gradient.offset[0] * size[0], gradient.offset[1] * size[1]],
@@ -425,7 +445,13 @@ fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
         stops_colour: gradient.colours.clone(),
         stops_alpha: gradient.alphas.clone(),
         along,
-        start: 0.5 - along[0] * middle[0] - along[1] * middle[1],
+        start: match shape {
+            GuiGradientShape::Line => 0.5,
+            _ => 0.0,
+        } - along[0] * middle[0]
+            - along[1] * middle[1],
+        across: (across, -across[0] * middle[0] - across[1] * middle[1]),
+        shape,
         tile: match gradient.tile {
             1 => GuiGradientTile::Repeat,
             2 => GuiGradientTile::Mirror,

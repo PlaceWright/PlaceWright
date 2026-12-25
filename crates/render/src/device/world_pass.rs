@@ -248,7 +248,11 @@ impl WgpuRenderer {
     /// Draws blocks, and says whether each was drawn by the pipeline it wanted. A draw
     /// with a pattern in it needs the patterned pipelines; one without is drawn the
     /// same by either. Until neither is made, none is drawn.
-    fn draw_blocks(&self, pass: &mut wgpu::RenderPass<'_>, draws: Vec<plan::Draw>) -> bool {
+    pub(super) fn draw_blocks(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        draws: Vec<plan::Draw>,
+    ) -> bool {
         let (plain, patterned) = (self.plain.made(), self.patterned.made());
         let mut whole = true;
         let mut ours = false;

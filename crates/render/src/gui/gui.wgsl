@@ -19,9 +19,10 @@ struct View {
 @group(1) @binding(1) var image: texture_2d<f32>;
 @group(1) @binding(2) var smooth_sampler: sampler;
 @group(1) @binding(3) var nearest_sampler: sampler;
-// First two entries for each gradient: where t runs and its start, then how it tiles;
-// its first colour stop and their count, its first alpha stop and their count. Then
-// the stops: t and a colour, or t and an alpha.
+// First three entries for each gradient: where u runs and its start, then how it tiles;
+// its first colour stop and their count, its first alpha stop and their count; where v
+// runs and its start, then its shape: 0 a line, -1 round, more a sweep of that share of
+// a turn. Then the stops: t and a colour, or t and an alpha.
 @group(2) @binding(0) var<storage, read> gradients: array<vec4<f32>>;
 
 const SOLID: u32 = 0u;
@@ -29,6 +30,9 @@ const GLYPH: u32 = 1u;
 const IMAGE: u32 = 2u;
 const PIXELATED: u32 = 3u;
 const GROUP: u32 = 4u;
+// A viewport's picture, in sRGB numbers or in linear light.
+const VIEW: u32 = 5u;
+const LINEAR_VIEW: u32 = 6u;
 
 const ROUND: u32 = 0u;
 const BEVEL: u32 = 1u;
@@ -43,10 +47,12 @@ struct Quad {
     @location(3) colour: vec4<f32>,
     // Where on its image or texture: of the whole for an image, else in texels.
     @location(4) uv: vec4<f32>,
-    // How often that repeats, then the cosine and sine of its turn.
+    // How often that repeats, or for a group the layer's pixel its texture starts at, then
+    // the cosine and sine of its turn.
     @location(5) tile_turn: vec4<f32>,
-    // The band between two distances outside the edge.
-    @location(6) band: vec2<f32>,
+    // The band between two distances outside the edge, then for a group the texels to a
+    // pixel.
+    @location(6) band: vec4<f32>,
     // Its paint, its join, 1 for a band, its gradient.
     @location(7) what: vec4<u32>,
 }
@@ -60,7 +66,7 @@ struct Corner {
     @location(3) @interpolate(flat) corners: vec4<f32>,
     @location(4) @interpolate(flat) colour: vec4<f32>,
     @location(5) @interpolate(flat) uv: vec4<f32>,
-    @location(6) @interpolate(flat) tile: vec2<f32>,
+    @location(6) @interpolate(flat) tile: vec3<f32>,
     @location(7) @interpolate(flat) what: vec4<u32>,
 }
 
@@ -85,12 +91,12 @@ fn vertex(@builtin(vertex_index) index: u32, quad: Quad) -> Corner {
     var out: Corner;
     out.position = view.matrix * vec4<f32>(at, 0.0, 1.0);
     out.at = vec4<f32>(at, local);
-    out.half_band = vec4<f32>(quad.place.zw, quad.band);
+    out.half_band = vec4<f32>(quad.place.zw, quad.band.xy);
     out.clip = quad.clip;
     out.corners = quad.corners;
     out.colour = quad.colour;
     out.uv = quad.uv;
-    out.tile = quad.tile_turn.xy;
+    out.tile = vec3<f32>(quad.tile_turn.xy, quad.band.z);
     out.what = quad.what;
     return out;
 }
@@ -169,9 +175,10 @@ fn tapped(what: texture_2d<f32>, uv: vec4<f32>, t: vec2<f32>, dx: vec2<f32>, dy:
 // place before it wraps, so no seam shows where it does.
 fn image_at(in: Corner, t: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     let size = in.uv.zw - in.uv.xy;
+    let tile = in.tile.xy;
     let texels = max(abs(size) * vec2<f32>(textureDimensions(image)), vec2<f32>(1e-3));
-    let run_dx = dx * in.tile;
-    let run_dy = dy * in.tile;
+    let run_dx = dx * tile;
+    let run_dy = dy * tile;
     let pixelated = in.what.x == PIXELATED;
     // Half a texel of the copy that is read, so nothing beside its part shows.
     var foot = max(abs(run_dx), abs(run_dy)) * texels;
@@ -179,8 +186,8 @@ fn image_at(in: Corner, t: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32>
         foot = vec2<f32>(1.0);
     }
     let inset = min(0.5 * max(foot, vec2<f32>(1.0)) / texels, vec2<f32>(0.5));
-    let run = clamp(t * in.tile, min(inset, in.tile * 0.5), max(in.tile - inset, in.tile * 0.5));
-    let cell = min(floor(run), max(ceil(in.tile) - 1.0, vec2<f32>(0.0)));
+    let run = clamp(t * tile, min(inset, tile * 0.5), max(tile - inset, tile * 0.5));
+    let cell = min(floor(run), max(ceil(tile) - 1.0, vec2<f32>(0.0)));
     var part = run - cell;
     // A whole image that repeats runs on into its next copy.
     let whole = abs(size) == vec2<f32>(1.0);
@@ -213,9 +220,18 @@ fn between_stops(first: u32, count: u32, t: f32) -> vec3<f32> {
 }
 
 fn gradient_at(index: u32, at: vec2<f32>) -> vec4<f32> {
-    let run = gradients[index * 2u];
-    let stops = vec4<u32>(gradients[index * 2u + 1u]);
+    let run = gradients[index * 3u];
+    let stops = vec4<u32>(gradients[index * 3u + 1u]);
+    let across = gradients[index * 3u + 2u];
     var t = dot(run.xy, at) + run.z;
+    if across.w != 0.0 {
+        let v = dot(across.xy, at) + across.z;
+        if across.w < 0.0 {
+            t = length(vec2<f32>(t, v));
+        } else if t != 0.0 || v != 0.0 {
+            t = fract(atan2(v, t) / 6.2831853) / across.w;
+        }
+    }
     if run.w == 1.0 {
         t = fract(t);
     } else if run.w == 2.0 {
@@ -249,8 +265,20 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
         if paint == GLYPH {
             colour.a *= tapped(glyphs, in.uv, t, t_dx, t_dy).r;
         } else if paint == GROUP {
-            let drawn = tapped(image, in.uv, t, t_dx, t_dy);
+            // By where the pixel is in the layer, however the rectangle is turned.
+            let size = max(in.uv.zw - in.uv.xy, vec2<f32>(1e-6));
+            let there = ((in.at.xy - in.tile.xy) * in.tile.z - in.uv.xy) / size;
+            let by = in.tile.z / size;
+            let drawn = tapped(image, in.uv, there, dx.xy * by, dy.xy * by);
             colour *= vec4<f32>(drawn.rgb / max(drawn.a, 1e-4), drawn.a);
+        } else if paint == VIEW || paint == LINEAR_VIEW {
+            let texels = vec2<f32>(textureDimensions(image));
+            var drawn = tapped(image, vec4<f32>(0.0, 0.0, texels), t, t_dx, t_dy);
+            drawn = vec4<f32>(drawn.rgb / max(drawn.a, 1e-4), drawn.a);
+            if paint == LINEAR_VIEW {
+                drawn = encoded(drawn);
+            }
+            colour *= drawn;
         } else {
             colour *= image_at(in, t, t_dx, t_dy);
         }

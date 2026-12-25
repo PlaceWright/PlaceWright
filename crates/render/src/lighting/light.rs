@@ -5,8 +5,8 @@
 //! several times of day; public documentation gives no formulas. Nothing here touches
 //! the device.
 
-use crate::math::unit_or_up;
-use crate::{Atmosphere, Fog, Lighting, Transform};
+use crate::math::{self, unit_or_up};
+use crate::{Atmosphere, Fog, Lighting, PlainLight, Sky, Transform};
 
 /// The sun's light on a face square to it, for each unit of `Brightness`.
 const SUN_PER_BRIGHTNESS: f32 = 0.859;
@@ -92,6 +92,8 @@ pub(crate) struct Lit {
     pub from_behind: [f32; 3],
     /// The rows of the turn from the world to the sky's images.
     pub sky_turn: [[f32; 3]; 3],
+    /// Whether the picture shows light as it is, with no tone curve.
+    pub plain: bool,
 }
 
 /// The haze, but for its colour and its thickness.
@@ -180,6 +182,9 @@ pub(crate) fn daylight(sun_height: f32) -> f32 {
 
 impl Lit {
     pub fn new(lighting: &Lighting) -> Lit {
+        if let Some(plain) = &lighting.plain {
+            return Lit::plain(plain, lighting.sky.as_ref());
+        }
         let sun = unit_or_up(lighting.sun_direction);
         let moon = unit_or_up(lighting.moon_direction);
         let day = daylight(sun[1]);
@@ -247,6 +252,40 @@ impl Lit {
                 .map(|channel| behind * channel),
             // Turned back: across what are the turn's columns.
             sky_turn: [0, 1, 2].map(|row| [0, 1, 2].map(|column| turn[column][row])),
+            plain: false,
+        }
+    }
+
+    /// A viewport's light. With a sky, things mirror it as they do outdoors.
+    fn plain(plain: &PlainLight, sky: Option<&Sky>) -> Lit {
+        let lights = math::length(plain.direction) > 0.0;
+        let turn = sky.map_or(Transform::IDENTITY.rotation, |sky| sky.turn);
+        let mirrors = if sky.is_some() { 1.0 } else { 0.0 };
+        Lit {
+            towards_light: unit_or_up(plain.direction.map(|along| -along)),
+            light: if lights {
+                plain.light.linear()
+            } else {
+                [0.0; 3]
+            },
+            roughness: ROUGHNESS,
+            shadow: 0.0,
+            ambient: plain.ambient.linear(),
+            sky_light: 0.0,
+            mirror: MIRROR * mirrors,
+            mirror_at_a_glance: MIRROR_AT_A_GLANCE * mirrors,
+            day: 1.0,
+            night_sky: [0.0; 3],
+            stars: 0.0,
+            moon: 0.0,
+            exposure: 1.0,
+            haze: [0.0; 3],
+            haze_per_stud: 0.0,
+            air: Air::default(),
+            indoors: None,
+            from_behind: [0.0; 3],
+            sky_turn: [0, 1, 2].map(|row| [0, 1, 2].map(|column| turn[column][row])),
+            plain: true,
         }
     }
 }

@@ -33,7 +33,7 @@ pub(super) fn pipelines(
         attribute(3, wgpu::VertexFormat::Float32x4),
         attribute(4, wgpu::VertexFormat::Float32x4),
         attribute(5, wgpu::VertexFormat::Float32x4),
-        attribute(6, wgpu::VertexFormat::Float32x2),
+        attribute(6, wgpu::VertexFormat::Float32x4),
         attribute(7, wgpu::VertexFormat::Uint32x4),
     ];
     // `against` is what a target with depth compares, and which way it leans.

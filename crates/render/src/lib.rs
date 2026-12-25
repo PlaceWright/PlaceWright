@@ -39,13 +39,13 @@ pub use frame::plan::uv_rows;
 pub use frame::quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use frame::{
     AlphaMode, Atmosphere, Block, Camera, Color, Face, Fidelity, Finish, Fit, Fog, Frame,
-    Highlight, Lay, Lighting, Maps, Material, Model, Placing, Pointer, Shade, Shape, Skin, Sky,
-    Surface, Tiling, Transform, Vignette,
+    Highlight, Lay, Lighting, Maps, Material, Model, Placing, PlainLight, Pointer, Shade, Shape,
+    Skin, Sky, Surface, Tiling, Transform, Viewport, Vignette,
 };
 pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{
-    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
-    GuiShapes,
+    GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShapes,
 };
 pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;

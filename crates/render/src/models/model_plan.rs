@@ -269,6 +269,11 @@ impl ModelPainter {
         (number, flags)
     }
 
+    /// Counts a frame, all of whose plans come after this.
+    pub fn next_frame(&mut self) {
+        self.frame += 1;
+    }
+
     /// Lays out a frame's meshes, for the draws after it. `marks` has the mark of each
     /// block's highlight, or is empty.
     pub fn plan(
@@ -279,7 +284,6 @@ impl ModelPainter {
         eye: [f32; 3],
         marks: &[u32],
     ) {
-        self.frame += 1;
         let mut items = std::mem::take(&mut self.items);
         items.clear();
         let mut bones = std::mem::take(&mut self.told);

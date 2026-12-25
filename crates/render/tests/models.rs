@@ -66,6 +66,7 @@ fn frame(blocks: Vec<Block>, adorns: Vec<Adorn>) -> Frame {
         time: 0.0,
         vignette: None,
         gui: Vec::new(),
+        viewports: Vec::new(),
         pointer: None,
         effects: None,
         adorns,

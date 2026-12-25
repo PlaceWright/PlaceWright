@@ -14,6 +14,7 @@ mod setup;
 pub(crate) mod shaders;
 mod shadow_pass;
 pub(crate) mod targets;
+mod viewports;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod warm;
 pub(crate) mod wgpu_renderer;

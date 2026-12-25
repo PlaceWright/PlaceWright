@@ -126,13 +126,18 @@ pub enum GuiPaint {
         /// Whether its texels show as squares.
         pixelated: bool,
     },
-    /// The whole of a group's `bounds`. In a group, only one that comes before it.
+    /// The whole of a [`Viewport`](crate::Viewport)'s picture, by its name. One that is
+    /// not drawn yet shows nothing.
+    View(Rc<str>),
+    /// What a group drew where the rectangle lies: the rectangle, turned or not, is a
+    /// window on the group's `bounds`. In a group, only one that comes before it.
     Group(u32),
 }
 
-/// Colour and alpha that change along a line, linear between stops.
+/// Colour and alpha that change over the plane, linear between stops.
 ///
-/// At a point of the layer's plane, t is `along.x * x + along.y * y + start`.
+/// At a point of the layer's plane, u is `along.x * x + along.y * y + start`, and v the
+/// same of `across`; `shape` says what t is of the two.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuiGradient {
     /// t and an sRGB colour, t never falling. None is white.
@@ -141,7 +146,24 @@ pub struct GuiGradient {
     pub stops_alpha: Vec<(f32, f32)>,
     pub along: [f32; 2],
     pub start: f32,
+    /// How v changes across and down, and what it is at the layer's corner. A line reads
+    /// none of it.
+    pub across: ([f32; 2], f32),
+    pub shape: GuiGradientShape,
     pub tile: GuiGradientTile,
+}
+
+/// How a gradient runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum GuiGradientShape {
+    /// Along a line: t is u.
+    #[default]
+    Line,
+    /// Out from a point: t is the length of (u, v).
+    Round,
+    /// Round a point, clockwise from the way u grows: t is 1 after this share of a whole
+    /// turn.
+    Sweep(f32),
 }
 
 /// What a gradient shows where t is less than 0 or more than 1.

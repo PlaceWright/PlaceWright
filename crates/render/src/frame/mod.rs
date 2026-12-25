@@ -22,6 +22,7 @@ pub struct Color {
 
 impl Color {
     pub const WHITE: Color = Color::new(1.0, 1.0, 1.0);
+    pub const BLACK: Color = Color::new(0.0, 0.0, 0.0);
 
     pub const fn new(r: f32, g: f32, b: f32) -> Self {
         Self { r, g, b }
@@ -741,6 +742,30 @@ pub struct Lighting {
     pub atmosphere: Option<Atmosphere>,
     pub fog: Option<Fog>,
     pub sky: Option<Sky>,
+    /// The light of a [`Viewport`]'s picture, in place of everything above but the sky,
+    /// which is then only what things mirror.
+    pub plain: Option<PlainLight>,
+}
+
+/// Light with no sun, sky or air: the same from all round, and one light from afar. The
+/// picture shows it as it is, with no exposure and no tone curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlainLight {
+    /// The light every face gets.
+    pub ambient: Color,
+    /// The light on a face square to it.
+    pub light: Color,
+    /// The way that light goes. One of no length lights nothing.
+    pub direction: [f32; 3],
+}
+
+impl PlainLight {
+    /// Light that shows nothing.
+    pub const NONE: PlainLight = PlainLight {
+        ambient: Color::BLACK,
+        light: Color::BLACK,
+        direction: [0.0; 3],
+    };
 }
 
 impl Default for Lighting {
@@ -763,8 +788,22 @@ impl Default for Lighting {
             atmosphere: None,
             fog: None,
             sky: None,
+            plain: None,
         }
     }
+}
+
+/// A picture within the picture: what a part of an interface shows of a world of its
+/// own. It is drawn again only when it is another.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewport {
+    /// What the [paint](crate::GuiPaint::View) that shows it names it.
+    pub name: Rc<str>,
+    /// Its width and height in pixels.
+    pub size: [u32; 2],
+    /// The blocks, the camera and the lighting of this are drawn, over nothing: where
+    /// there is no block the picture is clear.
+    pub frame: Rc<Frame>,
 }
 
 /// Everything the renderer needs to draw one frame.
@@ -793,6 +832,8 @@ pub struct Frame {
     /// The interfaces, in the order drawn: those over the picture above the vignette
     /// and beneath the pointer, those in the world among what can be seen through.
     pub gui: Vec<GuiLayer>,
+    /// The pictures within the interfaces.
+    pub viewports: Vec<Viewport>,
     /// The mouse pointer, if the picture is to hold one.
     pub pointer: Option<Pointer>,
 }

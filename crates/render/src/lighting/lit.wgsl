@@ -209,6 +209,9 @@ fn sky_through_haze(shown: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
 fn tonemap(color: vec3<f32>) -> vec3<f32> {
+    if globals.glare.w > 0.5 {
+        return color;
+    }
     let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(TONE_CONTRAST));
     return held / pow(1.0 + pow(held, vec3<f32>(TONE_BEND)), vec3<f32>(1.0 / TONE_BEND));
 }

@@ -9,6 +9,7 @@ use crate::device::make::{
     buffer_of, group_layout, image_entry, picture_pass, sampler_entry, texture_of, uniform_entry,
     write_patch,
 };
+use crate::device::targets::is_srgb;
 use crate::gui::gui_pipelines::{pipelines, Pipelines};
 use crate::gui::held::{bind_buffer, bind_textures, view_buffer, Canvas, HeldLayer};
 use crate::gui::quads::{Batch, Texture};
@@ -183,6 +184,12 @@ impl GuiPainter {
 
     pub(crate) fn failed(&self) -> Option<&str> {
         self.pipelines.failed()
+    }
+
+    /// Whether a viewport's picture is read as linear light: it is drawn in the world's
+    /// format.
+    pub(super) fn linear_views(&self) -> bool {
+        is_srgb(self.setup.world)
     }
 
     /// The renderer now holds another image under this name.

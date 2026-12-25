@@ -286,7 +286,7 @@ fn drawn(in: ModelOut, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_a
         let made = made(point, normal, shine.fine);
         normal = made.normal;
         under = own * made.tint * shine.tint;
-        stuff.glow = own * (made.glow * NEON_LIGHT);
+        stuff.glow = own * (made.glow * neon_light());
     }
     if !has(in.look, HAS_COLOR) {
         stuff.albedo = under;

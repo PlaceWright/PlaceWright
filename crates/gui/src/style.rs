@@ -325,6 +325,8 @@ pub struct Gradient {
     pub offset: [f32; 2],
     pub rotation: f32,
     pub scale: f32,
+    /// Linear, radial, conical or elliptical.
+    pub shape: u32,
     /// Clamp, repeat or mirror.
     pub tile: u32,
 }
@@ -407,6 +409,7 @@ fn gradient(read: Reader<'_>) -> Option<Rc<Gradient>> {
         offset: read.pair("Offset").unwrap_or_default(),
         rotation: read.number("Rotation", 0.0),
         scale: read.number("Scale", 1.0),
+        shape: read.item("Type", 0),
         tile: read.item("TileMode", 0),
     }))
 }

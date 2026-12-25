@@ -60,8 +60,11 @@ fn grained(normal: vec3<f32>, local: vec4<f32>, axis_x: vec3<f32>, axis_y: vec3<
     return normalize(normal - along * (GRAIN_TILT * shown));
 }
 
-// How bright neon is, against a face in full light.
-const NEON_LIGHT: f32 = 9.0;
+// How bright neon is, against a face in full light. With no tone curve it shows its own
+// colour.
+fn neon_light() -> f32 {
+    return select(9.0, 1.0, globals.glare.w > 0.5);
+}
 
 // What a face is like at one point, once its material and its finish are worked out.
 struct Made {
@@ -194,7 +197,7 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     if kind == M_NEON || kind == M_FORCEFIELD {
         // Both shine by themselves and take no light. A force field shows mostly at
         // its edges, where it is seen at a glance.
-        var color = albedo * NEON_LIGHT;
+        var color = albedo * neon_light();
         if kind == M_FORCEFIELD {
             alpha *= clamp(max(0.05 + 0.7 * pow(1.0 - seen, 3.0), stuff.field), 0.0, 1.0);
         }

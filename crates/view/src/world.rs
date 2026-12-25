@@ -316,6 +316,7 @@ impl WorldView {
             adorns,
             post: placewright_scene::post(&model, time),
             gui: Vec::new(),
+            viewports: Vec::new(),
             pointer: shot.pointer,
         }
     }
@@ -427,6 +428,7 @@ pub fn empty_frame() -> Frame {
         adorns: Vec::new(),
         post: Post::default(),
         gui: Vec::new(),
+        viewports: Vec::new(),
         pointer: None,
     }
 }

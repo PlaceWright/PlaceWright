@@ -29,9 +29,16 @@ pub(crate) struct Held {
 }
 
 impl WgpuRenderer {
+    /// An image a sky may be bound with is another.
+    pub(super) fn sky_changed(&mut self) {
+        self.sky_group = None;
+        self.viewports.forget_sky();
+    }
+
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
     /// image the sky does not name, or one never given, is bound as plain white and
     /// the shader is told to leave it out. `turn` is that from the world to them.
+    /// Bound again only when those are others.
     pub(super) fn bind_sky(&mut self, names: &[Option<Rc<str>>], turn: &[[f32; 3]; 3]) {
         let held = self.sky_group.take();
         if matches!(&held, Some((bound, .., turned)) if bound == names && turned == turn) {
