@@ -129,6 +129,38 @@
 			<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 			<UniqueId name="UniqueId">04d61ec7d254a4860b38053c00000002</UniqueId>
 		</Properties>
+		<Item class="Part" referent="RBX15000000000000000000000000000117">
+			<Properties>
+				<bool name="Anchored">true</bool>
+				<CoordinateFrame name="CFrame"><X>-18</X><Y>8</Y><Z>-20</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>
+				<Color3uint8 name="Color3uint8">4280295456</Color3uint8>
+				<token name="Material">256</token>
+				<string name="Name">Television</string>
+				<Vector3 name="size"><X>16</X><Y>9</Y><Z>1</Z></Vector3>
+			</Properties>
+			<Item class="SurfaceGui" referent="RBX15000000000000000000000000000116">
+				<Properties>
+					<Vector2 name="CanvasSize"><X>800</X><Y>450</Y></Vector2>
+					<token name="Face">2</token>
+					<string name="Name">SurfaceGui</string>
+					<token name="SizingMode">0</token>
+				</Properties>
+				<Item class="VideoFrame" referent="RBX15000000000000000000000000000115">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<bool name="Looped">true</bool>
+						<string name="Name">Far</string>
+						<bool name="Playing">false</bool>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+						<float name="RollOffMinDistance">20.0</float>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<float name="Volume">1</float>
+					</Properties>
+				</Item>
+			</Item>
+		</Item>
 		<Item class="Part" referent="RBX150000000000000000000000000000AB">
 			<Properties>
 				<bool name="Anchored">true</bool>
@@ -3191,6 +3223,206 @@ end)
 					</Properties>
 				</Item>
 			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000107">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Video</string>
+					<UDim2 name="Position"><XS>0</XS><XO>12</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="VideoFrame" referent="RBX15000000000000000000000000000105">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<bool name="Looped">true</bool>
+						<string name="Name">Clip</string>
+						<bool name="Playing">true</bool>
+						<UDim2 name="Position"><XS>0</XS><XO>5</XO><YS>0</YS><YO>22</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>170</XO><YS>0</YS><YO>96</YO></UDim2>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<float name="Volume">0.4</float>
+					</Properties>
+					<Item class="TextButton" referent="RBX15000000000000000000000000000103">
+						<Properties>
+							<float name="BackgroundTransparency">1.0</float>
+							<int name="BorderSizePixel">0</int>
+							<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+							<string name="Name">Switch</string>
+							<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+							<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+							<string name="Text"></string>
+							<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+							<float name="TextSize">16.0</float>
+						</Properties>
+					</Item>
+					<Item class="LocalScript" referent="RBX15000000000000000000000000000104">
+						<Properties>
+							<bool name="Disabled">false</bool>
+							<string name="Name">Control</string>
+							<ProtectedString name="Source"><![CDATA[-- A click pauses the clip and plays it on. While the board is hidden, the clip in the
+-- world plays in its place, heard from the part it is on.
+local clip = script.Parent
+local cell = clip.Parent
+local far = workspace:WaitForChild("Television"):WaitForChild("SurfaceGui"):WaitForChild("Far")
+clip:WaitForChild("Switch").Activated:Connect(function()
+	clip.Playing = not clip.Playing
+end)
+cell:GetPropertyChangedSignal("Visible"):Connect(function()
+	clip.Playing = cell.Visible
+	far.Playing = not cell.Visible
+end)
+]]></ProtectedString>
+						</Properties>
+					</Item>
+				</Item>
+				<Item class="TextLabel" referent="RBX15000000000000000000000000000106">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">A video: click to pause</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000109">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Path</string>
+					<UDim2 name="Position"><XS>0</XS><XO>204</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="Frame" referent="RBX15000000000000000000000000000101">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.09</R><G>0.11</G><B>0.16</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<string name="Name">Box</string>
+						<UDim2 name="Position"><XS>0</XS><XO>5</XO><YS>0</YS><YO>5</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>170</XO><YS>0</YS><YO>130</YO></UDim2>
+					</Properties>
+					<Item class="Path2D" referent="RBX15000000000000000000000000000100">
+						<Properties>
+							<bool name="Closed">false</bool>
+							<Color3 name="Color3"><R>0.98</R><G>0.75</G><B>0.16</B></Color3>
+							<string name="Name">Curve</string>
+							<BinaryString name="PropertiesSerialize">AwAAACPNzMw9AAAAAAAAQD8AAAAAAAAAAAAAAAAAAAAAAAAAAJqZGT4AAAAAzcxMvwAAAAAjAAAAPwAAAAAAAAA/AAAAAI/C9b0AAAAAMzOzvgAAAACPwvU9AAAAADMzsz4AAAAAI2ZmZj8AAAAAAACAPgAAAACamRm+AAAAAM3MTD8AAAAAAAAAAAAAAAAAAAAAAAAAAA==</BinaryString>
+							<float name="Thickness">6.0</float>
+							<float name="Transparency">0.0</float>
+							<int name="ZIndex">1</int>
+						</Properties>
+					</Item>
+				</Item>
+				<Item class="TextLabel" referent="RBX15000000000000000000000000000108">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">A curve of three points</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX1500000000000000000000000000010D">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Queried</string>
+					<UDim2 name="Position"><XS>0</XS><XO>396</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="TextButton" referent="RBX1500000000000000000000000000010B">
+					<Properties>
+						<float name="BackgroundTransparency">0.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Fits</string>
+						<UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>40</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>80</XO><YS>0</YS><YO>60</YO></UDim2>
+						<BinaryString name="Tags">Rml0cw==</BinaryString>
+						<string name="Text">Fits</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+					<Item class="StyleQuery" referent="RBX15000000000000000000000000000102">
+						<Properties>
+							<BinaryString name="ConditionsSerialize">AQAAAAcAAABNaW5TaXplEAAA8EIAAAAA</BinaryString>
+							<string name="Name">Wide</string>
+						</Properties>
+					</Item>
+					<Item class="LocalScript" referent="RBX1500000000000000000000000000010A">
+						<Properties>
+							<bool name="Disabled">false</bool>
+							<string name="Name">Widen</string>
+							<ProtectedString name="Source"><![CDATA[-- Makes the button wider than what the query asks for, and narrow again.
+local button = script.Parent
+button.Activated:Connect(function()
+	local wide = button.Size.X.Offset < 120
+	button.Size = UDim2.fromOffset(if wide then 150 else 80, 60)
+end)
+]]></ProtectedString>
+						</Properties>
+					</Item>
+				</Item>
+				<Item class="TextLabel" referent="RBX1500000000000000000000000000010C">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">A query: click to widen</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000110">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Eased</string>
+					<UDim2 name="Position"><XS>0</XS><XO>588</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="TextButton" referent="RBX1500000000000000000000000000010E">
+					<Properties>
+						<float name="BackgroundTransparency">0.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Slow</string>
+						<UDim2 name="Position"><XS>0</XS><XO>30</XO><YS>0</YS><YO>40</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>120</XO><YS>0</YS><YO>60</YO></UDim2>
+						<BinaryString name="Tags">RWFzZWQ=</BinaryString>
+						<string name="Text">Slow</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+				<Item class="TextLabel" referent="RBX1500000000000000000000000000010F">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">A transition: hover it</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
 		</Item>
 	</Item>
 	<Item class="LocalizationService" referent="RBXD708902C11AA4C82A74B1778BFD9DAD1">
@@ -3786,6 +4018,35 @@ end)
 					</Properties>
 				</Item>
 				<Item class="StyleRule" referent="RBX1500000000000000000000000000009A">
+					<Properties>
+						<string name="Name">:Hover</string>
+						<BinaryString name="PropertiesSerialize">AQAAABAAAABCYWNrZ3JvdW5kQ29sb3IzAgQAAAAkTGl0</BinaryString>
+						<string name="Selector">:Hover</string>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="StyleRule" referent="RBX15000000000000000000000000000112">
+				<Properties>
+					<string name="Name">.Fits</string>
+					<BinaryString name="PropertiesSerialize">AQAAABAAAABCYWNrZ3JvdW5kQ29sb3IzDzMzsz5cj8I+ZmbmPg==</BinaryString>
+					<string name="Selector">.Fits</string>
+				</Properties>
+				<Item class="StyleRule" referent="RBX15000000000000000000000000000111">
+					<Properties>
+						<string name="Name">@Wide</string>
+						<BinaryString name="PropertiesSerialize">AQAAABAAAABCYWNrZ3JvdW5kQ29sb3IzAgcAAAAkQWNjZW50</BinaryString>
+						<string name="Selector">@Wide</string>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="StyleRule" referent="RBX15000000000000000000000000000114">
+				<Properties>
+					<string name="Name">.Eased</string>
+					<BinaryString name="PropertiesSerialize">AQAAABAAAABCYWNrZ3JvdW5kQ29sb3IzAgcAAAAkQWNjZW50</BinaryString>
+					<BinaryString name="PropertyTransitionsSerialize">AgABAAAAAQAAACokAAAAPwAAAAAAAAAAAwAAAAEAAAAA</BinaryString>
+					<string name="Selector">.Eased</string>
+				</Properties>
+				<Item class="StyleRule" referent="RBX15000000000000000000000000000113">
 					<Properties>
 						<string name="Name">:Hover</string>
 						<BinaryString name="PropertiesSerialize">AQAAABAAAABCYWNrZ3JvdW5kQ29sb3IzAgQAAAAkTGl0</BinaryString>

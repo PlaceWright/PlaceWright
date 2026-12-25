@@ -21,8 +21,13 @@ const MISSING: &str = "rbxassetid://61";
 const COLOURS: &[u8] = include_bytes!("../../../video/tests/clips/colours.webm");
 
 fn videos() -> Videos {
+    videos_with(CLIP, COLOURS)
+}
+
+/// The client's videos from a pack that holds one.
+pub(super) fn videos_with(id: &str, clip: &[u8]) -> Videos {
     let mut pack = PackBuilder::new();
-    pack.add(CLIP, Kind::Video, COLOURS.to_vec());
+    pack.add(id, Kind::Video, clip.to_vec());
     let pack = pack
         .build(placewright_roles::BUILD_ID, Sides::CLIENT)
         .unwrap();
