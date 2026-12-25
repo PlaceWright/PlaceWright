@@ -124,25 +124,40 @@ pub fn setting(
     });
 }
 
-/// A small ringed question mark that shows `help` while the pointer is over it.
+/// A small question mark on a grey disc that shows `help` while the pointer is over it,
+/// and at once when it is clicked.
 pub fn help_mark(ui: &mut Ui, help: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::click());
     let palette = Palette::of(ui.ctx());
-    let colour = if response.hovered() {
-        palette.accent
+    let disc = if response.hovered() {
+        palette.border_strong
     } else {
-        ui.visuals().weak_text_color()
+        palette.border
     };
     let painter = ui.painter();
-    painter.circle_stroke(rect.center(), 8.0, egui::Stroke::new(1.2, colour));
+    painter.circle_filled(rect.center(), 8.0, disc);
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         "?",
         egui::FontId::proportional(12.0),
-        colour,
+        palette.text,
     );
-    response.on_hover_text(help)
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Help"));
+    // A click shows it with no wait, until the pointer leaves the mark.
+    let clicked = egui::Id::new("help mark clicked");
+    if response.clicked() {
+        ui.data_mut(|data| data.insert_temp(clicked, response.id));
+    }
+    if ui.data(|data| data.get_temp::<egui::Id>(clicked)) != Some(response.id) {
+        return response.on_hover_text(help);
+    }
+    if response.hovered() {
+        response.show_tooltip_text(help);
+    } else {
+        ui.data_mut(|data| data.remove::<egui::Id>(clicked));
+    }
+    response
 }
 
 /// A button's words with the picture that goes with them, if they have one. The
@@ -169,10 +184,10 @@ fn with_icon(text: &str) -> String {
     format!("{icon}  {text}")
 }
 
-/// The button that saves the project: outlined in the accent, so it is told from the
-/// buttons that move between steps.
+/// The button that saves the project: in a quiet green, so it is told from the buttons
+/// that move between steps.
 pub fn save_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
-    let accent = Palette::of(ui.ctx()).accent;
+    let green = Palette::of(ui.ctx()).success;
     ui.add_enabled_ui(enabled, |ui| {
         let visuals = &mut ui.style_mut().visuals.widgets;
         for state in [
@@ -180,10 +195,10 @@ pub fn save_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
             &mut visuals.hovered,
             &mut visuals.active,
         ] {
-            state.bg_stroke = egui::Stroke::new(1.5, accent);
-            state.fg_stroke.color = accent;
+            state.bg_stroke.color = green.gamma_multiply(0.7);
+            state.fg_stroke.color = green;
         }
-        ui.secondary_button(RichText::new(with_icon(text)).strong())
+        ui.secondary_button(with_icon(text))
     })
     .inner
 }

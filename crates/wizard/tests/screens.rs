@@ -508,6 +508,13 @@ fn the_game_step_fits_the_window_with_no_scrolling() {
     harness.run_steps(20);
     harness.get_by_label_contains("One to four numbers separated by dots");
     picture(&mut harness, "6-game-hover");
+    // A click on a setting's question mark tells it at once.
+    let mark = harness.get_all_by(is_button("Help")).next().unwrap();
+    mark.hover();
+    mark.click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("The files built are named for it.");
+    picture(&mut harness, "6-game-help");
     // At the smallest the window goes the page does scroll, so the wheel is felt.
     harness.set_size(eframe::egui::vec2(640.0, 480.0));
     harness.run_steps(20);
