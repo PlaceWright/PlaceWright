@@ -14,6 +14,8 @@ placewright-download.workspace = true
 placewright-roles.workspace = true
 placewright-native.workspace = true
 eframe.workspace = true
+# The pictures on buttons are in the emoji fonts `egui` brings.
+egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 rfd.workspace = true
 modern-egui.workspace = true
 

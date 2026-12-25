@@ -111,9 +111,21 @@ fn picture(harness: &mut Harness<'_, State>, name: &str) {
     writer.write_image_data(image.as_raw()).unwrap();
 }
 
+/// Whether a node is the button with these words, which may have a picture before or
+/// after them.
+fn is_button<'l>(
+    label: &'l str,
+) -> impl Fn(&egui_kittest::kittest::AccessKitNode<'_>) -> bool + 'l {
+    move |node| {
+        let words = node.label().unwrap_or_default();
+        node.role() == eframe::egui::accesskit::Role::Button
+            && words.trim_matches(|letter: char| !letter.is_ascii() || letter == ' ') == label
+    }
+}
+
 /// The button with a label.
 fn button<'h>(harness: &'h Harness<'_, State>, label: &'h str) -> egui_kittest::Node<'h> {
-    harness.get_by_role_and_label(eframe::egui::accesskit::Role::Button, label)
+    harness.get_by(is_button(label))
 }
 
 #[derive(Debug)]
@@ -316,7 +328,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
             Some(icon_file.as_path())
         );
     }
-    let saves = labelled(&harness, Role::TextInput, "Server saves");
+    let saves = labelled(&harness, Role::TextInput, "Server saves folder");
     saves.focus();
     saves.type_text("saved games");
     harness.run();
@@ -330,7 +342,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         harness.state().0.project().player_saves,
         Some(placewright_packager::project::Saves::Beside("saves".into()))
     );
-    let player_saves = labelled(&harness, Role::TextInput, "Player folder");
+    let player_saves = labelled(&harness, Role::TextInput, "Player saves folder");
     player_saves.focus();
     player_saves.type_text("/mine");
     harness.run();
@@ -631,14 +643,14 @@ fn a_developer_downloads_the_assets_and_gives_the_rest() {
 
     // The page is longer than the window: the row is scrolled to, then clicked.
     harness
-        .get_all_by_role_and_label(Role::Button, "Attach a file...")
+        .get_all_by(is_button("Attach a file..."))
         .next()
         .unwrap()
         .scroll_to_me();
     harness.run();
     picture(&mut harness, "4-assets-rows");
     harness
-        .get_all_by_role_and_label(Role::Button, "Attach a file...")
+        .get_all_by(is_button("Attach a file..."))
         .next()
         .unwrap()
         .click();
@@ -719,7 +731,7 @@ fn a_developer_adds_ids_and_unticks_one_that_is_none() {
     harness.run();
     picture(&mut harness, "4-assets-ids");
     harness
-        .get_all_by_role_and_label(Role::Button, "Remove")
+        .get_all_by(is_button("Remove"))
         .next()
         .unwrap()
         .click();

@@ -4513,6 +4513,7 @@ name = "placewright-wizard"
 version = "0.0.0"
 dependencies = [
  "eframe",
+ "egui",
  "egui_kittest",
  "keyring",
  "modern-egui",

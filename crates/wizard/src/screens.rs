@@ -75,8 +75,10 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         ui.add_space(8.0);
     });
 
+    // As tall as it needs: what was done or refused, when there is something to say,
+    // above the buttons, which stay at the window's bottom.
     egui::Panel::bottom("actions")
-        .exact_size(96.0)
+        .resizable(false)
         .show(ui, |ui| {
             ui.add_space(8.0);
             match &wizard.notice {
@@ -98,7 +100,7 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
                     "Save as..."
                 };
                 let can_save = wizard.step() != Step::Start && wizard.check().is_ok();
-                if style::secondary_button(ui, save, can_save).clicked() {
+                if style::save_button(ui, save, can_save).clicked() {
                     save_project(wizard, dialogs);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -770,26 +772,36 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
 /// line, and what it means is in its hover text.
 fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Game");
-    style::muted(ui, "Point at a setting to read more about it.");
+    style::muted(ui, "Point at a setting or its ? to read more about it.");
     style::space_group(ui);
     let mut options = wizard.project().options;
     style::card_pair(
         ui,
         |ui| details(ui, wizard, dialogs),
         |ui| {
-            style::card_title(ui, "Window");
-            ui.checkbox(&mut options.fullscreen, "Fullscreen default")
-                .on_hover_text(
-                    "The game starts filling the screen; otherwise it starts in a window. F11 \
-                     goes from one to the other, with the core menu or without it. In a browser \
-                     the page fills the screen at the player's first click, tap or key.",
-                );
-            ui.checkbox(&mut options.hide_core_menu, "Hide Core Menu")
-                .on_hover_text(
-                    "The core menu opens from the button at the top left of the game, or with \
-                     Escape. It has Resume, Leave and a switch for fullscreen. Hide it if your \
-                     game has a menu of its own: the button goes, and Escape is your game's.",
-                );
+            style::card_title(ui, "Options");
+            let option = |ui: &mut Ui, on: &mut bool, name: &str, help: &str| {
+                ui.horizontal(|ui| {
+                    ui.checkbox(on, name).on_hover_text(help);
+                    style::help_mark(ui, help);
+                });
+            };
+            option(
+                ui,
+                &mut options.fullscreen,
+                "Fullscreen default",
+                "The game starts filling the screen; otherwise it starts in a window. F11 \
+                 goes from one to the other, with the core menu or without it. In a browser \
+                 the page fills the screen at the player's first click, tap or key.",
+            );
+            option(
+                ui,
+                &mut options.hide_core_menu,
+                "Hide Core Menu",
+                "The core menu opens from the button at the top left of the game, or with \
+                 Escape. It has Resume, Leave and a switch for fullscreen. Hide it if your \
+                 game has a menu of its own: the button goes, and Escape is your game's.",
+            );
         },
     );
     wizard.set_options(options);
@@ -797,9 +809,10 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::card(ui, |ui| {
         style::card_title(ui, "Saves");
         player_saves(ui, wizard);
-        let help = "Where the hosted game's server keeps its saved data: a folder, from the \
-                    server's own folder.";
-        style::setting(ui, "Server saves", SAVES_NAMES, help, |ui, label| {
+        let help = "Only the hosted game uses this. The folder its server keeps every \
+                    player's saved data in, from the folder the server's files are in. Left \
+                    empty, it is the folder shown in grey.";
+        style::setting(ui, "Server saves folder", SAVES_NAMES, help, |ui, label| {
             let mut saves = wizard.project().saves.clone().unwrap_or_default();
             let field = egui::TextEdit::singleline(&mut saves)
                 .hint_text(placewright_packager::project::DEFAULT_SAVES)
@@ -818,7 +831,7 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
 
 /// How wide the names of the settings are in the Details card, and in the Saves card.
 const DETAILS_NAMES: f32 = 64.0;
-const SAVES_NAMES: f32 = 96.0;
+const SAVES_NAMES: f32 = 140.0;
 /// How wide a field for a folder is.
 const FOLDER_WIDTH: f32 = 320.0;
 
@@ -897,8 +910,9 @@ fn player_saves(ui: &mut Ui, wizard: &mut Wizard) {
         Some(Saves::Beside(folder)) => (Where::Beside, folder.clone()),
     };
     let mut chosen = now;
-    let help = "Where the single-player game and the client keep a player's saves.";
-    style::setting(ui, "Player saves", SAVES_NAMES, help, |ui, _| {
+    let help = "Where the game on a player's own computer, the single-player game or the \
+                client, keeps that player's saves.";
+    style::setting(ui, "Player saves go in", SAVES_NAMES, help, |ui, _| {
         ui.radio_value(&mut chosen, Where::Named, "App data, game's name")
             .on_hover_text("In the player's application data, in a folder named for the game.");
         ui.add_space(8.0);
@@ -923,8 +937,10 @@ fn player_saves(ui: &mut Ui, wizard: &mut Wizard) {
     if named {
         folder = wizard.project().name.clone();
     }
-    let help = "The folder players' saves go in, its parts separated by /.";
-    style::setting(ui, "Player folder", SAVES_NAMES, help, |ui, label| {
+    let help = "The name of the folder a player's saves go in, in the place chosen above. \
+                It may be a folder in a folder, as My Studio/My Game. With the game's name \
+                chosen it is that name, and cannot be changed here.";
+    style::setting(ui, "Player saves folder", SAVES_NAMES, help, |ui, label| {
         let field = egui::TextEdit::singleline(&mut folder).desired_width(FOLDER_WIDTH);
         changed |= ui
             .add_enabled(!named, field)

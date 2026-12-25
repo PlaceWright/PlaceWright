@@ -103,8 +103,8 @@ pub fn card_pair(ui: &mut Ui, first: impl FnOnce(&mut Ui), second: impl FnOnce(&
 }
 
 /// One setting on one line: its name, `name_width` wide so the settings of a card line
-/// up, then what `add` draws, given the name to label it by. `help` shows while the
-/// pointer is over the name.
+/// up, then what `add` draws, given the name to label it by, then a mark to point at.
+/// `help` shows while the pointer is over the name or the mark.
 pub fn setting(
     ui: &mut Ui,
     name: &str,
@@ -116,25 +116,93 @@ pub fn setting(
         let left = ui.cursor().left();
         let label = ui.label(name).on_hover_text(help);
         ui.add_space((left + name_width - ui.cursor().left()).max(0.0));
-        add(ui, &label);
+        // What is as wide as it can be leaves room for the mark.
+        let room = egui::vec2(ui.available_width() - 30.0, ui.available_height());
+        let across = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(room, across, |ui| add(ui, &label));
+        help_mark(ui, help);
     });
+}
+
+/// A small ringed question mark that shows `help` while the pointer is over it.
+pub fn help_mark(ui: &mut Ui, help: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+    let palette = Palette::of(ui.ctx());
+    let colour = if response.hovered() {
+        palette.accent
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let painter = ui.painter();
+    painter.circle_stroke(rect.center(), 8.0, egui::Stroke::new(1.2, colour));
+    painter.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "?",
+        egui::FontId::proportional(12.0),
+        colour,
+    );
+    response.on_hover_text(help)
+}
+
+/// A button's words with the picture that goes with them, if they have one. The
+/// pictures are in `egui`'s own fonts.
+fn with_icon(text: &str) -> String {
+    let icon = match text {
+        "Back" => "\u{2b05}",
+        "Next" => return format!("{text}  \u{27a1}"),
+        "Save" | "Save as..." => "\u{1f4be}",
+        "Build" | "Building..." => "\u{1f528}",
+        "New project" | "Add another key" | "Add the ids" | "Add place files..." => "\u{2795}",
+        "Remove" | "Clear the cache" => "\u{1f5d1}",
+        "Choose icon..." => "\u{1f5bc}",
+        "Attach a file..." => "\u{1f4ce}",
+        _ if text.starts_with("Download") => "\u{2b07}",
+        _ if text.starts_with("Retry") => "\u{1f504}",
+        "Look again" | "Replace" => "\u{1f504}",
+        "Stop" | "Cancel" => "\u{2716}",
+        _ if text.starts_with("Open") || text.starts_with("Change") => "\u{1f4c2}",
+        _ if text.starts_with("Take ") => "\u{1f5d1}",
+        _ if text.starts_with("Use ") => "\u{2714}",
+        _ => return text.to_owned(),
+    };
+    format!("{icon}  {text}")
+}
+
+/// The button that saves the project: outlined in the accent, so it is told from the
+/// buttons that move between steps.
+pub fn save_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    let accent = Palette::of(ui.ctx()).accent;
+    ui.add_enabled_ui(enabled, |ui| {
+        let visuals = &mut ui.style_mut().visuals.widgets;
+        for state in [
+            &mut visuals.inactive,
+            &mut visuals.hovered,
+            &mut visuals.active,
+        ] {
+            state.bg_stroke = egui::Stroke::new(1.5, accent);
+            state.fg_stroke.color = accent;
+        }
+        ui.secondary_button(RichText::new(with_icon(text)).strong())
+    })
+    .inner
 }
 
 /// The button that goes on: one a page.
 pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
-    ui.add_enabled_ui(enabled, |ui| ui.primary_button(text))
+    ui.add_enabled_ui(enabled, |ui| ui.primary_button(with_icon(text)))
         .inner
 }
 
 /// Any other button.
 pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
-    ui.add_enabled_ui(enabled, |ui| ui.secondary_button(text))
+    ui.add_enabled_ui(enabled, |ui| ui.secondary_button(with_icon(text)))
         .inner
 }
 
 /// A row's own action. It is drawn as any other button: with no outline it read as text.
 pub fn ghost_button(ui: &mut Ui, text: &str) -> Response {
-    ui.secondary_button(text)
+    ui.secondary_button(with_icon(text))
 }
 
 /// A part of a page that opens when its title is clicked.
