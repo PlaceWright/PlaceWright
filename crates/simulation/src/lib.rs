@@ -17,6 +17,7 @@ use std::rc::Rc;
 use placewright_character::Characters;
 use placewright_core::humanoid::HumanoidState;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_interact as interact;
 use placewright_physics::{Answers, Physics};
 use placewright_script::Runtime;
 
@@ -81,14 +82,18 @@ fn attach_with(
         }
     });
     // What a script asks of parts is asked of the same world.
-    runtime.set_world(Rc::new(Answers(Rc::clone(&physics))));
+    let answers: Rc<Answers> = Rc::new(Answers(Rc::clone(&physics)));
+    interact::set_world(&runtime.model().borrow(), Rc::clone(&answers) as _);
+    runtime.set_world(answers);
     physics
 }
 
-/// Runs one simulation step of a side's game, and what every host does after one: sets
+/// Runs one simulation step of a side's game, after what was said of the things players
+/// reach for, and what every host does after one: sets
 /// off each `Explosion` that has entered `Workspace` and that `own` says is this side's
 /// (see [`Runtime::set_off_explosions`]).
 pub fn step(runtime: &Runtime, own: &dyn Fn(InstanceId) -> bool) {
+    interact::step(runtime.model(), Pace::step_length() as f32);
     runtime.step(Pace::step_length());
     keep_viewport_cameras(&mut runtime.model().borrow_mut());
     runtime.set_off_explosions(own);

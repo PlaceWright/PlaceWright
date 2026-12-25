@@ -15,6 +15,7 @@ use std::rc::Rc;
 use placewright_character::Follower;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_interact::Interact;
 use placewright_pack::Fetches;
 use placewright_replication::{
     Change, Interpolator, Mirror, Movement, NetId, ToServer, TrackReport,
@@ -38,6 +39,7 @@ mod ground;
 pub mod limits;
 mod own_character;
 mod parts;
+mod reaching;
 mod receiving;
 mod remotes;
 mod sending;
@@ -125,6 +127,8 @@ pub struct Client {
     luggage: Option<teleports::Luggage>,
     /// Where the server has said the player goes next.
     departure: Option<Departure>,
+    /// What the player reaches for in the world.
+    interact: Interact,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
 }
@@ -216,6 +220,7 @@ impl Client {
             videos: None,
             luggage: None,
             departure: None,
+            interact: Interact::default(),
             locale: String::new(),
         })
     }
@@ -308,6 +313,7 @@ impl Client {
         self.load_content();
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
+        self.reach(passed);
         self.send_remotes()?;
         self.play_videos(passed);
         self.play_sounds();
@@ -340,6 +346,9 @@ impl Client {
             .map_err(|error| fail(&error))?;
         starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
         attach_interface(runtime.model(), player).map_err(|error| fail(&error))?;
+        // Where the engine's own interface is.
+        let core = runtime.model().borrow_mut().create_service("CoreGui");
+        core.map_err(|error| fail(&error))?;
         // The server tells the language of no player.
         runtime.set_player_locale(player, &self.locale);
         runtime.start_client_scripts(player);

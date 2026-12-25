@@ -11,13 +11,18 @@ pub const MOUSE_LOCK: &str = "placewright://cursors/mouse-lock";
 /// The usual pointer.
 pub const ARROW: &str = "placewright://cursors/arrow";
 
+/// The pointer over something that can be clicked or dragged.
+pub const HAND: &str = "placewright://cursors/hand";
+
 /// Every pointer, drawn this many times its usual size: its content name, its image, and
 /// the pixel that is the point.
 pub fn all(scale: f32) -> Vec<(&'static str, Image, [u32; 2])> {
-    let [arrow_at, middle] = [Grid::new(ARROW_POINT, scale), Grid::new(MIDDLE, scale)];
+    let [arrow_at, middle, tip] =
+        [ARROW_POINT, MIDDLE, HAND_POINT].map(|point| Grid::new(point, scale));
     vec![
         (ARROW, arrow(&arrow_at), [arrow_at.point; 2]),
         (MOUSE_LOCK, mouse_lock(&middle), [middle.point; 2]),
+        (HAND, hand(&tip), [tip.point; 2]),
     ]
 }
 
@@ -27,6 +32,8 @@ const MOUSE_LOCK_SIZE: u32 = 32;
 const MIDDLE: f32 = MOUSE_LOCK_SIZE as f32 / 2.0;
 const ARROW_SIZE: u32 = 24;
 const ARROW_POINT: f32 = 2.0;
+const HAND_SIZE: u32 = 30;
+const HAND_POINT: f32 = 9.0;
 /// How wide the dark edge round a shape is, in pixels.
 const EDGE: f32 = 1.0;
 const INK: [f32; 3] = [20.0, 21.0, 24.0];
@@ -122,6 +129,31 @@ fn arrow(grid: &Grid) -> Image {
         } else {
             -nearest
         }
+    })
+}
+
+/// A hand with its first finger up, the tip of it the point.
+fn hand(grid: &Grid) -> Image {
+    // Each finger from its tip to its root, with half its width; then the palm.
+    const FINGERS: [([f32; 2], [f32; 2], f32); 5] = [
+        ([9.0, 9.5], [9.0, 20.0], 1.9),
+        ([12.9, 14.6], [12.9, 20.0], 1.9),
+        ([16.7, 15.6], [16.7, 20.0], 1.9),
+        ([20.3, 17.0], [20.3, 21.0], 1.8),
+        ([4.6, 18.4], [9.0, 23.5], 1.9),
+    ];
+    paint(HAND_SIZE, grid, |x, y| {
+        let palm = [(x - 14.6).abs() - 4.6, (y - 22.0).abs() - 2.6];
+        let out = palm.map(|n| n.max(0.0));
+        let off = (out[0] * out[0] + out[1] * out[1]).sqrt() + palm[0].max(palm[1]).min(0.0);
+        FINGERS.iter().fold(3.0 - off, |inside, (tip, root, half)| {
+            let along = [root[0] - tip[0], root[1] - tip[1]];
+            let to = [x - tip[0], y - tip[1]];
+            let square = along[0] * along[0] + along[1] * along[1];
+            let part = ((to[0] * along[0] + to[1] * along[1]) / square).clamp(0.0, 1.0);
+            let off = [to[0] - along[0] * part, to[1] - along[1] * part];
+            inside.max(half - (off[0] * off[0] + off[1] * off[1]).sqrt())
+        })
     })
 }
 

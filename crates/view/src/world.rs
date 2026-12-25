@@ -7,7 +7,7 @@ use placewright_render::{
     Automatic, Camera, Color, Detail, Frame, FrameTimes, Image, Lighting, Pointer, Post, Renderer,
     Transform,
 };
-use placewright_scene::cursors::ARROW;
+use placewright_scene::cursors::{ARROW, HAND};
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 use placewright_scene::{Adornments, EffectsCache, TerrainCache};
@@ -163,11 +163,20 @@ impl WorldView {
     }
 
     /// The image scripts or the interface have the pointer wear: that of a
-    /// `UIDragDetector` it drags with or is over, or else the game's `MouseIcon`. Empty
-    /// for the usual one.
+    /// `UIDragDetector` it drags with or is over, of a detector in the world, or else the
+    /// game's `MouseIcon`. Empty for the usual one.
     pub fn icon(client: &Client) -> String {
         let dragging = client.runtime.gui().drag_cursor();
-        dragging.map_or_else(|| client.runtime.mouse_icon(), |icon| icon.to_string())
+        if let Some(icon) = dragging {
+            return icon.to_string();
+        }
+        let usual = client.runtime.mouse_icon();
+        match client.reaching_icon() {
+            // The hand of a detector that names no image gives way to the game's own.
+            Some(icon) if icon.is_empty() && usual.is_empty() => HAND.to_owned(),
+            Some(icon) if !icon.is_empty() => icon.to_string(),
+            _ => usual,
+        }
     }
 
     /// The pointer the picture is to hold, if the system's own is not to show: an image

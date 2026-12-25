@@ -79,6 +79,39 @@ pub fn attachments(model: &DataModel, constraint: InstanceId) -> Option<[Instanc
     Some([one("Attachment0")?, one("Attachment1")?])
 }
 
+const DRAG_DETECTOR: &str = "DragDetector";
+
+/// The frame a `DragDetector`'s motion is seen in: that of its `ReferenceInstance`, or
+/// else the pivot of what it is in.
+pub fn drag_frame(model: &DataModel, detector: InstanceId) -> CFrame {
+    let named = model.read(detector).instance("ReferenceInstance");
+    let named = named.and_then(|named| {
+        let read = model.read(named);
+        if read.is("PVInstance") {
+            Some(super::model::pivot(model, named))
+        } else {
+            read.is(ATTACHMENT).then(|| world_frame(model, named))
+        }
+    });
+    named.unwrap_or_else(|| {
+        let holder = model.parent(detector).ok().flatten();
+        holder.map_or(CFrame::IDENTITY, |holder| {
+            super::model::pivot(model, holder)
+        })
+    })
+}
+
+/// A `DragDetector`'s axes in the world.
+fn drag_axis(model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
+    let turned = model.read(id).vector("Orientation").unwrap_or_default();
+    let axes = drag_frame(model, id).times(&CFrame::from_orientation(turned));
+    match property {
+        "WorldAxis" => Some(Value::Vector3(axes.right_vector())),
+        "WorldSecondaryAxis" => Some(Value::Vector3(axes.up_vector())),
+        _ => None,
+    }
+}
+
 /// What a script reads from a property the tree does not store because it follows from
 /// others: an attachment's place in the world, or what a constraint measures. `None`
 /// for any other property.
@@ -96,6 +129,9 @@ pub fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<V
             | "TransformedWorldCFrame"
     );
     if of_attachment {
+        if model.is_a(id, DRAG_DETECTOR) == Ok(true) {
+            return drag_axis(model, id, property);
+        }
         if model.is_a(id, ATTACHMENT) != Ok(true) {
             return None;
         }

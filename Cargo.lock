@@ -4033,6 +4033,8 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-gui",
+ "placewright-interact",
  "placewright-pack",
  "placewright-players",
  "placewright-replication",
@@ -4109,6 +4111,16 @@ dependencies = [
  "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
+]
+
+[[package]]
+name = "placewright-interact"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-gui",
+ "rbx_types",
 ]
 
 [[package]]
@@ -4250,6 +4262,7 @@ dependencies = [
  "placewright-gui",
  "placewright-http",
  "placewright-identity",
+ "placewright-interact",
  "placewright-login",
  "placewright-native",
  "placewright-pack",
@@ -4433,6 +4446,7 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-interact",
  "placewright-mesh",
  "placewright-pack",
  "placewright-physics",

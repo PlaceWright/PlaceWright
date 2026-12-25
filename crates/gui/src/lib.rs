@@ -9,6 +9,7 @@
 //! This crate is client-safe: no files, threads, sockets or clock.
 
 mod arrange;
+pub mod build;
 mod drag;
 mod ease;
 mod entry;
