@@ -178,7 +178,7 @@ fn finished(in: Corner) -> @location(0) vec4<f32> {
     }
     if post.glow.x > 0.0 {
         let added = textureSampleLevel(glow, smooth_sampler, in.uv, 0.0).rgb * post.glow.x;
-        color += tonemap(added) * (1.0 - color);
+        color += tone_curve(added) * (1.0 - color);
     }
     if post.blur.z > 0.5 {
         color = min(untonemap(color), vec3<f32>(1.0));
