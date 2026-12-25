@@ -8,6 +8,7 @@ use placewright_core::value::UDim2;
 use placewright_core::{DataModel, InstanceId, Reader, TreeChange};
 use placewright_text::TextLayout;
 
+use crate::ease::Moves;
 use crate::sheets::Dress;
 use crate::style::{kind_of, Kind, Object, Parts};
 use crate::wardrobe::Wardrobe;
@@ -229,6 +230,8 @@ pub(crate) struct Node {
     pub parts: Parts,
     /// What a style makes of it.
     pub dress: Dress,
+    /// Whether a style was asked what it makes of it yet.
+    pub dressed: bool,
     /// Whether it must be placed again, and whether something in it must.
     pub stale: bool,
     pub below: bool,
@@ -275,6 +278,8 @@ pub(crate) struct Tree {
     pub nudged: Vec<(InstanceId, UDim2, f32)>,
     /// The style sheets, and what is to be dressed by them.
     pub wardrobe: Wardrobe,
+    /// What styles are changing over time.
+    pub eases: Moves,
 }
 
 /// The properties of an object that change how it looks and not where anything is.
@@ -502,6 +507,7 @@ impl Tree {
             what,
             parts,
             dress: Dress::default(),
+            dressed: false,
             stale: true,
             below: true,
             measured: None,

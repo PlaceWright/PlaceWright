@@ -474,3 +474,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a `Path2D` stores its points in a form of our own, as Roblox's is on no public page.
 - 2026-12-25: Proposed: a style rule in a rule goes on from it by a state, a query or `::` and else is for what is within; an object's own value counts before a style's only where it is not the class's default.
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
+- 2026-12-25: The points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` are stored as Studio was seen to save them, in place of a form of our own.
+- 2026-12-25: Proposed: a style transition leaves booleans and enum items to change at once, and what a style says of an object the first time is there at once.

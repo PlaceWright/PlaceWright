@@ -10,6 +10,7 @@
 
 mod arrange;
 mod drag;
+mod ease;
 pub mod gesture;
 mod input;
 mod navigate;
@@ -34,7 +35,10 @@ pub use drag::Proposal;
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
 pub use navigate::Way;
 pub use paging::Turn;
-pub use sheets::{selector_error, Surroundings};
+pub use sheets::{
+    conditions, selector_error, set_condition, set_conditions, set_transition, set_transitions,
+    transitions, Surroundings, EVERY,
+};
 pub use solve::turn;
 pub use style::{
     Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,

@@ -421,6 +421,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 453. How soon a second click must follow for `Activated` to count 2. The design says half a second.
 454. How far past its end a finger takes an elastic canvas, and how fast it springs back.
 455. What a `StyleRule` in a rule matches when its selector begins with a class, a tag or a name; which of two sheets' tokens of one name counts; and whether a property set by a script to its class's own default holds against a style.
-456. How a file stores the points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule`. A place saved with one of each would tell.
+456. Whether a style's transition changes a boolean or an enum at once, as the design has it, and whether the first thing a style says of an object is there at once.
 457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
 458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.

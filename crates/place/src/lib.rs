@@ -25,9 +25,10 @@ use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
+use placewright_classdata::kept::{split_attributes, MORE_ATTRIBUTES};
 use placewright_classdata::{convert, names, opaque, other_variant, script_name};
 use placewright_core::tags::Tags;
-use placewright_core::{ClassDb, DataModel, InstanceId, Value};
+use placewright_core::{ClassDb, DataModel, InstanceId, Value, ValueType};
 use rbx_dom_weak::{Instance, WeakDom};
 use rbx_types::{Ref, Variant};
 
@@ -418,7 +419,17 @@ fn set_properties(
         if DROPPED.contains(&name) {
             continue;
         }
-        let value = convert(variant, expected(name).as_ref(), &resolve);
+        let kind = expected(name);
+        // The file reader leaves attributes as bytes when one is of a type it lacks.
+        if let (Some(ValueType::Other(kind)), Variant::BinaryString(bytes)) = (&kind, variant) {
+            let parts = (**kind == *"Attributes").then(|| split_attributes(bytes.as_ref()));
+            if let Some((known, more)) = parts.flatten() {
+                model.set_unchecked(id, name, known)?;
+                model.set_unchecked(id, MORE_ATTRIBUTES, Value::Bytes(more.into()))?;
+                continue;
+            }
+        }
+        let value = convert(variant, kind.as_ref(), &resolve);
         if is_empty_collection(&value) {
             continue;
         }

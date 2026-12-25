@@ -463,9 +463,10 @@ impl Gui {
         }
     }
 
-    /// Moves on the canvases that were let go of.
+    /// Moves on the canvases that were let go of, and what styles are changing.
     pub fn glide(&mut self, model: &mut DataModel, seconds: f32) {
         self.hold_fingers(seconds);
+        self.tree.ease(model, seconds);
         for mut spring in std::mem::take(&mut self.input.springs) {
             let Some(index) = self.tree.find(spring.frame) else {
                 continue;

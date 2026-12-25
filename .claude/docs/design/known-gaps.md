@@ -62,4 +62,3 @@ These are not built. Each is needed by the milestone named.
 70. **A pointer in the way of handles goes by what physics sees.** A part with both `CanQuery` and `CanCollide` off hides a handle in the picture and not from the pointer, and a clear part of an `ImageHandleAdornment`'s image is pressed as the rest.
 71. **A mesh has the levels of detail its file holds.** None is made for a file or a union that has only one, so that is drawn in full at any distance.
 72. **A coordinator that stops forgets its reserved servers.** An access code a game saved is then no longer good, where Roblox keeps it for good. Reserving again gives a new one.
-73. **What files hold of paths and styles is partly unknown.** How a file stores the points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` is on no public page, so a place's own are not read.

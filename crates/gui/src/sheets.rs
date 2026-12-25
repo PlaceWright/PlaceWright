@@ -17,15 +17,30 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_classdata::attributes_of;
+use placewright_classdata::kept::{
+    read_kept, read_transitions, write_kept, write_transitions, MORE_ATTRIBUTES,
+};
+use placewright_core::tween::TweenInfo;
 use placewright_core::{DataModel, InstanceId, Styled, Value};
 
 /// How deep tokens that name tokens, and sheets that derive from sheets, are followed.
 const DEEPEST: usize = 16;
 
+/// The property that holds the conditions of a `StyleQuery`.
+const HELD_CONDITIONS: &str = "ConditionsSerialize";
+
+/// The property that holds the transitions of a `StyleRule`.
+const HELD_TRANSITIONS: &str = "PropertyTransitionsSerialize";
+
+/// The name a rule's default transition is under.
+pub const EVERY: &str = "*";
+
 /// The conditions of a `StyleQuery`.
-const CONDITIONS: [&str; 7] = [
+const CONDITIONS: [&str; 9] = [
     "MinSize",
     "MaxSize",
+    "MinAspectRatio",
+    "MaxAspectRatio",
     "AspectRatioRange",
     "PreferredInput",
     "PreferredTextSize",
@@ -161,9 +176,99 @@ fn nested(outer: &Chain, inner: &Chain) -> Chain {
     chain
 }
 
+type Named = Vec<(Rc<str>, Value)>;
+
+/// The values some property of this instance holds as bytes, by name.
+fn held(
+    model: &DataModel,
+    id: InstanceId,
+    property: &str,
+    read: fn(&[u8]) -> Option<Named>,
+) -> Named {
+    match model.set_value(id, property) {
+        Ok(Some(Value::Bytes(bytes))) => read(bytes).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// Puts a value in a list under a name, or takes away what is there. The list stays in
+/// the order of its names.
+fn put(list: &mut Vec<(Rc<str>, Value)>, name: &str, value: Value) {
+    list.retain(|(held, _)| **held != *name);
+    if value != Value::Nil {
+        list.push((name.into(), value));
+        list.sort_by(|(a, _), (b, _)| a.cmp(b));
+    }
+}
+
+/// The conditions of a `StyleQuery`: `GetConditions`, and `GetCondition` for one.
+pub fn conditions(model: &DataModel, query: InstanceId) -> Vec<(Rc<str>, Value)> {
+    held(model, query, HELD_CONDITIONS, read_kept)
+}
+
+/// Sets all the conditions of a `StyleQuery`: `SetConditions`.
+pub fn set_conditions(
+    model: &mut DataModel,
+    query: InstanceId,
+    conditions: &[(Rc<str>, Value)],
+) -> Result<(), placewright_core::Error> {
+    let bytes = Value::Bytes(write_kept(conditions).into());
+    model.set_unchecked(query, HELD_CONDITIONS, bytes)
+}
+
+/// Sets one condition, or takes it away with `Nil`: `SetCondition`.
+pub fn set_condition(
+    model: &mut DataModel,
+    query: InstanceId,
+    name: &str,
+    value: Value,
+) -> Result<(), placewright_core::Error> {
+    let mut all = conditions(model, query);
+    put(&mut all, name, value);
+    set_conditions(model, query, &all)
+}
+
+/// The transitions of a `StyleRule`, each a `TweenInfo` or the text of a token, with the
+/// default under [`EVERY`]: `GetPropertyTransitions`, and `GetDefaultPropertyTransition`
+/// for that one.
+pub fn transitions(model: &DataModel, rule: InstanceId) -> Vec<(Rc<str>, Value)> {
+    held(model, rule, HELD_TRANSITIONS, read_transitions)
+}
+
+/// Sets all the transitions of a `StyleRule`: `SetPropertyTransitions`. What is neither a
+/// `TweenInfo` nor text is left out.
+pub fn set_transitions(
+    model: &mut DataModel,
+    rule: InstanceId,
+    transitions: &[(Rc<str>, Value)],
+) -> Result<(), placewright_core::Error> {
+    let sound = |value: &Value| matches!(value, Value::TweenInfo(_) | Value::String(_));
+    let kept: Vec<(Rc<str>, Value)> = transitions
+        .iter()
+        .filter(|(_, value)| sound(value))
+        .cloned()
+        .collect();
+    let bytes = Value::Bytes(write_transitions(&kept).into());
+    model.set_unchecked(rule, HELD_TRANSITIONS, bytes)
+}
+
+/// Sets the transition of one property, or takes it away with `Nil`:
+/// `SetPropertyTransition`, and `SetDefaultPropertyTransition` with [`EVERY`].
+pub fn set_transition(
+    model: &mut DataModel,
+    rule: InstanceId,
+    property: &str,
+    value: Value,
+) -> Result<(), placewright_core::Error> {
+    let mut all = transitions(model, rule);
+    put(&mut all, property, value);
+    set_transitions(model, rule, &all)
+}
+
 struct Rule {
     chain: Chain,
     values: Rc<[(Rc<str>, Value)]>,
+    eases: Rc<[(Rc<str>, Value)]>,
     /// What tokens are looked for in, the nearest first.
     scopes: Rc<[InstanceId]>,
 }
@@ -187,14 +292,20 @@ pub(crate) struct Seen {
 pub(crate) struct Dress {
     pub own: Styled,
     pub made: Vec<Made>,
+    pub eases: Eases,
 }
+
+/// How the properties of one thing turn into others, by the names of stored properties,
+/// with the default under [`EVERY`].
+pub(crate) type Eases = BTreeMap<Rc<str>, TweenInfo>;
 
 /// A component that is there only in the style.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Made {
-    name: Option<Rc<str>>,
+    pub name: Option<Rc<str>>,
     pub own: Styled,
     pub inner: Vec<Made>,
+    pub eases: Eases,
 }
 
 /// The sheet a link of this instance's own names.
@@ -270,7 +381,7 @@ impl Sheet {
                 };
                 if matches(model, &rule.chain[..made], &above[..=at], &[], place) {
                     let query = queries.entry(name.unwrap_or_default()).or_default();
-                    rule.give(model, "StyleQuery", query);
+                    rule.give(model, "StyleQuery", query, &mut Eases::new());
                 }
             }
             let holds = |query: &Styled| {
@@ -291,7 +402,7 @@ impl Sheet {
                 continue;
             }
             if made.is_empty() {
-                rule.give(model, &class, &mut dress.own);
+                rule.give(model, &class, &mut dress.own, &mut dress.eases);
                 continue;
             }
             let mut within = &mut dress.made;
@@ -312,13 +423,13 @@ impl Sheet {
                             class: Some(class.clone()),
                             ..Styled::default()
                         },
-                        inner: Vec::new(),
+                        ..Made::default()
                     });
                     within.len() - 1
                 });
                 let one = &mut within[at];
                 if depth + 1 == made.len() {
-                    rule.give(model, &class, &mut one.own);
+                    rule.give(model, &class, &mut one.own, &mut one.eases);
                 }
                 within = &mut one.inner;
             }
@@ -367,6 +478,7 @@ fn add_rules(
         let priority = read.whole("Priority", 0);
         let said = read.value("Properties").unwrap_or(Value::Nil);
         let values: Rc<[(Rc<str>, Value)]> = attributes_of(&said).into();
+        let eases: Rc<[(Rc<str>, Value)]> = transitions(model, id).into();
         let mut own = vec![id];
         own.extend(scopes);
         let own: Rc<[InstanceId]> = own.into();
@@ -393,6 +505,7 @@ fn add_rules(
             let rule = Rule {
                 chain: chain.clone(),
                 values: values.clone(),
+                eases: eases.clone(),
                 scopes: own.clone(),
             };
             (priority, rule)
@@ -404,9 +517,25 @@ fn add_rules(
 }
 
 impl Rule {
-    /// Gives what the rule says of the properties of a class.
-    fn give(&self, model: &DataModel, class: &str, to: &mut Styled) {
+    /// Gives what the rule says of the properties of a class, and of how they change.
+    fn give(&self, model: &DataModel, class: &str, to: &mut Styled, eases: &mut Eases) {
         let classes = model.class_db();
+        for (name, said) in self.eases.iter() {
+            let Some(Value::TweenInfo(info)) = self.worth(model, said) else {
+                continue;
+            };
+            match (classes.spread(class, name), classes.link(class, name)) {
+                (Some(spread), _) => {
+                    eases.extend(spread.over.iter().map(|one| (one.clone(), info)));
+                }
+                (None, Some(link)) => {
+                    eases.insert(link.stored.clone(), info);
+                }
+                (None, None) => {
+                    eases.insert(name.clone(), info);
+                }
+            }
+        }
         for (name, said) in self.values.iter() {
             let Some(value) = self.worth(model, said) else {
                 continue;
@@ -456,9 +585,11 @@ impl Rule {
                 return Some(value);
             };
             value = self.scopes.iter().find_map(|scope| {
-                let held = model.set_value(*scope, "Attributes").ok()??;
-                let mut held = attributes_of(held).into_iter();
-                held.find_map(|(name, value)| (name == token).then_some(value))
+                let known = model.set_value(*scope, "Attributes").ok()?;
+                let mut known = known.map(attributes_of).unwrap_or_default();
+                known.extend(held(model, *scope, MORE_ATTRIBUTES, read_kept));
+                let mut known = known.into_iter();
+                known.find_map(|(name, value)| (name == token).then_some(value))
             })?;
         }
         None
@@ -528,7 +659,14 @@ pub(crate) fn query_holds(
     size: [f32; 2],
     place: &Place,
 ) -> bool {
-    let said = |name: &str| model.set_value(id, name).ok().flatten().cloned();
+    let all = conditions(model, id);
+    let said = |name: &str| {
+        let kept = all.iter().find(|(held, _)| **held == *name);
+        match kept {
+            Some((_, value)) => Some(value.clone()),
+            None => model.set_value(id, name).ok().flatten().cloned(),
+        }
+    };
     conditions_hold(&said, size, place)
 }
 
@@ -537,14 +675,16 @@ fn conditions_hold(
     [wide, high]: [f32; 2],
     place: &Place,
 ) -> bool {
+    let ratio = wide / high.max(f32::EPSILON);
     CONDITIONS
         .iter()
         .filter_map(|name| Some((*name, said(name)?)))
         .all(|(name, value)| match (name, value) {
             ("MinSize", Value::Vector2(least)) => wide >= least[0] && high >= least[1],
             ("MaxSize", Value::Vector2(most)) => wide < most[0] && high < most[1],
+            ("MinAspectRatio", Value::Number(least)) => ratio >= least as f32,
+            ("MaxAspectRatio", Value::Number(most)) => ratio < most as f32,
             ("AspectRatioRange", Value::NumberRange(range)) => {
-                let ratio = wide / high.max(f32::EPSILON);
                 ratio >= range.min && ratio < range.max
             }
             ("PreferredInput", Value::Enum(item)) => item.value == place.around.input,

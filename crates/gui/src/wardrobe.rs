@@ -164,8 +164,18 @@ impl Tree {
             }
             None => Dress::default(),
         };
-        if self.get(index).dress != dress {
-            self.wear(model, index, dress);
+        let node = self.get_mut(index);
+        let first = !std::mem::replace(&mut node.dressed, true);
+        let node = self.get(index);
+        if *self.eases.goal(id).unwrap_or(&node.dress) != dress {
+            let mut eases = std::mem::take(&mut self.eases);
+            let shown = if first {
+                dress
+            } else {
+                eases.turn(model, id, &self.get(index).dress, dress)
+            };
+            self.eases = eases;
+            self.wear(model, index, shown);
         }
         for child in self.get(index).children.clone() {
             self.dress_all_in(model, wardrobe, child, sheet, above, place);
@@ -173,7 +183,7 @@ impl Tree {
         above.pop();
     }
 
-    fn wear(&mut self, model: &DataModel, index: usize, dress: Dress) {
+    pub(crate) fn wear(&mut self, model: &DataModel, index: usize, dress: Dress) {
         let before = std::mem::replace(&mut self.get_mut(index).dress, dress);
         let after = &self.get(index).dress;
         let names = before.own.values.keys().chain(after.own.values.keys());

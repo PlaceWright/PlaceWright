@@ -88,12 +88,29 @@ A `ViewportFrame` paints one quad, `GuiPaint::View`, that shows a picture the re
 
 - **What a selector says.** `Class`, `.Tag`, `#Name`, `:State` of the `GuiState`, `@Query`, several of them together, `>` for a child, `>>` for anything within, `::Class` for a component that only the style gives, and commas between several. One that cannot be read says so in `SelectorError` and matches nothing.
 - **Which counts.** The rule with the greater `Priority`, then the later. What a sheet derives from counts less than its own rules.
-- **Tokens.** A value that is the text `$Name` is that attribute of the rule, the rules it is in, the sheet a link names, or those that sheet derives from, the first that has it.
-- **Queries.** A `StyleQuery` in a sheet holds while all its conditions do. The sizes are those of the object the query is asked of. What a player's device and settings are, `Gui::surroundings` is told by the host. The conditions are kept as properties of the `StyleQuery` by their names.
+- **Tokens.** A value that is the text `$Name` is that attribute of the rule, the rules it is in, the sheet a link names, or those that sheet derives from, the first that has it. The attribute may be a `TweenInfo`, for a transition.
+- **Queries.** A `StyleQuery` in a sheet holds while all its conditions do. The sizes are those of the object the query is asked of. What a player's device and settings are, `Gui::surroundings` is told by the host.
+- **Transitions.** `ease.rs` changes what a style says of a property over the time its transition says, from what shows at that moment. Every rule that matches gives its transitions as it gives its values, so the one of a rule holds for what a rule in it says too. A property's own counts before the default, `*`. `RepeatCount` and `Reverses` are ignored. What a style says of something the first time is there at once.
 - `Gui::styled` gives a property with its style, for `GetStyled`.
 - A change to a sheet dresses everything again; a change to an object, its name, tags, state or place in the tree, that object and what is in it.
 
-**Proposed:** a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
+**As files store them.** Studio was seen to save these as binary strings, little-endian, and `kept.rs` in `crates/classdata` reads and writes them so. A **value** is a type byte and its bytes, as in the publicly described format of attributes, with two types that format's description lacks. A **list** is a `u32` count, then for each a `u32` length, that many bytes of name, and a value.
+
+| Property | Holds |
+|---|---|
+| `Path2D.PropertiesSerialize` | A `u32` count, then that many values of type `0x23`, with no names |
+| `StyleQuery.ConditionsSerialize` | A list by the names of the conditions. An enum is type `0x15`: its enum's name, then the item's number as a `u32` |
+| `StyleRule.PropertiesSerialize` | A list by the names of properties; a token is text |
+| `StyleRule.PropertyTransitionsSerialize` | A `u16` of 2, then a list by the names of properties, with the default as `*` |
+
+| Type | Bytes |
+|---|---|
+| `0x23`, `Path2DControlPoint` | 48: the position, the left and the right tangent, each a `UDim2` as four numbers, `f32` scale and `i32` offset across, then down. A tangent not given is zeros |
+| `0x24`, `TweenInfo` | 21: `f32` time, `f32` delay, `i32` repeat count, `u32` easing style, `u32` easing direction, a byte for `Reverses` |
+
+An attribute may be of either type too. The file reader has no such types, so the loader puts attributes of them in a property of our own beside `Attributes`, `AttributesMore`, as a list.
+
+**Proposed:** a transition leaves a boolean and an enum to change at once, as there is nothing between two; a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
 
 ## Painting
 

@@ -197,7 +197,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Member | Status | Note |
 |---|---|---|
 | `Closed`, `Color3`, `Thickness`, `Visible`, `ZIndex` | Built | |
-| The control points and their tangents | Partial | No binding, so nothing can set them; a file's are not read, as how it stores them is on no public page |
+| The control points and their tangents | Built | Read from a file and written as Studio stores them |
 | `GetControlPoint`, `GetControlPoints`, `SetControlPoints`, `InsertControlPoint`, `RemoveControlPoint`, `UpdateControlPoint`, `GetMaxControlPoints`, `GetLength`, `GetBoundingRect`, `GetPositionOnCurve`, `GetPositionOnCurveArcLength`, `GetTangentOnCurve`, `GetTangentOnCurveArcLength`, `ControlPointChanged` | Partial | No binding |
 
 ## Styles
@@ -208,10 +208,11 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `StyleRule.Selector`: classes, tags, names, states, queries, `>`, `>>`, `::` and lists | Built | |
 | `StyleRule.Priority`, the properties of a rule, rules in rules, components made by `::` | Built | |
 | Tokens: attributes of a sheet or a rule, named with `$` | Built | |
-| `StyleQuery` | Partial | One a place holds is not read, as how a file stores its conditions is on no public page |
+| `StyleQuery` and its conditions, `MinAspectRatio` and `MaxAspectRatio` among them | Built | |
 | `StyleRule.SelectorError`, `StyleQuery.IsActive` | Partial | Kept up; no binding |
 | `StyleRule:SetProperty`, `SetProperties`, `GetProperty`, `GetProperties`, `StyleSheet:SetDerives`, `GetDerives`, `StyleQuery:SetCondition`, `SetConditions`, `GetCondition`, `GetConditions` | Partial | No binding |
-| Transitions | Not built | How a file stores them is on no public page, and scripts have no binding to set them |
+| Transitions: a property's own, the default and tokens | Built | |
+| `StyleRule:SetPropertyTransition`, `SetPropertyTransitions`, `GetPropertyTransitions`, `SetDefaultPropertyTransition`, `GetDefaultPropertyTransition` | Partial | No binding |
 
 ## Services
 
