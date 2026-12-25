@@ -27,8 +27,6 @@ mlua.workspace = true
 # The values the terrain's methods take and give (`Region3`, `Vector3int16`,
 # `MaterialColors`), kept as the place loader keeps them.
 rbx_types.workspace = true
-# The encoding of what the store services keep and send.
-serde_json.workspace = true
 unicode-normalization.workspace = true
 unicode-segmentation.workspace = true
 

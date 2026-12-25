@@ -11,11 +11,10 @@ use tokio::runtime::Runtime;
 /// How long a write waits for another connection's write to the same file to end.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A file's tables, and the version of them this code writes, kept in SQLite's
-/// `user_version`.
+/// A file's tables, one step a version. Each step ends by writing how many have run to
+/// SQLite's `user_version`.
 pub(crate) struct Schema {
-    pub version: i64,
-    pub sql: &'static str,
+    pub steps: &'static [&'static str],
 }
 
 /// How a file is opened: made if missing, in WAL mode with full sync, waiting up to
@@ -66,14 +65,16 @@ pub(crate) fn not_opened(path: &Path, thread: &str, stopped: &str, error: OpenEr
     format!("cannot open `{}`: {why}", path.display())
 }
 
-/// Makes the schema in a new file, and refuses a file written by a newer schema.
+/// Runs the steps a file has not run yet, and refuses a file written by a newer schema.
 async fn create_schema(
     connection: &mut SqliteConnection,
     schema: &Schema,
 ) -> Result<(), sqlx::Error> {
-    let known = schema.version;
+    // The lock comes first, so that of two programs opening a file one runs the steps.
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let known = schema.steps.len() as i64;
     let found: i64 = sqlx::query("PRAGMA user_version")
-        .fetch_one(&mut *connection)
+        .fetch_one(&mut *transaction)
         .await?
         .try_get(0)?;
     if found > known {
@@ -81,7 +82,8 @@ async fn create_schema(
             "the file's schema is version {found}, newer than this program's {known}"
         )));
     }
-    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::raw_sql(schema.sql).execute(&mut *transaction).await?;
+    for step in schema.steps.iter().skip(found.max(0) as usize) {
+        sqlx::raw_sql(*step).execute(&mut *transaction).await?;
+    }
     transaction.commit().await
 }

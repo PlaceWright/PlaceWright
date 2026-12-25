@@ -63,12 +63,16 @@ pub use identity::{
 };
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
 pub use stores::data::{
-    Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
-    MemoryDataStore, RequestId, Update, Version,
+    kept_until, Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
+    Info, ListKeys, ListStores, ListVersions, RequestId, Sorted, StoreInfo, Update, Version,
+    VersionInfo, Write, KEPT_MS,
 };
+pub use stores::data_memory::MemoryDataStore;
 pub use stores::memory::{
-    check_expiry, InProcessMemoryHub, InProcessMemoryStore, MemoryClock, MemoryKey, MemoryRequest,
-    MemoryStore, MAX_EXPIRY,
+    check_expiry, parse_read_id, read_id, Bound, InProcessMemoryHub, InProcessMemoryStore, MapKind,
+    MapName, MemoryClock, MemoryEntry, MemoryError, MemoryKey, MemoryReply, MemoryRequest,
+    MemoryResult, MemoryStore, MemoryWrite, Position, QueueName, Range, SortKey, MAX_BYTES,
+    MAX_EXPIRY, MAX_ITEMS,
 };
 pub use stores::messaging::{
     check_request, InProcessMessageHub, InProcessMessaging, Message, Messaging, MessagingError,

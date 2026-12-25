@@ -4376,7 +4376,6 @@ dependencies = [
  "placewright-terrain",
  "placewright-text",
  "rbx_types",
- "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
 ]

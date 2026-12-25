@@ -13,12 +13,14 @@ use std::time::Duration;
 
 use crate::{
     Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, GameId,
-    RequestId, Update, Version,
+    RequestId, Update, Version, Write,
 };
 
+pub mod data;
 pub mod memory;
 pub mod messaging;
 
+pub use data::*;
 pub use memory::BlockingMemory;
 pub use messaging::Endpoint;
 
@@ -26,6 +28,10 @@ pub use messaging::Endpoint;
 pub fn key(game: u64) -> DataKey {
     DataKey::new(GameId(game), "coins", "global", "user_1")
 }
+
+/// When the checks' first writes are made: ten minutes into a clock hour, in
+/// milliseconds since the Unix epoch.
+pub const START_MS: u64 = 500_000 * 3_600_000 + 600_000;
 
 /// How long [`Blocking::wait`] sleeps between two polls.
 const NAP: Duration = Duration::from_millis(1);
@@ -78,15 +84,26 @@ impl<S: DataStore> Blocking<S> {
         }
     }
 
+    /// Stores a value at [`START_MS`].
     pub fn set(&mut self, key: &DataKey, value: Vec<u8>) -> Result<Version, DataError> {
-        match self.ask(DataRequest::Set(key.clone(), value))? {
-            DataReply::Stored(version) => Ok(version),
+        self.write(key, Write::new(value, START_MS))
+    }
+
+    pub fn write(&mut self, key: &DataKey, write: Write) -> Result<Version, DataError> {
+        match self.ask(DataRequest::Set(key.clone(), write))? {
+            DataReply::Stored(version, _) => Ok(version),
             other => panic!("a write was answered with {other:?}"),
         }
     }
 
+    /// Removes a key at [`START_MS`].
     pub fn remove(&mut self, key: &DataKey) -> Result<Option<Entry>, DataError> {
-        match self.ask(DataRequest::Remove(key.clone()))? {
+        self.remove_at(key, START_MS)
+    }
+
+    pub fn remove_at(&mut self, key: &DataKey, now_ms: u64) -> Result<Option<Entry>, DataError> {
+        let key = key.clone();
+        match self.ask(DataRequest::Remove { key, now_ms })? {
             DataReply::Removed(entry) => Ok(entry),
             other => panic!("a removal was answered with {other:?}"),
         }
@@ -96,15 +113,15 @@ impl<S: DataStore> Blocking<S> {
         &mut self,
         key: &DataKey,
         expected: Option<Version>,
-        value: Option<Vec<u8>>,
-    ) -> Result<Option<Version>, DataError> {
+        value: Vec<u8>,
+    ) -> Result<Version, DataError> {
         let request = DataRequest::WriteIf {
             key: key.clone(),
             expected,
-            value,
+            write: Write::new(value, START_MS),
         };
         match self.ask(request)? {
-            DataReply::Written(version) => Ok(version),
+            DataReply::Stored(version, _) => Ok(version),
             other => panic!("a checked write was answered with {other:?}"),
         }
     }
@@ -173,19 +190,21 @@ pub fn one_game_does_not_see_anothers_value(store: impl DataStore) {
 pub fn a_checked_write_needs_the_version_that_is_there(store: impl DataStore) {
     let mut store = Blocking::new(store);
     // An absent key is expected with `None`.
-    let first = store.write_if(&key(1), None, Some(b"1".to_vec())).unwrap();
-    let stale = store.write_if(&key(1), None, Some(b"x".to_vec()));
+    let first = store.write_if(&key(1), None, b"1".to_vec()).unwrap();
+    let stale = store.write_if(&key(1), None, b"x".to_vec());
     assert!(matches!(stale, Err(DataError::Conflict(Some(entry))) if entry.value == b"1"));
-    let second = store.write_if(&key(1), first, Some(b"2".to_vec())).unwrap();
+    let second = store.write_if(&key(1), Some(first), b"2".to_vec()).unwrap();
     assert!(second > first);
-    let stale = store.write_if(&key(1), first, Some(b"x".to_vec()));
+    let stale = store.write_if(&key(1), Some(first), b"x".to_vec());
     assert!(matches!(stale, Err(DataError::Conflict(Some(entry))) if entry.value == b"2"));
     assert_eq!(store.get(&key(1)).unwrap().unwrap().value, b"2");
-    assert_eq!(store.write_if(&key(1), second, None).unwrap(), None);
-    assert_eq!(store.get(&key(1)).unwrap(), None);
+    store.remove(&key(1)).unwrap();
     // Expecting a version of a key that is absent fails, holding nothing.
-    let stale = store.write_if(&key(1), second, Some(b"x".to_vec()));
+    let stale = store.write_if(&key(1), Some(second), b"x".to_vec());
     assert_eq!(stale, Err(DataError::Conflict(None)));
+    // A removed key is absent.
+    store.write_if(&key(1), None, b"3".to_vec()).unwrap();
+    assert_eq!(store.get(&key(1)).unwrap().unwrap().value, b"3");
 }
 
 pub fn a_version_is_not_given_again_after_a_removal(store: impl DataStore) {
@@ -194,13 +213,16 @@ pub fn a_version_is_not_given_again_after_a_removal(store: impl DataStore) {
     store.remove(&key(1)).unwrap();
     let new = store.set(&key(1), b"new".to_vec()).unwrap();
     assert_ne!(new, old);
-    let stale = store.write_if(&key(1), Some(old), Some(b"x".to_vec()));
+    let stale = store.write_if(&key(1), Some(old), b"x".to_vec());
     assert!(matches!(stale, Err(DataError::Conflict(Some(_)))));
 }
 
 pub fn update_changes_the_value_or_leaves_it(store: impl DataStore) {
     let mut store = Blocking::new(store);
-    let mut add_one = |old: Option<&[u8]>| Some(vec![old.map_or(0, |old| old[0]) + 1]);
+    let mut add_one = |old: Option<&Entry>| {
+        let old = old.map_or(0, |old| old.value[0]);
+        Some(Write::new([old + 1], START_MS))
+    };
     store.update(&key(1), &mut add_one).unwrap();
     let entry = store.update(&key(1), &mut add_one).unwrap().unwrap();
     assert_eq!(entry.value, [2]);
@@ -221,7 +243,8 @@ pub fn update_starts_again_when_the_key_was_written_meanwhile(store: impl DataSt
     let entry = store
         .update(&key(1), &mut |old| {
             runs += 1;
-            Some(vec![old.map_or(0, |old| old[0]) + 1])
+            let old = old.map_or(0, |old| old.value[0]);
+            Some(Write::new([old + 1], START_MS))
         })
         .unwrap()
         .unwrap();
@@ -231,17 +254,18 @@ pub fn update_starts_again_when_the_key_was_written_meanwhile(store: impl DataSt
 
 pub fn a_reply_comes_once_and_from_a_poll(mut store: impl DataStore) {
     assert_eq!(store.poll(), []);
-    let first = store.request(DataRequest::Set(key(1), b"5".to_vec()));
+    let first = store.request(DataRequest::Set(key(1), Write::new(*b"5", START_MS)));
     let second = store.request(DataRequest::Get(key(1)));
     assert_ne!(first, second);
     // Nothing is handed back but by a poll, and each reply by one poll only.
     let mut store = Blocking::new(store);
-    let DataReply::Stored(version) = store.wait(first).unwrap() else {
+    let DataReply::Stored(version, info) = store.wait(first).unwrap() else {
         panic!("a write was not answered as one");
     };
     let entry = Entry {
         value: b"5".to_vec(),
         version,
+        info,
     };
     assert_eq!(store.wait(second), Ok(DataReply::Got(Some(entry))));
     assert_eq!(store.store.poll(), []);
@@ -258,13 +282,13 @@ pub fn requests_queued_together_complete_in_order(mut store: impl DataStore) {
     let mut asked = Vec::new();
     for round in 0..ROUNDS {
         let key = key(u64::from(round % 2));
-        asked.push(store.request(DataRequest::Set(key.clone(), vec![round])));
+        asked.push(store.request(DataRequest::Set(key.clone(), Write::new([round], START_MS))));
         asked.push(store.request(DataRequest::Get(key.clone())));
         if round == ROUNDS / 2 {
             asked.push(store.request(DataRequest::WriteIf {
                 key,
                 expected: None,
-                value: Some(b"x".to_vec()),
+                write: Write::new(*b"x", START_MS),
             }));
         }
     }
@@ -284,7 +308,7 @@ pub fn requests_queued_together_complete_in_order(mut store: impl DataStore) {
     let mut replies = replies.into_iter().map(|(_, reply)| reply);
     let mut last = None;
     for round in 0..ROUNDS {
-        let Some(Ok(DataReply::Stored(version))) = replies.next() else {
+        let Some(Ok(DataReply::Stored(version, info))) = replies.next() else {
             panic!("write {round} was not answered as one");
         };
         assert!(Some(version) > last, "versions go up in the order asked");
@@ -293,6 +317,7 @@ pub fn requests_queued_together_complete_in_order(mut store: impl DataStore) {
         let entry = Entry {
             value: vec![round],
             version,
+            info,
         };
         assert_eq!(
             replies.next(),
@@ -325,7 +350,9 @@ impl<S: DataStore> DataStore for Raced<S> {
     fn request(&mut self, request: DataRequest) -> RequestId {
         if let DataRequest::WriteIf { key, .. } = &request {
             if std::mem::take(&mut self.race) {
-                let id = self.inner.request(DataRequest::Set(key.clone(), vec![10]));
+                let id = self
+                    .inner
+                    .request(DataRequest::Set(key.clone(), Write::new([10], START_MS)));
                 self.theirs.push(id);
             }
         }
@@ -346,7 +373,10 @@ impl<S: DataStore> DataStore for Raced<S> {
 #[macro_export]
 macro_rules! data_store_conformance {
     (maybe $new:expr) => {
-        $crate::data_store_conformance!(@maybe $new;
+        $crate::data_store_conformance!(@list maybe $new);
+    };
+    (@list $kind:ident $new:expr) => {
+        $crate::data_store_conformance!(@$kind $new;
             a_value_is_read_back_and_removed,
             every_part_of_the_key_counts,
             one_game_does_not_see_anothers_value,
@@ -356,6 +386,17 @@ macro_rules! data_store_conformance {
             update_starts_again_when_the_key_was_written_meanwhile,
             a_reply_comes_once_and_from_a_poll,
             requests_queued_together_complete_in_order,
+            what_is_kept_beside_a_value_comes_back,
+            the_last_write_of_each_hour_is_kept,
+            a_removal_is_a_version_that_reads_as_nothing,
+            a_version_that_was_replaced_is_kept_for_thirty_days,
+            the_version_of_a_time_is_found,
+            one_version_is_removed_for_good,
+            versions_are_listed_both_ways_and_in_parts,
+            keys_are_listed_by_scope_and_prefix,
+            stores_are_listed_with_their_times,
+            an_ordered_store_sorts_its_keys,
+            an_ordered_store_keeps_no_older_version,
         );
     };
     (@maybe $new:expr; $($check:ident,)*) => {
@@ -369,25 +410,15 @@ macro_rules! data_store_conformance {
             }
         )*
     };
-    ($new:expr) => {
-        $crate::data_store_conformance!(@tests $new;
-            a_value_is_read_back_and_removed,
-            every_part_of_the_key_counts,
-            one_game_does_not_see_anothers_value,
-            a_checked_write_needs_the_version_that_is_there,
-            a_version_is_not_given_again_after_a_removal,
-            update_changes_the_value_or_leaves_it,
-            update_starts_again_when_the_key_was_written_meanwhile,
-            a_reply_comes_once_and_from_a_poll,
-            requests_queued_together_complete_in_order,
-        );
-    };
-    (@tests $new:expr; $($check:ident,)*) => {
+    (@always $new:expr; $($check:ident,)*) => {
         $(
             #[test]
             fn $check() {
                 $crate::conformance::$check($new);
             }
         )*
+    };
+    ($new:expr) => {
+        $crate::data_store_conformance!(@list always $new);
     };
 }

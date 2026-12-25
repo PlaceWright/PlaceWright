@@ -4,6 +4,7 @@ mod arithmetic;
 pub(crate) mod brick_color;
 pub(crate) mod date_time;
 pub(crate) mod enums;
+pub(crate) mod json;
 mod locales;
 pub(crate) mod random;
 pub(crate) mod records;

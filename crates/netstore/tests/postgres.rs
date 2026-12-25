@@ -11,9 +11,9 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use placewright_netstore::{PostgresDataStore, PostgresUserRecords};
-use placewright_roles::conformance::{key, Blocking};
+use placewright_roles::conformance::{key, Blocking, START_MS};
 use placewright_roles::{
-    Credential, DataError, DataRequest, DataStore, GuestPublicKey, UserRecords,
+    Credential, DataError, DataRequest, DataStore, GuestPublicKey, UserRecords, Write,
 };
 use sqlx::{Connection, Executor, PgConnection};
 
@@ -106,7 +106,7 @@ fn of_two_stores_writing_from_the_same_version_one_wins() {
         let write = |value: u8| DataRequest::WriteIf {
             key: key(1),
             expected: Some(seen),
-            value: Some(vec![value]),
+            write: Write::new([value], START_MS),
         };
         // Both are asked before either reply is waited for.
         let our_id = ours.store.request(write(1));
@@ -137,9 +137,10 @@ fn updates_from_two_stores_on_two_threads_all_land() {
                 for _ in 0..EACH {
                     store
                         .update(&key(1), &mut |old| {
-                            let old =
-                                old.map_or(0, |old| u32::from_le_bytes(old.try_into().unwrap()));
-                            Some((old + 1).to_le_bytes().to_vec())
+                            let old = old.map_or(0, |old| {
+                                u32::from_le_bytes(old.value.as_slice().try_into().unwrap())
+                            });
+                            Some(Write::new((old + 1).to_le_bytes(), START_MS))
                         })
                         .unwrap();
                 }
@@ -172,6 +173,30 @@ fn a_value_and_the_versions_outlive_the_store() {
     store.remove(&key(1)).unwrap();
     drop(store);
     assert!(open(&url).set(&key(1), b"new".to_vec()).unwrap() > version);
+}
+
+#[test]
+fn the_values_of_an_older_database_are_kept() {
+    let Some(url) = fresh_url() else {
+        return eprintln!("skipped: no Postgres to test against");
+    };
+    admin(
+        &url,
+        "CREATE TABLE placewright_schema (part text PRIMARY KEY, version integer NOT NULL);
+         INSERT INTO placewright_schema VALUES ('data', 1);
+         CREATE TABLE entries (
+             game bigint NOT NULL, store text NOT NULL, scope text NOT NULL, key text NOT NULL,
+             value bytea NOT NULL, version bigint NOT NULL,
+             PRIMARY KEY (game, store, scope, key)
+         );
+         CREATE SEQUENCE entry_versions START 8;
+         INSERT INTO entries VALUES (1, 'coins', 'global', 'user_1', '5', 7);",
+    );
+    let mut store = open(&url);
+    let entry = store.get(&key(1)).unwrap().unwrap();
+    assert_eq!((entry.value.as_slice(), entry.version.0), (&b"5"[..], 7));
+    assert!(entry.info.created_ms > START_MS / 2);
+    assert_eq!(store.set(&key(1), vec![6]).unwrap().0, 8);
 }
 
 #[test]

@@ -11,6 +11,7 @@ mod presenting;
 pub(crate) mod require;
 pub(crate) mod running;
 pub(crate) mod sandbox;
+pub(crate) mod services;
 pub(crate) mod settings;
 mod setup;
 mod shared;

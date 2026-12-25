@@ -82,6 +82,9 @@ pub(crate) struct Shared {
     /// and whether anything ever was.
     pub(super) finish: OnceCell<Function>,
     pub(super) has_finalizers: Cell<bool>,
+    /// The classes that have each method of the services, and what they gave scripts.
+    pub(crate) service_methods: super::services::ServiceMethods,
+    pub(crate) loose: super::services::Loose,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
     /// The teleports asked for and what players brought here.
@@ -149,6 +152,11 @@ impl Shared {
             let held = self.instance_cache.raw_get::<LuaValue>(key);
             held.is_ok_and(|held| !held.is_nil())
         })
+    }
+
+    /// How many players this server has.
+    pub(crate) fn player_count(&self) -> usize {
+        self.players.borrow().players().len()
     }
 
     /// A tree value as a script value.

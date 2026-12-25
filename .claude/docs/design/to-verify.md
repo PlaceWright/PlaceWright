@@ -404,3 +404,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 436. How far past a listener a source must go in a step for the Doppler effect to take it as put there. The design takes the speed of sound.
 437. Whether Firefox and Safari give an audio worklet a WebAssembly module, as Chrome does. The browser client's sound was tried in Chrome alone.
 438. Which parts beyond those with `AudioCanCollide` off a sound goes through, such as those near the source.
+439. Whether `SetAsync` of an ordered data store returns nil, and whether `IncrementAsync` returns a key info. The design returns nil, and only the value.
+440. How many user ids `SetAsync` takes before error 512, which the guide leaves out. The design takes any number.
+441. What `GetAsync` and its kin say in a data store opened with `AllScopes` for a key with no scope, and for a version that is not one.
+442. Whether a data store's one-time start of 6000 requests, seen in Studio, is the same on a live server, and what `OnUpdate`'s budget of 15 grows by for each player.
+443. What a memory store's errors read as in a published game, and whether a transform that cancels returns nil. Studio would not reach the service from an unpublished place.
+444. How `MessagingService` words its limits, and whether a message past them is lost or refused.
+445. What `ReadAsync` of a queue returns when its time is up. The design gives an empty table and nil.

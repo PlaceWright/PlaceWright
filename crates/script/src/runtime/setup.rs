@@ -89,6 +89,8 @@ impl Runtime {
             settings: settings::SettingsState::default(),
             finish: OnceCell::new(),
             has_finalizers: Cell::new(false),
+            service_methods: Default::default(),
+            loose: Default::default(),
             stores: crate::stores::StoreState::default(),
             teleport: Default::default(),
             sound: crate::playback::sound::SoundState::default(),
@@ -125,6 +127,7 @@ impl Runtime {
 
         // The host functions, for the glue to wrap.
         let raw = lua.create_table()?;
+        raw.raw_set("yielding", lua.create_table()?)?;
         let libraries = lua.create_table()?;
         instance::register(&lua, &shared, &raw, &libraries)?;
         input::register(&lua, &shared, &raw)?;
@@ -159,7 +162,6 @@ impl Runtime {
         settings::register(&lua, &shared, &raw)?;
         unicode::register(&lua, &raw)?;
         sandbox::register_globals(&lua, &shared, &raw)?;
-        crate::stores::register(&lua, &shared, &raw)?;
         crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
         crate::playback::sound::register_yielding(&lua, &shared, &raw)?;
         crate::solid::register(&lua, &shared, &raw)?;
@@ -183,6 +185,7 @@ impl Runtime {
         crate::characters::register(&lua, &shared, &raw)?;
         crate::interface::register(&lua, &shared, &raw)?;
         crate::camera::register(&lua, &shared, &raw)?;
+        crate::runtime::services::register(&lua, &shared, &raw, &crate::stores::METHODS)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,

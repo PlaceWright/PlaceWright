@@ -463,3 +463,6 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the default sounds script gives every character the sounds seen in Studio, by names and numbers seen there, with eight clips made from noise and tones as stand-ins until the owner makes or picks others.
 - 2026-12-25: Proposed: the microphone, voice chat, speech and the audio search are the platform's, so their instances answer and are silent.
 - 2026-12-25: Proposed: FLAC is made into WAV as a game is packed, so the client has no FLAC decoder.
+- 2026-12-25: Proposed: a data store request carries its own time; every backend keeps an older version for each clock hour, and a removal's mark, for 30 days, as Roblox documents.
+- 2026-12-25: Proposed: the limits Roblox sets for a whole game (messages heard, request units) are applied as each server's own part; the limits of its storage are left to the developer's database.
+- 2026-12-25: Proposed: every budget of the data store, its queues of 30 and its start of a hundred minutes' worth follow the guide and what Studio was seen to do.
