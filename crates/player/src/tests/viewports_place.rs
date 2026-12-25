@@ -2,6 +2,7 @@
 //! what its scripts, its drag detectors and its style sheet come to on the client.
 
 use placewright_script::MouseButton;
+use placewright_view::WorldView;
 
 use super::*;
 
@@ -105,6 +106,32 @@ fn handles_are_dragged_as_their_detectors_say() {
         other => panic!("{other:?}"),
     }
     assert_eq!(board.pair.printed(), [""; 0]);
+}
+
+#[test]
+fn a_detector_gives_the_pointer_its_own_image() {
+    let mut board = Board::open();
+    let icon = |board: &Board| WorldView::icon(&board.pair.client);
+    let handle = "DragPlane.Area.Handle";
+    {
+        let mut model = board.pair.client.runtime.model().borrow_mut();
+        let path = format!("Players.Ada.PlayerGui.Board.{handle}.UIDragDetector");
+        let detector = find(&model, &path).unwrap();
+        for (name, image) in [("CursorIcon", "over"), ("ActivatedCursorIcon", "held")] {
+            model.set(detector, name, Value::string(image)).unwrap();
+        }
+    }
+    board.pair.frames(1);
+    assert_eq!(icon(&board), "");
+    let middle = board.middle(handle);
+    board.point(middle);
+    assert_eq!(icon(&board), "over");
+    board.button(true);
+    assert_eq!(icon(&board), "held");
+    board.button(false);
+    assert_eq!(icon(&board), "over");
+    board.point([4.0, 700.0]);
+    assert_eq!(icon(&board), "");
 }
 
 #[test]

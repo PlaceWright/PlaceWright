@@ -187,7 +187,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Enabled`, `DragStyle`, `DragAxis`, `DragRelativity`, `DragSpace`, `ReferenceUIInstance` | Built | |
 | `ResponseStyle`, `BoundingBehavior`, `BoundingUI`, `MinDragTranslation`, `MaxDragTranslation`, `MinDragAngle`, `MaxDragAngle`, `SelectionModeDragSpeed`, `SelectionModeRotateSpeed`, `UIDragSpeedAxisMapping` | Built | |
 | `DragUDim2`, `DragRotation` | Built | |
-| `CursorIcon`, `ActivatedCursorIcon`, and their `Content` forms | Partial | The interface tells which is due and nothing shows it |
+| `CursorIcon`, `ActivatedCursorIcon`, and their `Content` forms | Built | In place of the `MouseIcon` |
 | Dragging what is selected with a gamepad or keys | Partial | No key or stick is given to it yet |
 | `DragStart`, `DragContinue`, `DragEnd` | Partial | No binding |
 | `AddConstraintFunction`, `SetDragStyleFunction`, `GetReferencePosition`, `GetReferenceRotation` | Partial | No binding |

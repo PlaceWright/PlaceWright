@@ -162,6 +162,14 @@ impl WorldView {
         }
     }
 
+    /// The image scripts or the interface have the pointer wear: that of a
+    /// `UIDragDetector` it drags with or is over, or else the game's `MouseIcon`. Empty
+    /// for the usual one.
+    pub fn icon(client: &Client) -> String {
+        let dragging = client.runtime.gui().drag_cursor();
+        dragging.map_or_else(|| client.runtime.mouse_icon(), |icon| icon.to_string())
+    }
+
     /// The pointer the picture is to hold, if the system's own is not to show: an image
     /// of the game's that a script chose, wherever the pointer is, by its middle and at
     /// its own size; or one of ours where the pointer is held. The arrow does not show
@@ -178,7 +186,7 @@ impl WorldView {
             self.cursors = placewright_scene::cursors::all(display.scale());
             self.cursors_given = false;
         }
-        let icon = client.runtime.mouse_icon();
+        let icon = Self::icon(client);
         let ours = |name: &str| self.cursors.iter().find(|(ours, ..)| *ours == name);
         let named = ours(&icon);
         if named.is_none() && !icon.is_empty() {
@@ -210,7 +218,7 @@ impl WorldView {
     /// The pointer of our own that the system's is to wear while it shows: the one a
     /// script chose by its name, or the arrow. A name `placewright_scene::cursors` has.
     pub fn worn(&self, client: &Client) -> &'static str {
-        let icon = client.runtime.mouse_icon();
+        let icon = Self::icon(client);
         let named = self.cursors.iter().find(|(ours, ..)| *ours == icon);
         named.map_or(ARROW, |(name, ..)| name)
     }
