@@ -621,7 +621,8 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
             ));
         }
         (Status::Supplied(file), _) => {
-            style::done_text(ui, &format!("{} ({}{from})", file.name(), file.file_type));
+            let (name, becomes) = (file.name(), file.becomes());
+            style::done_text(ui, &format!("{name} ({}{from}){becomes}", file.file_type));
         }
         (Status::Clash(names), _) => {
             style::error_text(

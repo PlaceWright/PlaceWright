@@ -57,6 +57,7 @@ coordinator-for-hosts = "https://10.0.0.2:50000"  # where host machines join, if
 
 [assets]
 folder = "assets"      # the files of the game's own assets, each named for its id; default assets
+ffmpeg = "C:/ffmpeg/bin/ffmpeg.exe"  # what converts videos; default the one on the PATH
 extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
 skipped-ids = [1234567]       # possible assets that are none; no default
 
@@ -75,7 +76,7 @@ The single-player output's key is `standalone` because names that say single pla
 
 `icon` is a square PNG of at least 16 pixels a side, as 256 by 256; a larger one is scaled down to 256, each pixel the alpha-weighted average of those it covers. `translations` is the file the site's localisation page exports, put in every place as a [table](design/localization.md#a-games-translations). `version` is one to four whole numbers from 0 to 65535 separated by dots; the exes' version information carries it. `player-saves` is where the single-player game and the client keep a player's saves: a folder in that player's own application data, as `"My Studio/My Game"`, or, starting `./`, one beside the game's exe, as `"./saves"`, for a game that keeps everything in its own folder; its parts are separated by `/`, and none may be empty, `.` or `..`, or hold `\ : * ? " < > |`. Without it they go in the player's application data in a folder named for the game. It is carried to the player by the pack index's [`saves` line](packs.md#the-index), and the player's `--save` still overrides it. `saves` is the server output's `save` folder. **Proposed:** the four fields, the icon's rules, the default version 1.0, and two fields for saves: `player-saves` for the player's side and `saves` for the server's, so a file written before `player-saves` keeps its meaning.
 
-`assets.folder` is where [the game's own assets](#the-games-own-assets) are. `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
+`assets.folder` is where [the game's own assets](#the-games-own-assets) are. `assets.ffmpeg` is the developer's `ffmpeg`, from the project file's folder, which [converts videos](design/video.md#converting). `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
 
 `options` is how the window of the single-player game, the Windows client and the browser client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen, which in a browser is [at the first press](design/core-menu.md#in-a-browser). The pack index carries it in its [`options` line](packs.md#the-index).
 
@@ -255,7 +256,7 @@ Such a file goes before what the engine has of its own. **Proposed:** the folder
 | Model file with a decal or clothing in it, where an image is wanted | Yes, as the image it names |
 | Any other model file: a model, a package, an accessory, a module | Yes, on a server, as [a model](design/game-models.md) with its unions made and its scripts compiled |
 | WebM video of VP8 and Vorbis | Yes, as it is, in a `VideoFrame` |
-| Any other video, as MP4 or MOV | No: the engine has [no decoder for its codecs](design/video.md#the-file). The report says how to make a WebM of it |
+| Any other video, as MP4 or MOV | Yes, [converted](design/video.md#converting) to one by the developer's own `ffmpeg`; without it the report says what to do |
 | FBX or glTF model | No: an asset's id stands for the mesh or the model file imported from it |
 | KTX or DDS texture | No: it is packed for one kind of graphics card |
 

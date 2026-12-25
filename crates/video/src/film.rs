@@ -8,7 +8,6 @@ use vp8_decoder::{frame_info, Decoder};
 
 use crate::colour::{to_rgba, Planes};
 use crate::webm::{self, Packet};
-use crate::HOW_TO_MAKE;
 
 /// How many packets of sound one step reads, each a fiftieth of a second or so.
 const PACKETS: usize = 64;
@@ -82,17 +81,16 @@ impl Film {
     /// decoded.
     pub fn open(bytes: Vec<u8>) -> Result<Film, String> {
         if bytes.get(4..8) == Some(b"ftyp") || bytes.get(4..8) == Some(b"moov") {
-            return Err(format!(
-                "it is an MP4 or MOV file, whose codecs the engine has no decoder of. \
-                 {HOW_TO_MAKE}"
-            ));
+            return Err(
+                "it is an MP4 or MOV file, whose codecs the engine has no decoder of".into(),
+            );
         }
         let file = webm::read(&bytes)?;
         let video = file.video.ok_or("it holds no video")?;
         if video.codec != "V_VP8" {
             let codec = video.codec.trim_start_matches("V_");
             return Err(format!(
-                "its pictures are {codec}, and the engine decodes VP8 alone. {HOW_TO_MAKE}"
+                "its pictures are {codec}, and the engine decodes VP8 alone"
             ));
         }
         if video.encoded || file.sound.as_ref().is_some_and(|sound| sound.encoded) {
@@ -135,7 +133,7 @@ impl Film {
             Some(sound) => {
                 let codec = sound.codec.trim_start_matches("A_");
                 return Err(format!(
-                    "its sound is {codec}, and the engine reads Vorbis alone. {HOW_TO_MAKE}"
+                    "its sound is {codec}, and the engine reads Vorbis alone"
                 ));
             }
         };

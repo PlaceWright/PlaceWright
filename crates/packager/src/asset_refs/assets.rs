@@ -25,6 +25,7 @@ use placewright_place::{ModelFile, StandsFor};
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
+use crate::asset_refs::videos::{self, Conversion, Programs};
 use crate::project::Project;
 use crate::report::{self, MadeId, PlaceReport, Use};
 
@@ -48,7 +49,7 @@ fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
         // What one can be used as is told from what it holds.
         FileType::Model => &[],
         FileType::Font | FileType::FontFamily => &[AssetKind::Font],
-        FileType::Video | FileType::Mp4 => &[AssetKind::Video],
+        FileType::Video | FileType::Mp4 | FileType::OtherVideo => &[AssetKind::Video],
         FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
     }
 }
@@ -71,6 +72,8 @@ pub struct AssetFile {
     pub refused: Vec<String>,
     /// What a model file is beside a model.
     pub model: AsModel,
+    /// How a video the engine does not play as it is becomes one it does.
+    pub conversion: Option<Conversion>,
 }
 
 /// What a model file can be used as beside a model.
@@ -100,7 +103,18 @@ impl AssetFile {
             made: Vec::new(),
             refused: Vec::new(),
             model: AsModel::default(),
+            conversion: None,
         };
+        if file_type.is_video() {
+            let plays = match file_type {
+                FileType::Video => placewright_video::check(bytes.clone()),
+                FileType::Mp4 => Err("the engine does not play MP4 or MOV".to_owned()),
+                _ => Err("the engine does not play its type".to_owned()),
+            };
+            file.packed = Ok(Kind::Video);
+            file.conversion = plays.err().map(|why| Conversion::of(&bytes, why));
+            return Ok(file);
+        }
         if let Ok(kind) = file.packed {
             if let Err(why) = file.look_in(kind, &bytes) {
                 file.packed = Err(format!("the file cannot be read: {why}"));
@@ -133,7 +147,6 @@ impl AssetFile {
                 .map(drop)
                 .map_err(|why| why.to_string()),
             Kind::Image => placewright_pack::image::decode(&bytes).map(drop),
-            Kind::Video => placewright_video::check(bytes.to_vec()),
             _ if self.file_type == FileType::FontFamily => {
                 let at = format!("the font family {}", self.called());
                 let faces = placewright_place::family_faces(&read_bytes(&self.path)?)?;
@@ -184,6 +197,16 @@ impl AssetFile {
         Ok(())
     }
 
+    /// What a video the engine does not play as it is becomes, in words that follow its
+    /// name and type. Empty for any other file.
+    pub fn becomes(&self) -> &'static str {
+        match &self.conversion {
+            None => "",
+            Some(Conversion { made: None, .. }) => ": a build converts it to WebM with ffmpeg",
+            Some(_) => ": converted to WebM",
+        }
+    }
+
     /// The file's name.
     pub fn name(&self) -> String {
         file_name(&self.path)
@@ -214,17 +237,20 @@ pub fn id_of_file(path: &Path) -> Option<u64> {
 /// What each file held when it was last read, by its size and time, so that looking at
 /// the folder again reads only what is new.
 #[derive(Clone, Debug, Default)]
-pub struct Seen(HashMap<PathBuf, (u64, Option<SystemTime>, AssetFile)>);
+pub struct Seen {
+    files: HashMap<PathBuf, (u64, Option<SystemTime>, AssetFile)>,
+    programs: Programs,
+}
 
 impl Seen {
     /// Has the files of an asset read again, however little they seem to have changed.
     pub fn forget(&mut self, id: u64) {
-        self.0.retain(|path, _| id_of_file(path) != Some(id));
+        self.files.retain(|path, _| id_of_file(path) != Some(id));
     }
 
     /// Has a file read again.
     pub fn forget_file(&mut self, file: &Path) {
-        self.0.remove(file);
+        self.files.remove(file);
     }
 }
 
@@ -243,6 +269,58 @@ pub struct Files {
 }
 
 impl Files {
+    /// Looks at a project's folder, and at whether its videos can be converted: one that
+    /// cannot be is of no use, and says why.
+    pub fn of(project: &Project, seen: &mut Seen) -> Result<Files, String> {
+        let mut files = Files::read(&project.assets_folder(), seen)?;
+        for (file, mut conversion) in files.waiting() {
+            conversion.look(project);
+            if conversion.made.is_none() {
+                if let Err(trouble) = seen.programs.ready(project) {
+                    file.packed = Err(videos::cannot(&file.path, &conversion, &trouble));
+                }
+            }
+            file.conversion = Some(conversion);
+        }
+        Ok(files)
+    }
+
+    /// How many videos a build has yet to convert.
+    pub fn unconverted(&mut self) -> usize {
+        self.waiting().count()
+    }
+
+    /// Converts the videos that have to be, saying each before it is begun. One that cannot
+    /// be converted is of no use, and says why.
+    pub fn convert(&mut self, project: &Project, seen: &mut Seen, say: &mut dyn FnMut(&str)) {
+        for (file, mut conversion) in self.waiting() {
+            say(&format!("converting the video {} with ffmpeg", file.name()));
+            let kept = conversion.kept_at(project);
+            let made = seen
+                .programs
+                .ready(project)
+                .and_then(|program| videos::convert(&program, &file.path, &kept));
+            match made {
+                Ok(()) => conversion.made = Some(kept),
+                Err(trouble) => {
+                    file.packed = Err(videos::cannot(&file.path, &conversion, &trouble));
+                }
+            }
+            file.conversion = Some(conversion);
+        }
+    }
+
+    /// The videos with no result yet that are of use, each with a copy of how it is to be
+    /// converted.
+    fn waiting(&mut self) -> impl Iterator<Item = (&mut AssetFile, Conversion)> {
+        let named = self.by_name.values_mut().flatten().map(|(_, file)| file);
+        let all = self.by_id.values_mut().flatten().chain(named);
+        all.filter(|file| file.packed.is_ok()).filter_map(|file| {
+            let conversion = file.conversion.clone()?;
+            conversion.made.is_none().then_some((file, conversion))
+        })
+    }
+
     /// Looks at the folder. One that is not there holds nothing.
     pub fn read(folder: &Path, seen: &mut Seen) -> Result<Files, String> {
         let mut files = Files::default();
@@ -287,11 +365,11 @@ impl Files {
                 }
                 continue;
             }
-            let file = match seen.0.get(&path) {
+            let file = match seen.files.get(&path) {
                 Some((s, t, file)) if *s == size && *t == time && t.is_some() => file.clone(),
                 _ => AssetFile::read(&path)?,
             };
-            seen.0.insert(path, (size, time, file.clone()));
+            seen.files.insert(path, (size, time, file.clone()));
             if of_look {
                 files.looks.push(file);
             } else if let Some(id) = id {
@@ -514,7 +592,7 @@ pub enum Status {
     /// Nothing is needed, for the reason given.
     SetAside(&'static str),
     /// The project has a file for it.
-    Supplied(AssetFile),
+    Supplied(Box<AssetFile>),
     /// The project has several files for it, by name: one must go.
     Clash(Vec<String>),
     /// The project has no file for it.
@@ -698,7 +776,7 @@ impl fmt::Display for Asset {
                 Some(Err(why)) => {
                     write!(f, "{} ({}) NOT USED: {why}", file.name(), file.file_type)
                 }
-                _ => write!(f, "{} ({})", file.name(), file.file_type),
+                _ => write!(f, "{} ({}){}", file.name(), file.file_type, file.becomes()),
             },
         }
     }
@@ -773,7 +851,7 @@ pub fn list<'u>(
 fn status(key: &Key, project: &Project, files: &Files) -> Status {
     let of_files = |all: Vec<&AssetFile>| match all.as_slice() {
         [] => None,
-        [file] => Some(Status::Supplied((*file).clone())),
+        [file] => Some(Status::Supplied(Box::new((*file).clone()))),
         several => Some(Status::Clash(several.iter().map(|f| f.name()).collect())),
     };
     let reference = match key {
@@ -819,7 +897,7 @@ pub fn of_project(
     places: &[PlaceReport],
     seen: &mut Seen,
 ) -> Result<(Vec<Asset>, Files), String> {
-    let files = Files::read(&project.assets_folder(), seen)?;
+    let files = Files::of(project, seen)?;
     Ok((list(project, &uses(project, places), &files), files))
 }
 
@@ -913,7 +991,8 @@ pub fn pack(
             _ => continue,
         };
         let failed = |why: String| format!("{}: {why}", file.path.display());
-        let bytes = read_bytes(&file.path)?;
+        let made = file.conversion.as_ref().and_then(|how| how.made.as_ref());
+        let bytes = read_bytes(made.unwrap_or(&file.path))?;
         let ours = match asset.id() {
             Some(id) => content_ids::asset(id),
             None => content_ids::named(&asset.key.to_string()),

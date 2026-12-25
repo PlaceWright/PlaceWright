@@ -9,6 +9,7 @@
 //!   refers to, its scripts' among them;
 //! - [`assets`] lists the assets a project's places name with the files the developer
 //!   supplies for them, and puts those in the packs;
+//! - [`videos`] has the developer's own `ffmpeg` convert those the engine does not play;
 //! - [`place_ids`] works out from the scripts which id each place of a game has;
 //! - [`build::build`] bakes the packs, saying each step through a callback;
 //! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes,
@@ -23,7 +24,7 @@ pub mod scripts;
 mod shipping;
 pub mod translations;
 
-pub use asset_refs::{assets, ids, references};
+pub use asset_refs::{assets, ids, references, videos};
 pub use shipping::{icon, outputs, version};
 
 pub use asset_refs::references::{AssetKind, Resolution};

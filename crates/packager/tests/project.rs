@@ -288,6 +288,23 @@ fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
 }
 
 #[test]
+fn the_path_of_ffmpeg_is_read_written_and_cleared() {
+    let start = "[game]\nname = \"G\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    let text = format!("{start}\n[assets]\nffmpeg = \"C:/tools/ffmpeg.exe\"   # ours\n");
+    let mut project = parse(&text).unwrap();
+    assert_eq!(project.ffmpeg, Some(PathBuf::from("C:/tools/ffmpeg.exe")));
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.ffmpeg = None;
+    assert!(!project.to_toml().contains("ffmpeg"));
+    let mut plain = parse(start).unwrap();
+    plain.ffmpeg = Some(PathBuf::from("bin/ffmpeg"));
+    assert_eq!(parse(&plain.to_toml()).unwrap().ffmpeg, plain.ffmpeg);
+    let empty = parse(&format!("{start}\n[assets]\nffmpeg = \"\"\n")).unwrap_err();
+    assert!(empty.message.contains("assets.ffmpeg is empty"), "{empty}");
+}
+
+#[test]
 fn the_icon_and_where_saves_go_are_read_written_and_cleared() {
     let text = "[game]\nname = \"G\"\nicon = \"art/icon.png\"   # the game's icon\n\
                 saves = \"data\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";

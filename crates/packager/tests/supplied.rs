@@ -402,13 +402,7 @@ fn what_cannot_be_used_says_exactly_why() {
     let list = look(&project);
     assert!(find(&list, 60).kinds.contains(&AssetKind::Video));
     for (name, bytes, why) in [
-        ("60.mp4", &b"\0\0\0\x18ftypmp42"[..], "MP4 or MOV"),
-        (
-            "67.webm",
-            include_bytes!("../../video/tests/clips/vp9.webm"),
-            "decodes VP8 alone",
-        ),
-        ("61.fbx", b"Kaydara FBX Binary  \0", "as it was made"),
+        ("61.fbx", &b"Kaydara FBX Binary  \0"[..], "as it was made"),
         ("62.glb", b"glTF\x02\0\0\0", "as it was made"),
         ("63.dds", b"DDS |\0\0\0", "graphics card"),
         (

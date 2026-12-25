@@ -34,6 +34,8 @@ pub enum FileType {
     Video,
     /// A video as uploads take it, MP4 or MOV.
     Mp4,
+    /// A video in another container: AVI, Windows Media, Flash, MPEG or Ogg.
+    OtherVideo,
     /// A web page, which is never an asset.
     Page,
     Unknown,
@@ -107,7 +109,30 @@ fn has_word(bytes: &[u8], word: &[u8]) -> bool {
     start.windows(word.len()).any(|at| at == word)
 }
 
+/// Whether a file is a video in a container that is neither WebM nor MP4.
+fn is_other_video(bytes: &[u8]) -> bool {
+    let holds = |at: usize, word: &[u8]| bytes.get(at..at + word.len()) == Some(word);
+    // A transport stream is packets of one length, each starting with the same byte.
+    let packets = |first: usize, length: usize| {
+        (0..4).all(|packet| bytes.get(first + packet * length) == Some(&0x47))
+    };
+    (holds(0, b"RIFF") && holds(8, b"AVI "))
+        || holds(0, b"\x30\x26\xb2\x75\x8e\x66\xcf\x11")
+        || holds(0, b"FLV\x01")
+        || holds(0, b"\0\0\x01\xba")
+        || holds(0, b"\0\0\x01\xb3")
+        || packets(0, 188)
+        || packets(4, 192)
+        // The first page of an Ogg file with pictures starts one of its streams with this.
+        || (holds(0, b"OggS") && has_word(&bytes[..bytes.len().min(512)], b"\x80theora"))
+}
+
 impl FileType {
+    /// Whether it is a video, of a type the engine plays or not.
+    pub fn is_video(self) -> bool {
+        matches!(self, FileType::Video | FileType::Mp4 | FileType::OtherVideo)
+    }
+
     /// Tells a file's type from its contents.
     pub fn of(bytes: &[u8]) -> FileType {
         let starts = |head: &[u8]| bytes.starts_with(head);
@@ -131,6 +156,8 @@ impl FileType {
             FileType::Webp
         } else if starts(b"RIFF") && holds(8, b"WAVE") {
             FileType::Wav
+        } else if is_other_video(bytes) {
+            FileType::OtherVideo
         } else if starts(b"OggS") {
             FileType::Ogg
         } else if starts(b"fLaC") {
@@ -202,7 +229,7 @@ impl FileType {
             FileType::Video => "webm",
             FileType::Mp4 => "mp4",
             FileType::Page => "html",
-            FileType::Unknown => return None,
+            FileType::OtherVideo | FileType::Unknown => return None,
         })
     }
 
@@ -233,10 +260,9 @@ impl FileType {
             }
             FileType::Font | FileType::FontFamily => Ok(Kind::Font),
             FileType::Video => Ok(Kind::Video),
-            FileType::Mp4 => Err(
-                "it is an MP4 or MOV video, whose codecs are patented and which the engine has \
-                 no decoder of. Give a WebM of VP8 and Vorbis made from it, as with `ffmpeg -i \
-                 video.mp4 -c:v libvpx -b:v 2M -c:a libvorbis video.webm`",
+            FileType::Mp4 | FileType::OtherVideo => Err(
+                "the engine plays a WebM of VP8 and Vorbis alone, which the packager converts \
+                 it to",
             ),
             FileType::Page => Err("it is a web page and not an asset"),
             FileType::Unknown => Err("its type is not one this knows"),
@@ -266,7 +292,7 @@ impl fmt::Display for FileType {
             FileType::Font => "font",
             FileType::FontFamily => "font family",
             FileType::Video => "WebM video",
-            FileType::Mp4 => "video",
+            FileType::Mp4 | FileType::OtherVideo => "video",
             FileType::Page => "web page",
             FileType::Unknown => "file of an unknown type",
         })
@@ -353,6 +379,12 @@ mod tests {
             (b"\x1a\x45\xdf\xa3\x9f", FileType::Video),
             (b"\0\0\0\x14ftypisom", FileType::Mp4),
             (b"\0\0\0\x08wide\0\0\0\0mdat", FileType::Mp4),
+            (b"RIFF\x10\0\0\0AVI LIST", FileType::OtherVideo),
+            (b"FLV\x01\x05", FileType::OtherVideo),
+            (
+                b"OggS\0\x02\0\0\0\0\x01\x2a\x80theora",
+                FileType::OtherVideo,
+            ),
             (b"hello", FileType::Unknown),
             (b"", FileType::Unknown),
             (b"\xff", FileType::Unknown),
@@ -377,7 +409,16 @@ mod tests {
                 assert!(file_type.extension().is_some());
             }
         }
-        for file_type in [Texture, Fbx, Gltf, TexturePack, Mp4, Page, Unknown] {
+        for file_type in [
+            Texture,
+            Fbx,
+            Gltf,
+            TexturePack,
+            Mp4,
+            OtherVideo,
+            Page,
+            Unknown,
+        ] {
             assert!(file_type.packed_as().is_err(), "{file_type}");
         }
     }

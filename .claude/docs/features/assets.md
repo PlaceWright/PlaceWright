@@ -61,7 +61,7 @@ What a property holds for Studio alone is passed over: `TexturePack`, a package'
 | Decal, clothing | Built | As the image it names |
 | `TexturePack` | Not needed | It lists the images of a `SurfaceAppearance`, which the place names one by one |
 | Video: WebM of VP8 and Vorbis | Built | Packed as it is, for clients. **Proposed:** [the format](../design/video.md#the-file) |
-| Video: MP4, MOV | Not built | Their codecs are patented. One is found, downloaded and reported with how to make a WebM of it, and left out of the pack |
+| Video: MP4, MOV, WebM of VP9 or AV1, and other containers | Built | [Converted](../design/video.md#converting) when the game is built, by the developer's own `ffmpeg`. Without it the video is left out and the report says what to do |
 | FBX, glTF | Not needed | What a mesh or a model was imported from. An asset's id stands for what the import made |
 
 ## Finding them

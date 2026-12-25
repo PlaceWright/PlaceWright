@@ -115,6 +115,9 @@ pub struct Project {
     /// The folder of files for the project's assets, from the project file's folder;
     /// see [`crate::asset_refs::assets`].
     pub assets: PathBuf,
+    /// The developer's `ffmpeg`, which converts videos, from the project file's folder;
+    /// without one it is looked for on the PATH. See [`crate::asset_refs::videos`].
+    pub ffmpeg: Option<PathBuf>,
     /// The assets the developer adds by hand, by id, in the order added: those the places
     /// do not name in a way that can be read.
     pub extra_ids: Vec<u64>,
@@ -253,8 +256,12 @@ const OUTPUT_FIELDS: [(&str, bool); 9] = [
     ("hosting", true),
     ("coordinator-for-hosts", true),
 ];
-const ASSET_FIELDS: [(&str, bool); 3] =
-    [("folder", true), ("extra-ids", true), ("skipped-ids", true)];
+const ASSET_FIELDS: [(&str, bool); 4] = [
+    ("folder", true),
+    ("ffmpeg", true),
+    ("extra-ids", true),
+    ("skipped-ids", true),
+];
 const OPTION_FIELDS: [(&str, bool); 2] = [("hide-core-menu", true), ("fullscreen", true)];
 const TABLES: [(&str, bool); 6] = [
     ("game", true),
@@ -511,6 +518,7 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
     }
 
     let mut assets = None;
+    let mut ffmpeg = None;
     let mut extra_ids = Vec::new();
     let mut skipped_ids = Vec::new();
     if let Some(table) = checker.table(root, "assets", false)? {
@@ -528,6 +536,9 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
             &assets,
             "a folder, as folder = \"assets\"",
         )?;
+        let program = "the path of the program, as ffmpeg = \"C:/ffmpeg/bin/ffmpeg.exe\"";
+        ffmpeg = checker.string(table, "assets", "ffmpeg", program)?;
+        checker.not_empty(table, "assets", "ffmpeg", &ffmpeg, program)?;
         extra_ids = checker.ids(table, "extra-ids")?;
         skipped_ids = checker.ids(table, "skipped-ids")?;
     }
@@ -560,6 +571,7 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         coordinator_for_hosts,
         sign,
         assets: PathBuf::from(assets.as_deref().unwrap_or(DEFAULT_ASSETS)),
+        ffmpeg: ffmpeg.map(PathBuf::from),
         extra_ids,
         skipped_ids,
         options,
@@ -732,6 +744,7 @@ impl Project {
             coordinator_for_hosts: None,
             sign: None,
             assets: PathBuf::from(DEFAULT_ASSETS),
+            ffmpeg: None,
             extra_ids: Vec::new(),
             skipped_ids: Vec::new(),
             options: GameOptions::default(),
@@ -878,12 +891,18 @@ impl Project {
             }
         }
         let assets = path_text(&self.assets);
-        let listed = !self.extra_ids.is_empty() || !self.skipped_ids.is_empty();
+        let listed =
+            !self.extra_ids.is_empty() || !self.skipped_ids.is_empty() || self.ffmpeg.is_some();
         if root.contains_key("assets") || assets != DEFAULT_ASSETS || listed {
             let table = root.entry("assets").or_insert_with(toml_edit::table);
             if let Some(table) = table.as_table_like_mut() {
                 let default = assets == DEFAULT_ASSETS;
                 put(table, "folder", default, assets.as_str().into());
+                put_text(
+                    table,
+                    "ffmpeg",
+                    self.ffmpeg.as_deref().map(path_text).as_deref(),
+                );
                 put_ids(table, "extra-ids", &self.extra_ids);
                 put_ids(table, "skipped-ids", &self.skipped_ids);
             }

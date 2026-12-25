@@ -506,3 +506,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the chat takes 7 messages in 15 seconds and 200 characters, escapes what is typed, asks the filter once for each message, colours names by a palette of our own, and mutes on the client of who mutes.
 - 2026-12-25: Proposed: a place that asks for the legacy chat gets the current one, as Roblox has taken the legacy one away.
 - 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.
+- 2026-12-25: The packager converts a video that is not WebM of VP8 and Vorbis with the developer's own installed `ffmpeg`, on the PATH or at `assets.ffmpeg`. PlaceWright bundles and downloads none, and the engine has no decoder for the other formats.

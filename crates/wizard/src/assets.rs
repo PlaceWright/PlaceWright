@@ -225,7 +225,7 @@ impl Assets {
     ) -> Result<(), String> {
         let uses = assets::uses(project, places);
         let files = if saved {
-            Files::read(&project.assets_folder(), &mut self.seen)
+            Files::of(project, &mut self.seen)
         } else {
             Ok(Files::default())
         };
