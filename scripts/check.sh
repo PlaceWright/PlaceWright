@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
-# The checks CI runs. Run it before pushing: bash scripts/check.sh
+# The checks. Run it before pushing: bash scripts/check.sh
+#   --quick   without the browser lint, for the loop while working
+#   --ci      with the builds and doc tests that CI adds
+#   --warm    builds what the check builds and checks nothing, so that the next is quick
 # Needs cargo-nextest: cargo install cargo-nextest --locked
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+MODE="${1:-}"
+case "$MODE" in
+"" | --quick | --ci | --warm) ;;
+*)
+    echo "check: unknown option $MODE: --quick, --ci or --warm" >&2
+    exit 2
+    ;;
+esac
 
 # Crates that must build for the browser.
 CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script -p placewright-render -p placewright-scene -p placewright-physics -p placewright-path -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-sound -p placewright-video -p placewright-text -p placewright-gui -p placewright-interact -p placewright-chat -p placewright-terrain -p placewright-mesh -p placewright-solid -p placewright-login -p placewright-simulation -p placewright-client -p placewright-view -p placewright-browser -p placewright-pack)
@@ -20,6 +32,14 @@ fi
 
 # Luau's wasm compiler flags must not reach the native build.
 wasm() { LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" "$@"; }
+
+if [[ "$MODE" == --warm ]]; then
+    cargo clippy --workspace --all-targets
+    wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
+    # Starts each test program once to list its tests, which has a virus scanner read it.
+    cargo nextest run --workspace --no-run
+    exit 0
+fi
 
 # Every relative link in the Markdown docs leads to a file and a heading. Needs
 # Python 3, and is skipped without it.
@@ -39,25 +59,32 @@ else
 fi
 
 # --quick is the loop while working on native code: format, lint and tests, with no
-# browser builds. The whole check still runs before a slice is called done.
-if [[ "${1:-}" == --quick ]]; then
+# browser lint. The whole check still runs before a slice is called done.
+if [[ "$MODE" == --quick ]]; then
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo nextest run --workspace
     exit 0
 fi
 
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
-cargo build --workspace
-wasm cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
-# nextest runs every test binary at once; it does not run doc tests.
-cargo nextest run --workspace
-cargo test --workspace --doc
-
 # The server executable links no renderer and no window.
 if cargo tree -p placewright-server -e normal,build --prefix none | grep -E '^(wgpu|winit|placewright-render|placewright-scene) '; then
     echo "check: placewright-server links a renderer or a window" >&2
     exit 1
 fi
+
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
+
+# --ci adds what seldom finds more than the lints and the tests do, and takes minutes:
+# the programs with no test's features turned on, the browser's code generated and
+# linked, and the doc tests, which nextest does not run.
+if [[ "$MODE" == --ci ]]; then
+    cargo build --workspace
+    wasm cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
+    cargo test --workspace --doc
+fi
+
+# Builds the programs that tests start, too. .config/nextest.toml has the order.
+cargo nextest run --workspace

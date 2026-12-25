@@ -47,8 +47,8 @@ jobs:
           tool: nextest
       - name: Check
         if: runner.os == 'Windows'
-        run: bash scripts/check.sh
+        run: bash scripts/check.sh --ci
         shell: bash
       - name: Check, on a virtual display
         if: runner.os == 'Linux'
-        run: xvfb-run -a bash scripts/check.sh
+        run: xvfb-run -a bash scripts/check.sh --ci

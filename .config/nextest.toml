@@ -1,0 +1,38 @@
+# How `cargo nextest` runs the suite: which tests start first, and which run few at a
+# time. See .claude/docs/release.md, "Continuous integration".
+#
+# A test's override here names its crate and, where one test is meant, words of its name.
+# A test that takes more than about ten seconds gets a priority.
+
+# The tests that open a window or draw. More of them at once load the graphics card and
+# the machine until a hidden player drops frames, and with them what it was sent.
+[test-groups]
+graphics = { max-threads = 4 }
+
+[[profile.default.overrides]]
+filter = '''
+(package(=placewright-player) & kind(=test))
+| (package(=placewright-render) & kind(=test))
+| (package(=placewright-wizard) & kind(=test))
+'''
+test-group = "graphics"
+
+# The longest tests start first, so that none is left running alone at the end. The
+# highest priority starts first; tests of one priority start in order of name.
+[[profile.default.overrides]]
+filter = '''
+(package(=placewright-player) & (test(a_packaged_) | test(every_station_of_the_sound_place)))
+| (package(=placewright-wizard) & test(a_developer_picks_a_place))
+'''
+priority = 100
+
+[[profile.default.overrides]]
+filter = '''
+(package(=placewright-packager) & kind(=test))
+| (package(=placewright-wizard) & kind(=test))
+| (package(=placewright-physics) & test(piles_and_a_pegboard))
+| (package(=placewright-starter) & test(a_character_of_any_rig_fades))
+| (package(=placewright-server) & test(a_dead_agents_are_dropped))
+| (package(=placewright-netstore) & test(a_database_that_cannot_be_reached))
+'''
+priority = 50

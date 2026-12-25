@@ -90,7 +90,7 @@ You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is inst
 ```sh
 cargo run -p placewright-wizard              # the wizard
 cargo run -p placewright-cli -- help         # the command
-bash scripts/check.sh                        # what CI runs: format, lint, build, tests
+bash scripts/check.sh                        # format, lint, tests; --ci adds what CI does
 bash scripts/release.sh                      # the release folder and zip, in target/release/dist
 ```
 
