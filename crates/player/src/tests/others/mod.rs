@@ -10,6 +10,7 @@ use super::*;
 
 mod animated;
 mod between;
+mod chatting;
 mod coming;
 mod cost;
 mod death;

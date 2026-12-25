@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use placewright_character::Characters;
+use placewright_chat as chat;
 use placewright_core::humanoid::HumanoidState;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_interact as interact;
@@ -28,11 +29,12 @@ use pace::Pace;
 /// last taken.
 pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
 
-/// Gives a runtime its own physics world, a controller for the characters `mine`
+/// Has a runtime keep the chat of its game, and gives it its own physics world, a controller for the characters `mine`
 /// says are this side's to move, and a ray cast through that world. Returns the world,
 /// in which a game server leaves parts to its clients, and which its host gives the
 /// [`MeshFeed`].
 pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) -> World {
+    chat::serve(&mut runtime.model().borrow_mut());
     attach_with(runtime, Physics::new(), mine, None)
 }
 
@@ -88,12 +90,13 @@ fn attach_with(
     physics
 }
 
-/// Runs one simulation step of a side's game, after what was said of the things players
-/// reach for, and what every host does after one: sets
+/// Runs one simulation step of a side's game, after what players said to each
+/// other and did to the things they reach for, and what every host does after one: sets
 /// off each `Explosion` that has entered `Workspace` and that `own` says is this side's
 /// (see [`Runtime::set_off_explosions`]).
 pub fn step(runtime: &Runtime, own: &dyn Fn(InstanceId) -> bool) {
     interact::step(runtime.model(), Pace::step_length() as f32);
+    chat::step(runtime.model(), Pace::step_length() as f32);
     runtime.step(Pace::step_length());
     keep_viewport_cameras(&mut runtime.model().borrow_mut());
     runtime.set_off_explosions(own);

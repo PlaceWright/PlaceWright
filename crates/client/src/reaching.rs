@@ -8,7 +8,7 @@ use crate::Client;
 
 impl Client {
     /// What the player sees through, in the interface's pixels.
-    fn view(&self) -> View {
+    pub(crate) fn view(&self) -> View {
         let camera = self.runtime.camera();
         let model = self.runtime.model().borrow();
         let size = camera.and_then(|camera| model.read(camera.instance).pair("ViewportSize"));

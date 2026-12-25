@@ -14,6 +14,7 @@ placewright-pack.workspace = true
 placewright-script.workspace = true
 placewright-physics.workspace = true
 placewright-interact.workspace = true
+placewright-chat.workspace = true
 placewright-character.workspace = true
 placewright-rig.workspace = true
 placewright-replication.workspace = true

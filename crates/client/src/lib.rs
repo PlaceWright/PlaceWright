@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_character::Follower;
+use placewright_chat::Chat;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_interact::Interact;
@@ -32,6 +33,7 @@ pub use placewright_simulation::animations::AnimationFeed;
 use placewright_simulation::pace::Pace;
 
 mod between;
+mod chatting;
 mod content;
 mod feeds;
 mod fonts;
@@ -129,6 +131,9 @@ pub struct Client {
     departure: Option<Departure>,
     /// What the player reaches for in the world.
     interact: Interact,
+    chat: Chat,
+    /// How much of the top bar the chat's button takes.
+    chat_bar: f32,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
 }
@@ -221,6 +226,8 @@ impl Client {
             luggage: None,
             departure: None,
             interact: Interact::default(),
+            chat: Chat::default(),
+            chat_bar: 0.0,
             locale: String::new(),
         })
     }
@@ -314,6 +321,7 @@ impl Client {
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.reach(passed);
+        self.chat(passed);
         self.send_remotes()?;
         self.play_videos(passed);
         self.play_sounds();

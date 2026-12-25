@@ -53,6 +53,7 @@ workspace = true
 
 [dev-dependencies]
 placewright-interact.workspace = true
+placewright-chat.workspace = true
 serde_json.workspace = true
 placewright-packager.workspace = true
 placewright-testkit = { workspace = true, features = ["world"] }
