@@ -484,3 +484,13 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 518. In what order a client hears `SendingMessage`, `OnIncomingMessage` and the rest, and whether the words that explain a refused message fire `MessageReceived`. The design fires it.
 519. What `GetChatGroupsAsync` gives for players of one group. The design gives each a list of one id, the same for all.
 520. Whether `AddConstraintFunction` hands a function the motion when an earlier one failed, and whether a permission function that fails allows. The design goes on with the motion as it was, and does not allow.
+521. What `TargetShaping` does. The design has a patch that a fitting map holds keep that share of the size it was made at, in place of the size the body gives it.
+522. What the image of a `Decal` with a `WrapTextureTransfer` shows where the part has no `WrapTarget`, and where the transfer cannot be made. The design draws it on its face in the first case and not at all in the second.
+523. How a triangle over a seam of a cage's image is laid by a `WrapTextureTransfer`. The design keeps it whole on the side its middle is on.
+524. How large the image is that `CreateTextureInCageSpaceAsync` or `CreateTextureInTargetSpaceAsync` gives, and what it holds beside the mesh's surface. The design makes it as large as the one given, clear but for two pixels past each edge.
+525. What a `MakeupDescription` whose asset holds several images puts on the head. The design makes a `Decal` of each.
+526. What `require` of an asset id says on a client, and of a model with no `MainModule`. The design raises an error in words of its own.
+527. Whether `LoadAsset` keeps the `Model` it gives out of the tree until a script parents it, and with which name. The design gives a `Model` named `Model` with no parent.
+528. What `GetProductInfo` raises for an asset there is none of, and `GetBundleDetailsAsync` for a bundle.
+529. What `GetCharacterAppearanceAsync` holds for a user who wears nothing, and the order of what `GetCharacterAppearanceInfoAsync` lists.
+530. Where the image of a shirt or trousers shows between two parts of an R15 limb that is bent. The design shows the row of the image at the joint on the faces that touch.

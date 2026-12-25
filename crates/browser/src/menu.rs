@@ -4,6 +4,7 @@
 //! the game hears of it is the native player's. While it is open nothing the player does
 //! reaches the game but what lets go.
 
+use placewright_client::Client;
 use placewright_pack::{GameOptions, Index};
 use placewright_script::{InputEvent, Runtime};
 use wasm_bindgen::prelude::*;
@@ -111,6 +112,18 @@ impl BrowserClient {
     pub fn reset_character(&self) {
         if let Some(runtime) = self.runtime() {
             runtime.reset_character();
+        }
+    }
+
+    /// Whether the player may choose how it looks.
+    pub fn offers_look(&self) -> bool {
+        self.client.as_ref().is_some_and(Client::offers_look)
+    }
+
+    /// The player asked to choose how it looks.
+    pub fn choose_look(&mut self) {
+        if let Some(client) = &mut self.client {
+            client.choose_look();
         }
     }
 

@@ -12,12 +12,14 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `PlayerAdded`, `PlayerRemoving` | Built | |
 | `CharacterAutoLoads`, `RespawnTime` | Built | |
 | `GetNameFromUserIdAsync`, `GetUserIdFromNameAsync` | Platform | Know the players who are here; for anyone else they fail |
-| `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Partial | What the user [chose](../design/appearance.md#a-players-own-look), or else our default look |
+| `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Built | What the user [chose](../design/appearance.md#a-players-own-look) if they are here, or what the game's `users` folder says of them, or the look everyone has, or our default one |
+| `GetHumanoidDescriptionFromOutfitId` and its `Async` form | Built | An outfit of the game's own, from its `outfits` folder |
+| `GetCharacterAppearanceAsync`, `GetCharacterAppearanceInfoAsync` | Built | Of the same look: a model of what is worn, and a list of it |
 | `CreateHumanoidModelFromDescription` and its `Async` form | Built | R15, or an R6 body of our own |
 | `GetUserThumbnailAsync` | Platform | No picture, and not ready |
 | `MaxPlayers` | Built | What the server was started with (`--max-players`); one more is refused |
 | `PreferredPlayers` | Partial | Held; the coordinator fills a server up to `MaxPlayers` |
-| `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync` | Platform | Fail, as when the platform is down |
+| `GetFriendsAsync`, `GetProfileConfigurationFromUserIdAsync` | Platform | Fail, as when the platform is down |
 | `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Platform | Fail. A game can keep its own list in a data store and `Kick` |
 | `BubbleChat`, `ClassicChat` | Not built | Of the legacy [chat](chat.md) |
 

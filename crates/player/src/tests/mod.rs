@@ -40,6 +40,7 @@ mod join;
 mod languages;
 mod life;
 mod loading;
+mod looks;
 mod meshes;
 mod network;
 mod npcs;

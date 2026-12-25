@@ -92,7 +92,7 @@ So the parts are read and put together again, by the same [solid modelling](soli
 
 ## Meshes fitted to others
 
-Layered clothing and what a `WrapDeformer` reshapes are meshes the feed makes from others: see [layered clothing](appearance.md#layered-clothing).
+Layered clothing, what a `WrapDeformer` reshapes and what a `WrapTextureTransfer` lays an image on are meshes the feed makes from others: see [layered clothing](appearance.md#layered-clothing).
 
 ## Not drawn
 

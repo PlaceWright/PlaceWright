@@ -1,6 +1,7 @@
 //! The script API of the characters and of their players.
 
 pub(crate) mod describe;
+pub(crate) mod dressing;
 mod humanoid;
 pub(crate) mod looks;
 mod moves;
@@ -29,10 +30,10 @@ type Methods = (&'static str, &'static [(&'static str, Method)]);
 const METHODS: &[Methods] = &[
     humanoid::METHODS,
     looks::HUMANOID_METHODS,
-    looks::PLAYERS_METHODS,
     looks::PLAYER_METHODS,
     describe::METHODS,
     describe::ACCESSORY_METHODS,
+    describe::MAKEUP_METHODS,
     moves::METHODS,
     sensors::METHODS,
     sensors::FLUID_METHODS,

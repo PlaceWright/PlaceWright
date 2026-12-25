@@ -11,6 +11,7 @@ publish.workspace = true
 placewright-http1.workspace = true
 placewright-native.workspace = true
 placewright-core.workspace = true
+placewright-mesh.workspace = true
 placewright-classdata.workspace = true
 placewright-render.workspace = true
 placewright-scene.workspace = true
@@ -21,6 +22,7 @@ placewright-sound.workspace = true
 placewright-text.workspace = true
 
 [dev-dependencies]
+placewright-players.workspace = true
 placewright-testkit.workspace = true
 placewright-place.workspace = true
 

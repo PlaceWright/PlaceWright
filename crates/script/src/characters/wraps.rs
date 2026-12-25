@@ -19,8 +19,8 @@ use crate::solid::{add_waiting, editable, single, Try};
 use crate::values::from_lua;
 
 pub(crate) const DEFORMER: &str = "WrapDeformer";
-const MESH: &str = "CageMeshContent";
-const ORIGIN: &str = "CageOrigin";
+pub(crate) const CAGE: &str = "CageMeshContent";
+pub(crate) const ORIGIN: &str = "CageOrigin";
 
 pub(super) const METHODS: Methods = (DEFORMER, &[("SetCageMeshContent", set_cage)]);
 
@@ -51,7 +51,8 @@ pub(crate) fn mesh_shown(
     property: &str,
     given: &mlua::Value,
 ) -> mlua::Result<Option<Value>> {
-    if !["CageMeshContent", "ReferenceMeshContent"].contains(&property) {
+    let cages = [CAGE, "ReferenceMeshContent", "ReferenceCageMeshContent"];
+    if !cages.contains(&property) {
         return Ok(None);
     }
     let editor = match from_lua(given).as_ref().ok().and_then(Record::of) {
@@ -75,7 +76,7 @@ fn set_cage(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<Mu
         _ => return cannot_cast(args.get(2), "CoordinateFrame"),
     };
     let mut model = s.model.borrow_mut();
-    or_fail(model.set_unchecked(id, MESH, Value::Content(content)))?;
+    or_fail(model.set_unchecked(id, CAGE, Value::Content(content)))?;
     if let Some(at) = origin {
         or_fail(model.set_unchecked(id, ORIGIN, Value::CFrame(at)))?;
     }
@@ -155,7 +156,7 @@ impl Deformed {
             let of = |wrap: InstanceId| {
                 let read = model.read(wrap);
                 let origin = read.cframe(ORIGIN).unwrap_or(CFrame::IDENTITY);
-                let content = read.content(MESH).filter(|name| !name.is_empty())?;
+                let content = read.content(CAGE).filter(|name| !name.is_empty())?;
                 Some((content, origin))
             };
             let wraps = target.ok().flatten().and_then(of).zip(of(id));
@@ -165,16 +166,7 @@ impl Deformed {
         let Some(mesh) = mesh(s, &content)? else {
             return Ok(None);
         };
-        let stretch = match made::edited(&content) {
-            Some(was) => Stretch {
-                by: [0, 1, 2].map(|axis| match was.size[axis] {
-                    0.0 => 1.0,
-                    long => size[axis] / long,
-                }),
-                middle: was.middle,
-            },
-            None => Stretch::to_fill(&mesh, size),
-        };
+        let stretch = stretched(&content, &mesh, size);
         let mut reshape = None;
         if let Some((from, to)) = wraps {
             let (Some(from), Some(to)) = (cage(s, from, stretch)?, cage(s, to, stretch)?) else {
@@ -190,7 +182,26 @@ impl Deformed {
     }
 }
 
-fn cage(s: &Shared, of: (Rc<str>, CFrame), stretch: Stretch) -> mlua::Result<Option<Cage>> {
+/// How a mesh lies in a part of this size.
+pub(crate) fn stretched(content: &str, mesh: &Mesh, size: [f32; 3]) -> Stretch {
+    match made::edited(content) {
+        Some(was) => Stretch {
+            by: [0, 1, 2].map(|axis| match was.size[axis] {
+                0.0 => 1.0,
+                long => size[axis] / long,
+            }),
+            middle: was.middle,
+        },
+        None => Stretch::to_fill(mesh, size),
+    }
+}
+
+/// A cage of the mesh a part so stretched has. `None` while it has still to come.
+pub(crate) fn cage(
+    s: &Shared,
+    of: (Rc<str>, CFrame),
+    stretch: Stretch,
+) -> mlua::Result<Option<Cage>> {
     let (content, origin) = of;
     Ok(mesh(s, &content)?.map(|mesh| Cage {
         mesh: Arc::new(mesh),
@@ -203,7 +214,7 @@ fn cage(s: &Shared, of: (Rc<str>, CFrame), stretch: Stretch) -> mlua::Result<Opt
 }
 
 /// The mesh of a content as it is now. `None` while it has still to come.
-fn mesh(s: &Shared, content: &str) -> mlua::Result<Option<Mesh>> {
+pub(crate) fn mesh(s: &Shared, content: &str) -> mlua::Result<Option<Mesh>> {
     if let Some(editor) = editable::editor_of(s, content) {
         return Ok(Some(editable::copy_of(s, editor)?.to_mesh()));
     }

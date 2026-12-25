@@ -11,7 +11,7 @@ The client simulates its own character and tells the server the result; the serv
 - `Moved` each frame the root part's `CFrame`, its velocity or the `MoveDirection` changed, as a datagram with a sequence number one above the last. The first frame nothing changed, the same movement goes once more on the reliable channel, so the place it came to rest cannot be lost. A movement too large for `max_datagram_size()` goes reliably.
 - `Humanoid` when the `Humanoid` entered a state or its `FloorMaterial` changed: every state the controller entered since the last, in order, so the server passes through the one-step `Jumping` however many steps a frame ran. `Dead` is never said. It jumped if `Jumping` is among them.
 - `Animation` when a track of the character's `Animator` starts, stops, changes speed or loop or priority, or begins a fade: the whole list of tracks that play or fade out. Time passing alone is not told; each side moves its tracks on by itself.
-- `Ask` for what its scripts did that is [the server's to do](seats-tools-teams.md#what-a-client-asks): a tool taken in the hand, used or dropped, a seat's pedals, its own death.
+- `Ask` for what its scripts did that is [the server's to do](seats-tools-teams.md#what-a-client-asks): a tool taken in the hand, used or dropped, a seat's pedals, its own death. What the player [chose to look like](appearance.md#a-players-own-look) is one too, `Request::Look`, said first of all.
 - Nothing else while its `Humanoid` is dead.
 
 **What the server takes** (`ClientView`):

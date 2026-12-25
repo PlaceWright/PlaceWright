@@ -57,11 +57,11 @@ What a property holds for Studio alone is passed over: `TexturePack`, a package'
 | Animation, animation graph | Built | With the animations a graph plays |
 | Parts of a union | Built | The union's mesh is made from them |
 | Font file, font family | Built | TrueType and OpenType. A family is JSON that lists its faces, each an asset |
-| Model, package, accessory, body part, module | Partial | In a server's pack with everything it names. No script call or description takes it from there yet: [models of a game's own](../design/game-models.md#not-built) |
+| Model, package, accessory, body part, module | Built | In a server's pack with everything it names. Scripts and descriptions take it [by its id](#by-id-in-a-running-game) |
 | Decal, clothing | Built | As the image it names |
 | `TexturePack` | Not needed | It lists the images of a `SurfaceAppearance`, which the place names one by one |
 | Video: WebM of VP8 and Vorbis | Built | Packed as it is, for clients. **Proposed:** [the format](../design/video.md#the-file) |
-| Video: MP4, MOV | Not built | Their codecs are patented. One is found, downloaded and reported with how to make a WebM of it, and left out of the pack |
+| Video: MP4, MOV, WebM of VP9 or AV1, and other containers | Built | [Converted](../design/video.md#converting) when the game is built, by the developer's own `ffmpeg`. Without it the video is left out and the report says what to do |
 | FBX, glTF | Not needed | What a mesh or a model was imported from. An asset's id stands for what the import made |
 
 ## Finding them
@@ -74,7 +74,27 @@ What a property holds for Studio alone is passed over: `TexturePack`, a package'
 | Models in the assets folder, their scripts among them | Built |
 | Faces of a font family | Built |
 | Ids that only running tells | By hand: reported with the line and why |
-| Ids in the avatar settings of the game's page | Not built: no place file holds them |
+| Ids in the avatar settings of the game's page | Not built: no place file holds them. What everyone wears and what players may choose are in the project file, under [`avatar`](../packager.md#the-project-file) |
+
+## By id in a running game
+
+How it is built is in [models of a game's own](../design/game-models.md). All of it is answered from the game's pack; nothing is fetched.
+
+| Member | Status | Note |
+|---|---|---|
+| `InsertService:LoadAsset`, `LoadAssetVersion` | Built | On the server. A new `Model` with a copy of all the asset holds, its scripts running once it is in the tree. A pack holds one version of an asset, so a version goes by the asset's own id |
+| `AssetService:LoadAssetAsync` | Built | The same, with `Sandboxed` set, which is [only kept](../design/known-gaps.md) |
+| `InsertService:Insert`, `GetLatestAssetVersionAsync`, `ApproveAssetId`, `ApproveAssetVersionId` | Built | The last two do nothing, as documented |
+| `InsertService:GetFreeModels`, `GetFreeDecals`, `GetBaseSets`, `GetUserSets`, `GetCollection` and their kin | Platform | Find nothing |
+| `require` of an asset id | Built | The asset's `MainModule`, once for each side that runs it, on the server |
+| Accessories, clothing, limbs, make-up and emotes a `HumanoidDescription` names | Built | The call that dresses waits for them |
+| Meshes, images, sounds, animations, fonts and videos by id | Built | Wherever a property or a call takes one: `AssetService:CreateMeshPartAsync`, `CreateEditableMeshAsync`, `CreateEditableImageAsync`, `KeyframeSequenceProvider` and the rest |
+| `MarketplaceService:GetProductInfo` and its `Async` form, `GetCreatorAssetID` | Built | Of the game's own assets and bundles. The name and type come from the file and `details/<id>.json` [may say more](../packager.md#what-is-known-of-an-asset). A pass or a product raises an error: nothing is sold here |
+| `AssetService:GetBundleDetailsAsync`, `GetAssetIdsForPackage` | Built | From `bundles/<id>.json` |
+| `AssetService:GetGamePlacesAsync` | Built | The project's places |
+| `AssetService:GetAudioMetadataAsync` | Built | Of the game's own sounds |
+| `AssetService:SearchAudioAsync` | Platform | Finds nothing |
+| `AssetService:CreatePlaceAsync`, `SavePlaceAsync`, `PromptImportAnimationClipFromVideoAsync` | Platform | Raise an error: there is nowhere to keep one |
 
 ## Downloading them
 

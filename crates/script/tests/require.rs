@@ -81,11 +81,7 @@ fn require_refuses_anything_that_is_not_a_module_script() {
     let refused = "false Attempted to call require with invalid argument(s).";
     let mut expected = vec![refused.to_owned(); 5];
     expected.push(format!("false test:6: {}", &refused[6..]));
-    expected.push(
-        "false require by asset id is not available: put the ModuleScript in the place and \
-         require the instance"
-            .to_owned(),
-    );
+    expected.push("false the asset 12345 is not among the game's own models".to_owned());
     assert_eq!(w.lines(), expected);
 }
 

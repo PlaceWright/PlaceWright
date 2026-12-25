@@ -1,6 +1,7 @@
 //! The players of one place: joining, loading a character, and respawning.
 
 mod acts;
+mod choosing;
 mod looks;
 
 use std::cell::Cell;
@@ -74,6 +75,8 @@ struct Entry {
     player: InstanceId,
     /// When the player's dead character is replaced, in the server's own time.
     respawn_at: Option<f64>,
+    /// What its client says of the look it chose.
+    choosing: choosing::Choosing,
 }
 
 /// The server's side of every player of one `DataModel`.
@@ -222,13 +225,16 @@ impl Server {
         self.players.push(Entry {
             player,
             respawn_at: None,
+            choosing: choosing::Choosing::new(self.time),
         });
         model.fire_named(players, "PlayerAdded", &[Value::Instance(Some(player))]);
         Ok(player)
     }
 
     /// Loads the character of a player who has just joined, if
-    /// `Players.CharacterAutoLoads` is true and nothing has given it one already.
+    /// `Players.CharacterAutoLoads` is true and nothing has given it one already. One
+    /// whose look names models that are still to come is loaded by the
+    /// [`step`](Self::step) after they have.
     pub fn load_first_character(
         &mut self,
         model: &mut DataModel,
@@ -238,6 +244,13 @@ impl Server {
             .service("Players")
             .is_none_or(|players| model.read(players).flag("CharacterAutoLoads", true));
         if !auto || character_of(model, player).is_some() {
+            return Ok(None);
+        }
+        if !self.is_ready(model, player) {
+            // It spawns in the step that finds its look here.
+            if let Some(entry) = self.players.iter_mut().find(|e| e.player == player) {
+                entry.respawn_at = Some(self.time);
+            }
             return Ok(None);
         }
         self.load_character(model, player).map(Some)
@@ -315,6 +328,7 @@ impl Server {
         if let Some(entry) = self.players.iter_mut().find(|e| e.player == player) {
             entry.respawn_at = None;
         }
+        let is_own = description.is_none();
         remove_character(model, player);
         for class in ["Backpack", "PlayerGui"] {
             if let Ok(Some(container)) = model.find_first_child_of_class(player, class) {
@@ -341,6 +355,7 @@ impl Server {
                 self.warnings.extend(dressed.map_err(tree)?);
             }
         }
+        self.dressed_as_chosen(model, player, is_own.then_some(character));
 
         // The signals run once `Character` is set, and `CharacterAdded` is told before
         // the change of the property.
@@ -396,6 +411,9 @@ impl Server {
         let respawn_time = players.map_or(5.0, |players| {
             model.read(players).wide_number("RespawnTime", 5.0).max(0.0)
         });
+        if !self.follows() {
+            self.take_choices(model);
+        }
         let mut due = Vec::new();
         for entry in &mut self.players {
             if entry.respawn_at.is_none() && auto {
@@ -412,6 +430,12 @@ impl Server {
             }
         }
         for player in due {
+            if !self.is_ready(model, player) {
+                if let Some(entry) = self.players.iter_mut().find(|e| e.player == player) {
+                    entry.respawn_at = Some(now);
+                }
+                continue;
+            }
             // Fails for a player who has left, who needs no character.
             let _ = self.load_character(model, player);
         }

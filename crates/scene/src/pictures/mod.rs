@@ -6,3 +6,4 @@ mod drawn;
 pub mod images;
 pub mod placeholders;
 mod videos;
+pub mod wardrobe;

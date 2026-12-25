@@ -8,11 +8,12 @@ use std::rc::Rc;
 use placewright_core::material::{find_variant, override_of};
 use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_render::{
-    AlphaMode, Block, Color, Face, Finish, Lay, Maps, Material, Placing, Shape, Skin, Surface,
-    Tiling, Transform,
+    AlphaMode, Block, Color, Face, Finish, Fit, Lay, Maps, Material, Model, Placing, Shape, Skin,
+    Surface, Tiling, Transform,
 };
 
-use crate::{color, transparency};
+use super::worn::Worn;
+use crate::{color, transform, transparency};
 
 /// The look of each variant, by its base material and its name.
 type Found = HashMap<(u32, Rc<str>), Option<Skin>>;
@@ -129,6 +130,52 @@ pub(crate) fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
         maps: (!plain).then(|| Box::new(maps)),
         pixelated: pixelated(of),
     })
+}
+
+/// The least transparency an image laid on a mesh is drawn with, so that it blends with
+/// what is under it. One of a solid block is all there or not at all.
+const BLENDS: f32 = 0.002;
+
+/// The images that `WrapTextureTransfer`s lay on a part, each a block of its own that is
+/// the part's mesh again with that image over it. Where the image is clear, the part
+/// shows.
+pub(crate) fn laid(model: &DataModel, part: InstanceId, of: &Block, worn: &Worn) -> Vec<Block> {
+    let Some(under) = &of.model else {
+        return Vec::new();
+    };
+    let decals = model.children(part).unwrap_or_default().into_iter();
+    let lay = |decal: InstanceId| {
+        let mesh = worn.laid(decal)??;
+        let surface = surface(model, decal)?;
+        let see_through = 1.0 - (1.0 - surface.transparency) * (1.0 - of.transparency);
+        if see_through >= 1.0 {
+            return None;
+        }
+        Some(Block {
+            transform: transform(model, part)?,
+            // It is made as large as it is to be.
+            size: [1.0; 3],
+            transparency: see_through.max(BLENDS),
+            cast_shadow: false,
+            surfaces: Vec::new(),
+            model: Some(Box::new(Model {
+                mesh,
+                fit: Fit::Times,
+                skin: Some(Skin {
+                    color: Some(surface.image),
+                    maps: surface.maps.map(|maps| *maps).unwrap_or_default(),
+                    alpha: AlphaMode::Transparency,
+                    tint: surface.tint,
+                    shines_as_material: true,
+                    lay: Lay::Own,
+                    pixelated: surface.pixelated,
+                }),
+                ..(**under).clone()
+            })),
+            ..of.clone()
+        })
+    };
+    decals.filter_map(lay).collect()
 }
 
 /// The face an item of the `NormalId` enum names, by its number.

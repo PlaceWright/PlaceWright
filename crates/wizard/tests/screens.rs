@@ -324,6 +324,10 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     harness.run();
     let chosen = harness.state().0.project().options;
     assert!(chosen.hide_core_menu && !chosen.fullscreen);
+    assert!(harness.state().0.project().avatar.choose);
+    labelled(&harness, Role::CheckBox, "Players choose their look").click();
+    harness.run();
+    assert!(!harness.state().0.project().avatar.choose);
     let name = labelled(&harness, Role::TextInput, "Name");
     name.focus();
     name.type_text(" Game");

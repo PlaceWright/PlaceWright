@@ -17,7 +17,7 @@ mod lists;
 mod memory;
 mod messaging;
 mod notes;
-mod pages;
+pub(crate) mod pages;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

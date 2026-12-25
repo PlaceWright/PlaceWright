@@ -105,3 +105,142 @@ fn a_deformer_tells_what_it_makes_of_its_part() {
         ],
     );
 }
+
+/// A flat square of two studs that faces the front of its part, whose image fills it, in
+/// a cage as large whose image is the same turned over from left to right.
+const FACE: &str = "
+    local function sheet(turned)
+        local mesh = Assets:CreateEditableMesh()
+        local v, uv = {}, {}
+        for n = 0, 3 do
+            local x, y = n % 2, n // 2
+            v[n] = mesh:AddVertex(Vector3.new(x * 2 - 1, 1 - y * 2, 0))
+            uv[n] = mesh:AddUV(Vector2.new(if turned then 1 - x else x, y))
+        end
+        for _, s in {{0, 2, 3}, {0, 3, 1}} do
+            local face = mesh:AddTriangle(v[s[1]], v[s[2]], v[s[3]])
+            mesh:SetFaceUVs(face, {uv[s[1]], uv[s[2]], uv[s[3]]})
+        end
+        return mesh
+    end
+    local cage = sheet(true)
+    local head = part(sheet(false))
+    local target = Instance.new('WrapTarget')
+    target.CageMeshContent = Content.fromObject(cage)
+    target.Parent = head
+    local decal = Instance.new('Decal')
+    local transfer = Instance.new('WrapTextureTransfer')
+    transfer.Parent, decal.Parent, head.Parent = decal, head, workspace
+    -- Eight pixels a side, red in the top left quarter and blue elsewhere.
+    local image = Assets:CreateEditableImage({Size = Vector2.new(8, 8)})
+    image:DrawRectangle(Vector2.zero, Vector2.new(8, 8), Color3.new(0, 0, 1), 0, Enum.ImageCombineType.Overwrite)
+    image:DrawRectangle(Vector2.zero, Vector2.new(4, 4), Color3.new(1, 0, 0), 0, Enum.ImageCombineType.Overwrite)
+    local function look(image)
+        local seen = ''
+        for _, at in {{1, 1}, {6, 1}, {1, 6}, {6, 6}} do
+            local pixel = image:ReadPixelsBuffer(Vector2.new(at[1], at[2]), Vector2.one)
+            local r, b, a = buffer.readu8(pixel, 0), buffer.readu8(pixel, 2), buffer.readu8(pixel, 3)
+            seen ..= if a == 0 then '.' elseif r > b then 'r' else 'b'
+        end
+        return seen
+    end
+    ";
+
+#[test]
+fn an_image_is_carried_between_a_mesh_and_its_cage() {
+    prints(
+        &format!(
+            "{FACE}
+        print(look(image))
+        local made = target:CreateTextureInCageSpaceAsync(image)
+        print(made ~= image, made.Size, look(made), look(image))
+        print(look(target:CreateTextureInTargetSpaceAsync(made, transfer)))
+        -- The right half of the cage's image is the left of the mesh's.
+        print(look(target:CreateTextureInCageSpaceAsync(image, {{MinUVBounds = Vector2.new(0.5, 0)}})))
+        transfer.UVMinBound, transfer.UVMaxBound = Vector2.new(0.5, 0), Vector2.new(1, 1)
+        print(look(target:CreateTextureInTargetSpaceAsync(image, transfer)))"
+        ),
+        &[
+            "rbbb",
+            "true 8, 8 brbb rbbb",
+            "rbbb",
+            "rrbb",
+            // Half as wide as the image, and turned over; the edge reaches two pixels on.
+            "b.b.",
+        ],
+    );
+}
+
+#[test]
+fn carrying_an_image_says_what_is_wrong() {
+    prints(
+        &format!(
+            "{FACE}
+        local function try(...) print(select(2, pcall(...))) end
+        try(target.CreateTextureInCageSpaceAsync, target)
+        try(target.CreateTextureInCageSpaceAsync, target, cage)
+        try(target.CreateTextureInCageSpaceAsync, target, image, {{Bounds = 1}})
+        try(target.CreateTextureInCageSpaceAsync, target, image, {{MinUVBounds = Vector2.new(0, math.huge)}})
+        try(target.CreateTextureInCageSpaceAsync, target, image, {{MinUVBounds = Vector2.one, MaxUVBounds = Vector2.one}})
+        try(target.CreateTextureInTargetSpaceAsync, target, image)
+        try(target.CreateTextureInTargetSpaceAsync, target, image, Instance.new('WrapTextureTransfer'))
+        target.CageMeshContent = Content.none
+        try(target.CreateTextureInCageSpaceAsync, target, image)"
+        ),
+        &[
+            "Argument 1 missing or nil",
+            "Unable to cast Instance to EditableImage",
+            "Bounds is not an option of this method",
+            "the bounds have to be finite",
+            "MaxUVBounds has to be greater than MinUVBounds on both axes",
+            "Argument 2 missing or nil",
+            "the WrapTextureTransfer has to be in a Decal of the same MeshPart",
+            "a WrapTarget has to have a cage and be in a MeshPart that has a mesh",
+        ],
+    );
+}
+
+#[test]
+fn a_transfer_prepared_is_painted_on_until_what_it_is_of_changes() {
+    prints(
+        &format!(
+            "{FACE}
+        local brush = {{Decal = image, ColorBlendType = Enum.ImageCombineType.Overwrite}}
+        local ahead = {{Direction = -Vector3.zAxis, Position = Vector3.zero, Size = Vector3.new(4, 2, 2), Up = Vector3.yAxis}}
+        local canvas = Assets:CreateEditableImage({{Size = Vector2.new(8, 8)}})
+        local function paint() canvas:DrawImageProjected(transfer, ahead, brush) end
+        print(pcall(paint))
+        -- In the part's own space, as large as the part.
+        head.Size = Vector3.new(4, 2, head.Size.Z)
+        print(select('#', transfer:PrepareProjectionMeshDataAsync()))
+        paint()
+        print(look(canvas))
+        head.Size = Vector3.new(2, 2, head.Size.Z)
+        print(pcall(paint))
+        transfer:PrepareProjectionMeshDataAsync()
+        paint()
+        cage:SetPosition(cage:GetVertices()[1], Vector3.new(-1, 1, 0.1))
+        print(pcall(paint))
+        transfer:PrepareProjectionMeshDataAsync()
+        paint()
+        transfer.UVMinBound = Vector2.new(0.5, 0)
+        print(pcall(paint))
+        transfer.ReferenceCageMeshContent = Content.fromObject(cage)
+        transfer:PrepareProjectionMeshDataAsync()
+        paint()
+        head.Parent = nil
+        print(pcall(paint))
+        print(pcall(transfer.PrepareProjectionMeshDataAsync, transfer))"
+        ),
+        &[
+            "false test:60: the WrapTextureTransfer has no projection data prepared",
+            "0",
+            "brbb",
+            "false test:60: what the WrapTextureTransfer is of has changed since it was prepared",
+            "false test:60: what the WrapTextureTransfer is of has changed since it was prepared",
+            "false test:60: what the WrapTextureTransfer is of has changed since it was prepared",
+            "false test:60: what the WrapTextureTransfer is of has changed since it was prepared",
+            "false a WrapTextureTransfer has to be in a Decal in a MeshPart of the game to be prepared",
+        ],
+    );
+}

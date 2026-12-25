@@ -24,7 +24,7 @@ type Next = Rc<dyn Fn(&Rc<Shared>, Thread, Target) -> mlua::Result<()>>;
 /// Where a page that arrives goes: to new pages of a class, which the call that asked
 /// returns, or to those a script holds.
 #[derive(Clone, Copy)]
-pub(super) enum Target {
+pub(crate) enum Target {
     New(&'static str),
     Held(InstanceId),
 }
@@ -37,15 +37,15 @@ struct Shown {
 }
 
 /// One page as it arrived.
-pub(super) struct Page {
-    pub(super) items: Table,
+pub(crate) struct Page {
+    pub(crate) items: Table,
     /// Where the next page starts, for the pages that say. Empty after the last.
-    pub(super) cursor: String,
-    pub(super) next: Option<Next>,
+    pub(crate) cursor: String,
+    pub(crate) next: Option<Next>,
 }
 
 /// Puts a page where it goes and resumes the thread that asked for it.
-pub(super) fn show(
+pub(crate) fn show(
     shared: &Rc<Shared>,
     lua: &Lua,
     thread: Thread,

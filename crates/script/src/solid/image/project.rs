@@ -3,7 +3,7 @@
 
 use placewright_core::picture::{Area, Canvas};
 use placewright_core::value::vector::{cross, dot, length, sub};
-use placewright_mesh::{Mesh, Vertex};
+use placewright_mesh::{Mesh, Transfer, Vertex};
 
 use super::draw::{over, Source};
 use super::paint::Paint;
@@ -267,6 +267,66 @@ pub(super) fn sample(
         Some((deep, uv, cover))
     });
     put(canvas, hits, texture, paint);
+}
+
+/// How far, in pixels, what is carried reaches past the edge of the surface, so that
+/// nothing shows between two pieces of it.
+const GUTTER: usize = 2;
+
+/// Carries an image from where one set of image coordinates of a mesh has it to where
+/// another does, on a clear image as large. Where two surfaces come to one place, that
+/// nearer to the cage shows.
+pub(super) fn carry(
+    source: &Source,
+    mesh: &Transfer,
+    from: &[[f32; 2]],
+    to: &[[f32; 2]],
+) -> Vec<u8> {
+    let size = source.size.map(|side| side as f32);
+    let [wide, high] = source.size.map(|side| side as usize);
+    let of = |index: usize| mesh.mesh.triangles[index].map(|corner| corner as usize);
+    let flat = |at: [f32; 2]| [at[0] * size[0], at[1] * size[1]];
+    let triangles =
+        (0..mesh.mesh.triangles.len()).map(|n| (n, of(n).map(|corner| flat(to[corner]))));
+    let hits = laid(source.size, triangles, |index, shares| {
+        let corners = of(index);
+        let [off] = between(corners.map(|corner| [mesh.off[corner]]), shares);
+        let at = flat(between(corners.map(|corner| from[corner]), shares));
+        Some((off, [0, 1].map(|n| at[n].clamp(0.0, size[n] - 1e-3)), 1.0))
+    });
+    let mut pixels: Vec<Option<[u8; 4]>> = vec![None; wide * high];
+    if let Some(Laid { area, hits }) = hits {
+        for (n, hit) in hits.into_iter().enumerate() {
+            let Some(color) = hit.and_then(|(_, at, _)| source.at(at, false)) else {
+                continue;
+            };
+            let row = area.at[1] as usize + n / area.size[0] as usize;
+            let column = area.at[0] as usize + n % area.size[0] as usize;
+            let byte = |n: f32| (n.clamp(0.0, 1.0) * 255.0).round() as u8;
+            pixels[row * wide + column] = Some(color.map(byte));
+        }
+    }
+    for _ in 0..GUTTER {
+        let before = pixels.clone();
+        for (n, pixel) in pixels
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, own)| own.is_none())
+        {
+            let (x, y) = (n % wide, n / wide);
+            let beside = [
+                (x > 0).then(|| n - 1),
+                (x + 1 < wide).then_some(n + 1),
+                (y > 0).then(|| n - wide),
+                (y + 1 < high).then_some(n + wide),
+            ];
+            *pixel = beside.into_iter().flatten().find_map(|n| before[n]);
+        }
+    }
+    pixels
+        .into_iter()
+        .flat_map(Option::unwrap_or_default)
+        .collect()
 }
 
 #[cfg(test)]

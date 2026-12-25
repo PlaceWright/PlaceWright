@@ -45,7 +45,9 @@ use placewright_roles::{
     BUILD_ID,
 };
 use placewright_script::{terminal_output, Outside, Stores};
-use placewright_simulation::{sounds::SoundLengths, MeshFeed};
+use placewright_simulation::{
+    details::DetailFeed, models::ModelFeed, sounds::SoundLengths, MeshFeed,
+};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -563,6 +565,10 @@ impl RunningServer for LocalServer {
     }
 }
 
+/// What opens the server's side of the game's pack, once for each feed over it. It gives
+/// nothing for a place that has none.
+type Loaders<'a> = Box<dyn Fn() -> Result<Option<placewright_pack::Loader>, String> + 'a>;
+
 /// Starts a game server, on its own thread: loads the place into a tree of its own,
 /// opens its own handles on the game's data, memory store and messaging, lets in the holders of the coordinator's
 /// tickets, and runs the scripts it was set up with.
@@ -578,32 +584,29 @@ fn start_server(
     let classes = Rc::new(placewright_classdata::class_db());
     // The place, and what the server reads of its content while it runs: the meshes its
     // parts collide as, the game's own animations, and how long its sounds are.
-    let (model, meshes, animations, sounds) = match &setup.place {
+    let (model, loader): (_, Loaders) = match &setup.place {
         PlaceFrom::File(path) => {
             let (model, _, unions) = loose::open(path, &classes)?;
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }
             let beside = loose::beside(path, &unions, BUILD_ID)?;
-            (
-                model,
-                Some(beside.loader()),
-                Some(beside.loader()),
-                Some(beside.loader()),
-            )
+            (model, Box::new(move || Ok(Some(beside.loader()))))
         }
         #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => {
             let model = placewright_assets::content::read_place(bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            (model, None, None, None)
+            (model, Box::new(|| Ok(None)))
         }
         PlaceFrom::Pack { name, found } => {
             let bytes = crate::session::pack::place(found, setup.places.named(spec.place))?;
             let model = placewright_assets::content::read_place(&bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            let loader = || found.loader(Side::Server).map(Some);
-            (model, loader()?, loader()?, loader()?)
+            (
+                model,
+                Box::new(move || found.loader(Side::Server).map(Some)),
+            )
         }
     };
     let outside = setup
@@ -646,14 +649,20 @@ fn start_server(
     let mut served = Served::start(model, listener, door, stores, sink, scripts, || {
         setup.failed.store(true, Ordering::Relaxed)
     })?;
-    if let Some(meshes) = meshes {
+    if let Some(meshes) = loader()? {
         served.server.set_meshes(MeshFeed::new(meshes));
     }
-    if let Some(animations) = animations {
+    if let Some(animations) = loader()? {
         served.server.set_animations(AnimationFeed::new(animations));
     }
-    if let Some(sounds) = sounds {
+    if let Some(sounds) = loader()? {
         served.server.set_sounds(SoundLengths::new(sounds));
+    }
+    if let Some(models) = loader()? {
+        served.server.set_models(ModelFeed::new(models));
+    }
+    if let Some(details) = loader()? {
+        served.server.set_details(DetailFeed::new(details));
     }
     Ok(served)
 }

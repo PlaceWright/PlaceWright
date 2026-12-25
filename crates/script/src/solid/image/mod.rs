@@ -17,6 +17,7 @@ use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::made::{Came, Made, SCHEME};
 use placewright_core::picture::{Canvas, MOST_SIDE};
 use placewright_core::{InstanceId, Value};
+use placewright_mesh::Transfer;
 use placewright_pack::image::{decode, encode_png_with, Effort, Rgba};
 
 pub(super) use compose::{compose, Layer, MAPS};
@@ -76,6 +77,26 @@ fn canvas_given(s: &Shared, given: &LuaValue, n: usize) -> mlua::Result<Rc<Canva
         _ => return cannot_cast(given, CLASS),
     };
     canvas(s, id)
+}
+
+/// The `EditableImage` an argument is.
+pub(super) fn given(s: &Shared, given: &LuaValue, n: usize) -> mlua::Result<InstanceId> {
+    canvas_given(s, given, n)?;
+    instance_of(given).map_or_else(|| missing(n), Ok)
+}
+
+/// A new `EditableImage` as large as another, with what that shows at `from` of the
+/// corners of a mesh carried to `to`.
+pub(super) fn carry(
+    s: &Shared,
+    image: InstanceId,
+    mesh: &Transfer,
+    from: &[[f32; 2]],
+    to: &[[f32; 2]],
+) -> mlua::Result<InstanceId> {
+    let source = Source::of(&*canvas(s, image)?);
+    let rgba = project::carry(&source, mesh, from, to);
+    create(s, source.size, rgba)
 }
 
 /// A new `EditableImage` of these pixels.

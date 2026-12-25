@@ -15,16 +15,16 @@ use crate::parts::models::painted;
 
 /// The size of the image, in pixels, that the places below are given in. An image of
 /// any other size is cut in the same shares.
-const SHEET: [f32; 2] = [585.0, 559.0];
+pub(crate) const SHEET: [f32; 2] = [585.0, 559.0];
 
 /// The top left corner and the size of a piece.
-type Piece = [f32; 4];
+pub(crate) type Piece = [f32; 4];
 
 /// The pieces of one limb: right, top, back, left, bottom and front, as
 /// [`Face::ALL`] orders them.
-type Pieces = [Piece; 6];
+pub(crate) type Pieces = [Piece; 6];
 
-const TORSO: Pieces = [
+pub(crate) const TORSO: Pieces = [
     [165.0, 74.0, 64.0, 128.0],
     [231.0, 8.0, 128.0, 64.0],
     [427.0, 74.0, 128.0, 128.0],
@@ -32,7 +32,7 @@ const TORSO: Pieces = [
     [231.0, 204.0, 128.0, 64.0],
     [231.0, 74.0, 128.0, 128.0],
 ];
-const RIGHT: Pieces = [
+pub(crate) const RIGHT: Pieces = [
     [151.0, 355.0, 64.0, 128.0],
     [217.0, 289.0, 64.0, 64.0],
     [85.0, 355.0, 64.0, 128.0],
@@ -40,7 +40,7 @@ const RIGHT: Pieces = [
     [217.0, 485.0, 64.0, 64.0],
     [217.0, 355.0, 64.0, 128.0],
 ];
-const LEFT: Pieces = [
+pub(crate) const LEFT: Pieces = [
     [506.0, 355.0, 64.0, 128.0],
     [308.0, 289.0, 64.0, 64.0],
     [440.0, 355.0, 64.0, 128.0],
@@ -204,10 +204,14 @@ pub(crate) fn surfaces(model: &DataModel, part: InstanceId, size: [f32; 3]) -> V
             show(Face::Front, piece_on(Face::Front, size, piece, [1.0; 2]));
             continue;
         }
+        // Where two parts of a limb meet, each ends in the row of the front they meet at,
+        // so no bare line shows between them.
+        let front = limb.pieces[5];
+        let row = |down: f32| [front[0], front[1] + down, front[2], 1.0];
         for (face, [x, y, wide, high]) in Face::ALL.into_iter().zip(*limb.pieces) {
             let piece = match face {
-                Face::Top if at.unwrap_or(0) != 0 => continue,
-                Face::Bottom if at.unwrap_or(last) != last => continue,
+                Face::Top if at.unwrap_or(0) != 0 => row(above * front[3]),
+                Face::Bottom if at.unwrap_or(last) != last => row((above + own) * front[3] - 1.0),
                 Face::Top | Face::Bottom => [x, y, wide, high],
                 _ => [x, y + above * high, wide, own * high],
             };

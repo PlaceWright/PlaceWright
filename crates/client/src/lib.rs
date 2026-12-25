@@ -30,6 +30,7 @@ use placewright_transport::{Channel, Connection, ConnectionState, MessageConnect
 
 use placewright_simulation as simulation;
 pub use placewright_simulation::animations::AnimationFeed;
+pub use placewright_simulation::details::DetailFeed;
 use placewright_simulation::pace::Pace;
 
 mod between;
@@ -39,6 +40,7 @@ mod feeds;
 mod fonts;
 mod ground;
 pub mod limits;
+mod looks;
 mod own_character;
 mod parts;
 mod reaching;
@@ -115,6 +117,8 @@ pub struct Client {
     fonts: Option<FontFeed>,
     /// What brings the game's own animations.
     animations: AnimationFeed,
+    /// What brings what the game's pack says of its assets.
+    details: DetailFeed,
     /// What brings the meshes parts collide as, if the host gave it anything.
     meshes: Option<MeshFeed>,
     /// What brings what scripts ask for ahead of need, if the host gave it anything.
@@ -137,6 +141,7 @@ pub struct Client {
     chat: Chat,
     /// How much of the top bar the chat's button takes.
     chat_bar: f32,
+    looks: looks::Looks,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
 }
@@ -182,6 +187,7 @@ impl Client {
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
         runtime.feed_animations();
+        runtime.feed_details();
         runtime.feed_content();
         runtime.carry_remotes();
         runtime.carry_streaming();
@@ -229,6 +235,7 @@ impl Client {
             content: None,
             fetches: Fetches::default(),
             animations: AnimationFeed::default(),
+            details: DetailFeed::default(),
             meshes: None,
             sounds: None,
             videos: None,
@@ -238,6 +245,7 @@ impl Client {
             interact: Interact::default(),
             chat: Chat::default(),
             chat_bar: 0.0,
+            looks: looks::Looks::default(),
             locale: String::new(),
         })
     }
@@ -324,15 +332,18 @@ impl Client {
         if steps > 0 {
             self.take_step();
         }
+        self.tell_look();
         talked.and_then(|()| self.send())?;
         self.show_between();
         self.load_fonts();
         self.load_content();
         self.animations.run(&self.runtime, (self.clock)());
+        self.details.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.tell_of_pause();
         self.reach(passed);
         self.chat(passed);
+        self.look();
         self.send_remotes()?;
         self.play_videos(passed);
         self.play_sounds();
