@@ -7,6 +7,7 @@ use placewright_core::value::{
     CFrame, ColorSequenceKeypoint, CustomPhysicalProperties, Font, FontStyle, NumberRange,
     NumberSequenceKeypoint, OtherValue, Rect, UDim, UDim2,
 };
+use placewright_core::word::{self, Details, Word};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
     Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId,
@@ -594,6 +595,7 @@ fn a_subtree_built_from_the_bottom_up_arrives_whole() {
             Applied::Set { .. } => "set",
             Applied::Parented { .. } => "parent",
             Applied::Removed(_) => "removed",
+            Applied::Heard => "heard",
         })
         .collect();
     // Three made, the leaf's name and the reference to it, and then the parents:
@@ -1244,4 +1246,56 @@ fn tags_pivots_and_scales_cross() {
     assert_eq!(link.client.tagged("Hot stuff"), [copy]);
     assert_eq!(placewright_core::model::pivot(&link.client, copy), pivot);
     assert_eq!(placewright_core::scale::scale(&link.client, copy), 2.0);
+}
+
+#[test]
+fn what_the_engine_says_crosses_both_ways_and_to_its_player_alone() {
+    let mut server = model();
+    let players = server.create_service("Players").unwrap();
+    let one = child(&mut server, "Player", "One", players);
+    let two = child(&mut server, "Player", "Two", players);
+    let workspace = server.create_service("Workspace").unwrap();
+    let mut replicator = Replicator::attach(&mut server);
+    let (mut view, mut other) = (ClientView::new(), ClientView::new());
+    view.set_player(one);
+    other.set_player(two);
+    let about = child(&mut server, "Part", "New", workspace);
+    let details = Details {
+        numbers: vec![1.0, -2.5, 3.0],
+        texts: vec!["Hello, wörld".to_owned(), String::new()],
+    };
+    let word = Word {
+        what: 70,
+        about: Some(about),
+        details: details.clone(),
+    };
+    word::say(&server, one, word);
+    let mut client = model();
+    let mut mirror = Mirror::new();
+    for change in across(told(&mut replicator, &mut view, &mut server)) {
+        mirror.apply(&mut client, change).unwrap();
+    }
+    assert!(word::take_heard(&client, |what| what < 70).is_empty());
+    let heard = word::take_heard(&client, |what| what == 70);
+    let here = client.service("Workspace").unwrap();
+    let here = client.find_first_child(here, "New").unwrap();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].0, None);
+    assert_eq!((heard[0].1.about, &heard[0].1.details), (here, &details));
+    let mut stranger = model();
+    let mut mirror = Mirror::new();
+    for change in across(told(&mut replicator, &mut other, &mut server)) {
+        mirror.apply(&mut stranger, change).unwrap();
+    }
+    assert!(word::take_heard(&stranger, |_| true).is_empty());
+
+    for about in [None, Some(NetId(9))] {
+        let ask = ToServer::Ask {
+            what: 70,
+            about,
+            numbers: details.clone(),
+        };
+        let bytes = encode(&ask).unwrap();
+        assert_eq!(decode::<ToServer>(&bytes).unwrap(), ask);
+    }
 }

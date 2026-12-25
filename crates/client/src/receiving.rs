@@ -302,7 +302,7 @@ impl Client {
                 Ok(Applied::Created(id)) => {
                     made.insert(id);
                 }
-                Ok(Applied::Removed(_)) => {}
+                Ok(Applied::Removed(_) | Applied::Heard) => {}
                 Err(error) => self.warn(&error.to_string()),
             }
         }

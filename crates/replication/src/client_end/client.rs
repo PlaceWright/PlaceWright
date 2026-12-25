@@ -4,9 +4,11 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use placewright_core::word;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::messages::message::Change;
+use crate::messages::told;
 use crate::messages::wire::{DecodeOther, NetId};
 
 /// A change could not be applied. The copy is left as it was for that change.
@@ -40,6 +42,9 @@ pub enum Applied {
     Parented { id: InstanceId, parent: InstanceId },
     /// An instance was destroyed, and everything under it.
     Removed(InstanceId),
+    /// The server said something that is no change to the tree; it waits with the tree
+    /// for whoever it is for.
+    Heard,
 }
 
 /// Which instance of the client's tree stands for each instance of the server's.
@@ -123,6 +128,12 @@ impl Mirror {
                 property,
                 value,
             } => {
+                if told::is_told(&property) {
+                    let word = told::read(&value, |name| self.instance(name))
+                        .ok_or_else(|| ApplyError("a word cannot be read".to_owned()))?;
+                    word::hear(model, None, word);
+                    return Ok(Applied::Heard);
+                }
                 let id = self.known(id)?;
                 let old = model.get(id, &property).unwrap_or(Value::Nil);
                 let value = value

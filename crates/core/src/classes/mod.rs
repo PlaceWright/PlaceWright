@@ -23,5 +23,6 @@ pub mod streaming;
 pub mod touch;
 pub mod union;
 pub mod value_objects;
+pub mod word;
 pub mod workspace;
 pub mod world;

@@ -279,7 +279,7 @@ fn frames() -> Vec<Vec<u8>> {
         ToServer::Ask {
             what: 1,
             about: Some(NetId(15)),
-            numbers: [1.0, 2.0],
+            numbers: [1.0, 2.0].into(),
         },
     ] {
         frames.push(frame(&message));

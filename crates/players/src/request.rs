@@ -2,12 +2,13 @@
 //! does that are the server's to decide.
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID};
+use placewright_core::word::{self, Details, Word};
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::server::Server;
 
 /// One thing asked.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     /// The character takes a tool in its hand.
     Equip(InstanceId),
@@ -24,13 +25,15 @@ pub enum Request {
     Drive([f32; 2]),
     /// It died by its own side's doing.
     Die,
+    /// What another part of the engine says to its server side.
+    Word(Word),
 }
 
 impl Request {
     /// The request as a message carries it: which it is, what it is about, and numbers.
-    pub fn parts(&self) -> (u8, Option<InstanceId>, [f32; 2]) {
+    pub fn parts(&self) -> (u8, Option<InstanceId>, Details) {
         let none = [0.0; 2];
-        match *self {
+        let (kind, about, numbers) = match *self {
             Request::Equip(tool) => (1, Some(tool), none),
             Request::Unequip => (2, None, none),
             Request::Drop => (3, None, none),
@@ -38,24 +41,28 @@ impl Request {
             Request::Deactivate(tool) => (5, Some(tool), none),
             Request::Drive(pedals) => (6, None, pedals),
             Request::Die => (7, None, none),
-        }
+            Request::Word(ref word) => return (word.what, word.about, word.details.clone()),
+        };
+        (kind, about, numbers.into())
     }
 
     /// The request those parts make, if they make one.
-    pub fn from_parts(kind: u8, about: Option<InstanceId>, numbers: [f32; 2]) -> Option<Request> {
+    pub fn from_parts(kind: u8, about: Option<InstanceId>, details: Details) -> Option<Request> {
+        if kind >= word::INTERACT {
+            return Some(Request::Word(Word {
+                what: kind,
+                about,
+                details,
+            }));
+        }
+        let numbers = [details.number(0), details.number(1)];
         Some(match kind {
             1 => Request::Equip(about?),
             2 => Request::Unequip,
             3 => Request::Drop,
             4 => Request::Activate(about?),
             5 => Request::Deactivate(about?),
-            6 => Request::Drive(numbers.map(|n| {
-                if n.is_finite() {
-                    n.clamp(-1.0, 1.0)
-                } else {
-                    0.0
-                }
-            })),
+            6 => Request::Drive(numbers.map(|n| n.clamp(-1.0, 1.0))),
             7 => Request::Die,
             _ => return None,
         })
@@ -66,6 +73,9 @@ impl Server {
     /// Does what a player's client asks, if the player may: a tool must be the
     /// player's own, in its backpack or its hand, and the character alive.
     pub fn answer(&mut self, model: &mut DataModel, player: InstanceId, request: Request) {
+        if let Request::Word(said) = request {
+            return word::hear(model, Some(player), said);
+        }
         let Some(character) = model.read(player).instance("Character") else {
             return;
         };
@@ -101,6 +111,7 @@ impl Server {
             Request::Die => {
                 let _ = model.set(humanoid, "Health", Value::Number(0.0));
             }
+            Request::Word(_) => {}
         }
     }
 }

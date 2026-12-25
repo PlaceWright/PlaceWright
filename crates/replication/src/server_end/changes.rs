@@ -4,11 +4,12 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use placewright_core::humanoid;
+use placewright_core::{humanoid, word};
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::messages::message::Change;
 use crate::messages::terrain::{self, Streaming};
+use crate::messages::told;
 use crate::messages::wire::WireValue;
 use crate::server_end::ownership::MOVED;
 use crate::server_end::server::{class_is, replicates, Replicator, POSE, SIMULATED};
@@ -190,6 +191,16 @@ impl Replicator {
         changes.extend(lists.attached);
         changes.extend(lists.old_sets);
         changes.extend(lists.removed);
+        let own = view
+            .player
+            .and_then(|player| Some((player, view.name(player)?)));
+        if let Some((player, net)) = own {
+            let said = word::take_said(model, player);
+            changes.extend(
+                said.iter()
+                    .map(|word| told::change(net, word, |id| view.name(id))),
+            );
+        }
         changes
     }
 
