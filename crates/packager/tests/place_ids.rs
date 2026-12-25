@@ -276,6 +276,150 @@ fn three_places_are_told_by_the_names_beside_their_ids() {
     );
 }
 
+/// A place as roblox-ts writes one: ids in a shared module, reached by `TS.import`, and
+/// services from a package.
+fn roblox_ts(source: &str) -> Vec<Item> {
+    let import = "TS.import(script, game:GetService(\"ReplicatedStorage\")";
+    let source = format!(
+        "local TS = require(game:GetService(\"ReplicatedStorage\"):WaitForChild(\"rbxts_include\")\
+         :WaitForChild(\"RuntimeLib\"))\n\
+         local _services = {import}, \"rbxts_include\", \"node_modules\", \"@rbxts\", \"services\")\n\
+         local TeleportService = _services.TeleportService\n\
+         local PLACES_CONFIG = {import}, \"Common\", \"game-config\").PLACES_CONFIG\n{source}"
+    );
+    let config = format!(
+        "local GAME_CONFIG = {{\n\tname = \"Quest\",\n}}\n\
+         local PLACES_CONFIG = {{\n\texperienceId = {DUNGEON},\n\tlobbyPlaceId = {LOBBY},\n\
+         \tgamePlaceId = {ARENA},\n}}\n\
+         return {{\n\tGAME_CONFIG = GAME_CONFIG,\n\tPLACES_CONFIG = PLACES_CONFIG,\n}}"
+    );
+    let runtime = "local TS = {}\n\
+                   function TS.import(context, module, ...)\n\
+                   \tfor i = 1, select(\"#\", ...) do\n\
+                   \t\tmodule = module:WaitForChild((select(i, ...)))\n\tend\n\
+                   \treturn require(module)\nend\nreturn TS";
+    let services = "return setmetatable({}, { __index = function(self, name)\n\
+                    \treturn game:GetService(name)\nend })";
+    let services = script("ModuleScript", "services", services);
+    let scope = item("Folder", "@rbxts", vec![services]);
+    let include = vec![
+        script("ModuleScript", "RuntimeLib", runtime),
+        item("Folder", "node_modules", vec![scope]),
+    ];
+    let common = vec![script("ModuleScript", "game-config", &config)];
+    vec![
+        item(
+            "ServerScriptService",
+            "ServerScriptService",
+            vec![script("Script", "Main", &source)],
+        ),
+        item(
+            "ReplicatedStorage",
+            "ReplicatedStorage",
+            vec![
+                item("Folder", "rbxts_include", include),
+                item("Folder", "Common", common),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn the_places_of_a_roblox_ts_game_are_told() {
+    let game = Game::new(
+        "roblox-ts",
+        vec![
+            (
+                "lobby",
+                roblox_ts(
+                    "local code = TeleportService:ReserveServer(PLACES_CONFIG.gamePlaceId)\n\
+                     TeleportService:TeleportAsync(PLACES_CONFIG.gamePlaceId, { player }, options)",
+                ),
+            ),
+            (
+                "game",
+                roblox_ts("TeleportService:TeleportAsync(PLACES_CONFIG.lobbyPlaceId, { player })"),
+            ),
+        ],
+    );
+    assert_eq!(game.ids(), [Some((LOBBY, Likely)), Some((ARENA, Likely))]);
+    assert_eq!(game.solve().left_over, []);
+    let text = place_ids::report(&game.project, &game.reports);
+    assert!(!text.contains("cannot be told"), "{text}");
+    assert!(!text.contains("no place has the id"), "{text}");
+}
+
+#[test]
+fn a_file_of_plain_words_is_matched_by_an_ids_own_name() {
+    let places = |test: &str, ids: String| {
+        let place = || with_ids(&ids, "print(1)");
+        Game::new(
+            test,
+            vec![("Lobby", place()), ("game", place()), ("Third", place())],
+        )
+    };
+    for (n, name) in ["gamePlaceId", "GAME_PLACE_ID"].into_iter().enumerate() {
+        let ids = format!("return {{ {name} = {ARENA}, OTHER_PLACE = {DUNGEON} }}");
+        let game = places(&format!("plain-{n}"), ids);
+        assert_eq!(game.ids()[1], Some((ARENA, Likely)), "{name}");
+        assert_eq!(
+            game.solve().places[1].why,
+            format!("the scripts call it `{name}`, as the file is called")
+        );
+    }
+    // The word is in the name of what holds the id, or beside other plain ones.
+    for (n, ids) in [
+        format!("return {{ Game = {{ PlaceId = {ARENA}, OTHER_PLACE = {DUNGEON} }} }}"),
+        format!("return {{ GameConfigPlace = {ARENA}, OTHER_PLACE = {DUNGEON} }}"),
+        format!("return {{ GameConfig = {{ PlaceId = {ARENA}, OTHER_PLACE = {DUNGEON} }} }}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let game = places(&format!("not-plain-{n}"), ids.clone());
+        assert_eq!(game.ids()[1], None, "{ids}");
+    }
+}
+
+#[test]
+fn an_id_named_for_something_else_is_no_places() {
+    for name in [
+        "experienceId",
+        "universeId",
+        "UNIVERSE_ID",
+        "gameId",
+        "GameId",
+        "VIP_BADGE_ID",
+        "groupId",
+        "gamePassId",
+    ] {
+        let source = format!("local PLACES = {{ {name} = 7000001, Arena = 7000002 }}");
+        assert_eq!(said("other", &source), "Named 7000002?", "{name}");
+        // Nor when any of the table may be meant.
+        let source = format!("{source}\nTeleportService:Teleport(PLACES[key], player)");
+        let expected = "Teleport(\"Teleport\") 7000002";
+        assert_eq!(said("other-any", &source), expected, "{name}");
+    }
+    // These are places all the same.
+    for name in [
+        "experiencePlaceId",
+        "UserLobby",
+        "TeamGame",
+        "LOBBY_GAME_ID",
+    ] {
+        let source = format!("local PLACES = {{ {name} = 7000001 }}");
+        assert_eq!(said("still", &source), "Named 7000001?", "{name}");
+    }
+    // What a teleport is given itself is a place's, whatever it is called.
+    assert_eq!(
+        said(
+            "given",
+            "local gameId = 7000001\nTeleportService:Teleport(gameId, player)"
+        ),
+        "Teleport(\"Teleport\") 7000001"
+    );
+}
+
 #[test]
 fn a_table_every_place_has_leaves_the_last_id_to_the_last_place() {
     let ids = format!("return {{ Lobby = {LOBBY}, Arena = {ARENA}, Extra = {DUNGEON} }}");

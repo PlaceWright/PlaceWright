@@ -36,9 +36,29 @@ const PLAIN: [&str; 30] = [
     "map",
 ];
 
+/// The words that say only that something is a place or its id.
+const PLACE_ID: [&str; 3] = ["place", "placeid", "id"];
+
 /// The words of a name that say which place it is, each lower case, numbers among them,
 /// in their order.
 pub(super) fn words(name: &str) -> Vec<String> {
+    let mut words = all_words(name);
+    words.retain(|word| !PLAIN.contains(&word.as_str()));
+    words
+}
+
+/// The words of a name that has only plain ones, without those that say it is a place's
+/// id: `game` of `GAME_PLACE_ID`. None when it has other words too.
+pub(super) fn plain_words(name: &str) -> Vec<String> {
+    let mut plain = all_words(name);
+    if plain.iter().any(|word| !PLAIN.contains(&word.as_str())) {
+        return Vec::new();
+    }
+    plain.retain(|word| !PLACE_ID.contains(&word.as_str()));
+    plain
+}
+
+fn all_words(name: &str) -> Vec<String> {
     let mut words = Vec::new();
     // The digits part a name as spaces do: `Dungeon2Boss`.
     let mut rest = name;
@@ -57,14 +77,19 @@ pub(super) fn words(name: &str) -> Vec<String> {
     }
     words.retain(|word| {
         let is_number = word.bytes().all(|b| b.is_ascii_digit());
-        (is_number || word.chars().count() > 1) && !PLAIN.contains(&word.as_str())
+        is_number || word.chars().count() > 1
     });
     words
 }
 
-/// The words of each file's name, without those that every one of them has.
+/// The words of each file's name, without those that every one of them has. A file with
+/// only plain words, as `game`, is known by those.
 pub(super) fn words_of_files(files: &[&str]) -> Vec<Vec<String>> {
-    let all: Vec<Vec<String>> = files.iter().map(|file| words(file)).collect();
+    let of_file = |file: &&str| match words(file) {
+        none if none.is_empty() => plain_words(file),
+        words => words,
+    };
+    let all: Vec<Vec<String>> = files.iter().map(of_file).collect();
     let shared = |word: &String| all.len() > 1 && all.iter().all(|words| words.contains(word));
     all.iter()
         .map(|words| words.iter().filter(|w| !shared(w)).cloned().collect())
@@ -128,5 +153,19 @@ mod tests {
     fn what_every_file_is_called_tells_none_apart() {
         let files = words_of_files(&["Sky Quest Lobby", "Sky Quest Arena"]);
         assert_eq!(files, [["lobby"], ["arena"]]);
+    }
+
+    #[test]
+    fn plain_words_count_when_a_name_has_no_others() {
+        assert_eq!(words_of_files(&["game", "Lobby"]), [["game"], ["lobby"]]);
+        for (name, expected) in [
+            ("gamePlaceId", "game"),
+            ("GAME_PLACE_ID", "game"),
+            ("GameConfig", "game config"),
+            ("PlaceId", ""),
+            ("gameLobbyPlaceId", ""),
+        ] {
+            assert_eq!(plain_words(name).join(" "), expected, "{name}");
+        }
     }
 }

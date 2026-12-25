@@ -26,7 +26,9 @@ use placewright_pack::ids::{Thumbnail, PERSON};
 use crate::asset_refs::ids::{self, Refusal, Sure};
 use crate::asset_refs::references::{self, AssetKind};
 use crate::place_ids::Evidence;
-use crate::scripts::follow::{loaded_by, At, Env, Follower, Origin, Script, Val, Why};
+use crate::scripts::follow::{
+    gives_module, loaded_by, At, Env, Follower, Origin, Script, Val, Why,
+};
 use crate::scripts::luau::{Node, Source};
 
 /// Where an id is written.
@@ -336,10 +338,10 @@ impl<'t> Scanner<'t> {
                     }),
                     _ => None,
                 });
-                seen = Some(self.follow.follow(before?, &None));
+                seen = Some(self.follow.follow_near(before?));
             }
         }
-        let seen = seen.unwrap_or_else(|| self.follow.follow(part, &None));
+        let seen = seen.unwrap_or_else(|| self.follow.follow_near(part));
         let mut vals = seen.vals.iter();
         match (vals.next(), vals.next()) {
             (Some(Val::Text(text, at)), None) if seen.why.is_empty() => Some((text.clone(), *at)),
@@ -751,14 +753,12 @@ impl<'t> Scanner<'t> {
         for &script in &self.lost {
             let tree = &self.scripts[script].tree;
             for expr in 0..tree.exprs.len() {
-                if let Node::Call(callee, _) = tree.node(expr) {
-                    if tree.builtin(*callee) == Some("require") {
-                        let module = self.follow.follow(At { script, expr }, &None);
-                        near.extend(module.vals.iter().filter_map(|val| match val {
-                            Val::Table(at) | Val::Function(at) => Some(at.script),
-                            _ => None,
-                        }));
-                    }
+                if gives_module(tree, expr) {
+                    let module = self.follow.follow(At { script, expr }, &None);
+                    near.extend(module.vals.iter().filter_map(|val| match val {
+                        Val::Table(at) | Val::Function(at) => Some(at.script),
+                        _ => None,
+                    }));
                 }
             }
         }

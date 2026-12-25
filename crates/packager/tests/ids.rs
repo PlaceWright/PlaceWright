@@ -302,6 +302,58 @@ fn a_module_is_what_it_returns() {
 }
 
 #[test]
+fn a_roblox_ts_import_is_what_its_module_returns() {
+    const TS: &str = "local TS = require(game:GetService('ReplicatedStorage'):WaitForChild('rbxts_include'):WaitForChild('RuntimeLib'))\n";
+    let plain = "local Ids = { Sword = 101, Axe = 102 }\nreturn { Ids = Ids }";
+    let built =
+        "local function asset(id)\n\treturn 'rbxassetid://' .. id\nend\nreturn { asset = asset }";
+    let from = "game:GetService('ReplicatedStorage'), 'Modules', 'Ids'";
+    let cases = [
+        (plain, format!("local Ids = TS.import(script, {from}).Ids print('rbxassetid://' .. Ids.Sword)"), "101"),
+        (plain, format!("local _ids = TS.import(script, {from})\nlocal Ids = _ids.Ids\nprint(`rbxassetid://{{Ids.Axe}}`)"), "102"),
+        (plain, "print('rbxassetid://' .. TS.import(script, script.Parent, 'Beside').A)".to_owned(), "109"),
+        // From what only running gives: the one module of that name.
+        (plain, "print('rbxassetid://' .. TS.import(script, player.PlayerScripts, 'Ids').Ids.Axe)".to_owned(), "102"),
+        // The function is called by a variable of its own.
+        (built, format!("local asset = TS.import(script, {from}).asset\ns.SoundId = asset(103)"), "103"),
+    ];
+    for (n, (module, main, expected)) in cases.into_iter().enumerate() {
+        let report = with_module(&format!("import-{n}"), module, &format!("{TS}{main}"));
+        assert_eq!(ids(&report), expected, "{main}\n{report}");
+        assert!(report.made.is_empty(), "{main}\n{:?}", report.made);
+    }
+}
+
+#[test]
+fn a_roblox_ts_package_is_in_the_nearest_node_modules() {
+    let package = |id: &str| {
+        let out = script("ModuleScript", "out", &format!("return {{ Hit = {id} }}"));
+        let package = item("Folder", "noises", vec![out]);
+        let scope = item("Folder", "@rbxts", vec![package]);
+        item("Folder", "node_modules", vec![scope])
+    };
+    let main = "local a = TS.import(script, TS.getModule(script, '@rbxts', 'noises').out)\n\
+                print('rbxassetid://' .. a.Hit)";
+    let near = item(
+        "Folder",
+        "Game",
+        vec![script("Script", "Main", main), package("101")],
+    );
+    let report = place(
+        "package",
+        vec![
+            item("ServerScriptService", "ServerScriptService", vec![near]),
+            item(
+                "ReplicatedStorage",
+                "ReplicatedStorage",
+                vec![package("102")],
+            ),
+        ],
+    );
+    assert_eq!(ids(&report), "101", "{report}");
+}
+
+#[test]
 fn ids_kept_by_objects_are_read() {
     let part = || with_attribute(item("Part", "Door", vec![]), "SoundId", Some(101.0), "");
     let folder = || {

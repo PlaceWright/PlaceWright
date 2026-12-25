@@ -186,6 +186,7 @@ A join is a text that ends in `rbxassetid://`, or in `id=` of a `roblox.com/asse
 | A function's argument | What every call gives it, from any script, `pcall` and `task.spawn` among them |
 | A function's result | What it returns, for the arguments of that call: in `asset(101)` with `return "rbxassetid://" .. id`, 101, of the kind that call's result is used as |
 | `require(module)` | What the module returns, found by its path in the place, by a path as text (`"./Ids"`, `"@game/..."`), or, when the path starts from what only running gives, as the one module of that name |
+| `TS.import(script, from, "Common", "ids")`, the `require` of roblox-ts, told by its name and by `script` being given first | The same, for the module at that path from the object `from`, which may be `TS.getModule(script, "@rbxts", "name")`: that package in the nearest `node_modules` going up from the script |
 | `object.Value`, `object:GetAttribute("SoundId")` | What the place's object at that path holds, or, when the path starts from what only running gives, every one of that name |
 | `tostring`, `tonumber`, `math.floor`, `table.freeze`, `setmetatable` and the like | What they are given |
 
@@ -195,7 +196,7 @@ An id found so is an asset, not a possible one, except where the scan had to gue
 
 What cannot be told is reported as `asset id made as the script runs`, with the line and what stopped it: a data store, a remote event or function, the web, a text box, arithmetic, an argument of a function nothing calls, a variable or module not found. A join with some ids found and some not says so. A thumbnail's id is followed where it is of an asset; one of a person needs nothing; a line that makes any other is reported, with the name to give its picture.
 
-A value is given up after 20,000 steps, or 60 inside one another. A script of 10,000 lines takes under a third of a second in a debug build.
+A value is given up after 20,000 steps, or 60 inside one another. The text before an id in a join, and whether a thing is `game.PlaceId`, are asked of so many expressions that they are given up after 200. A script of 10,000 lines takes under a third of a second in a debug build.
 
 ### Which numbers can be ids
 
@@ -411,9 +412,9 @@ A teleport names a place by its id, and a place file does not hold its own. The 
 | The first argument of `Teleport`, `TeleportAsync`, `TeleportToPlaceInstance`, `TeleportToPrivateServer`, `TeleportToSpawnByName`, `TeleportPartyAsync`, `ReserveServer` or `ReserveServerAsync` of `TeleportService`, called straight or through `pcall`, `xpcall` or `task.spawn` | The place goes to that id, so it is another place's |
 | `game.PlaceId == id`, or `~=` | The place may be that id |
 | `Names[game.PlaceId]`, `table.find(ids, game.PlaceId)` | The ids of the game's places |
-| A number of 7 digits or more under a name with the word `place`, as `DUNGEON_PLACE_ID`, or in an attribute or value object named so | A place's id |
+| A number of 7 digits or more under a name with the word `place`, as `DUNGEON_PLACE_ID`, or in a table, attribute or value object named so | A place's id, unless its own name says another thing's |
 
-The names beside an id are the variable, field, key, module or object it is kept in, and a text beside it, as in `{ Name = "Lobby", Id = 123 }` and `[123] = "Lobby"`. The nearest that says anything is taken. A teleport to `game.PlaceId` is to the place itself and says nothing.
+The names beside an id are the variable, field, key, module or object it is kept in, and a text beside it, as in `{ Name = "Lobby", Id = 123 }` and `[123] = "Lobby"`. The nearest that says anything is taken. A number whose own name says it is another thing's id is no place's, even in a table called `PLACES`: `experienceId`, `universeId` and `gameId`, which are the whole game's, and the id of a badge, pass, product, group, user, player, owner or creator. A name that has the word `place` too is a place's, and an id a teleport is given or `game.PlaceId` is compared with, not as one of a table's, is a place's whatever it is called. A teleport to `game.PlaceId` is to the place itself and says nothing.
 
 **Which place has which id** is decided by these, the strongest first. Each place matched leaves fewer ids and places, so they are gone through again after every match, and no two places get one id.
 
@@ -428,11 +429,11 @@ The names beside an id are the variable, field, key, module or object it is kept
 | The same with no such table; or nothing teleports to it, and the start place is left | A guess |
 | No script names the place and every teleport was read | Any number does, and one is offered |
 
-A script that several places have, of the same name and source, says nothing of any one of them. Words every file name shares (`Sky Quest Lobby`, `Sky Quest Arena`), and plain ones (`place`, `id`, `game`), are left out, and numbers that differ (`Dungeon1`, `Dungeon2`) make names unlike. A place that fits several ids is given none, and the ids are named.
+A script that several places have, of the same name and source, says nothing of any one of them. Words every file name shares (`Sky Quest Lobby`, `Sky Quest Arena`), and plain ones (`place`, `id`, `game`, `world`, `config`), are left out, and numbers that differ (`Dungeon1`, `Dungeon2`) make names unlike. A file with only plain words, as `game`, is known by them, and only an id whose own name has the same ones beside `place` and `id` is called as it is: `gamePlaceId` or `GAME_PLACE_ID`, not `GameConfig`. A place that fits several ids is given none, and the ids are named.
 
 **What `check` says:** for each place, the project's id, the scripts' id, how sure and why; then the ids no place has, with where they are named; where scripts disagree; and the teleports whose id is made as the game runs, with the line and why, as `cannot be told`. A place with no id, one the scripts say has another, and an id no place has are warnings. None of them fails the check.
 
-**Proposed:** the names of the levels and which clue gives which; the 7 digits; the start place's names; a number offered to a place no script names; and warnings that do not fail.
+**Proposed:** the names of the levels and which clue gives which; the 7 digits; which names say an id is not a place's; when plain words count; the start place's names; a number offered to a place no script names; and warnings that do not fail.
 
 ## Not built yet
 
