@@ -49,15 +49,7 @@ to_main() {
 
 # Builds what the check builds, and runs no test.
 warm() {
-    (
-        cd "$(path_of "$1")"
-        cargo clippy --workspace --all-targets
-        cargo build --workspace
-        cargo nextest run --workspace --no-run
-        if source scripts/wasm-env.sh 2>/dev/null; then
-            LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" cargo build -p placewright-browser --target wasm32-unknown-unknown
-        fi
-    )
+    bash "$(path_of "$1")/scripts/check.sh" --warm
 }
 
 case "${1:-}" in

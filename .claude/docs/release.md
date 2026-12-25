@@ -89,7 +89,7 @@ What the foundation asks of a project, from its [terms](https://signpath.org/ter
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `scripts/check.sh` on every push, on `ubuntu-latest` and `windows-latest`. Neither runner has a graphics card. Windows draws in software with its own WARP adapter. The Linux job installs a virtual display (`xvfb`), the X libraries a window needs and Mesa's software Vulkan driver, lavapipe, as `LINUX_PACKAGES`, and runs the check under `xvfb-run`, so a hidden player opens its window there as it does anywhere.
+`.github/workflows/ci.yml` runs `scripts/check.sh --ci` on every push, on `ubuntu-latest` and `windows-latest`. Neither runner has a graphics card. Windows draws in software with its own WARP adapter. The Linux job installs a virtual display (`xvfb`), the X libraries a window needs and Mesa's software Vulkan driver, lavapipe, as `LINUX_PACKAGES`, and runs the check under `xvfb-run`, so a hidden player opens its window there as it does anywhere.
 
 `PLACEWRIGHT_REQUIRE_GRAPHICS`, set in CI, makes a test that finds no window or graphics adapter fail; without it such a test says `SKIPPED` and why.
 
@@ -97,6 +97,14 @@ To run what CI runs on one machine:
 
 - **Linux**: `bash scripts/ci-linux.sh`, with Docker, builds an image as the runner is, from what `ci.yml` installs, and runs the check there on the working tree. A command after it is run in place of the check, such as `xvfb-run -a cargo nextest run --workspace --no-fail-fast`. The build is kept in the volume `placewright-ci`.
 - **Windows with no graphics card**: `PLACEWRIGHT_SOFTWARE_GRAPHICS=1` has the tests that draw, and the players that tests start, use the software adapter.
+
+`--ci` adds three steps to the check a developer runs:
+
+- `cargo build --workspace`, which builds each program without the features its tests turn on. The tests build the programs they start themselves.
+- The browser crates' WebAssembly build, which generates and links the code that the check otherwise only lints.
+- `cargo test --doc`, as nextest runs no doc test. No doc test is written now.
+
+`.config/nextest.toml` orders the tests for every run: the longest start first, so none runs on alone at the end, and those that draw or open a window run at most four at a time, since a loaded machine drops the frames they wait for.
 
 A test of exact pixels allows for the least a software adapter may differ by, stated beside it.
 

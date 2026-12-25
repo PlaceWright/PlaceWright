@@ -24,6 +24,7 @@ Run `bash scripts/dev-setup.sh` once. It installs `cargo-nextest` and `sccache`,
 ## Checks
 
 - A change to docs alone runs `python scripts/check-links.py` and no build.
-- While working on code, `bash scripts/check.sh --quick` (format, lint, tests) is the loop; `bash scripts/check.sh` runs once at the end. A browser check runs only when the change touches what the page uses.
+- While working on code, `bash scripts/check.sh --quick` (format, lint, tests) is the loop; `bash scripts/check.sh`, which also lints the browser's crates, runs once at the end. `--ci` adds the builds CI makes; run it when a change touches a crate's features or dependencies, or what is linked for the browser.
+- A test that takes more than about ten seconds is given a priority in `.config/nextest.toml`, and one that draws or opens a window goes in its `graphics` group. A browser check runs only when the change touches what the page uses.
 - After merging a branch whose check passed on the same `main`, the check is not run again; it is run on the merged tree when `main` had moved.
 - Each worktree builds into its own target folder. A pool worktree keeps its folder from one task to the next; a fresh one's is deleted with it. A build folder is cleared when it passes about 10 GB.

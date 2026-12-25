@@ -2,7 +2,7 @@
 # Runs CI's Linux job in a container, as GitHub's ubuntu-latest runner would: no display,
 # no graphics card, four processors. Needs Docker.
 #
-#   bash scripts/ci-linux.sh             the whole job: bash scripts/check.sh, as CI runs it
+#   bash scripts/ci-linux.sh             the whole job: bash scripts/check.sh --ci, as CI runs it
 #   bash scripts/ci-linux.sh <command>   that command instead, in the same place
 #
 # What is checked is the working tree as git would commit it, new files included. The
@@ -46,7 +46,7 @@ GIT_INDEX_FILE="$index" git add --all
 tree=$(GIT_INDEX_FILE="$index" git write-tree)
 
 command=("$@")
-[[ $# -gt 0 ]] || command=(xvfb-run -a bash scripts/check.sh)
+[[ $# -gt 0 ]] || command=(xvfb-run -a bash scripts/check.sh --ci)
 # Files that have not changed keep their time, so cargo builds only what has. --init,
 # since xvfb-run waits for ever for its display when it is the first process.
 git -c core.autocrlf=false -c core.eol=lf archive "$tree" |

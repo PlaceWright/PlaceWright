@@ -334,7 +334,7 @@ A client-safe crate must build for WebAssembly and must not use files, threads, 
 
 The interfaces between these crates are in [core-design.md](core-design.md).
 
-`bash scripts/check.sh` runs every check that CI runs: the docs' links, formatting, lints, native and WebAssembly builds, and tests. CI is GitHub Actions, on Linux and Windows.
+`bash scripts/check.sh` checks the docs' links, formatting, lints for native code and WebAssembly, and runs the tests. CI, which is GitHub Actions on Linux and Windows, runs it with `--ci`, which adds the native and WebAssembly builds and the doc tests; [release.md](release.md#continuous-integration) says why.
 
 ### What the browser client forces
 
