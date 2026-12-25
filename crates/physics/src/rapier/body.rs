@@ -24,7 +24,11 @@ impl RapierWorld {
                 && (at > 0 || entry.offset == Pose::IDENTITY)
         };
         let whole = self.world.bodies.get(handle);
-        if !whole.is_some_and(|body| body.colliders().len() == members.len())
+        let limbs = members
+            .iter()
+            .filter_map(|member| self.limbs.get(&member.id));
+        let solids = members.len() + limbs.map(Vec::len).sum::<usize>();
+        if !whole.is_some_and(|body| body.colliders().len() == solids)
             || !members.iter().enumerate().all(same)
         {
             return false;

@@ -17,6 +17,7 @@ ed25519-dalek.workspace = true
 [dev-dependencies]
 placewright-core.workspace = true
 placewright-replication.workspace = true
+placewright-terrain.workspace = true
 placewright-ticket.workspace = true
 crc32fast.workspace = true
 

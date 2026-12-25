@@ -8,7 +8,9 @@ use placewright_core::value::UDim2;
 use placewright_core::{DataModel, InstanceId, Reader, TreeChange};
 use placewright_text::TextLayout;
 
-use crate::style::{kind_of, Object, Parts};
+use crate::sheets::Dress;
+use crate::style::{kind_of, Kind, Object, Parts};
+use crate::wardrobe::Wardrobe;
 
 /// Where something is, in its layer's pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -44,6 +46,8 @@ pub struct Canvas {
     pub left: f32,
     pub canvas: [f32; 2],
     pub position: [f32; 2],
+    /// How far a finger has drawn it past its ends.
+    pub stretch: [f32; 2],
 }
 
 impl Canvas {
@@ -85,6 +89,8 @@ pub(crate) enum LayerKind {
         extents_world: [f32; 3],
         nearest: f32,
         farthest: f32,
+        /// The steps `CurrentDistance` goes in.
+        step: f32,
         hidden_from: Option<InstanceId>,
     },
     Surface {
@@ -92,6 +98,9 @@ pub(crate) enum LayerKind {
         canvas: [f32; 2],
         pixels_per_stud: Option<f32>,
         z_offset: f32,
+        /// How near the character is when a click is the interface's and not the held
+        /// tool's.
+        punch: f32,
     },
 }
 
@@ -111,6 +120,8 @@ pub(crate) struct Layer {
     pub place: Where,
     /// How far from the camera a layer in the world is, in studs.
     pub distance: f32,
+    /// Whether a click on it is the held tool's.
+    pub yields: bool,
     /// Rises whenever something in the layer looks different.
     pub version: u64,
 }
@@ -127,6 +138,7 @@ impl Layer {
                 extents_world: read.vector("ExtentsOffsetWorldSpace").unwrap_or_default(),
                 nearest: read.number_or_infinite("DistanceLowerLimit", 0.0),
                 farthest: read.number_or_infinite("DistanceUpperLimit", -1.0),
+                step: read.number_or_infinite("DistanceStep", 0.0),
                 hidden_from: read.instance("PlayerToHideFrom"),
             }
         } else if read.is("SurfaceGuiBase") {
@@ -136,6 +148,7 @@ impl Layer {
                 pixels_per_stud: (read.item("SizingMode", 0) == 1)
                     .then(|| read.number("PixelsPerStud", 50.0).max(0.1)),
                 z_offset: read.number("ZOffset", 0.0),
+                punch: read.number_or_infinite("ToolPunchThroughDistance", 0.0),
             }
         } else {
             LayerKind::Screen {
@@ -167,6 +180,7 @@ impl Layer {
             size: [0.0; 2],
             place: Where::Nowhere,
             distance: 0.0,
+            yields: false,
             version: 0,
         }
     }
@@ -179,6 +193,9 @@ pub(crate) enum What {
     Component,
     /// A folder or a script: what is in it lies as if it were not there.
     Passage,
+    /// A part or a model that a `ViewportFrame` shows, or its camera: nothing in it is
+    /// of the interface.
+    World,
 }
 
 /// How a button looks.
@@ -210,6 +227,8 @@ pub(crate) struct Node {
     pub children: Vec<usize>,
     pub what: What,
     pub parts: Parts,
+    /// What a style makes of it.
+    pub dress: Dress,
     /// Whether it must be placed again, and whether something in it must.
     pub stale: bool,
     pub below: bool,
@@ -225,6 +244,15 @@ pub(crate) struct Node {
     /// How far left a text box's words are moved so that its caret shows.
     pub shift: f32,
     pub state: State,
+    /// How far a scrolling frame's canvas is drawn past its ends.
+    pub stretch: [f32; 2],
+    /// The `GuiState` scripts were last told.
+    pub mood: u32,
+    /// Whether its image has come, and whether scripts were told so.
+    pub loaded: bool,
+    pub told_loaded: bool,
+    /// The list of OpenType features they were last told of.
+    pub features: Rc<str>,
     /// Where scripts were last told it is.
     pub told: Option<Placed>,
     /// Whether it and what is in it are translated, and the table it names for that.
@@ -245,6 +273,12 @@ pub(crate) struct Tree {
     pub places: Vec<InstanceId>,
     /// The last version given to a layer. No two are ever given the same.
     versions: u64,
+    /// What may have another `GuiState` than scripts were told.
+    pub moods: Vec<InstanceId>,
+    /// The detectors a script may have moved, and how far each had moved until then.
+    pub nudged: Vec<(InstanceId, UDim2, f32)>,
+    /// The style sheets, and what is to be dressed by them.
+    pub wardrobe: Wardrobe,
     /// The objects whose words are still to be looked for in the tables.
     pub untranslated: Vec<InstanceId>,
 }
@@ -286,18 +320,47 @@ fn only_looks(property: &str) -> bool {
             | "GroupColor3"
             | "GroupTransparency"
             | "Active"
+            | "Sink"
+            | "InputSink"
+            | "Draggable"
+            | "ElasticBehavior"
+            | "HoverHapticEffect"
+            | "PressHapticEffect"
             | "Interactable"
             | "AutoButtonColor"
             | "Modal"
             | "ZIndex"
             | "ClearTextOnFocus"
             | "TextEditable"
+            | "TopImageContent"
+            | "MidImageContent"
+            | "BottomImageContent"
+            | "Selected"
+            | "Color3"
+            | "Thickness"
+            | "Transparency"
+            | "Closed"
+            | "PropertiesSerialize"
+    )
+}
+
+/// The properties of a `ViewportFrame` that change only the picture in it, which is no
+/// part of the interface.
+fn only_in_view(property: &str) -> bool {
+    matches!(
+        property,
+        "Ambient"
+            | "LightColor"
+            | "LightDirection"
+            | "CurrentCamera"
+            | "CameraCFrame"
+            | "CameraFieldOfView"
     )
 }
 
 /// The components that change how their owner looks and not where anything is.
 fn only_looks_component(class: &str) -> bool {
-    matches!(class, "UICorner" | "UIStroke" | "UIGradient")
+    matches!(class, "UICorner" | "UIStroke" | "UIGradient" | "UIShadow")
 }
 
 impl Tree {
@@ -306,6 +369,11 @@ impl Tree {
             Some(Some(node)) => node,
             _ => unreachable!("a node is asked for only while it is in the tree"),
         }
+    }
+
+    /// The node of a number that may no longer be in the tree.
+    pub fn held(&self, index: usize) -> Option<&Node> {
+        self.nodes.get(index)?.as_ref()
     }
 
     pub fn get_mut(&mut self, index: usize) -> &mut Node {
@@ -366,7 +434,10 @@ impl Tree {
     fn gather(&self, index: usize, direct: bool, found: &mut Vec<(usize, bool)>) {
         for &child in &self.get(index).children {
             match self.get(child).what {
-                What::Object(_) => found.push((child, direct)),
+                // A layout has no part in where a path is.
+                What::Object(ref object) => {
+                    found.push((child, direct && object.kind != Kind::Path));
+                }
                 What::Passage => self.gather(child, false, found),
                 _ => {}
             }
@@ -415,11 +486,22 @@ impl Tree {
             What::Object(Box::new(Object::read(read, kind)))
         } else if read.is("UIBase") {
             What::Component
+        } else if ["PVInstance", "Camera", "Sky"]
+            .iter()
+            .any(|class| read.is(class))
+        {
+            What::World
         } else {
             What::Passage
         };
+        let inner = match what {
+            What::World => Vec::new(),
+            _ => model.children(id).unwrap_or_default(),
+        };
         let parts = match what {
-            What::Layer(_) | What::Object(_) => Parts::read(model, id),
+            What::Layer(_) | What::Object(_) => {
+                Parts::read(model, id, &Dress::default(), &|_| None)
+            }
             _ => Parts::default(),
         };
         let index = self.free.pop().unwrap_or(self.nodes.len());
@@ -431,6 +513,7 @@ impl Tree {
             children: Vec::new(),
             what,
             parts,
+            dress: Dress::default(),
             stale: true,
             below: true,
             measured: None,
@@ -441,6 +524,11 @@ impl Tree {
             words: None,
             shift: 0.0,
             state: State::Idle,
+            stretch: [0.0; 2],
+            mood: 0,
+            loaded: false,
+            told_loaded: false,
+            features: "".into(),
             told: None,
             localised: localised(read),
             translated: None,
@@ -452,10 +540,16 @@ impl Tree {
             *slot = Some(node);
         }
         self.by_id.insert(id, index);
+        if self
+            .object(index)
+            .is_some_and(|object| !object.interactable)
+        {
+            self.moods.push(id);
+        }
         if parent.is_none() {
             self.repaint(index);
         }
-        for child in model.children(id).unwrap_or_default() {
+        for child in inner {
             if !self.by_id.contains_key(&child) {
                 let child = self.add(model, child, Some(index));
                 self.get_mut(index).children.push(child);
@@ -487,6 +581,10 @@ impl Tree {
             if self.places.contains(&up) {
                 return true;
             }
+            // One in another shows nothing, nor does one in what a viewport shows.
+            if model.is_a(up, "LayerCollector") == Ok(true) {
+                return false;
+            }
             at = model.parent(up).ok().flatten();
         }
         false
@@ -514,12 +612,14 @@ impl Tree {
         for change in changes {
             match change {
                 TreeChange::Property { id, property } => {
+                    self.wardrobe.property_changed(model, id, &property);
                     if let Some(index) = self.find(id) {
                         self.changed(model, index, &property);
                     }
                 }
                 TreeChange::Parent { id, .. } => {
                     moved = true;
+                    self.wardrobe.moved(model, id);
                     self.moved(model, id);
                 }
             }
@@ -545,6 +645,9 @@ impl Tree {
             return;
         };
         if let Some(parent) = self.find(parent) {
+            if matches!(self.get(parent).what, What::World) {
+                return;
+            }
             let index = self.add(model, id, Some(parent));
             self.get_mut(parent).children.push(index);
             self.disturb(index);
@@ -565,10 +668,11 @@ impl Tree {
         }
     }
 
-    fn reread_parts(&mut self, model: &DataModel, index: usize) {
+    pub(crate) fn reread_parts(&mut self, model: &DataModel, index: usize) {
         let node = self.get(index);
         if matches!(node.what, What::Object(_) | What::Layer(_)) {
-            let parts = Parts::read(model, node.id);
+            let styled = |id| Some(&self.get(self.find(id)?).dress);
+            let parts = Parts::read(model, node.id, &node.dress, &styled);
             self.get_mut(index).parts = parts;
         }
     }
@@ -601,7 +705,7 @@ impl Tree {
         }
     }
 
-    fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
+    pub(crate) fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
         match property {
             "Text" | "PlaceholderText" => {
                 let id = self.get(index).id;
@@ -616,7 +720,7 @@ impl Tree {
         }
         let node = self.get_mut(index);
         let id = node.id;
-        let read = model.read(id);
+        let read = model.read_styled(id, &node.dress.own);
         match &mut node.what {
             What::Layer(layer) => {
                 let new = Layer::read(read);
@@ -624,18 +728,32 @@ impl Tree {
                     size: layer.size,
                     place: layer.place,
                     distance: layer.distance,
+                    yields: layer.yields,
                     version: layer.version,
                     ..new
                 };
                 self.disturb(index);
             }
             What::Object(object) => {
+                if object.kind == Kind::Viewport && only_in_view(property) {
+                    return;
+                }
                 **object = Object::read(read, object.kind);
+                if property == "ImageContent" {
+                    node.loaded = false;
+                    self.moods.push(id);
+                }
+                if property == "Interactable" {
+                    self.moods.push(id);
+                }
                 if only_looks(property) {
                     self.repaint(index);
                 } else {
+                    if property == "Style" {
+                        self.reread_parts(model, index);
+                    }
                     if !matches!(property, "Position" | "Size" | "AnchorPoint" | "Rotation") {
-                        node.words = None;
+                        self.get_mut(index).words = None;
                     }
                     self.disturb(index);
                 }
@@ -644,8 +762,17 @@ impl Tree {
                 let Some(owner) = self.owner(index) else {
                     return;
                 };
+                let before = self.get(owner).parts.drag.clone();
                 self.reread_parts(model, owner);
                 let class = model.class_name(id).ok();
+                if class.as_deref() == Some("UIDragDetector") {
+                    if let Some(before) = before.filter(|before| before.id == id) {
+                        if matches!(property, "DragUDim2" | "DragRotation") {
+                            self.nudged.push((id, before.moved, before.turned));
+                        }
+                    }
+                    return;
+                }
                 if class.is_some_and(|class| only_looks_component(&class)) {
                     self.repaint(owner);
                 } else {
@@ -653,7 +780,7 @@ impl Tree {
                     self.disturb(owner);
                 }
             }
-            What::Passage => {}
+            What::Passage | What::World => {}
         }
     }
 }

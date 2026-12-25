@@ -90,6 +90,7 @@ fn frame() -> Frame {
                 ..Default::default()
             }),
         }],
+        viewports: Vec::new(),
         pointer: None,
     }
 }

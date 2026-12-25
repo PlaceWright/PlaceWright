@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use placewright_character::Characters;
 use placewright_core::humanoid::HumanoidState;
-use placewright_core::{DataModel, InstanceId};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{Answers, Physics};
 use placewright_script::Runtime;
 
@@ -90,7 +90,32 @@ fn attach_with(
 /// (see [`Runtime::set_off_explosions`]).
 pub fn step(runtime: &Runtime, own: &dyn Fn(InstanceId) -> bool) {
     runtime.step(Pace::step_length());
+    keep_viewport_cameras(&mut runtime.model().borrow_mut());
     runtime.set_off_explosions(own);
+}
+
+/// Keeps where each `ViewportFrame`'s `CurrentCamera` is with the frame itself, as Roblox
+/// does: the camera may be in no tree that another side has.
+fn keep_viewport_cameras(model: &mut DataModel) {
+    let frames: Vec<InstanceId> = model.instances_of("ViewportFrame").collect();
+    for frame in frames {
+        let of = model.read(frame);
+        let Some(camera) = of.instance_of("CurrentCamera", "Camera") else {
+            continue;
+        };
+        let seen = model.read(camera);
+        let (Some(place), angle) = (seen.cframe("CFrame"), seen.number("FieldOfView", 70.0)) else {
+            continue;
+        };
+        let angle = angle.to_radians();
+        // Neither fails while the frame is there.
+        if of.cframe("CameraCFrame") != Some(place) {
+            let _ = model.set(frame, "CameraCFrame", Value::CFrame(place));
+        }
+        if model.read(frame).number("CameraFieldOfView", 0.0) != angle {
+            let _ = model.set(frame, "CameraFieldOfView", Value::Number(angle.into()));
+        }
+    }
 }
 
 /// The `Player` whose `Character` is that instance, if any.

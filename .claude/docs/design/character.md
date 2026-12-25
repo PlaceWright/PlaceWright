@@ -97,7 +97,7 @@ Every number here is a choice for the feel pass to tune, not a measurement.
 ## Weight and pushing
 
 - **Weight.** A character presses on the loose part it stands on, at its feet, with its weight: a plank half over a ledge tips. What falls away under it is pressed less and what lifts it more, up to `MOST_WEIGHTS` (4) of its weight. One that lands gives the part the blow that brings the two to one speed.
-- **Riding.** One in a [seat](seats-tools-teams.md#seats) adds its mass to the seat's body, where it sits.
+- **Riding.** One in a [seat](seats-tools-teams.md#seats) adds its mass and its colliding parts to the seat's body, where it sits.
 - **Pushing.** Each loose body within reach, along the way it walks or, when it walks nowhere, the way it is thrown or carried, is brought towards a little more than its speed by at most `PUSH_FORCE` (20,000): up to 8 bodies in a step, the nearest first. It does not push what it stands on.
 - All of it is done by the side that moves the part, whichever side moves the character. A part another side moves feels it after the time the word takes to cross.
 
@@ -132,7 +132,7 @@ A character that walks towards a `TrussPart` or a ladder within `CLIMB_REACH` (0
 
 ## Sitting
 
-In a [seat](seats-tools-teams.md#seats), the character is `Seated` and placed from the seat's weld each step: its body is held and hits nothing. With `Sit` set and no seat it sits where it is, half a stud up, and does not walk. A jump clears `Sit` and it leaps off.
+In a [seat](seats-tools-teams.md#seats), the character is `Seated` and placed from the seat's weld each step: its own body is held and hits nothing, and [its colliding parts](seats-tools-teams.md#seats) are solid as parts of the seat's. With `Sit` set and no seat it sits where it is, half a stud up, and does not walk. A jump clears `Sit` and it leaps off.
 
 ## Lying loose
 

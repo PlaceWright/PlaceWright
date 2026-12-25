@@ -4,7 +4,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::gui::layer::FARTHEST;
-use crate::gui::{GuiGradient, GuiGradientTile, GuiPaint, GuiQuad, GuiShapes};
+use crate::gui::{
+    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiPaint, GuiQuad, GuiShapes,
+};
 
 /// The bytes of one quad on the device.
 pub(super) const QUAD_BYTES: usize = 128;
@@ -76,8 +78,8 @@ pub(super) fn batches(
     let mut asked: Option<(&Rc<str>, bool)> = None;
     for index in range.start.min(end)..end {
         let texture = match &shapes.quads[index as usize].paint {
-            GuiPaint::Solid | GuiPaint::Glyph { .. } => Texture::Any,
-            GuiPaint::Image { name, .. } => {
+            GuiPaint::Solid | GuiPaint::Glyph { .. } | GuiPaint::Shadow(_) => Texture::Any,
+            GuiPaint::Image { name, .. } | GuiPaint::View(name) => {
                 let known = asked.filter(|(last, _)| *last == name).map(|(_, has)| has);
                 let come = known.unwrap_or_else(|| has(name));
                 asked = Some((name, come));
@@ -113,12 +115,17 @@ pub(super) fn batches(
 }
 
 /// A quad as the device takes it, in the order `gui.wgsl` declares it. `groups` says
-/// what each group covers and where its texture lies.
+/// what each group covers and where its texture lies, and `linear` whether a viewport's
+/// picture is read as linear light.
 pub(super) fn encoded(
     quad: &GuiQuad,
     groups: &[([f32; 4], Lies)],
     gradients: usize,
+    linear: bool,
 ) -> [u8; QUAD_BYTES] {
+    let mut scale = 0.0;
+    let mut spare = 0.0;
+    let mut deep = None;
     let (paint, uv, tile) = match &quad.paint {
         GuiPaint::Solid => (0, [0.0; 4], [1.0; 2]),
         GuiPaint::Glyph { uv } => (1, *uv, [1.0; 2]),
@@ -128,8 +135,10 @@ pub(super) fn encoded(
             pixelated,
             ..
         } => (if *pixelated { 3 } else { 2 }, *uv, *tile),
+        GuiPaint::View(_) => (if linear { 6 } else { 5 }, [0.0; 4], [1.0; 2]),
         GuiPaint::Group(index) => {
-            let uv = groups.get(*index as usize).map_or([0.0; 4], |(b, lies)| {
+            let held = groups.get(*index as usize);
+            let uv = held.map_or([0.0; 4], |(b, lies)| {
                 let texel = |value: f32, axis: usize| (value - lies.origin[axis]) * lies.scale;
                 [
                     texel(b[0], 0),
@@ -138,14 +147,44 @@ pub(super) fn encoded(
                     texel(b[3], 1),
                 ]
             });
-            (4, uv, [1.0; 2])
+            scale = held.map_or(1.0, |(_, lies)| lies.scale);
+            (4, uv, held.map_or([0.0; 2], |(_, lies)| lies.origin))
+        }
+        GuiPaint::Shadow(shadow) => {
+            deep = Some(shadow.blur.max(0.0));
+            let (paint, other) = match shadow.cast {
+                GuiCast::Whole => (7, None),
+                GuiCast::Outside(shape) => (7, Some(shape)),
+                GuiCast::Into(shape) => (8, Some(shape)),
+            };
+            let Some(shape) = other else {
+                return encoded_as(quad, (7, [-1.0; 4], [0.0; 2]), [0.0; 2], deep, gradients);
+            };
+            let [x, y] = shape.offset;
+            let half = shape.half.map(|side| side.max(0.0));
+            [scale, spare] = [shape.corners[2], shape.corners[3]];
+            let corners = [shape.corners[0], shape.corners[1]];
+            (paint, [x, y, half[0], half[1]], corners)
         }
     };
+    encoded_as(quad, (paint, uv, tile), [scale, spare], deep, gradients)
+}
+
+/// A quad's bytes, its paint made numbers: which it is, where it is read and how often,
+/// the last two numbers beside the band, and what stands in for the band.
+fn encoded_as(
+    quad: &GuiQuad,
+    (paint, uv, tile): (u32, [f32; 4], [f32; 2]),
+    [scale, spare]: [f32; 2],
+    deep: Option<f32>,
+    gradients: usize,
+) -> [u8; QUAD_BYTES] {
     let (sin, cos) = quad.rotation.to_radians().sin_cos();
     let clip = quad.clip.map(|edge| edge.clamp(-FARTHEST, FARTHEST));
-    let (low, high, join, banded) = match quad.band {
-        None => (0.0, 0.0, 0, 0),
-        Some((low, high, join)) => (low, high, join as u32, 1),
+    let (low, high, join, banded) = match (deep, quad.band) {
+        (Some(deep), _) => (deep, 0.0, 0, 0),
+        (None, None) => (0.0, 0.0, 0, 0),
+        (None, Some((low, high, join))) => (low, high, join as u32, 1),
     };
     let gradient = quad
         .gradient
@@ -158,7 +197,7 @@ pub(super) fn encoded(
         quad.colour,
         uv,
         [tile[0], tile[1], cos, sin],
-        [low, high, 0.0, 0.0],
+        [low, high, scale, spare],
     ];
     let mut out = [0; QUAD_BYTES];
     let words = floats
@@ -172,11 +211,11 @@ pub(super) fn encoded(
     out
 }
 
-/// Gradients as the shader reads them: two entries for each, then all their stops.
+/// Gradients as the shader reads them: three entries for each, then all their stops.
 pub(super) fn packed(gradients: &[GuiGradient]) -> Vec<[f32; 4]> {
-    let mut heads = Vec::with_capacity(gradients.len() * 2);
+    let mut heads = Vec::with_capacity(gradients.len() * 3);
     let mut stops: Vec<[f32; 4]> = Vec::new();
-    let first = gradients.len() * 2;
+    let first = gradients.len() * 3;
     for gradient in gradients {
         let tile = match gradient.tile {
             GuiGradientTile::Clamp => 0.0,
@@ -201,6 +240,13 @@ pub(super) fn packed(gradients: &[GuiGradient]) -> Vec<[f32; 4]> {
         let end = first + stops.len();
         heads.push([gradient.along[0], gradient.along[1], gradient.start, tile]);
         heads.push([colour, alpha - colour, alpha, end - alpha].map(|n| n as f32));
+        let (across, start) = gradient.across;
+        let shape = match gradient.shape {
+            GuiGradientShape::Line => 0.0,
+            GuiGradientShape::Round => -1.0,
+            GuiGradientShape::Sweep(turn) => turn.clamp(0.001, 1.0),
+        };
+        heads.push([across[0], across[1], start, shape]);
     }
     heads.extend(stops);
     heads

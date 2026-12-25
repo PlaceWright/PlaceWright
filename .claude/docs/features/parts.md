@@ -48,9 +48,9 @@ Each line is Built, Partial or Not built, as in the feature list. Every property
 | `EmissiveMaskContent`, `EmissiveStrength`, `EmissiveTint` | Built | |
 | `MaterialPattern` | Built | `Organic` mixes copies of the image turned aside, so no repeat shows |
 | `AlphaMode`, `Color` | Built | |
-| `CustomPhysicalProperties` | | In [physics](physics.md) |
+| `CustomPhysicalProperties` | Built | A part takes its own, else its variant's, else those of its material's override, else the material's. See [physics](physics.md) |
 | `MaterialService`: `GetBaseMaterialOverride`, `SetBaseMaterialOverride`, `GetMaterialVariant`, and the overrides a place states | Built | |
-| `MaterialService.Use2022Materials` | | Of no effect: the materials are ours either way |
+| `MaterialService.Use2022Materials` | Built | Of no effect: no script may read or set it, and the materials are ours either way |
 
 ## `Decal` and `Texture`
 

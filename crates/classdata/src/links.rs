@@ -14,6 +14,7 @@
 //! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
 //! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
+//! - **Input sinks.** `InputSink` is a view of `Sink`, the one files store.
 //! - **Pivots.** A model's `WorldPivot` is a view of `WorldPivotData`, which files store
 //!   and which may say that none was set.
 //! - **Constrained values.** `Value` and `ConstrainedValue` of the two older value objects
@@ -153,6 +154,12 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
         PropertyLink::new("ScreenInsets")
             .with_view("IgnoreGuiInset", ignores_inset, set_ignores_inset)
             .with_fires(["ScreenInsets", "IgnoreGuiInset"]),
+    );
+    builder.add_link(
+        "GuiObject",
+        PropertyLink::new("Sink")
+            .with_view("InputSink", same, set_same_item)
+            .with_fires(["InputSink"]),
     );
     builder.add_spread(
         "UICorner",
@@ -348,6 +355,10 @@ fn set_opposite(_: &Value, value: Value) -> Option<Value> {
 
 fn same(value: &Value) -> Value {
     value.clone()
+}
+
+fn set_same_item(_: &Value, value: Value) -> Option<Value> {
+    matches!(value, Value::Enum(_)).then_some(value)
 }
 
 fn set_same(_: &Value, value: Value) -> Option<Value> {

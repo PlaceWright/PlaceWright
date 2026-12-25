@@ -123,6 +123,9 @@ impl WgpuRenderer {
         self.post.want(&frame.post, &self.detail);
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.models.prepare_all(&self.device, &frame.blocks);
+        for view in &frame.viewports {
+            self.models.prepare_all(&self.device, &view.frame.blocks);
+        }
         self.highlights.prepare_all(frame);
         self.adorns.ready_all(&frame.adorns);
         self.terrain

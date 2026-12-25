@@ -10,7 +10,8 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Color, Grass, Water, DEFAULT_TERRAIN_COLORS};
 use placewright_scene::terrain::{image_id, CHUNKS_PER_READ};
 use placewright_scene::TerrainCache;
-use placewright_terrain::{Grid, Live, Material, Voxel};
+use placewright_terrain::far::{gist, message};
+use placewright_terrain::{Grid, Live, Material, Mesher, Voxel};
 
 /// A stored grid of one chunk at the origin: its bottom layer of voxels grass, the
 /// layer over it `second`, and the rest air.
@@ -34,7 +35,8 @@ fn side(terrain: &placewright_render::Terrain, material: usize) -> String {
     terrain.materials[material]
         .side
         .as_ref()
-        .map_or(String::new(), |image| image.name.to_string())
+        .and_then(|image| image.name.as_ref())
+        .map_or(String::new(), |name| name.to_string())
 }
 
 fn model(smooth_grid: Vec<u8>) -> (DataModel, InstanceId) {
@@ -62,7 +64,7 @@ fn the_terrain_is_meshed_into_ground_and_water() {
     let faces = |i: usize| {
         terrain.materials[i]
             .faces()
-            .map(|image| image.unwrap().name.to_string())
+            .map(|image| image.unwrap().name.as_ref().unwrap().to_string())
     };
     // Soil shows on grass's steep faces and under it, and moss on pavement's sides
     // alone; mud is the same all round.
@@ -542,9 +544,15 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert_eq!(freed.color, Color::new(1.0, 0.0, 254.0 / 255.0));
     // The variant's colour map at its tile, and its detail's on top.
     let moss = &terrain.materials[23];
-    assert_eq!(moss.side.as_ref().unwrap().name.as_ref(), "rbxassetid://1");
+    assert_eq!(
+        moss.side.as_ref().unwrap().name.as_deref().unwrap(),
+        "rbxassetid://1"
+    );
     assert_eq!(moss.side.as_ref().unwrap().studs, 8.0);
-    assert_eq!(moss.top.as_ref().unwrap().name.as_ref(), "rbxassetid://2");
+    assert_eq!(
+        moss.top.as_ref().unwrap().name.as_deref().unwrap(),
+        "rbxassetid://2"
+    );
     assert_eq!(moss.top.as_ref().unwrap().studs, 10.0);
     assert!(moss.bottom.is_none());
     // Grass, overridden: on every face, its own soil gone.
@@ -552,6 +560,75 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert!(terrain.materials[0].top.is_none() && terrain.materials[0].bottom.is_none());
     // Rock, not overridden: its own name names no variant.
     assert_eq!(side(&terrain, 6), image_id("Rock"));
+}
+
+#[test]
+fn every_map_of_a_variant_and_of_its_details_is_read_by_face() {
+    use placewright_render::TerrainTiling;
+    let (mut model, _) = model(grid(1));
+    let service = model.create_service("MaterialService").unwrap();
+    let lush = instance(&mut model, "MaterialVariant", "Lush", service);
+    let grass = enum_value(&model, "Material", "Grass");
+    model.set(lush, "BaseMaterial", grass).unwrap();
+    model
+        .set_unchecked(service, "GrassName", Value::string("Lush"))
+        .unwrap();
+    // With no image at all, the variant leaves the material as it was.
+    let before = TerrainCache::new().read(&model).unwrap().materials[0].clone();
+    assert_eq!(
+        before.faces()[1].unwrap().name.as_deref(),
+        Some(image_id("Grass")).as_deref()
+    );
+
+    let fill = |model: &mut DataModel, id: InstanceId, maps: &[&str], of: &str| {
+        for map in maps {
+            let name = Value::Content(Some(format!("rbxassetid://{of}{map}").as_str().into()));
+            model.set(id, &format!("{map}Content"), name).unwrap();
+        }
+    };
+    const MAPS: [&str; 5] = [
+        "ColorMap",
+        "NormalMap",
+        "RoughnessMap",
+        "MetalnessMap",
+        "EmissiveMask",
+    ];
+    fill(&mut model, lush, &MAPS, "all");
+    let organic = enum_value(&model, "MaterialPattern", "Organic");
+    model.set(lush, "MaterialPattern", organic).unwrap();
+    model
+        .set(lush, "EmissiveStrength", Value::Number(3.0))
+        .unwrap();
+    model
+        .set(lush, "EmissiveTint", Value::Color3([1.0, 0.5, 0.0]))
+        .unwrap();
+    // The bottom has a normal map of its own and nothing else.
+    let under = instance(&mut model, "TerrainDetail", "Under", lush);
+    let face = enum_value(&model, "TerrainFace", "Bottom");
+    model.set(under, "Face", face).unwrap();
+    fill(&mut model, under, &MAPS[1..2], "under");
+
+    let terrain = TerrainCache::new().read(&model).unwrap();
+    let material = &terrain.materials[0];
+    let [side, top, bottom] = material.faces().map(Option::unwrap);
+    assert_eq!(side, top);
+    let named = |name: &Option<Rc<str>>| name.as_deref().map(str::to_owned);
+    let all = |map: &str| Some(format!("rbxassetid://all{map}"));
+    assert_eq!(named(&side.name), all("ColorMap"));
+    assert_eq!(named(&side.normal), all("NormalMap"));
+    assert_eq!(named(&side.roughness), all("RoughnessMap"));
+    assert_eq!(named(&side.metalness), all("MetalnessMap"));
+    assert_eq!(named(&side.glow), all("EmissiveMask"));
+    assert_eq!(side.light, [3.0, 1.5, 0.0]);
+    assert_eq!(side.tiling, TerrainTiling::Organic);
+    assert_eq!(
+        named(&bottom.normal),
+        Some("rbxassetid://underNormalMap".into())
+    );
+    assert!(bottom.name.is_none() && bottom.roughness.is_none() && bottom.glow.is_none());
+    assert_eq!(bottom.tiling, TerrainTiling::Regular);
+    // All of them are asked for.
+    assert_eq!(material.images().count(), 6);
 }
 
 #[test]
@@ -590,6 +667,72 @@ fn far_chunks_are_meshed_once_with_less_detail() {
     assert_eq!(detail_level(at - 40.0, Some(1)), 0);
     // From far off, a level jumps as far as it must.
     assert_eq!(detail_level(5000.0, Some(0)), 3);
+}
+
+/// A client that holds a few chunks of a floor draws the rest from their gists, with
+/// the least detail, until it is sent them.
+#[test]
+fn chunks_not_held_are_drawn_from_their_gists() {
+    let whole = Grid::decode(&floor(6)).unwrap();
+    let held = [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]];
+    let (mut model, id) = model(whole.encode_chunks(held));
+    look_from(&mut model, [100.0, 20.0, 100.0]);
+    let mut cache = TerrainCache::new();
+    let near = cache.read(&model).unwrap();
+    assert!(near.mesh.chunk([4, 0, 4]).is_none());
+    drop(near);
+
+    let gists: Vec<Vec<u8>> = whole.chunks().map(|(at, _)| gist(&whole, at)).collect();
+    let bytes = message(true, gists.iter().map(Vec::as_slice));
+    live(&model, id)
+        .borrow_mut()
+        .far_mut()
+        .apply(&bytes)
+        .unwrap();
+    let settle = |cache: &mut TerrainCache| loop {
+        let terrain = cache.read(&model).unwrap();
+        if cache.waiting() == 0 {
+            return terrain;
+        }
+    };
+    let all = settle(&mut cache);
+    assert_eq!(cache.level([1, 0, 1]), Some(0));
+    assert_eq!(cache.level([4, 0, 4]), Some(3));
+    // Its top is where the whole floor's is from afar.
+    let top = |terrain: &placewright_render::Terrain, at: [i32; 3]| {
+        let solid = &terrain.mesh.chunk(at).unwrap().solid;
+        solid
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max)
+    };
+    let afar = Mesher::new().mesh_coarse(&whole, [4, 0, 4], 3).solid;
+    let afar = afar.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+    assert!((top(&all, [4, 0, 4]) - afar).abs() < 0.1);
+    drop(all);
+    // Nothing else sees it: the voxels held are what they were.
+    assert_eq!(live(&model, id).borrow().grid().chunk_count(), held.len());
+
+    // Sent the chunk, it is drawn from its voxels, by its distance.
+    let chunk = whole.encode_chunks([[2, 0, 1]]);
+    live(&model, id)
+        .borrow_mut()
+        .grid_mut()
+        .apply(&chunk)
+        .unwrap();
+    drop(settle(&mut cache));
+    assert_eq!(cache.level([2, 0, 1]), Some(0));
+
+    // With the gists let go, only what is held is drawn.
+    live(&model, id)
+        .borrow_mut()
+        .far_mut()
+        .apply(&message(true, []))
+        .unwrap();
+    let left = settle(&mut cache);
+    assert!(left.mesh.chunk([4, 0, 4]).is_none());
+    assert!(left.mesh.chunk([1, 0, 1]).is_some());
 }
 
 #[test]
@@ -704,4 +847,38 @@ fn a_write_meshes_again_the_chunks_with_less_detail_round_it() {
     } {}
     let again = cache.meshed() - before;
     assert!(again > 9 && again <= 27, "{again}");
+}
+
+/// The materials place: a slot for each way a variant may be made, and two overrides.
+#[test]
+fn the_materials_place_reads_every_variant_and_has_every_image() {
+    use placewright_testkit::places;
+    let model = places::load("14-materials/Materials.rbxlx");
+    let terrain = TerrainCache::new().read(&model).unwrap();
+    let used = terrain.mesh.used_materials();
+    let drawn: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+    // Grass and sand, overridden, and the place's own slots 23 to 28.
+    assert_eq!(drawn, [0, 4, 21, 22, 23, 24, 25, 26]);
+    let of = |i: usize| terrain.materials[i].side.as_ref().unwrap();
+    let id = |n: u32| Some(format!("rbxassetid://9001400000000{n:02}"));
+    let name = |name: &Option<Rc<str>>| name.as_deref().map(str::to_owned);
+    assert_eq!(name(&of(21).roughness), id(3));
+    assert_eq!(name(&of(23).metalness), id(9));
+    assert_eq!(name(&of(24).glow), id(11));
+    let [side, top, bottom] = terrain.materials[25].faces();
+    let faces = [side, top, bottom].map(|face| name(&face.unwrap().name));
+    assert_eq!(faces, [id(12), id(13), id(14)]);
+    assert!(of(26).name.is_none() && of(26).normal.is_some());
+    assert_eq!(name(&of(4).name), id(17));
+    assert_eq!(name(&of(0).name), id(16));
+    for i in drawn {
+        for image in terrain.materials[i].images() {
+            let file = image.trim_start_matches("rbxassetid://");
+            let file = places::path(&format!("14-materials/assets/{file}.png"));
+            assert!(file.is_file(), "{}", file.display());
+        }
+    }
+    // What Studio keeps for its own physics is kept as it was, though nothing reads it.
+    let kept = model.get(places::terrain(&model), "PhysicsGrid").unwrap();
+    assert!(matches!(kept, Value::Bytes(bytes) if bytes[..2] == [2, 3]));
 }

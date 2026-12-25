@@ -44,26 +44,52 @@ pub const DEFAULT_TERRAIN_COLORS: [Color; DEFAULT_MATERIALS] = {
     ]
 };
 
+/// How the copies of a terrain image are laid side by side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerrainTiling {
+    /// With a larger copy of itself mixed in with distance, and wide patches lighter and
+    /// darker, as much as suits its base material: for the default images.
+    #[default]
+    Varied,
+    /// Each copy as the last, as `MaterialPattern.Regular` is.
+    Regular,
+    /// Moved about from place to place, so its copies do not show, as
+    /// `MaterialPattern.Organic` is.
+    Organic,
+}
+
 /// An image laid over terrain, named as a surface names one, and how many studs one
 /// tile of it spans, with the maps laid the same way over it, if it has them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainImage {
-    pub name: Rc<str>,
+    /// Its colour, or `None` for its material's own colour alone under its maps.
+    pub name: Option<Rc<str>>,
     pub studs: f32,
+    pub tiling: TerrainTiling,
     /// How its surface faces at each pixel: red the share along the image's width,
     /// green up its height, blue out of it, each from -1 at 0 to 1 at 255.
     pub normal: Option<Rc<str>>,
     /// How rough its surface is at each pixel, from 0 at black to 1 at white.
     pub roughness: Option<Rc<str>>,
+    /// How far it is metal at each pixel, from 0 at black to 1 at white.
+    pub metalness: Option<Rc<str>>,
+    /// How much of `light` it gives off at each pixel, from 0 at black to 1 at white.
+    pub glow: Option<Rc<str>>,
+    /// The light it gives off where `glow` is white, as a share of its colour.
+    pub light: [f32; 3],
 }
 
 impl TerrainImage {
     pub fn new(name: impl Into<Rc<str>>, studs: f32) -> TerrainImage {
         TerrainImage {
-            name: name.into(),
+            name: Some(name.into()),
             studs,
+            tiling: TerrainTiling::Varied,
             normal: None,
             roughness: None,
+            metalness: None,
+            glow: None,
+            light: [1.0; 3],
         }
     }
 
@@ -72,6 +98,23 @@ impl TerrainImage {
         self.normal = Some(normal.into());
         self.roughness = Some(roughness.into());
         self
+    }
+
+    /// The names of its maps.
+    fn maps(&self) -> impl Iterator<Item = &Rc<str>> {
+        [&self.normal, &self.roughness, &self.metalness, &self.glow]
+            .into_iter()
+            .flatten()
+    }
+
+    /// What the shader is told of how it is laid: how much it is varied across wide
+    /// ground, or -1 for moved about.
+    fn varied(&self, base: usize) -> f32 {
+        match self.tiling {
+            TerrainTiling::Varied => variation(base),
+            TerrainTiling::Regular => 0.0,
+            TerrainTiling::Organic => -1.0,
+        }
     }
 }
 
@@ -140,16 +183,15 @@ impl TerrainMaterial {
         [&self.side, &self.top, &self.bottom]
             .into_iter()
             .flatten()
-            .map(|image| &image.name)
+            .filter_map(|image| image.name.as_ref())
     }
 
-    /// The names of its images' normal and roughness maps.
+    /// The names of its images' maps: normal, roughness, metalness and glow.
     pub fn maps(&self) -> impl Iterator<Item = &Rc<str>> {
         [&self.side, &self.top, &self.bottom]
             .into_iter()
             .flatten()
-            .flat_map(|image| [&image.normal, &image.roughness])
-            .flatten()
+            .flat_map(TerrainImage::maps)
     }
 }
 
@@ -212,7 +254,7 @@ fn reach(base: usize) -> f32 {
 }
 
 /// How many arrays of a vector for each material the terrain shader is told.
-pub(crate) const MATERIAL_ARRAYS: usize = 7;
+pub(crate) const MATERIAL_ARRAYS: usize = 13;
 
 /// What the terrain shader is told of the materials: [`MATERIAL_ARRAYS`] arrays of a
 /// vector for each material, one after the other.
@@ -222,13 +264,18 @@ pub(crate) const MATERIAL_ARRAYS: usize = 7;
 /// - Its own colour, linear, which a face with no image to read is drawn in.
 /// - The layer among the material images of its side's, top's and bottom's image, or
 ///   -1 for none there to read; w unused.
-/// - How many studs a tile of each of the three spans; w unused.
+/// - How many studs a tile of each of the three spans; w which of the three are not as
+///   the sides' is, 2 for the top's and 4 for the bottom's.
 /// - The layer among the maps of the normal map of its side's, top's and bottom's
 ///   image, or -1 for none; w unused.
-/// - The same of their roughness maps.
-/// - How rough it is where no roughness map is read, how much its image is varied
-///   across wide ground, how brightly it glows, and how far it reaches over another
-///   material where the two meet.
+/// - The same of their roughness maps, of their metalness maps, and of their glow maps.
+/// - How much each of the three is varied across wide ground, or -1 for one moved about
+///   so its copies do not show; w unused.
+/// - How rough it is where no roughness map is read, how brightly its image glows where
+///   it is bright red, and how far it reaches over another material where the two meet;
+///   w unused.
+/// - The light its side's image gives off where its glow map is white, then its top's,
+///   then its bottom's, an array for each; w unused.
 ///
 /// `layer` says where an image is among the material images, and `map` where a map is
 /// among the maps, if it is there to read.
@@ -255,20 +302,38 @@ pub(crate) fn material_floats(
         ]);
         arrays[1].extend([own[0], own[1], own[2], 0.0]);
         let faces = material.map_or([None; 3], TerrainMaterial::faces);
-        for face in faces {
-            arrays[2].push(found(face.and_then(|image| layer(&image.name))));
+        for (at, face) in faces.into_iter().enumerate() {
+            let colour = face.and_then(|image| layer(image.name.as_deref()?));
+            arrays[2].push(found(colour));
             arrays[3].push(face.map_or(DEFAULT_TILE_STUDS, |image| image.studs.max(0.01)));
-            // A map is read only where its image is.
-            let read = face.filter(|image| layer(&image.name).is_some());
-            arrays[4].push(found(read.and_then(|image| map(image.normal.as_deref()?))));
-            arrays[5].push(found(
-                read.and_then(|image| map(image.roughness.as_deref()?)),
-            ));
+            // A map waits for its image, where it has one.
+            let read = face.filter(|image| image.name.is_none() || colour.is_some());
+            let mut push = |array: usize, name: fn(&TerrainImage) -> &Option<Rc<str>>| {
+                let at = read.and_then(|image| map(name(image).as_deref()?));
+                arrays[array].push(found(at));
+            };
+            push(4, |image| &image.normal);
+            push(5, |image| &image.roughness);
+            push(6, |image| &image.metalness);
+            push(7, |image| &image.glow);
+            arrays[8].push(face.map_or(0.0, |image| image.varied(base)));
+            let light = face.map_or([0.0; 3], |image| image.light);
+            arrays[10 + at].extend([light[0], light[1], light[2], 0.0]);
         }
-        for array in &mut arrays[2..6] {
-            array.push(0.0);
+        let unlike = |at: usize| if faces[at] == faces[0] { 0.0 } else { 1.0 };
+        for (n, array) in arrays[2..9].iter_mut().enumerate() {
+            array.push(if n == 1 {
+                2.0 * unlike(1) + 4.0 * unlike(2)
+            } else {
+                0.0
+            });
         }
-        arrays[6].extend([ROUGHNESS[base], variation(base), glow(base), reach(base)]);
+        // Only the default image has cracks that glow by their colour.
+        let own_glow = match faces[0] {
+            Some(image) if image.tiling == TerrainTiling::Varied => glow(base),
+            _ => 0.0,
+        };
+        arrays[9].extend([ROUGHNESS[base], own_glow, reach(base), 0.0]);
     }
     arrays.concat()
 }
@@ -292,6 +357,26 @@ mod tests {
         red.top = Some(TerrainImage::new("top", 4.0));
         materials.push(red);
         materials.push(TerrainMaterial::colour_alone(Color::new(1.0, 0.0, 1.0), 2));
+        // A lava slot of a variant with every map and no colour, moved about, whose top
+        // is laid as it is and gives off other light.
+        let mut worn = TerrainMaterial::colour_alone(Color::new(1.0, 1.0, 1.0), 13);
+        let side = TerrainImage {
+            name: None,
+            studs: 8.0,
+            tiling: TerrainTiling::Organic,
+            normal: Some("normal".into()),
+            roughness: None,
+            metalness: Some("metal".into()),
+            glow: Some("glow".into()),
+            light: [1.0, 2.0, 3.0],
+        };
+        worn.top = Some(TerrainImage {
+            tiling: TerrainTiling::Regular,
+            light: [4.0, 0.0, 0.0],
+            ..side.clone()
+        });
+        worn.side = Some(side);
+        materials.push(worn);
         let terrain = Terrain {
             mesh: Rc::default(),
             materials,
@@ -303,7 +388,12 @@ mod tests {
             "top" => Some(5),
             _ => None,
         };
-        let map = |name: &str| (name == "normal").then_some(3);
+        let map = |name: &str| match name {
+            "normal" => Some(3),
+            "metal" => Some(7),
+            "glow" => Some(9),
+            _ => None,
+        };
         let floats = material_floats(&terrain, &layer, &map);
         assert_eq!(floats.len(), 4 * MATERIAL_ARRAYS * TERRAIN_MATERIALS);
         let vector = |array: usize, i: usize| {
@@ -321,7 +411,7 @@ mod tests {
         // Red over rock's default.
         assert!(vector(0, 21)[0] > 1.0 && vector(0, 21)[1] == 0.0);
         assert_eq!(vector(2, 21), [0.0, 5.0, 0.0, 0.0]);
-        assert_eq!(vector(3, 21), [10.0, 4.0, 10.0, 0.0]);
+        assert_eq!(vector(3, 21), [10.0, 4.0, 10.0, 2.0]);
         // No image: its own colour, and no layers.
         assert_eq!(vector(1, 22), [1.0, 0.0, 1.0, 0.0]);
         assert_eq!(&vector(2, 22)[..3], &[-1.0; 3]);
@@ -330,11 +420,24 @@ mod tests {
         assert_eq!(vector(4, 16), [3.0, 3.0, 3.0, 0.0]);
         assert_eq!(vector(5, 16), [-1.0, -1.0, -1.0, 0.0]);
         assert_eq!(vector(4, 0), [-1.0, -1.0, -1.0, 0.0]);
-        assert_eq!(vector(6, 16)[0], 0.15);
+        assert_eq!(vector(9, 16)[0], 0.15);
         // Brick's courses vary little; lava glows.
-        assert!(vector(6, 3)[1] < 0.5 && vector(6, 0)[1] == 1.0);
-        assert!(vector(6, 13)[2] > 0.0 && vector(6, 0)[2] == 0.0);
+        assert!(vector(8, 3)[0] < 0.5 && vector(8, 0)[0] == 1.0);
+        assert!(vector(9, 13)[1] > 0.0 && vector(9, 0)[1] == 0.0);
         // Brick reaches over grass where they meet.
-        assert!(vector(6, 3)[3] > 0.0 && vector(6, 0)[3] == 0.0);
+        assert!(vector(9, 3)[2] > 0.0 && vector(9, 0)[2] == 0.0);
+        // The variant's maps are read with no colour image under them, and its lava has
+        // no cracks to glow but where its own map says.
+        assert_eq!(&vector(2, 23)[..3], &[-1.0; 3]);
+        assert_eq!(vector(3, 23), [8.0, 8.0, 8.0, 2.0]);
+        assert_eq!(&vector(4, 23)[..3], &[3.0; 3]);
+        assert_eq!(&vector(5, 23)[..3], &[-1.0; 3]);
+        assert_eq!(&vector(6, 23)[..3], &[7.0; 3]);
+        assert_eq!(&vector(7, 23)[..3], &[9.0; 3]);
+        assert_eq!(vector(8, 23), [-1.0, 0.0, -1.0, 0.0]);
+        assert_eq!(vector(9, 23)[1], 0.0);
+        assert_eq!(vector(10, 23), [1.0, 2.0, 3.0, 0.0]);
+        assert_eq!(vector(11, 23), [4.0, 0.0, 0.0, 0.0]);
+        assert_eq!(vector(12, 23), [1.0, 2.0, 3.0, 0.0]);
     }
 }

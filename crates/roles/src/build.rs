@@ -9,7 +9,7 @@
 /// `crates/login/tests/wire_revision.rs` fails until it is.
 macro_rules! wire_revision {
     () => {
-        "8"
+        "9"
     };
 }
 

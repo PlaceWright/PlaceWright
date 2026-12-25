@@ -216,21 +216,25 @@ impl CapsuleDesc {
 }
 
 /// A solid a body carries besides its own shape, such as what a character holds. It adds
-/// no mass, and nothing rubs on it or bounces off it.
+/// no mass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LimbDesc {
     /// Names it: what a query that meets it answers.
     pub id: BodyId,
-    /// The solid, and its collision group. Its `cframe`, motion and surface count for
-    /// nothing.
+    /// The solid, and its collision group. Its `cframe` and motion count for nothing.
     pub solid: BoxDesc,
     /// Where it is from the body.
     pub offset: CFrame,
+    /// Whether its surface is what the solid says. If not, nothing rubs on it or bounces
+    /// off it.
+    pub grips: bool,
 }
 
-/// Someone who rides on a part and weighs on it, and stops nothing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Someone who rides on a part: a load on it, and solid as a part of what it is on.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rider {
+    /// The rider's root part, which has no body while it rides.
+    pub root: BodyId,
     /// The part.
     pub on: BodyId,
     /// Where the rider's middle is from the part.
@@ -239,6 +243,8 @@ pub struct Rider {
     pub size: [f32; 3],
     /// What the rider weighs.
     pub mass: f32,
+    /// What of the rider collides, each with where it is from the rider's middle.
+    pub solids: Vec<LimbDesc>,
 }
 
 /// One fixed surface of triangles, such as a piece of terrain, in world space.

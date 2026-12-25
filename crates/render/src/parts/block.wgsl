@@ -92,7 +92,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     stuff.normal = normal;
     stuff.albedo = albedo;
     stuff.alpha = alpha;
-    stuff.glow = in.color.rgb * (made.glow * NEON_LIGHT);
+    stuff.glow = in.color.rgb * (made.glow * neon_light());
     stuff.rough = select(shine.rough, globals.surface.w, shine.rough < 0.0);
     stuff.mirror = shine.mirror;
     stuff.metal = shine.metal;

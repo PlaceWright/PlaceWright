@@ -208,9 +208,17 @@ fn sky_through_haze(shown: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
 
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
-fn tonemap(color: vec3<f32>) -> vec3<f32> {
+fn tone_curve(color: vec3<f32>) -> vec3<f32> {
     let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(TONE_CONTRAST));
     return held / pow(1.0 + pow(held, vec3<f32>(TONE_BEND)), vec3<f32>(1.0 / TONE_BEND));
+}
+
+// The same, but for a picture that shows light as it is.
+fn tonemap(color: vec3<f32>) -> vec3<f32> {
+    if globals.glare.w > 0.5 {
+        return color;
+    }
+    return tone_curve(color);
 }
 
 // The light that `tonemap` brings to a shown colour. White stands for light of any
@@ -222,3 +230,27 @@ fn untonemap(shown: vec3<f32>) -> vec3<f32> {
 
 const TONE_CONTRAST: f32 = 1.332;
 const TONE_BEND: f32 = 1.293;
+
+// How much of the sky metal mirrors, how far its colour is deepened, and how bright
+// the ground it mirrors is against the sky.
+const METAL_MIRROR: f32 = 1.6;
+const METAL_DEPTH: f32 = 1.2;
+const METAL_GROUND: f32 = 1.0;
+
+// How rough metal may be and still mirror sharply.
+const SHARP_METAL: f32 = 0.1;
+
+// The share of the sky's mirrored light a face under a roof keeps.
+const ROOF_MIRRORS: f32 = 0.35;
+
+// What smooth metal mirrors, in its own colour from any side: `sky` is the sky's light
+// the way it mirrors, `above` how far that is over the horizon, and `glance` how
+// slantwise it is seen. Metal mirrors sharply, which the sky's light, being a blur,
+// cannot show: so the sky's colour is deepened, and under the horizon it mirrors grey
+// ground.
+fn metal_mirrors(albedo: vec3<f32>, sky: vec3<f32>, above: f32, glance: f32) -> vec3<f32> {
+    let bright = dot(sky, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let deep = sky * pow(sky / max(bright, 0.0001), vec3<f32>(METAL_DEPTH));
+    return mix(vec3<f32>(bright * METAL_GROUND), deep, above)
+        * mix(albedo, vec3<f32>(1.0), glance) * METAL_MIRROR;
+}

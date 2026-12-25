@@ -41,6 +41,8 @@ In a running place the voxels are a `Live`, [kept with](instance-tree.md) the `T
 
 The `Live` keeps the terrain's [slots](#material-slots) too, which work the other way: the `Materials` property is the truth. Each reader hands its bytes to `Live::sync_slots`, with `MaterialColors`' colours for a place that stores none, and a script that changes a slot writes `Live::slots_bytes` back to the property, so slots load from a place and reach clients as any property does. `slots_revision()` grows with each change.
 
+The `Live` also keeps what a client was told of [chunks it does not hold](#terrain-not-held): `far()`.
+
 `cargo run --release -p placewright-terrain --example bench` times the grid on a large terrain: making it, its bytes, its meshes and many writes.
 
 ## Material slots
@@ -69,6 +71,10 @@ Worked out from the bytes of [the terrain place](../terrain-place.md) held again
 - A voxel with no occupancy byte is full. An occupancy byte `b` is `b + 1` parts in 256.
 - A count byte `c` above 0 repeats the voxel `c + 1` times. A count of 0 is one voxel that also holds water, and one more byte follows: the water's occupancy.
 - A voxel of material 1 is water alone, and its occupancy is the water's.
+
+## Terrain not held
+
+A client that streams terrain holds only what is near it, and still draws the rest (`far.rs`). `far::gist(grid, chunk)` is a chunk in voxels 8 times as wide, 4 to a side, each as `mesh_coarse` would take it at `FAR_LEVEL`, 3: the chunk's place in 12 bytes, then runs of equal voxels, 4 bytes each. `far::message` puts gists together under a first byte, `0xFA`, which no stored grid has. A `Far` keeps those it is given. A `Drawn` is the grid to draw: the live grid where the client holds the chunk, else the gist's voxels, so the mesher joins the two as it joins any chunks. Nothing but drawing reads it: a far chunk has no collider, and a ray or a script finds nothing there.
 
 ## The mesh
 

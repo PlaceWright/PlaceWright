@@ -146,7 +146,7 @@ How they work is in [controllers and sensors](../design/controllers.md).
 | `VehicleSeat`: the same, and `Throttle`, `Steer`, `ThrottleFloat`, `SteerFloat` | Built | From the driver's controls, on the server too |
 | `VehicleSeat`: `MaxSpeed`, `Torque`, `TurnSpeed`, `AreHingesDetected` | Built | It turns the [hinges it finds](../design/controllers.md#vehicles). A `HingeConstraint` is for a script to drive |
 | `HeadsUpDisplay` | Built | By [a default script](../design/client-scripts.md#the-speed-display) |
-| The weight of a rider | Built | A seat feels its rider. The rider's own body hits nothing |
+| A rider's weight and body | Built | A seat feels both: what the rider's head, trunk or held tool meets stops the vehicle, and what hits them moves it. Its limbs collide only where a script has them |
 
 ## The player's own avatar
 

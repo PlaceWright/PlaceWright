@@ -1,12 +1,12 @@
 //! The arrays of images terrain's materials are drawn with: what each layer holds, and
 //! putting images into them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::device::images::Held;
-use crate::device::make::{layers_of, texture_of_levels};
-use crate::Image;
+use crate::device::make::layers_of;
+use crate::terrain::fitter::Fitter;
 
 /// The side of each layer of the material images, in pixels. An image of another size
 /// is drawn at this size first.
@@ -23,8 +23,7 @@ pub(crate) const MAP_SIDE: u32 = 256;
 /// How many layers the maps have at first: two for each default and a few more.
 pub(super) const FIRST_MAP_LAYERS: u32 = 48;
 
-/// What the layers of an array of images hold, which materials read by layer, and the
-/// images of another size drawn at a layer's size to be copied in.
+/// What the layers of an array of images hold, which materials read by layer.
 pub(super) struct Stack {
     side: u32,
     /// What the array is made in. An image is copied in as its bytes are, so one in
@@ -33,11 +32,6 @@ pub(super) struct Stack {
     label: &'static str,
     /// The image each layer holds.
     pub(super) layers: Vec<Option<Rc<str>>>,
-    /// Images of another size than a layer, drawn at a layer's size, by name.
-    resized: HashMap<String, wgpu::Texture>,
-    /// Every image a material has been drawn with, so one that comes later at another
-    /// size is drawn at a layer's size as it comes.
-    pub(super) named: HashSet<Rc<str>>,
 }
 
 impl Stack {
@@ -52,8 +46,6 @@ impl Stack {
             format,
             label,
             layers: vec![None; layers as usize],
-            resized: HashMap::new(),
-            named: HashSet::new(),
         }
     }
 
@@ -77,40 +69,19 @@ impl Stack {
     }
 
     /// An image of this name was given, perhaps again: a layer that holds it is read
-    /// anew. One of another size than a layer, that a material is drawn with, is drawn
-    /// at a layer's size to be read from.
-    pub(super) fn offer(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        name: &str,
-        image: &Image,
-    ) {
+    /// anew.
+    pub(super) fn offer(&mut self, name: &str) {
         for layer in &mut self.layers {
             if layer.as_deref() == Some(name) {
                 *layer = None;
             }
         }
-        self.resized.remove(name);
-        let sized = image.width() == self.side && image.height() == self.side;
-        if !sized && self.named.contains(name) {
-            let mut source = image.clone();
-            // Halved first, so every pixel counts, then drawn at the layer's size.
-            while source.width() >= 2 * self.side && source.height() >= 2 * self.side {
-                match source.halved() {
-                    Some(half) => source = half,
-                    None => break,
-                }
-            }
-            let resized = source.resized(self.side, self.side);
-            let texture = layer_texture(device, queue, &resized, self.format);
-            self.resized.insert(name.to_owned(), texture);
-        }
     }
 
     /// Puts the images wanted into layers, those that have come: a layer that holds
     /// one already keeps it, and one no longer wanted is free for another. Grows the
-    /// array when there are too few layers, saying so. Gives each image's layer.
+    /// array when there are too few layers, saying so. Gives each image's layer. An
+    /// image of another size than a layer waits for the `fitter`, which draws it at that.
     pub(super) fn place(
         &mut self,
         device: &wgpu::Device,
@@ -118,6 +89,7 @@ impl Stack {
         texture: &mut wgpu::Texture,
         wanted: &[Rc<str>],
         images: &HashMap<String, Held>,
+        fitter: Option<&Fitter>,
     ) -> (HashMap<Rc<str>, u32>, bool) {
         let mut at: HashMap<Rc<str>, u32> = HashMap::new();
         let mut grown = false;
@@ -133,16 +105,17 @@ impl Stack {
             if at.contains_key(name) {
                 continue;
             }
-            let source = match self.resized.get(&**name) {
-                Some(texture) => texture,
-                None => match images.get(&**name) {
-                    Some(held) => &held.texture,
-                    None => continue,
-                },
-            };
-            if !self.fits(source) {
+            let Some(held) = images.get(&**name) else {
                 continue;
-            }
+            };
+            let fitted = match fitter {
+                _ if self.fits(&held.texture) => None,
+                Some(fitter) => {
+                    let size = (self.side, mip_levels(self.side));
+                    Some(fitter.draw(device, encoder, &held.texture, size, self.format))
+                }
+                None => continue,
+            };
             let free = match self.layers.iter().position(Option::is_none) {
                 Some(free) => free,
                 None => {
@@ -153,10 +126,7 @@ impl Stack {
                     self.layers.iter().position(Option::is_none).unwrap_or(0)
                 }
             };
-            let source = match self.resized.get(&**name) {
-                Some(texture) => texture,
-                None => &images[&**name].texture,
-            };
+            let source = fitted.as_ref().unwrap_or(&held.texture);
             copy_layers(encoder, source, texture, free as u32);
             self.layers[free] = Some(Rc::clone(name));
             at.insert(Rc::clone(name), free as u32);
@@ -184,17 +154,6 @@ impl Stack {
         self.layers.resize(next as usize, None);
         true
     }
-}
-
-/// An image on the device as a layer is copied from: a layer's size, with each
-/// smaller copy.
-fn layer_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    image: &Image,
-    format: wgpu::TextureFormat,
-) -> wgpu::Texture {
-    texture_of_levels(device, queue, "terrain image", format, &image.levels())
 }
 
 /// How many smaller copies an image of this side has, itself included.

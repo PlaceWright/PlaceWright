@@ -60,16 +60,11 @@ fn grained(normal: vec3<f32>, local: vec4<f32>, axis_x: vec3<f32>, axis_y: vec3<
     return normalize(normal - along * (GRAIN_TILT * shown));
 }
 
-// How bright neon is, against a face in full light.
-const NEON_LIGHT: f32 = 9.0;
-// How much of the sky metal mirrors, how far its colour is deepened, and how bright
-// the ground it mirrors is against the sky.
-const METAL_MIRROR: f32 = 1.6;
-const METAL_DEPTH: f32 = 1.2;
-const METAL_GROUND: f32 = 1.0;
-
-// The share of the sky's mirrored light a face under a roof keeps.
-const ROOF_MIRRORS: f32 = 0.35;
+// How bright neon is, against a face in full light. With no tone curve it shows its own
+// colour.
+fn neon_light() -> f32 {
+    return select(9.0, 1.0, globals.glare.w > 0.5);
+}
 
 // What a face is like at one point, once its material and its finish are worked out.
 struct Made {
@@ -202,7 +197,7 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     if kind == M_NEON || kind == M_FORCEFIELD {
         // Both shine by themselves and take no light. A force field shows mostly at
         // its edges, where it is seen at a glance.
-        var color = albedo * NEON_LIGHT;
+        var color = albedo * neon_light();
         if kind == M_FORCEFIELD {
             alpha *= clamp(max(0.05 + 0.7 * pow(1.0 - seen, 3.0), stuff.field), 0.0, 1.0);
         }
@@ -255,12 +250,7 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     let sky = sky_light(towards);
     let plain = sky * ((globals.surface.y + globals.surface.z * glance) * stuff.mirror)
         * mix(0.5, 1.0, above);
-    // Metal mirrors sharply, which the sky's light, being a blur, cannot show: so
-    // the sky's colour is deepened, and under the horizon it mirrors grey ground.
-    let bright = dot(sky, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let deep = sky * pow(sky / max(bright, 0.0001), vec3<f32>(METAL_DEPTH));
-    let sharp = mix(vec3<f32>(bright * METAL_GROUND), deep, above)
-        * mix(albedo, vec3<f32>(1.0), glance) * METAL_MIRROR;
+    let sharp = metal_mirrors(albedo, sky, above, glance);
     // Rough metal mirrors so wide a view that it is lit as any other face is.
     let around = all_round(in.world, flat_normal);
     let everywhere = around.rgb + in.sky * (globals.surface.x * around.a);

@@ -49,7 +49,7 @@ pub use walk::{AIR_ACCELERATION, GROUND_ACCELERATION, HEIGHT_GAIN, STICK_DISTANC
 
 use body::{shape_of, turn_and_lean, yaw_towards, Body, Form, Shape};
 use errand::Errands;
-use figure::{figure_of, keep_collisions, Figure};
+use figure::{figure_of, keep_collisions, Figure, Stand};
 use push::push_loose;
 use walk::{drive_one, enter, flat, Tick};
 use weight::{press, Press};
@@ -246,8 +246,15 @@ impl Characters {
         let mut figures = BTreeMap::new();
         for (humanoid, character, root) in found.iter().chain(&others) {
             if humanoid::state(model, *humanoid) != HumanoidState::Dead {
-                let loose = (self.bodies.get(humanoid)).is_some_and(|b| b.form == Form::Loose);
-                let figure = figure_of(model, physics, *character, *root, loose);
+                let stand = match self.bodies.get(humanoid).map(|body| body.form) {
+                    Some(Form::Loose) => Stand::Whole,
+                    Some(Form::Seated) => Stand::Parts,
+                    None if humanoid::seated_frame(model, *humanoid, *root).is_some() => {
+                        Stand::Parts
+                    }
+                    _ => Stand::Capsule,
+                };
+                let figure = figure_of(model, physics, *character, *root, stand);
                 figures.insert(*humanoid, figure);
             }
         }
@@ -333,7 +340,7 @@ impl Characters {
                 |body| body.form == Form::Seated,
             );
             if sits {
-                riders.extend(rider(model, *humanoid, *root, &shape, figure.mass));
+                riders.extend(rider(model, *humanoid, *root, &shape, figure));
                 continue;
             }
             if ours.is_some_and(Body::turns_freely) {
@@ -577,15 +584,18 @@ fn rider(
     humanoid: InstanceId,
     root: InstanceId,
     shape: &Shape,
-    mass: f32,
+    figure: &Figure,
 ) -> Option<Rider> {
     let seat = humanoid::seat_of(model, humanoid)?;
     let at = humanoid::seated_frame(model, humanoid, root)?;
     let place = model.read(seat).cframe("CFrame")?;
     Some(Rider {
+        root: BodyId::Instance(root),
         on: BodyId::Instance(seat),
         offset: place.inverse().times(&at),
         size: shape.sitting_size(),
-        mass,
+        mass: figure.mass,
+        // Seen from where the root part is now: it may not have reached its seat.
+        solids: figure.solids(&model.read(root).cframe("CFrame")?, true),
     })
 }

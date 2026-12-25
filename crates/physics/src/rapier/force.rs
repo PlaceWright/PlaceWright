@@ -82,7 +82,7 @@ impl RapierWorld {
         if !finite(force) || !finite(point) || !finite(torque) {
             return false;
         }
-        let Some(handle) = self.bodies.get(&id).map(|entry| entry.body) else {
+        let Some(handle) = self.entry_of(id).map(|entry| entry.body) else {
             return false;
         };
         let Some(body) = self

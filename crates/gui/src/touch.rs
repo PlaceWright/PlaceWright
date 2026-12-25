@@ -5,17 +5,38 @@ use placewright_core::input::TouchPhase;
 use placewright_core::value::vector::{length, sub};
 use placewright_core::{DataModel, InstanceId};
 
-use crate::gesture::SLACK;
+use crate::drag::{told, Hand};
+use crate::gesture::{HOLD, SLACK};
 use crate::input::{fire, Target};
 use crate::paging::Turn;
 use crate::style::{Kind, LayoutKind};
 use crate::tree::State;
-use crate::{turn, Blocked, Carries, Fire, Gui, Response, INSET};
+use crate::{turn, Blocked, Carries, Fire, Gui, Response};
 
 /// How much of its speed a canvas let go of keeps after a second, and the speed at which
 /// it stops, in pixels a second.
 const GLIDE: f32 = 0.05;
 const REST: f32 = 10.0;
+
+/// How much of a finger's way past the end of a canvas the canvas goes at first, and how
+/// quickly it comes back when let go of, a second.
+const GIVE: f32 = 0.55;
+const RETURN: f32 = 12.0;
+
+/// How far a canvas is drawn past its end by a finger that went `way` past it, seen
+/// through a window this long: less and less the further it goes, and never the window's
+/// length.
+fn stretched(way: f32, window: f32) -> f32 {
+    let window = window.max(1.0);
+    way.signum() * (1.0 - 1.0 / (way.abs() * GIVE / window + 1.0)) * window
+}
+
+/// How far past the end the finger is for a canvas drawn so far.
+fn unstretched(drawn: f32, window: f32) -> f32 {
+    let window = window.max(1.0);
+    let share = (drawn.abs() / window).min(0.99);
+    drawn.signum() * (1.0 / (1.0 - share) - 1.0) * window / GIVE
+}
 
 /// What a finger holds of a scrolling frame.
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +67,17 @@ pub(crate) struct Finger {
     pages: Option<InstanceId>,
     /// Whether it went further than a press does.
     away: bool,
+    /// How long it has been down, until its press was told as a long one.
+    held: Option<f32>,
+    /// What else than a button it is held on.
+    minded: Vec<InstanceId>,
+}
+
+/// A canvas drawn past its end, on its way back.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spring {
+    frame: InstanceId,
+    speed: [f32; 2],
 }
 
 /// A canvas that goes on by itself.
@@ -53,10 +85,6 @@ pub(crate) struct Finger {
 pub(crate) struct Glide {
     frame: InstanceId,
     speed: [f32; 2],
-}
-
-fn point(pixel: [f32; 2]) -> [f32; 2] {
-    [pixel[0], pixel[1] - INSET]
 }
 
 impl Gui {
@@ -89,8 +117,9 @@ impl Gui {
     fn touch_began(&mut self, id: u64, pixel: [f32; 2], blocked: Blocked) -> Response {
         let mut response = Response::default();
         let targets = self.under(pixel, blocked);
+        let targets = self.past_tools(targets);
         for target in &targets {
-            let enters = Carries::Point(point(pixel));
+            let enters = Carries::Point(told(pixel));
             response.fires.push(fire(target.id, "MouseEnter", enters));
         }
         let over = targets.iter().map(|target| target.id).collect();
@@ -99,11 +128,35 @@ impl Gui {
             let began = fire(target.id, "InputBegan", Carries::Input);
             response.fires.push(began);
         }
-        let pull = self.pull(&reached);
+        let hauled = self.draggable(&reached, true);
+        if let Some(index) = hauled {
+            let layer = self.tree.get(index).layer;
+            if let Some(at) = self.pixel_in(pixel, layer) {
+                let hand = Hand::Finger(id);
+                self.take_hold(hand, index, at, told(pixel), &mut response.fires);
+            }
+        }
+        let free = hauled.is_none();
+        let pull = self.pull(&reached).filter(|_| free);
         if let Some(pull) = pull {
             self.input.glides.retain(|glide| glide.frame != pull.frame);
+            self.input
+                .springs
+                .retain(|spring| spring.frame != pull.frame);
         }
-        let pages = self.pages_under(&reached);
+        let pages = self.pages_under(&reached).filter(|_| free);
+        let minded: Vec<InstanceId> = reached
+            .iter()
+            .filter(|target| {
+                self.tree
+                    .object(target.index)
+                    .is_some_and(|object| object.kind != Kind::Button)
+            })
+            .map(|target| target.id)
+            .collect();
+        for id in &minded {
+            self.set_state(*id, State::Press);
+        }
         let boxed = reached.last().filter(|target| {
             self.tree
                 .object(target.index)
@@ -115,12 +168,12 @@ impl Gui {
         }
         let pressed = self.button(&reached).map(|(target, _)| target.id);
         if let Some(pressed) = pressed {
-            let down = Carries::Point(point(pixel));
+            let down = Carries::Point(told(pixel));
             let down = fire(pressed, "MouseButton1Down", down);
             response.fires.push(down);
             self.set_state(pressed, State::Press);
         }
-        let sunk = sunk || pull.is_some() || pages.is_some();
+        let sunk = sunk || pull.is_some() || pages.is_some() || !free;
         response.sunk = sunk;
         self.input.fingers.retain(|finger| finger.id != id);
         self.input.fingers.push(Finger {
@@ -136,6 +189,8 @@ impl Gui {
             pull,
             pages,
             away: false,
+            held: pressed.map(|_| 0.0),
+            minded,
         });
         response
     }
@@ -149,11 +204,15 @@ impl Gui {
             let scroll = self.tree.object(at).and_then(|o| o.scroll.as_deref());
             if let Some(scroll) = scroll.filter(|scroll| scroll.enabled) {
                 let reach = node.canvas.reach();
-                let ways = [0, 1].map(|axis| scroll.ways[axis] && reach[axis] > 0.01);
+                let always = scroll.elastic == 1;
+                let ways = [0, 1].map(|axis| scroll.ways[axis] && (always || reach[axis] > 0.01));
                 if ways != [false; 2] {
                     return Some(Pull {
                         frame: node.id,
-                        from: node.canvas.position,
+                        from: [0, 1].map(|axis| {
+                            let past = unstretched(node.stretch[axis], node.canvas.window[axis]);
+                            node.canvas.position[axis] + past
+                        }),
                         ways,
                     });
                 }
@@ -198,6 +257,7 @@ impl Gui {
         let total = sub(pixel, finger.start);
         if length(total) > SLACK && !finger.away {
             finger.away = true;
+            finger.held = None;
             // A finger that scrolls presses nothing.
             if finger.pull.is_some() || finger.pages.is_some() {
                 if let Some(pressed) = finger.pressed.take() {
@@ -205,7 +265,7 @@ impl Gui {
                 }
             }
         }
-        let place = Carries::Point(point(pixel));
+        let place = Carries::Point(told(pixel));
         let now: Vec<InstanceId> = targets.iter().map(|target| target.id).collect();
         let before = std::mem::replace(&mut finger.over, now.clone());
         for old in before.iter().filter(|old| !now.contains(old)) {
@@ -230,6 +290,13 @@ impl Gui {
         if let Some(pull) = finger.pull.filter(|_| finger.away) {
             self.pull_to(model, pull, total);
         }
+        let hand = Hand::Finger(id);
+        let at = self
+            .haul_layer(hand)
+            .and_then(|layer| self.pixel_in(pixel, layer));
+        if let Some(at) = at {
+            self.haul_to(model, hand, at, told(pixel), &mut response.fires);
+        }
         response.sunk = finger.sunk;
         self.input.fingers[nth] = finger;
         response
@@ -241,13 +308,30 @@ impl Gui {
             return;
         };
         let own = turn(total, [0.0; 2], -self.tree.get(index).place.rotation);
-        let mut to = self.tree.get(index).canvas.position;
+        let canvas = self.tree.get(index).canvas;
+        let scroll = self.tree.object(index).and_then(|o| o.scroll.as_deref());
+        let elastic = scroll.is_some_and(|scroll| scroll.elastic != 2);
+        let mut to = canvas.position;
+        let mut stretch = [0.0; 2];
         for axis in [0, 1] {
             if pull.ways[axis] {
                 to[axis] = pull.from[axis] - own[axis];
+                let past = to[axis] - to[axis].clamp(0.0, canvas.reach()[axis]);
+                if elastic {
+                    stretch[axis] = stretched(past, canvas.window[axis]);
+                }
             }
         }
         self.scroll_to(model, index, to);
+        self.stretch(index, stretch);
+    }
+
+    /// Draws a canvas so far past its ends.
+    fn stretch(&mut self, index: usize, by: [f32; 2]) {
+        if self.tree.get(index).stretch != by {
+            self.tree.get_mut(index).stretch = by;
+            self.tree.disturb(index);
+        }
     }
 
     fn touch_ended(
@@ -264,8 +348,13 @@ impl Gui {
         };
         let finger = self.input.fingers.remove(nth);
         response.sunk = finger.sunk;
-        let place = Carries::Point(point(pixel));
+        let place = Carries::Point(told(pixel));
+        self.let_loose(Hand::Finger(id), told(pixel), &mut response.fires);
+        for id in &finger.minded {
+            self.set_state(*id, State::Idle);
+        }
         let targets = self.under(pixel, blocked);
+        let targets = self.past_tools(targets);
         let (reached, _) = self.reached(targets);
         for target in &reached {
             let ended = fire(target.id, "InputEnded", Carries::Input);
@@ -301,6 +390,9 @@ impl Gui {
         }
         if finger.away && whole {
             self.let_go(model, &finger, &mut response.fires);
+        }
+        if let Some(pull) = finger.pull {
+            self.spring_back(pull.frame, [0.0; 2]);
         }
         response
     }
@@ -343,10 +435,55 @@ impl Gui {
         }
     }
 
-    /// Moves on the canvases that were let go of.
-    pub fn glide(&mut self, model: &mut DataModel, seconds: f32) {
+    /// Starts a canvas drawn past its ends, or that comes to one at a speed, on its way
+    /// back.
+    fn spring_back(&mut self, frame: InstanceId, speed: [f32; 2]) {
+        let Some(index) = self.tree.find(frame) else {
+            return;
+        };
+        if self.tree.get(index).stretch != [0.0; 2] || speed != [0.0; 2] {
+            self.input.springs.retain(|spring| spring.frame != frame);
+            self.input.springs.push(Spring { frame, speed });
+        }
+    }
+
+    /// Tells the presses that became long ones.
+    fn hold_fingers(&mut self, seconds: f32) {
         for finger in &mut self.input.fingers {
             finger.since += seconds;
+            let (Some(held), Some(pressed)) = (&mut finger.held, finger.pressed) else {
+                continue;
+            };
+            *held += seconds;
+            if *held >= HOLD {
+                finger.held = None;
+                let second = fire(pressed, "SecondaryActivated", Carries::Input);
+                self.input.waiting.push(second);
+            }
+        }
+    }
+
+    /// Moves on the canvases that were let go of.
+    pub fn glide(&mut self, model: &mut DataModel, seconds: f32) {
+        self.hold_fingers(seconds);
+        for mut spring in std::mem::take(&mut self.input.springs) {
+            let Some(index) = self.tree.find(spring.frame) else {
+                continue;
+            };
+            // A spring that is damped just enough not to swing.
+            let from = self.tree.get(index).stretch;
+            let fade = (-RETURN * seconds).exp();
+            let mut to = [0.0; 2];
+            for axis in [0, 1] {
+                let push = spring.speed[axis] + RETURN * from[axis];
+                to[axis] = (from[axis] + push * seconds) * fade;
+                spring.speed[axis] = (spring.speed[axis] - RETURN * push * seconds) * fade;
+            }
+            let rests = length(to) < 0.5 && length(spring.speed) < REST;
+            self.stretch(index, if rests { [0.0; 2] } else { to });
+            if !rests {
+                self.input.springs.push(spring);
+            }
         }
         let glides = std::mem::take(&mut self.input.glides);
         for mut glide in glides {
@@ -357,11 +494,18 @@ impl Gui {
             let to = [0, 1].map(|axis| from[axis] + glide.speed[axis] * seconds);
             self.scroll_to(model, index, to);
             let reach = self.tree.get(index).canvas.reach();
+            let scroll = self.tree.object(index).and_then(|o| o.scroll.as_deref());
+            let elastic = scroll.is_some_and(|scroll| scroll.elastic != 2);
+            let mut past = [0.0; 2];
             for axis in [0, 1] {
                 glide.speed[axis] *= GLIDE.powf(seconds);
                 if to[axis] <= 0.0 || to[axis] >= reach[axis] {
+                    past[axis] = glide.speed[axis] * GIVE;
                     glide.speed[axis] = 0.0;
                 }
+            }
+            if elastic && past != [0.0; 2] {
+                self.spring_back(glide.frame, past);
             }
             if length(glide.speed) > REST {
                 self.input.glides.push(glide);

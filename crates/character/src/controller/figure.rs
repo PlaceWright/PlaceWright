@@ -12,6 +12,17 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, BoxDesc, LimbDesc, Physics, PhysicsWorld};
 
+/// What stands for the body of a character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stand {
+    /// The capsule, for its head and its trunk.
+    Capsule,
+    /// A box for the whole of it, limbs and all.
+    Whole,
+    /// Its own parts, as those of what it sits on.
+    Parts,
+}
+
 /// What a character's body is to have besides its form.
 pub(super) struct Figure {
     /// Whether the capsule collides.
@@ -37,14 +48,13 @@ fn named<'a>(
     })
 }
 
-/// Reads the figure of a character from the tree. One that lies `loose` has a box for
-/// its whole body, limbs and all.
+/// Reads the figure of a character from the tree.
 pub(super) fn figure_of<W: PhysicsWorld>(
     model: &DataModel,
     physics: &mut Physics<W>,
     character: InstanceId,
     root: InstanceId,
-    loose: bool,
+    stand: Stand,
 ) -> Figure {
     let mut parts = vec![root];
     let mut known = BTreeSet::from([root]);
@@ -64,8 +74,10 @@ pub(super) fn figure_of<W: PhysicsWorld>(
     body.insert(root);
     let collides = |id: &InstanceId| model.read(*id).flag("CanCollide", true);
     let trunk = body.iter().any(collides);
-    if loose {
-        body.extend(named(model, character, &LIMBS));
+    match stand {
+        Stand::Capsule => {}
+        Stand::Whole => body.extend(named(model, character, &LIMBS)),
+        Stand::Parts => body.clear(),
     }
     let carried = parts
         .iter()
@@ -73,7 +85,7 @@ pub(super) fn figure_of<W: PhysicsWorld>(
         .filter_map(|id| Some((*id, *physics.solid_of(*id)?)))
         .collect();
     Figure {
-        collides: trunk || loose,
+        collides: trunk || stand == Stand::Whole,
         mass: physics.weight_of(model, &parts),
         carried,
     }
@@ -85,9 +97,13 @@ impl Figure {
         let id = BodyId::Instance(root);
         world.set_collides(id, self.collides);
         world.set_mass(id, self.mass);
+        world.set_limbs(id, &self.solids(centre, false));
+    }
+
+    /// What of it collides on its own, seen from `centre`.
+    pub(super) fn solids(&self, centre: &CFrame, grips: bool) -> Vec<LimbDesc> {
         let back = centre.inverse();
-        let limbs: Vec<LimbDesc> = self
-            .carried
+        self.carried
             .iter()
             .map(|(part, solid)| LimbDesc {
                 id: BodyId::Instance(*part),
@@ -96,9 +112,9 @@ impl Figure {
                     ..*solid
                 },
                 offset: back.times(&solid.cframe),
+                grips,
             })
-            .collect();
-        world.set_limbs(id, &limbs);
+            .collect()
     }
 }
 

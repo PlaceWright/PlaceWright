@@ -14,6 +14,19 @@ pub(crate) const STEPS: f32 = 4.0;
 /// The largest em drawn, in pixels. A larger glyph is drawn at this size.
 const MAX_EM: f32 = 2048.0;
 
+/// How many times its width a stroke's pointed corner may reach. A sharper one is cut
+/// off, as a bevelled one is.
+const MITRE_LIMIT: f32 = 4.0;
+
+/// How a stroke round a letter turns its corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StrokeJoin {
+    #[default]
+    Round,
+    Bevel,
+    Mitre,
+}
+
 /// One picture of a glyph: what a cache of pictures is keyed by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
@@ -28,6 +41,9 @@ pub struct GlyphKey {
     pub(crate) step: u8,
     /// How far it is grown, in quarters of a pixel; 0 for the letter itself.
     pub(crate) stroke: u16,
+    pub(crate) join: StrokeJoin,
+    /// The standard deviation of its blur, in quarters of a pixel.
+    pub(crate) blur: u16,
 }
 
 impl GlyphKey {
@@ -36,6 +52,24 @@ impl GlyphKey {
     pub fn stroked(self, width: f32) -> GlyphKey {
         GlyphKey {
             stroke: (width * 4.0).round().clamp(0.0, 1024.0) as u16,
+            ..self
+        }
+    }
+
+    /// The same glyph with the corners of what it is grown by turned so.
+    pub fn joined(self, join: StrokeJoin) -> GlyphKey {
+        let join = if self.stroke == 0 {
+            StrokeJoin::Round
+        } else {
+            join
+        };
+        GlyphKey { join, ..self }
+    }
+
+    /// The same glyph blurred, `deep` pixels being the standard deviation.
+    pub fn blurred(self, deep: f32) -> GlyphKey {
+        GlyphKey {
+            blur: (deep * 4.0).round().clamp(0.0, 400.0) as u16,
             ..self
         }
     }
@@ -74,12 +108,21 @@ pub struct GlyphImage {
 
 /// Draws an outline whose points are in font units, `units` to the em, y up.
 pub(crate) fn draw(path: &[PathElement], units: f32, key: &GlyphKey) -> GlyphImage {
-    let segments = flatten(path, units, key);
+    let mut segments = flatten(path, units, key);
+    segments.retain(|[a, b]| a != b);
     let grown = f32::from(key.stroke) / 4.0;
     let reach = if key.stroke == 0 { 0.0 } else { grown + 0.5 };
+    let turns = match key.join {
+        StrokeJoin::Round => Vec::new(),
+        join => turns(&segments, grown, join),
+    };
     let mut low = [f32::INFINITY; 2];
     let mut high = [f32::NEG_INFINITY; 2];
-    for point in segments.iter().flatten() {
+    for point in segments
+        .iter()
+        .flatten()
+        .chain(turns.iter().map(|t| &t.tip))
+    {
         for axis in 0..2 {
             low[axis] = low[axis].min(point[axis]);
             high[axis] = high[axis].max(point[axis]);
@@ -96,6 +139,13 @@ pub(crate) fn draw(path: &[PathElement], units: f32, key: &GlyphKey) -> GlyphIma
         .iter()
         .map(|segment| segment.map(|[x, y]| [x - left, y - top]))
         .collect();
+    let turns: Vec<Turn> = turns
+        .into_iter()
+        .map(|turn| Turn {
+            at: [turn.at[0] - left, turn.at[1] - top],
+            ..turn
+        })
+        .collect();
 
     let mut fill = Rasterizer::new(width, height);
     for [a, b] in &segments {
@@ -104,7 +154,24 @@ pub(crate) fn draw(path: &[PathElement], units: f32, key: &GlyphKey) -> GlyphIma
     let mut coverage = vec![0.0f32; width * height];
     fill.for_each_pixel(|at, covered| coverage[at] = covered);
     if key.stroke != 0 {
-        grow(&segments, grown, width, height, &mut coverage);
+        let turned = key.join != StrokeJoin::Round;
+        grow(
+            &segments,
+            turned.then_some(&turns[..]),
+            grown,
+            [width, height],
+            &mut coverage,
+        );
+    }
+    let (mut left, mut top, mut width, mut height) = (left, top, width, height);
+    if key.blur != 0 {
+        let deep = f32::from(key.blur) / 4.0;
+        let pad;
+        (coverage, pad) = blur(&coverage, [width, height], deep);
+        left -= pad as f32;
+        top -= pad as f32;
+        width += pad * 2;
+        height += pad * 2;
     }
     GlyphImage {
         left: left as i32,
@@ -118,9 +185,143 @@ pub(crate) fn draw(path: &[PathElement], units: f32, key: &GlyphKey) -> GlyphIma
     }
 }
 
+/// Spreads coverage by a bell curve, over a picture so many pixels larger all round.
+fn blur(coverage: &[f32], [width, height]: [usize; 2], deep: f32) -> (Vec<f32>, usize) {
+    let pad = (deep * 3.0).ceil() as usize;
+    let bell: Vec<f32> = (0..=pad)
+        .map(|n| (-0.5 * (n as f32 / deep).powi(2)).exp())
+        .collect();
+    let whole = bell[0] + 2.0 * bell[1..].iter().sum::<f32>();
+    let [wide, tall] = [width + pad * 2, height + pad * 2];
+    let mut across = vec![0.0; wide * height];
+    for (line, from) in across
+        .chunks_exact_mut(wide)
+        .zip(coverage.chunks_exact(width))
+    {
+        for (at, covered) in from
+            .iter()
+            .enumerate()
+            .filter(|(_, covered)| **covered > 0.0)
+        {
+            for (n, to) in line[at..=at + pad * 2].iter_mut().enumerate() {
+                *to += covered * bell[n.abs_diff(pad)] / whole;
+            }
+        }
+    }
+    let mut out = vec![0.0; wide * tall];
+    for (row, from) in across.chunks_exact(wide).enumerate() {
+        for n in 0..=pad * 2 {
+            let share = bell[n.abs_diff(pad)] / whole;
+            let to = &mut out[(row + n) * wide..(row + n + 1) * wide];
+            for (to, from) in to.iter_mut().zip(from) {
+                *to += from * share;
+            }
+        }
+    }
+    (out, pad)
+}
+
+/// A corner of an outline, and what fills the wedge outside it.
+#[derive(Clone, Copy, Debug)]
+struct Turn {
+    at: [f32; 2],
+    /// The way the outline comes to it and goes on, each one long.
+    ways: [[f32; 2]; 2],
+    /// Away from both sides, each one long, and between those.
+    normals: [[f32; 2]; 2],
+    middle: [f32; 2],
+    /// The cosine of half the angle it turns by.
+    half: f32,
+    pointed: bool,
+    /// The farthest point of it.
+    tip: [f32; 2],
+}
+
+fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
+/// The corners of the closed outlines the segments make.
+fn turns(segments: &[[[f32; 2]; 2]], grown: f32, join: StrokeJoin) -> Vec<Turn> {
+    let way = |[a, b]: [[f32; 2]; 2]| {
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        [(b[0] - a[0]) / long, (b[1] - a[1]) / long]
+    };
+    let mut found = Vec::new();
+    let mut first = 0;
+    for (n, segment) in segments.iter().enumerate() {
+        let next = segments.get(n + 1).filter(|next| next[0] == segment[1]);
+        let next = match next {
+            Some(next) => *next,
+            // The end of one outline, which comes back to its start.
+            None => {
+                let start = segments[first];
+                first = n + 1;
+                if start[0] != segment[1] {
+                    continue;
+                }
+                start
+            }
+        };
+        let (from, to) = (way(*segment), way(next));
+        let cross = from[0] * to[1] - from[1] * to[0];
+        if cross.abs() < 1e-4 && dot(from, to) > 0.0 {
+            continue;
+        }
+        // Outside is the side it turns away from.
+        let side = if cross > 0.0 { 1.0 } else { -1.0 };
+        let normals = [from, to].map(|[x, y]| [y * side, -x * side]);
+        let sum = [normals[0][0] + normals[1][0], normals[0][1] + normals[1][1]];
+        let long = sum[0].hypot(sum[1]);
+        let half = long / 2.0;
+        let middle = if long > 1e-4 {
+            sum.map(|n| n / long)
+        } else {
+            from
+        };
+        let pointed = join == StrokeJoin::Mitre && half * MITRE_LIMIT >= 1.0;
+        let reach = if pointed { grown / half } else { grown };
+        let at = segment[1];
+        found.push(Turn {
+            at,
+            ways: [from, to],
+            normals,
+            middle,
+            half,
+            pointed,
+            tip: [at[0] + middle[0] * reach, at[1] + middle[1] * reach],
+        });
+    }
+    found
+}
+
+impl Turn {
+    /// How far a point is from the corner, as its stroke counts it: `grown` at the edge
+    /// of the stroke. None if a side is nearer than the corner is.
+    fn distance(&self, point: [f32; 2], grown: f32) -> Option<f32> {
+        let from = [point[0] - self.at[0], point[1] - self.at[1]];
+        if dot(from, self.ways[0]) < 0.0 || dot(from, self.ways[1]) > 0.0 {
+            return None;
+        }
+        let away = if self.pointed {
+            dot(from, self.normals[0]).max(dot(from, self.normals[1]))
+        } else {
+            dot(from, self.middle) + grown * (1.0 - self.half)
+        };
+        Some(away.max(0.0))
+    }
+}
+
 /// Raises each pixel's coverage to that of the shape grown by `grown` pixels, from how
-/// far the pixel's centre is from the outline.
-fn grow(segments: &[[[f32; 2]; 2]], grown: f32, width: usize, height: usize, coverage: &mut [f32]) {
+/// far the pixel's centre is from the outline. Its corners are round unless `turns` says
+/// how they are turned.
+fn grow(
+    segments: &[[[f32; 2]; 2]],
+    turns: Option<&[Turn]>,
+    grown: f32,
+    [width, height]: [usize; 2],
+    coverage: &mut [f32],
+) {
     let reach = grown + 0.5;
     let mut nearest = vec![reach * reach; width * height];
     // How many times the outline winds around each centre: each crossing is noted at the
@@ -143,14 +344,33 @@ fn grow(segments: &[[[f32; 2]; 2]], grown: f32, width: usize, height: usize, cov
             for column in columns.clone() {
                 let from = [column as f32 + 0.5 - a[0], y - a[1]];
                 let at = if length > 0.0 {
-                    ((from[0] * along[0] + from[1] * along[1]) / length).clamp(0.0, 1.0)
+                    (from[0] * along[0] + from[1] * along[1]) / length
                 } else {
                     0.0
                 };
+                if turns.is_some() && !(-1e-4..=1.0001).contains(&at) {
+                    continue;
+                }
+                let at = at.clamp(0.0, 1.0);
                 let off = [from[0] - along[0] * at, from[1] - along[1] * at];
                 let distance = off[0] * off[0] + off[1] * off[1];
                 let near = &mut nearest[row * width + column];
                 *near = near.min(distance);
+            }
+        }
+    }
+    for turn in turns.unwrap_or_default() {
+        let around = |at: f32, most: usize| {
+            let reach = reach.max(grown / turn.half.max(1.0 / MITRE_LIMIT) + 0.5);
+            cells(at - reach, at + reach, most)
+        };
+        for row in around(turn.at[1], height) {
+            for column in around(turn.at[0], width) {
+                let centre = [column as f32 + 0.5, row as f32 + 0.5];
+                if let Some(distance) = turn.distance(centre, grown) {
+                    let near = &mut nearest[row * width + column];
+                    *near = near.min(distance * distance);
+                }
             }
         }
     }
@@ -286,6 +506,8 @@ mod tests {
             em: 4 * 64,
             step: 0,
             stroke: 0,
+            join: StrokeJoin::Round,
+            blur: 0,
         }
     }
 
@@ -316,6 +538,31 @@ mod tests {
         let corner = at(-1, -5);
         assert!(corner > 150 && corner < 255, "{corner}");
         assert_eq!(at(1, -2), 255);
+    }
+
+    #[test]
+    fn a_stroke_turns_its_corners_as_its_join_says() {
+        let ink = |join| {
+            let image = square(key().stroked(2.0).joined(join));
+            image.coverage.iter().map(|c| f32::from(*c)).sum::<f32>() / 255.0
+        };
+        // A square of 4 grown by 2: its sides, and four corners of 2 by 2.
+        let sides = 16.0 + 4.0 * 8.0;
+        assert!((ink(StrokeJoin::Mitre) - (sides + 16.0)).abs() < 0.5);
+        assert!((ink(StrokeJoin::Bevel) - (sides + 8.0)).abs() < 0.8);
+        let round = std::f32::consts::PI * 4.0;
+        assert!((ink(StrokeJoin::Round) - (sides + round)).abs() < 0.8);
+        assert_eq!(key().joined(StrokeJoin::Mitre), key());
+    }
+
+    #[test]
+    fn a_blurred_letter_is_as_dark_in_all() {
+        let image = square(key().blurred(1.5));
+        assert_eq!((image.left, image.top, image.width), (-5, -9, 14));
+        let all: f32 = image.coverage.iter().map(|c| f32::from(*c)).sum();
+        assert!((all / 255.0 - 16.0).abs() < 0.3, "{all}");
+        let middle = image.coverage[(image.width * 6 + 6) as usize];
+        assert!(middle > 100 && middle < 220, "{middle}");
     }
 
     #[test]

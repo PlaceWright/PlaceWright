@@ -8,9 +8,10 @@ mod support;
 use std::rc::Rc;
 
 use placewright_render::{
-    Block, Camera, Color, Frame, GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer,
-    GuiPaint, GuiPlace, GuiQuad, GuiShapes, Image, Lighting, Material, Pointer, Renderer, Shape,
-    Transform, WgpuRenderer,
+    Block, Camera, Color, Frame, GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup,
+    GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes, Image,
+    Lighting, Material, PlainLight, Pointer, Renderer, Shape, Sky, Transform, Viewport,
+    WgpuRenderer,
 };
 use support::{close, renderer, rgb};
 
@@ -38,6 +39,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         adorns: Vec::new(),
         post: Default::default(),
         gui,
+        viewports: Vec::new(),
         pointer: None,
     }
 }
@@ -78,7 +80,11 @@ type Check = fn(&mut WgpuRenderer);
 /// every shader there is.
 #[test]
 fn interfaces_are_drawn_as_they_are_asked_for() {
-    let checks: [(&str, Check); 14] = [
+    let checks: [(&str, Check); 21] = [
+        (
+            "a shadow is as dark in all as what casts it",
+            a_shadow_is_as_dark_in_all_as_what_casts_it,
+        ),
         (
             "a rectangle on whole pixels is crisp and colours are as given",
             a_rectangle_on_whole_pixels_is_crisp_and_colours_are_as_given,
@@ -134,6 +140,30 @@ fn interfaces_are_drawn_as_they_are_asked_for() {
         (
             "a layer moves changes and goes without its old shapes",
             a_layer_moves_changes_and_goes_without_its_old_shapes,
+        ),
+        (
+            "a turned group shows its own turned corners",
+            a_turned_group_shows_its_own_turned_corners,
+        ),
+        (
+            "a gradient runs out from a point and round it",
+            a_gradient_runs_out_from_a_point_and_round_it,
+        ),
+        (
+            "a viewport shows its world over what is behind it",
+            a_viewport_shows_its_world_over_what_is_behind_it,
+        ),
+        (
+            "a viewport is lit by its own light alone",
+            a_viewport_is_lit_by_its_own_light_alone,
+        ),
+        (
+            "a viewport takes a tint and a clip and goes when it is not asked for",
+            a_viewport_takes_a_tint_and_a_clip_and_goes_when_it_is_not_asked_for,
+        ),
+        (
+            "metal in a viewport mirrors its sky and no other",
+            metal_in_a_viewport_mirrors_its_sky_and_no_other,
         ),
     ];
     for encodes in [true, false] {
@@ -260,6 +290,8 @@ fn a_gradient_runs_from_its_first_stop_to_its_last(renderer: &mut WgpuRenderer) 
         stops_alpha: Vec::new(),
         along: [1.0 / wide, 0.0],
         start: -10.0 / wide,
+        across: Default::default(),
+        shape: GuiGradientShape::Line,
         tile,
     };
     let quad = |top: f32, index| GuiQuad {
@@ -690,6 +722,8 @@ fn sheet() -> GuiShapes {
         stops_alpha: vec![(0.0, 1.0), (1.0, 0.4)],
         along,
         start: -(left * along[0] + 40.0 * along[1]),
+        across: Default::default(),
+        shape: GuiGradientShape::Line,
         tile,
     };
     GuiShapes {
@@ -832,4 +866,304 @@ fn the_pointer_has_the_colours_of_its_image_on_every_kind_of_target() {
         let image = renderer.capture(&frame).unwrap();
         close(rgb(&image, 23, 23), wanted, 1);
     }
+}
+
+/// A viewport named `name` that looks at a cube of `color` two studs ahead, which fills
+/// the middle half of it each way.
+fn viewport(name: &str, block: Block, light: PlainLight) -> Viewport {
+    let lighting = Lighting {
+        plain: Some(light),
+        ..Lighting::default()
+    };
+    Viewport {
+        name: name.into(),
+        size: [32, 32],
+        frame: Rc::new(Frame {
+            lighting,
+            blocks: vec![block],
+            ..frame(Vec::new())
+        }),
+    }
+}
+
+fn rgb8(r: u8, g: u8, b: u8) -> Color {
+    let [r, g, b] = [r, g, b].map(|channel| f32::from(channel) / 255.0);
+    Color::new(r, g, b)
+}
+
+fn cube(color: Color) -> Block {
+    Block {
+        transform: Transform::at([0.0, 0.0, -2.5]),
+        size: [2.0, 2.0, 1.0],
+        color,
+        ..block(0.0)
+    }
+}
+
+/// Light from all round alone, which shows every colour as it is.
+fn full_light() -> PlainLight {
+    PlainLight {
+        ambient: Color::WHITE,
+        light: Color::BLACK,
+        direction: [0.0, -1.0, 0.0],
+    }
+}
+
+fn shows(name: &str, edges: [f32; 4], colour: [f32; 4]) -> GuiQuad {
+    GuiQuad {
+        paint: GuiPaint::View(name.into()),
+        ..GuiQuad::filled(edges, colour)
+    }
+}
+
+fn with_views(quads: Vec<GuiQuad>, viewports: Vec<Viewport>) -> Frame {
+    Frame {
+        viewports,
+        ..frame(vec![screen(shapes(quads))])
+    }
+}
+
+fn a_turned_group_shows_its_own_turned_corners(renderer: &mut WgpuRenderer) {
+    renderer.resize(64, 64);
+    // A red square turned an eighth, drawn in a group that is shown through the same
+    // square with round corners.
+    let turned = |paint| GuiQuad {
+        rotation: 45.0,
+        paint,
+        ..GuiQuad::filled([16.0, 16.0, 48.0, 48.0], RED)
+    };
+    let mut window = turned(GuiPaint::Group(0));
+    window.colour = WHITE;
+    window.corners = [12.0; 4];
+    let image = picture(
+        renderer,
+        GuiShapes {
+            quads: vec![turned(GuiPaint::Solid), window],
+            main: 1..2,
+            groups: vec![GuiGroup {
+                quads: 0..1,
+                bounds: [8.0, 8.0, 56.0, 56.0],
+            }],
+            ..Default::default()
+        },
+    );
+    close(rgb(&image, 32, 32), [255, 0, 0], 1);
+    // Along the straight edges it reaches as far as the square does.
+    close(rgb(&image, 23, 23), [255, 0, 0], 1);
+    // The square's point at the top is cut round, and nothing is outside it.
+    close(rgb(&image, 32, 12), [255, 255, 255], 1);
+    close(rgb(&image, 18, 18), [255, 255, 255], 1);
+}
+
+fn a_gradient_runs_out_from_a_point_and_round_it(renderer: &mut WgpuRenderer) {
+    renderer.resize(64, 64);
+    let shaded = |shape, turns: f32| GuiShapes {
+        gradients: vec![GuiGradient {
+            stops_colour: vec![(0.0, [0.0; 3]), (1.0, [1.0; 3])],
+            stops_alpha: Vec::new(),
+            along: [1.0 / 32.0 * turns, 0.0],
+            start: -turns,
+            across: ([0.0, 1.0 / 32.0 * turns], -turns),
+            shape,
+            tile: GuiGradientTile::Clamp,
+        }],
+        ..shapes(vec![GuiQuad {
+            gradient: Some(0),
+            ..GuiQuad::filled([0.0, 0.0, 64.0, 64.0], WHITE)
+        }])
+    };
+    let image = picture(renderer, shaded(GuiGradientShape::Round, 1.0));
+    close(rgb(&image, 32, 32), [6; 3], 6);
+    // The same as far out each way.
+    close(rgb(&image, 48, 32), [130; 3], 6);
+    close(rgb(&image, 32, 15), [130; 3], 6);
+    close(rgb(&image, 1, 1), [255; 3], 2);
+
+    // From the right, clockwise: down is a quarter of the way round.
+    let image = picture(renderer, shaded(GuiGradientShape::Sweep(1.0), 1.0));
+    close(rgb(&image, 60, 33), [4; 3], 6);
+    close(rgb(&image, 31, 60), [66; 3], 6);
+    close(rgb(&image, 4, 31), [128; 3], 6);
+    close(rgb(&image, 32, 4), [190; 3], 6);
+    // Half a turn's sweep has ended there.
+    let image = picture(renderer, shaded(GuiGradientShape::Sweep(0.5), 1.0));
+    close(rgb(&image, 31, 60), [130; 3], 6);
+    close(rgb(&image, 32, 4), [255; 3], 2);
+}
+
+fn a_viewport_shows_its_world_over_what_is_behind_it(renderer: &mut WgpuRenderer) {
+    renderer.resize(64, 64);
+    let red = cube(rgb8(200, 40, 40));
+    let mut glass = cube(rgb8(200, 40, 40));
+    glass.transparency = 0.5;
+    let frame = with_views(
+        vec![
+            GuiQuad::filled([0.0, 0.0, 64.0, 32.0], BLUE),
+            shows("solid", [0.0, 0.0, 32.0, 32.0], WHITE),
+            shows("glass", [32.0, 0.0, 64.0, 32.0], WHITE),
+        ],
+        vec![
+            viewport("solid", red, full_light()),
+            viewport("glass", glass, full_light()),
+        ],
+    );
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 16, 16), [200, 40, 40], 2);
+    // Where there is no block, what is behind the viewport shows.
+    close(rgb(&image, 2, 2), [0, 0, 255], 1);
+    // What can be seen through lets half of it by.
+    close(rgb(&image, 48, 16), [100, 20, 148], 3);
+    // Drawn again with nothing changed it is the same.
+    assert_eq!(renderer.capture(&frame).unwrap().rgba(), image.rgba());
+}
+
+fn a_viewport_is_lit_by_its_own_light_alone(renderer: &mut WgpuRenderer) {
+    renderer.resize(64, 64);
+    let lit = |direction| PlainLight {
+        ambient: Color::BLACK,
+        light: Color::WHITE,
+        direction,
+    };
+    let mut frame = with_views(
+        vec![
+            shows("lit", [0.0, 0.0, 32.0, 32.0], WHITE),
+            shows("unlit", [32.0, 0.0, 64.0, 32.0], WHITE),
+        ],
+        vec![
+            // Light that goes the way the camera looks falls on the face it sees.
+            viewport("lit", cube(Color::WHITE), lit([0.0, 0.0, -1.0])),
+            viewport("unlit", cube(Color::WHITE), lit([0.0, 0.0, 1.0])),
+        ],
+    );
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 16, 16), [255; 3], 3);
+    close(rgb(&image, 48, 16), [0; 3], 2);
+    // The world's own light is no part of it.
+    frame.lighting.brightness = 0.0;
+    frame.lighting.exposure_compensation = 3.0;
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 16, 16), [255; 3], 3);
+
+    // Neon shows its own colour whatever the light.
+    let mut neon = cube(rgb8(20, 160, 220));
+    neon.material = Material::Neon;
+    let frame = with_views(
+        vec![shows("neon", [0.0, 0.0, 32.0, 32.0], WHITE)],
+        vec![viewport("neon", neon, lit([0.0, 0.0, 1.0]))],
+    );
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 16, 16), [20, 160, 220], 3);
+}
+
+fn a_viewport_takes_a_tint_and_a_clip_and_goes_when_it_is_not_asked_for(
+    renderer: &mut WgpuRenderer,
+) {
+    renderer.resize(64, 64);
+    let mut quad = shows("tinted", [0.0, 0.0, 64.0, 64.0], [1.0, 0.0, 1.0, 0.5]);
+    quad.clip = [0.0, 0.0, 32.0, 64.0];
+    let frame = with_views(
+        vec![quad],
+        vec![viewport("tinted", cube(Color::WHITE), full_light())],
+    );
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 26, 32), [255, 128, 255], 2);
+    close(rgb(&image, 40, 32), [255; 3], 1);
+    let image = renderer
+        .capture(&Frame {
+            viewports: Vec::new(),
+            ..frame
+        })
+        .unwrap();
+    close(rgb(&image, 26, 32), [255; 3], 1);
+}
+
+fn metal_in_a_viewport_mirrors_its_sky_and_no_other(renderer: &mut WgpuRenderer) {
+    renderer.resize(64, 64);
+    let green: Rc<str> = "viewport sky".into();
+    renderer.set_image(&green, &Image::from_fn(4, 4, |_, _| [0, 255, 0, 255]));
+    let sky = Sky {
+        front: Some(Rc::clone(&green)),
+        back: Some(Rc::clone(&green)),
+        left: Some(Rc::clone(&green)),
+        right: Some(Rc::clone(&green)),
+        up: Some(Rc::clone(&green)),
+        down: Some(green),
+        sun: None,
+        moon: None,
+        sun_angular_size: 0.0,
+        moon_angular_size: 0.0,
+        star_count: 0,
+        celestial_bodies_shown: false,
+        turn: Transform::IDENTITY.rotation,
+    };
+    let mut mirror = cube(Color::WHITE);
+    mirror.reflectance = 1.0;
+    let plain = viewport("without", mirror.clone(), full_light());
+    let mut mirrors = viewport("with", mirror, full_light());
+    let mut inside = (*mirrors.frame).clone();
+    inside.lighting.sky = Some(sky);
+    mirrors.frame = Rc::new(inside);
+    let frame = with_views(
+        vec![
+            shows("with", [0.0, 0.0, 32.0, 32.0], WHITE),
+            shows("without", [32.0, 0.0, 64.0, 32.0], WHITE),
+        ],
+        vec![mirrors, plain],
+    );
+    let image = renderer.capture(&frame).unwrap();
+    let [red, bright, blue] = rgb(&image, 16, 16);
+    assert!(
+        bright > 150 && red < 60 && blue < 60,
+        "{red} {bright} {blue}"
+    );
+    // The sky is mirrored and is no backdrop.
+    close(rgb(&image, 2, 2), [255; 3], 1);
+    let [red, bright, blue] = rgb(&image, 48, 16);
+    assert!(red.abs_diff(bright) < 4 && blue.abs_diff(bright) < 4);
+}
+
+fn a_shadow_is_as_dark_in_all_as_what_casts_it(renderer: &mut WgpuRenderer) {
+    let cast = |renderer: &mut WgpuRenderer, blur: f32, cast: GuiCast, corners: [f32; 4]| {
+        let mut quad = GuiQuad::filled([20.0, 20.0, 44.0, 44.0], BLACK);
+        quad.paint = GuiPaint::Shadow(GuiShadow { blur, cast });
+        quad.corners = corners;
+        picture(renderer, shapes(vec![quad]))
+    };
+    let at = |image: &Image, x: u32, y: u32| ink_at(image, x, y);
+    let soft = cast(renderer, 3.0, GuiCast::Whole, [0.0; 4]);
+    assert!((ink(&soft) - 576.0).abs() < 12.0, "{}", ink(&soft));
+    assert!(at(&soft, 32, 32) > 0.97);
+    let edge = (at(&soft, 19, 32) + at(&soft, 20, 32)) / 2.0;
+    assert!((edge - 0.5).abs() < 0.03, "{edge}");
+    assert!(at(&soft, 12, 32) < 0.03);
+    // With no blur it is the shape itself.
+    let crisp = cast(renderer, 0.0, GuiCast::Whole, [12.0; 4]);
+    let round = std::f32::consts::PI * 144.0;
+    assert!((ink(&crisp) - round).abs() < 10.0, "{}", ink(&crisp));
+    let shape = GuiShape {
+        offset: [0.0; 2],
+        half: [12.0; 2],
+        corners: [0.0; 4],
+    };
+    let outside = cast(renderer, 3.0, GuiCast::Outside(shape), [0.0; 4]);
+    assert_eq!(at(&outside, 21, 32), 0.0);
+    assert!(at(&outside, 19, 32) > 0.35);
+    // The shade in it is darkest at its edges, and goes with what casts it.
+    let into = cast(
+        renderer,
+        3.0,
+        GuiCast::Into(GuiShape {
+            offset: [6.0, 0.0],
+            ..shape
+        }),
+        [0.0; 4],
+    );
+    assert_eq!(at(&into, 18, 32), 0.0);
+    assert!(at(&into, 20, 32) > 0.9 && at(&into, 42, 32) < 0.1);
+    assert!((at(&into, 34, 20) - 0.43).abs() < 0.06);
+}
+
+/// How black one pixel of the white picture is.
+fn ink_at(image: &Image, x: u32, y: u32) -> f32 {
+    1.0 - f32::from(rgb(image, x, y)[0]) / 255.0
 }

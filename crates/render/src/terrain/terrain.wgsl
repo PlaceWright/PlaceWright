@@ -16,17 +16,29 @@ struct Terrain {
     // its bottom, or -1 for none there to read; w unused.
     layers: array<vec4<f32>, 62>,
     // For each material: x, y and z how many studs one tile of each of the three spans;
-    // w unused.
+    // w which are not as the sides' is, 2 for the top's and 4 for the bottom's.
     tiles: array<vec4<f32>, 62>,
     // For each material: x, y and z the layers among the maps of the normal maps of the
     // images of its sides, its top and its bottom, or -1 for none; w unused.
     normal_maps: array<vec4<f32>, 62>,
     // The same of their roughness maps.
     rough_maps: array<vec4<f32>, 62>,
-    // For each material: x how rough it is where no roughness map is read, y how much
-    // its image is varied across wide ground, z how brightly it glows where it is bright
-    // red, w how far it reaches over another material where the two meet.
+    // The same of the maps of how far they are metal.
+    metal_maps: array<vec4<f32>, 62>,
+    // The same of the maps of how much light they give off.
+    glow_maps: array<vec4<f32>, 62>,
+    // For each material: x, y and z how much each of the three images is varied across
+    // wide ground, or -1 for one moved about so its copies do not show; w unused.
+    varied: array<vec4<f32>, 62>,
+    // For each material: x how rough it is where no roughness map is read, y how
+    // brightly it glows where it is bright red, z how far it reaches over another
+    // material where the two meet; w unused.
     surface: array<vec4<f32>, 62>,
+    // For each material: the light its sides' image gives off where its glow map is
+    // white, as a share of its colour, then its top's, then its bottom's.
+    side_light: array<vec4<f32>, 62>,
+    top_light: array<vec4<f32>, 62>,
+    bottom_light: array<vec4<f32>, 62>,
     // rgb: the water's colour, linear. w: how opaque it is.
     water: vec4<f32>,
     // The water's waves, as `terrain/mod.rs` has them. x: how high the swell rises, in
@@ -132,6 +144,9 @@ struct Sampled {
     color: vec3<f32>,
     slope: vec3<f32>,
     rough: f32,
+    // How far it is metal, and the light it gives off.
+    metal: f32,
+    glow: vec3<f32>,
 }
 
 // A corner's material and the face whose image it reads, over it: the sides' where the
@@ -139,19 +154,67 @@ struct Sampled {
 fn face_read(corner: u32) -> u32 {
     let material = corner & 63u;
     let face = corner >> 6u;
-    let layers = terrain.layers[material];
-    let tiles = terrain.tiles[material];
-    if layers[face] == layers.x && tiles[face] == tiles.x {
+    if ((u32(terrain.tiles[material].w) >> face) & 1u) == 0u {
         return material;
     }
     return corner;
 }
 
+// The light one of a material's faces gives off where its glow map is white.
+fn face_light(material: u32, face: u32) -> vec3<f32> {
+    switch face {
+        case 0u { return terrain.side_light[material].rgb; }
+        case 1u { return terrain.top_light[material].rgb; }
+        default { return terrain.bottom_light[material].rgb; }
+    }
+}
+
+// Where an image is read at a point: once, or where its copies are moved about, at two
+// places, `share` of the second, which change from patch to patch.
+struct Spots {
+    a: vec2<f32>,
+    b: vec2<f32>,
+    share: f32,
+}
+
+fn spots(at: vec2<f32>, axis: i32, moved: bool) -> Spots {
+    if !moved {
+        return Spots(at, at, 0.0);
+    }
+    let which = noise(vec3<f32>(at * 0.7, f32(axis) * 9.0)) * 8.0;
+    let low = floor(which);
+    let step = vec2<f32>(0.379, 0.617);
+    return Spots(
+        at + fract(low * step),
+        at + fract((low + 1.0) * step),
+        smoothstep(0.2, 0.8, fract(which)),
+    );
+}
+
+fn image_at(layer: i32, at: Spots, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let a = textureSampleGrad(images, images_sampler, at.a, layer, dx, dy).rgb;
+    if at.share <= 0.0 {
+        return a;
+    }
+    return mix(a, textureSampleGrad(images, images_sampler, at.b, layer, dx, dy).rgb, at.share);
+}
+
+// Maps are read plainly, at the copy whose pixels are as large as the pixel's longer
+// side, without the costly filtering across a slant.
+fn map_at(layer: f32, at: Spots, level: f32) -> vec2<f32> {
+    let a = textureSampleLevel(maps, images_sampler, at.a, i32(layer), level).rg;
+    if at.share <= 0.0 {
+        return a;
+    }
+    return mix(a, textureSampleLevel(maps, images_sampler, at.b, i32(layer), level).rg, at.share);
+}
+
 // One material at a point: the image of one of its faces, 0 the sides, 1 the top, 2 the
 // bottom, laid along each axis, the three blended by `planes`, mixed with a larger copy
 // of itself by `far`, times its tint. A face with no image to read is the material's own
-// colour. The relief is the image's normal map, laid the same way, and its roughness its
-// roughness map. `at` and its steps are in studs.
+// colour. The relief is the image's normal map, laid the same way, and its roughness,
+// how far it is metal and the light it gives off its other maps. `at` and its steps are
+// in studs.
 fn material_at(
     material: u32,
     face: u32,
@@ -163,19 +226,27 @@ fn material_at(
     detail: f32,
 ) -> Sampled {
     let surface = terrain.surface[material];
-    let found = terrain.layers[material][face];
-    if found < 0.0 {
-        return Sampled(terrain.colors[material].rgb, vec3<f32>(0.0), surface.x);
-    }
-    let layer = i32(found);
-    let tint = terrain.tints[material].rgb;
-    let span = terrain.tiles[material][face];
+    let layer = i32(terrain.layers[material][face]);
     let relief = terrain.normal_maps[material][face];
     let roughness = terrain.rough_maps[material][face];
-    let far = far_share * surface.y;
+    let metalness = terrain.metal_maps[material][face];
+    let glows = terrain.glow_maps[material][face];
+    let own = terrain.colors[material].rgb;
+    if layer < 0 && max(max(relief, roughness), max(metalness, glows)) < 0.0 {
+        return Sampled(own, vec3<f32>(0.0), surface.x, 0.0, vec3<f32>(0.0));
+    }
+    let tint = terrain.tints[material].rgb;
+    let span = terrain.tiles[material][face];
+    let varied = terrain.varied[material][face];
+    let far = far_share * max(varied, 0.0);
+    // The relief and the roughness map are not read far off, but the roughness of metal
+    // is, as it changes all that metal shows.
+    let smoothed = select(detail, 1.0, metalness >= 0.0);
     var color = vec3<f32>(0.0);
     var slope = vec3<f32>(0.0);
     var rough = 0.0;
+    var metal = 0.0;
+    var glow = 0.0;
     for (var axis = 0; axis < 3; axis++) {
         if planes[axis] <= 0.01 {
             continue;
@@ -183,25 +254,36 @@ fn material_at(
         let at = at_studs[axis] / span;
         let dx = dx_studs[axis] / span;
         let dy = dy_studs[axis] / span;
-        let near = textureSampleGrad(images, images_sampler, at, layer, dx, dy).rgb;
-        // The larger copy is read plainly, at the copy whose pixels are as large as the
-        // pixel's longer side: filtering it across the slant costs much and shows
-        // little, as it is mostly seen far off.
-        let wide = textureSampleLevel(
-            images,
-            images_sampler,
-            at * FAR_SCALE + vec2<f32>(0.31, 0.57),
-            layer,
-            log2(max(max(length(dx), length(dy)) * FAR_SCALE * 512.0, 1.0)),
-        ).rgb;
-        color += planes[axis] * mix(near, wide, far) * tint;
+        let laid = spots(at, axis, varied < 0.0);
+        let level = log2(max(max(length(dx), length(dy)) * 256.0, 1.0));
+        var shown = own;
+        if layer >= 0 {
+            shown = image_at(layer, laid, dx, dy);
+            if far > 0.0 {
+                // The larger copy is read plainly, at the copy whose pixels are as large
+                // as the pixel's longer side: filtering it across the slant costs much
+                // and shows little, as it is mostly seen far off.
+                let wide = textureSampleLevel(
+                    images,
+                    images_sampler,
+                    at * FAR_SCALE + vec2<f32>(0.31, 0.57),
+                    layer,
+                    log2(max(max(length(dx), length(dy)) * FAR_SCALE * 512.0, 1.0)),
+                ).rgb;
+                shown = mix(shown, wide, far);
+            }
+            shown *= tint;
+        }
+        color += planes[axis] * shown;
 
-        // Roughness changes little across a pixel: read plainly, at the copy whose
-        // pixels are as large as the pixel's longer side.
-        if roughness >= 0.0 && detail > 0.0 {
-            let level = log2(max(max(length(dx), length(dy)) * 256.0, 1.0));
-            let read = textureSampleLevel(maps, images_sampler, at, i32(roughness), level).r;
-            rough += planes[axis] * mix(surface.x, read, detail);
+        if metalness >= 0.0 {
+            metal += planes[axis] * map_at(metalness, laid, level).r;
+        }
+        if glows >= 0.0 {
+            glow += planes[axis] * map_at(glows, laid, level).r;
+        }
+        if roughness >= 0.0 && smoothed > 0.0 {
+            rough += planes[axis] * mix(surface.x, map_at(roughness, laid, level).r, smoothed);
         } else {
             rough += planes[axis] * surface.x;
         }
@@ -210,13 +292,11 @@ fn material_at(
         // with no normal map.
         var g = vec2<f32>(0.0);
         if relief >= 0.0 && detail > 0.0 {
-            // The lean along the image's width and up its height, read plainly, without
-            // the costly filtering across a slant, at the copy whose pixels are as large
-            // as the pixel's longer side: at a slant, where that blurs it, the relief
-            // shows little anyway. Smaller copies lean less, as their pixels' leans even
-            // out, so the relief fades with distance as it should.
-            let level = log2(max(max(length(dx), length(dy)) * 256.0, 1.0));
-            let n = textureSampleLevel(maps, images_sampler, at, i32(relief), level).rg * 2.0 - 1.0;
+            // The lean along the image's width and up its height. At a slant, where
+            // reading it plainly blurs it, the relief shows little anyway. Smaller copies
+            // lean less, as their pixels' leans even out, so the relief fades with
+            // distance as it should.
+            let n = map_at(relief, laid, level) * 2.0 - 1.0;
             let out = sqrt(max(1.0 - dot(n, n), 0.09));
             // Rows run down the image, up its height.
             g = vec2<f32>(-n.x, n.y) / out;
@@ -235,8 +315,9 @@ fn material_at(
     // The widest patches, seen from above, against the image's mean, the smallest copy,
     // so the image's own colour stays as it is on the whole. Less the steeper the ground,
     // where seen from above they would draw out into streaks down it.
-    if planes.y <= 0.01 {
-        return Sampled(color, slope, rough);
+    let light = face_light(material, face) * glow;
+    if planes.y <= 0.01 || varied <= 0.0 || layer < 0 {
+        return Sampled(color, slope, rough, metal, color * light);
     }
     let big = textureSampleGrad(
         images,
@@ -248,7 +329,8 @@ fn material_at(
     ).rgb;
     let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
     let patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
-    return Sampled(color * mix(1.0, patches, MACRO_SHARE * surface.y * planes.y), slope, rough);
+    color *= mix(1.0, patches, MACRO_SHARE * varied * planes.y);
+    return Sampled(color, slope, rough, metal, color * light);
 }
 
 // A number from 0 to 1 for each whole point of space, the same each time.
@@ -338,7 +420,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
             noise(in.world * 0.6 + vec3<f32>(11.0, 43.0, 23.0)),
         );
     }
-    let reach = vec3<f32>(terrain.surface[m.x].w, terrain.surface[m.y].w, terrain.surface[m.z].w);
+    let reach = vec3<f32>(terrain.surface[m.x].z, terrain.surface[m.y].z, terrain.surface[m.z].z);
     let raised = (near + reach + BLEND_RAGGED * ragged) * present;
     let top = max(raised.x, max(raised.y, raised.z));
     near = max(raised - (top - BLEND_EDGE), vec3<f32>(0.0)) * present;
@@ -368,16 +450,22 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     var slope = vec3<f32>(0.0);
     var rough = 0.0;
     var glow = 0.0;
+    var metal = 0.0;
+    var given = vec3<f32>(0.0);
     for (var k = 0; k < 3; k++) {
         if near[k] > 0.004 {
             let sampled = material_at(m[k], shown[k] >> 6u, planes, uv, dx, dy, far, detail);
             albedo += near[k] * sampled.color;
             slope += near[k] * sampled.slope;
             rough += near[k] * sampled.rough;
-            glow += near[k] * terrain.surface[m[k]].z;
+            glow += near[k] * terrain.surface[m[k]].y;
+            metal += near[k] * sampled.metal;
+            given += near[k] * sampled.glow;
         }
     }
     slope *= detail;
+    // Metal shows by what it mirrors: with no mirrored light it is not metal.
+    metal *= globals.detail_more.w;
     // Grass ground is in the shade of its blades, which stand on slopes up to 45 degrees,
     // and a little darker past them.
     if terrain.grass.w > 0.0 {
@@ -401,7 +489,8 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let bump_facing = max(dot(bumped, globals.towards_light.xyz), 0.0);
     let direct = globals.light.rgb * (lit.share * bump_facing * step(0.0, facing));
     let around = all_round(in.world, normal);
-    var color = albedo * (direct + (around.rgb + sky_light(bumped) * (globals.surface.x * around.a)) * lit.open);
+    let everywhere = around.rgb + sky_light(bumped) * (globals.surface.x * around.a);
+    var color = albedo * (1.0 - metal) * (direct + everywhere * lit.open) + given;
 
     // Every material glints in the light by how rough it is, on its relief: a smooth one
     // sharply, a rough one faintly and broadly. A smooth one mirrors a little of the sky.
@@ -416,13 +505,29 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let k = a * 0.5;
     let hidden = 0.25 / ((bump_facing * (1.0 - k) + k) * (seen * (1.0 - k) + k));
     let glance = pow(1.0 - max(dot(half_way, to_eye_unit), 0.0), 5.0);
-    let fresnel = 0.04 + 0.96 * glance;
+    // Metal glints in its own colour.
+    let square_on = mix(vec3<f32>(0.04), albedo, metal);
+    let fresnel = square_on + (1.0 - square_on) * glance;
     color += direct * (spike * hidden * fresnel);
     let polish = (1.0 - r) * (1.0 - r);
     if polish > 0.01 {
         let edge = pow(1.0 - seen, 5.0);
         let mirrored = sky_light(reflect(-to_eye_unit, bumped)) * (0.04 + 0.5 * edge);
-        color += polish * mirrored * mix(SHADE_MIRRORS, 1.0, lit.share);
+        color += (1.0 - metal) * polish * mirrored * mix(SHADE_MIRRORS, 1.0, lit.share);
+    }
+    // Metal mirrors the sky in its own colour from any side, as a metal part does; rough
+    // metal mirrors so wide a view that it is lit as any other ground is.
+    if metal > 0.0 {
+        let towards = reflect(-to_eye_unit, bumped);
+        let sharp = metal_mirrors(
+            albedo,
+            sky_light(towards),
+            smoothstep(-0.4, 0.1, towards.y),
+            pow(1.0 - seen, 5.0),
+        );
+        let mirrored = mix(sharp, albedo * everywhere, smoothstep(SHARP_METAL, 1.0, a));
+        color += metal * mirrored
+            * (mix(SHADE_MIRRORS, 1.0, lit.share) * mix(ROOF_MIRRORS, 1.0, around.a));
     }
 
     // Cracked lava's cracks glow of themselves, as bright in shade as in the sun, in
@@ -435,7 +540,8 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     }
 
     let local_lit = local_light(in.world, bumped, to_eye_unit, r, in.clip.xy);
-    color += albedo * local_lit.light + local_lit.glint;
+    color += albedo * (1.0 - metal) * local_lit.light
+        + local_lit.glint * mix(vec3<f32>(1.0), albedo * 12.0, metal);
 
     color = tonemap(hazed(color, to_eye) * globals.eye.w);
     return vec4<f32>(to_target(color), 1.0);

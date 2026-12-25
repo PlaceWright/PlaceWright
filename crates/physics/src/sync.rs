@@ -306,12 +306,12 @@ impl<W: PhysicsWorld> Physics<W> {
                 self.welds
                     .read(model, &all, self.follows.leaves_the_rest(), &self.reseated);
             let mut led = assembly::limbs(&self.claimed, &welds);
-            // Of the parts a character claims, only the one with its body is moved by
-            // it. The rest, such as a hat, go where they are welded.
-            let (moved, idle) = self
-                .claimed
-                .iter()
-                .partition(|id| self.world.contains(BodyId::Instance(**id)));
+            // Of the parts a character claims, only its root part is moved by it, with
+            // its body or by its seat. The rest, such as a hat, go where they are welded.
+            let (moved, idle) = self.claimed.iter().partition(|id| {
+                let id = BodyId::Instance(**id);
+                self.world.contains(id) || self.riders.iter().any(|rider| rider.root == id)
+            });
             led.extend::<BTreeSet<InstanceId>>(moved);
             // Neither is one welded to such a part.
             let plain: Vec<_> = welds.iter().filter(|weld| !weld.motor).copied().collect();

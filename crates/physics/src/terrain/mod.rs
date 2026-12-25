@@ -9,11 +9,13 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use placewright_core::InstanceId;
-use placewright_terrain::{Grid, Live, Material, Mesh, VOXEL_STUDS};
+use placewright_core::material::override_of;
+use placewright_core::{DataModel, InstanceId};
+use placewright_terrain::{Grid, Live, Material, Mesh, Slots, FIRST_CUSTOM, SLOTS, VOXEL_STUDS};
 
 use crate::material;
-use crate::world::{BodyId, MeshDesc};
+use crate::solids::of_variant;
+use crate::world::{BodyId, MeshDesc, Surface};
 
 /// How far apart, in studs, two numbers may be and still count as the same place.
 const SAME: f32 = 1e-3;
@@ -64,7 +66,7 @@ pub(crate) fn may_have_ground(grid: &Grid, chunk: [i32; 3]) -> bool {
 }
 
 /// The surfaces of one chunk's solid ground, from its mesh: one for each material.
-pub(crate) fn surfaces(solid: &Mesh, grid: &Grid) -> Vec<MeshDesc> {
+pub(crate) fn surfaces(solid: &Mesh, made_of: &SlotSurfaces) -> Vec<MeshDesc> {
     let mut by_material: BTreeMap<Material, Builder> = BTreeMap::new();
     let quads = solid.indices.chunks_exact(6);
     let rest = quads.remainder();
@@ -95,9 +97,33 @@ pub(crate) fn surfaces(solid: &Mesh, grid: &Grid) -> Vec<MeshDesc> {
     }
     by_material
         .into_iter()
-        // A custom slot rubs and bounces as the material it is made from.
-        .map(|(material, builder)| builder.finish(grid.base(material)))
+        .map(|(material, builder)| {
+            let slot = usize::from(material.0).min(SLOTS - 1);
+            builder.finish(made_of[slot])
+        })
         .collect()
+}
+
+/// How the ground of each material slot rubs and bounces.
+pub(crate) type SlotSurfaces = [Surface; SLOTS];
+
+/// How each slot rubs and bounces: as the material it is made from. A default slot
+/// that names no variant takes the `CustomPhysicalProperties` of the `MaterialVariant`
+/// that overrides its material in `MaterialService`. A slot of a place's own does not,
+/// nor from the variant it names: Studio's do not yet, as its documentation says.
+pub(crate) fn slot_surfaces(model: &DataModel, slots: &Slots) -> SlotSurfaces {
+    std::array::from_fn(|slot| {
+        let slot = slot as u8;
+        let base = slots.base(Material(slot));
+        let over = || {
+            if slot >= FIRST_CUSTOM || !slots.look(slot)?.variant.is_empty() {
+                return None;
+            }
+            let name = override_of(model, base.name())?;
+            of_variant(model, base.enum_value(), &name)
+        };
+        over().map_or_else(|| material::surface(base.name()), Surface::from)
+    })
 }
 
 /// A plane of flat ground across an axis: the axis, whether the ground faces along
@@ -153,7 +179,7 @@ impl Builder {
 
     /// The surface, with each plane's squares merged into as few rectangles as a
     /// greedy pass finds.
-    fn finish(mut self, material: Material) -> MeshDesc {
+    fn finish(mut self, surface: Surface) -> MeshDesc {
         for ((axis, outward, bits), cells) in std::mem::take(&mut self.flat) {
             let level = f32::from_bits(bits);
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -209,7 +235,7 @@ impl Builder {
         MeshDesc {
             positions: self.positions,
             triangles: self.triangles,
-            surface: material::surface(material.name()),
+            surface,
         }
     }
 }

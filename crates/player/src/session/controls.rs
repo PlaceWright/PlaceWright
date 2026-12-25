@@ -4,7 +4,7 @@
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, MouseButton as Button};
-use placewright_view::Display;
+use placewright_view::{Display, WorldView};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon};
@@ -103,7 +103,7 @@ impl Game {
         let icon = if free {
             String::new()
         } else {
-            runtime.mouse_icon()
+            WorldView::icon(&self.client)
         };
         let was_held_at = self.mouse.held_at();
         let held_at = self.mouse.follow(behavior, view.middle());

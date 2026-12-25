@@ -136,7 +136,7 @@ pub(crate) fn globals(
     let air = &lit.air;
     four([air.starts, air.fog_per_stud, air.haze], air.levelled);
     four(air.decay, air.decays);
-    four(air.glare, 0.0);
+    four(air.glare, flag(lit.plain));
     four(lit.from_behind, flag(roofs.is_some()));
     four(lit.indoors.unwrap_or(lit.ambient), 0.0);
     for row in lit.sky_turn {

@@ -7,10 +7,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::value::{CFrame, CustomPhysicalProperties};
+use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_physics::{BodyId, Physics, PhysicsWorld, TERRAIN_CHUNKS_PER_SYNC};
-use placewright_terrain::{Live, Material, Voxel};
+use placewright_terrain::{Live, Material, SlotLook, Slots, Voxel, FIRST_CUSTOM};
 use placewright_testkit::places::{terrain_place, terrain_rays, TerrainRay};
 
 const DT: f64 = 1.0 / 60.0;
@@ -356,4 +356,165 @@ fn a_host_that_builds_the_terrain_itself_spreads_it_over_its_budget() {
     for TerrainRay { x, z, .. } in terrain_rays().into_iter().step_by(7) {
         assert_eq!(ground(&physics, x, z), ground(&whole, x, z), "at {x}, {z}");
     }
+}
+
+/// A `MaterialVariant` of grass with a friction of its own, under `MaterialService`.
+fn slick_grass(model: &mut DataModel, name: &str, friction: f32) -> InstanceId {
+    let service = model.create_service("MaterialService").unwrap();
+    let variant = model.create_unchecked("MaterialVariant").unwrap();
+    let grass = model
+        .class_db()
+        .enum_item("Material", EnumKey::Name("Grass"))
+        .unwrap()
+        .value;
+    let made_of = CustomPhysicalProperties {
+        friction,
+        ..placewright_core::material::physical("Grass")
+    };
+    let mut set = |name: &str, value| model.set_unchecked(variant, name, value).unwrap();
+    set("Name", Value::string(name));
+    set("BaseMaterial", Value::enum_item("Material", grass));
+    set(
+        "CustomPhysicalProperties",
+        Value::PhysicalProperties(Some(made_of)),
+    );
+    model.set_parent(variant, Some(service)).unwrap();
+    variant
+}
+
+/// Sets which variant `MaterialService` overrides grass with.
+fn override_grass(model: &mut DataModel, name: &str) {
+    let service = model.service("MaterialService").unwrap();
+    model
+        .set_unchecked(service, "GrassName", Value::string(name))
+        .unwrap();
+}
+
+/// How far a block thrown along flat ground slides in two seconds.
+fn slides(physics: &mut Physics, model: &mut DataModel, z: f32) -> f32 {
+    let workspace = model.service("Workspace").unwrap();
+    let block = model.create("Part").unwrap();
+    let start = CFrame::from_position([300.0, 10.5, z]);
+    model.set(block, "CFrame", Value::CFrame(start)).unwrap();
+    let size = Value::Vector3([4.0, 1.0, 4.0]);
+    model.set(block, "Size", size).unwrap();
+    model.set_parent(block, Some(workspace)).unwrap();
+    let speed = Value::Vector3([30.0, 0.0, 0.0]);
+    model.set(block, "AssemblyLinearVelocity", speed).unwrap();
+    for _ in 0..120 {
+        physics.step(model, DT);
+    }
+    let at = model.read(block).cframe("CFrame").unwrap().position;
+    model.destroy(block).unwrap();
+    at[0] - 300.0
+}
+
+#[test]
+fn ground_rubs_as_the_variant_that_overrides_its_material() {
+    let (mut model, terrain) = terrain_place();
+    let variant = slick_grass(&mut model, "Slick", 0.0);
+    let mut physics = physics_of(&mut model);
+    let settle = |physics: &mut Physics, model: &mut DataModel| {
+        physics.step(model, DT);
+        while physics.terrain_chunks_waiting() > 0 {
+            physics.step(model, DT);
+        }
+    };
+    let plain = slides(&mut physics, &mut model, 300.0);
+    // A variant no override names changes nothing.
+    assert!(plain > 1.0 && plain < 25.0, "{plain}");
+
+    let built = physics.terrain_chunk_builds();
+    override_grass(&mut model, "Slick");
+    settle(&mut physics, &mut model);
+    assert!(physics.terrain_chunk_builds() > built);
+    let slick = slides(&mut physics, &mut model, 320.0);
+    assert!(slick > plain * 1.5, "{slick} against {plain}");
+    // It still reads as what it is made from.
+    let below = physics
+        .cast_ray([300.0, 200.0, 300.0], [0.0, -400.0, 0.0], &|_| false)
+        .unwrap();
+    assert_eq!(below.material, Some(Material::GRASS.enum_value()));
+
+    // A slot of the place's own that names the variant rubs as plain grass, as in
+    // Studio, and so does the default slot once the override is gone.
+    {
+        let live = live(&model, terrain);
+        let mut live = live.borrow_mut();
+        let mut slots = live.slots().clone();
+        let look = SlotLook {
+            base: Material::GRASS,
+            variant: "Slick".into(),
+            color: [255; 3],
+        };
+        assert!(slots.set(FIRST_CUSTOM, look));
+        live.set_slots(slots);
+        live.grid_mut().fill(
+            [70, -2, 82],
+            [100, 1, 88],
+            Voxel::full(Material(FIRST_CUSTOM)),
+        );
+        let bytes = live.slots_bytes();
+        drop(live);
+        model
+            .set_unchecked(terrain, "Materials", Value::Bytes(bytes))
+            .unwrap();
+    }
+    settle(&mut physics, &mut model);
+    let own = slides(&mut physics, &mut model, 340.0);
+    assert!((own - plain).abs() < 1.0, "{own} against {plain}");
+    model.destroy(variant).unwrap();
+    settle(&mut physics, &mut model);
+    let after = slides(&mut physics, &mut model, 320.0);
+    assert!((after - plain).abs() < 1.0, "{after} against {plain}");
+}
+
+#[test]
+fn the_slots_a_place_stores_are_read_with_no_script_to_read_them() {
+    let (mut model, terrain) = terrain_place();
+    let mut slots = Slots::default();
+    let look = SlotLook {
+        base: Material::from_name("Ice").unwrap(),
+        variant: "".into(),
+        color: [255; 3],
+    };
+    assert!(slots.set(FIRST_CUSTOM, look));
+    model
+        .set_unchecked(terrain, "Materials", Value::Bytes(slots.encode().into()))
+        .unwrap();
+    let mut physics = physics_of(&mut model);
+    live(&model, terrain).borrow_mut().grid_mut().fill(
+        [70, 0, 70],
+        [80, 1, 80],
+        Voxel::full(Material(FIRST_CUSTOM)),
+    );
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
+    let hit = physics
+        .cast_ray([302.0, 200.0, 302.0], [0.0, -400.0, 0.0], &|_| false)
+        .unwrap();
+    let ice = Material::from_name("Ice").unwrap();
+    assert_eq!(hit.material, Some(ice.enum_value()));
+}
+
+#[test]
+fn a_part_whose_variant_says_nothing_is_as_the_override_says() {
+    let (mut model, _) = terrain_place();
+    slick_grass(&mut model, "Slick", 0.05);
+    let quiet = slick_grass(&mut model, "Quiet", 0.9);
+    let none = Value::PhysicalProperties(None);
+    model
+        .set_unchecked(quiet, "CustomPhysicalProperties", none)
+        .unwrap();
+    override_grass(&mut model, "Slick");
+    let workspace = model.service("Workspace").unwrap();
+    let block = model.create("Part").unwrap();
+    let grass = Value::enum_item("Material", Material::GRASS.enum_value());
+    model.set(block, "Material", grass).unwrap();
+    let quiet = Value::string("Quiet");
+    model.set(block, "MaterialVariant", quiet).unwrap();
+    model.set_parent(block, Some(workspace)).unwrap();
+    let physics = physics_of(&mut model);
+    let made_of = physics.surface_of(&model, block);
+    assert!((made_of.friction - 0.05).abs() < 1e-6, "{made_of:?}");
 }

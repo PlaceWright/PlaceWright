@@ -359,10 +359,13 @@ impl ImageFeed {
     }
 
     /// Asks for everything a frame names: its blocks' images and meshes, its sky's
-    /// images and its terrain's.
+    /// images and its terrain's, and those of the pictures within it.
     pub fn want_frame(&mut self, frame: &Frame) {
-        self.want(&frame.blocks, &frame.lighting);
-        self.want_models(&frame.blocks);
+        let within = frame.viewports.iter().map(|view| &*view.frame);
+        for frame in std::iter::once(frame).chain(within) {
+            self.want(&frame.blocks, &frame.lighting);
+            self.want_models(&frame.blocks);
+        }
         self.want_terrain(frame.terrain.as_ref());
         let batches = frame.effects.iter().flat_map(|effects| &effects.batches);
         for name in batches.filter_map(|batch| batch.image.as_ref()) {

@@ -328,3 +328,12 @@ fn a_new_terrain_has_studios_colours() {
     };
     assert!(slots.is_empty());
 }
+
+/// Every terrain is of voxels with occupancy, and says so to a script that asks.
+#[test]
+fn terrain_is_smooth_and_only_says_so() {
+    let db = class_db();
+    let smooth = db.property("Terrain", "IsSmooth").unwrap();
+    assert!(smooth.tags.read_only);
+    assert_eq!(db.default("Terrain", "IsSmooth"), Some(&Value::Bool(true)));
+}

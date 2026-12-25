@@ -35,7 +35,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](characters-over-the-wire.md#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
 | `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
-| `ToClient::Terrain` | 7 | Reliable | A `Terrain` and chunks of its grid that changed, as `SmoothGrid` lays out a grid; see [the terrain](#the-terrain) |
+| `ToClient::Terrain` | 7 | Reliable | A `Terrain` and chunks of its grid that changed, as `SmoothGrid` lays out a grid, or the gists of [chunks out of range](#terrain-out-of-range); see [the terrain](#the-terrain) |
 | `ToClient::Remote` | 8 | Reliable; unreliable for an `UnreliableRemoteEvent` | An event, an invocation or an answer: see [remotes](remotes.md) |
 | `ToClient::Ping` | 9 | Reliable | The client's round trip in seconds and the time on the server, once a second |
 | `ToClient::Own` | 10 | Reliable | A group of [loose parts](characters-over-the-wire.md#loose-parts) the client simulates: its number, an epoch and the parts |
@@ -125,7 +125,15 @@ With `Workspace.StreamingEnabled` on, each client holds only the terrain near it
 - **Streaming out** follows `StreamOutBehavior`. Under `Opportunistic`, chunks the client holds beyond the target radius are sent as empty, farthest first, in what the turn's cap has left, and it drops their meshes and colliders. Under `LowMemory` and `Default` the client keeps them: Roblox streams out then only when the device is short of memory, and no client here says it is. A kept chunk that changes while out of range is not sent; it is sent as it is when the client comes into range of it again.
 - **Cost.** The server keeps, for each chunk changed since the terrain was followed, the revision of its last change, and for each client the chunks it holds with the revision each was sent at, a queue, and its foci: about 40 bytes a chunk held. A turn costs, for each client, a look at its focus and a test of each chunk changed that turn against it; a focus moving into another chunk costs a look at each chunk place within the target radius of it, 17³ at 1024 studs, not at the terrain. For 100 clients on a terrain of 10,000 chunks at the default radii, about 230 chunks are in range of each on flat ground, so about 10 KB a client and 1 MB in all; under `LowMemory` a client that has crossed the whole terrain holds all 10,000, about 400 KB.
 
-On a generated terrain of 32 by 32 chunks, rolling ground a chunk deep, a client that joins at its middle is sent 4,817,565 bytes with streaming off and 1,058,723 with it on, the 224 chunks within 1024 studs, at most 32 KiB of chunks a turn.
+On a generated terrain of 32 by 32 chunks, rolling ground a chunk deep, a client that joins at its middle is sent 4,817,565 bytes with streaming off and 1,218,375 with it on: 1,058,723 for the 224 chunks within 1024 studs, at most 32 KiB of chunks a turn, and the rest for the gists of the others.
+
+### Terrain out of range
+
+Roblox's streaming guide says that terrain stays visible where it is not streamed in. A client is told the [gist](terrain.md#terrain-not-held) of each chunk it does not hold, under 300 bytes each, and draws it from that.
+
+- Gists are `ToClient::Terrain` messages whose bytes start with `0xFA`; `Mirror::apply_terrain` puts them in the live grid's `Far`.
+- They are sent nearest first, at most `FAR_BYTES_PER_TURN`, 4 KiB, a turn, beside the turn's chunks. **Proposed:** the number, and that a gist is of voxels 8 times as wide.
+- Once a client is somewhere it is told the gists of all that is out of its range, and later that of a chunk it is about to drop. One it was told is told again when the chunk changes, wherever the client is by then. The server makes each gist once for every client. A chunk the client holds is drawn from what it holds.
 
 ## What a client fires
 

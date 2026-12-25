@@ -8,7 +8,7 @@ use crate::InputPhase;
 /// How far a finger may wander and still be holding still, in pixels.
 pub const SLACK: f32 = 10.0;
 /// How long a tap may take, and how long a finger is held for a long press, in seconds.
-const HOLD: f32 = 0.5;
+pub(crate) const HOLD: f32 = 0.5;
 /// How fast fingers must leave the screen for a swipe, in pixels a second, and how far
 /// they must have come.
 const SWIPE_SPEED: f32 = 600.0;

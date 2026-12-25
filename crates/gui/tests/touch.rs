@@ -167,3 +167,83 @@ fn what_is_selected_is_scrolled_into_view_and_pressed() {
     assert!(w.gui.scroll_choice(&mut w.model, low, [0.0, -500.0]));
     assert_eq!(canvas(&w, frame), 0.0);
 }
+
+#[test]
+fn a_canvas_is_drawn_past_its_end_and_springs_back() {
+    let mut w = World::new();
+    let (frame, button) = scrolling(&mut w);
+    let top = |w: &mut World| w.lies(button)[1];
+    touch(&mut w, TouchPhase::Began, 10.0, 30.0);
+    touch(&mut w, TouchPhase::Moved, 10.0, 80.0);
+    let drawn = top(&mut w);
+    assert!(drawn > 10.0 && drawn < 50.0, "{drawn}");
+    assert_eq!(canvas(&w, frame), 0.0);
+    w.gui.glide(&mut w.model, 0.2);
+    touch(&mut w, TouchPhase::Ended, 10.0, 80.0);
+    for _ in 0..120 {
+        w.gui.glide(&mut w.model, 1.0 / 60.0);
+    }
+    assert_eq!(top(&mut w), 0.0);
+    // One that is never elastic stops at its end.
+    let never = w.item("ElasticBehavior", 2);
+    w.set(frame, "ElasticBehavior", never);
+    touch(&mut w, TouchPhase::Began, 10.0, 30.0);
+    touch(&mut w, TouchPhase::Moved, 10.0, 80.0);
+    assert_eq!(top(&mut w), 0.0);
+    touch(&mut w, TouchPhase::Ended, 10.0, 80.0);
+    // One with nothing to scroll is drawn along only if it always is.
+    w.set(frame, "CanvasSize", px(0, 0));
+    for (number, moves) in [(0, false), (1, true)] {
+        let item = w.item("ElasticBehavior", number);
+        w.set(frame, "ElasticBehavior", item);
+        touch(&mut w, TouchPhase::Began, 10.0, 30.0);
+        touch(&mut w, TouchPhase::Moved, 10.0, 80.0);
+        assert_eq!(top(&mut w) > 5.0, moves);
+        touch(&mut w, TouchPhase::Ended, 10.0, 80.0);
+    }
+}
+
+#[test]
+fn a_finger_held_on_a_button_is_a_second_use() {
+    let mut w = World::new();
+    let screen = w.screen;
+    put(&mut w, "TextButton", "B", screen, 0);
+    touch(&mut w, TouchPhase::Began, 10.0, 10.0);
+    w.gui.glide(&mut w.model, 0.3);
+    assert!(w.gui.advance(0.1).is_empty());
+    w.gui.glide(&mut w.model, 0.3);
+    let fires = w.gui.advance(0.1);
+    assert_eq!(w.told(&fires), ["B.SecondaryActivated"]);
+    w.gui.glide(&mut w.model, 2.0);
+    assert!(w.gui.advance(0.1).is_empty());
+}
+
+#[test]
+fn the_selection_goes_from_page_to_page() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let pages = w.put(screen, "Frame", &[("Size", px(400, 200))]);
+    let layout = w.put(pages, "UIPageLayout", &[("Name", Value::string("L"))]);
+    let [one, two] = ["1", "2"].map(|name| {
+        let page = w.put(
+            pages,
+            "Frame",
+            &[
+                ("Name", Value::string(name)),
+                ("Size", support::dim2(1.0, 0, 1.0, 0)),
+            ],
+        );
+        put(&mut w, "TextButton", name, page, 0)
+    });
+    w.refresh();
+    assert_eq!(w.gui.next_choice(&w.model, one, Way::Right), Some(two));
+    assert_eq!(w.gui.next_choice(&w.model, one, Way::Left), None);
+    w.gui.show_choice(&mut w.model, two);
+    let fires = w.gui.advance(0.1);
+    assert_eq!(w.told(&fires), ["L.PageLeave", "L.PageEnter"]);
+    let (fires, next) = w.gui.turn_choice(&mut w.model, two, false).unwrap();
+    assert_eq!((fires.len(), next), (2, Some(one)));
+    w.set(layout, "GamepadInputEnabled", Value::Bool(false));
+    w.refresh();
+    assert!(w.gui.turn_choice(&mut w.model, one, true).is_none());
+}

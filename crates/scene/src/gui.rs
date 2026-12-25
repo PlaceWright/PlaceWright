@@ -8,15 +8,17 @@ use std::rc::Rc;
 
 use placewright_core::InstanceId;
 use placewright_gui::{
-    turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, State, Step, Stroke, Where,
+    turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke, ThumbImage,
+    Where,
 };
 use placewright_render::{
-    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
-    GuiShapes, Lighting, Renderer,
+    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes, Lighting, Renderer,
 };
-use placewright_text::{Fonts, GlyphKey, RectKind};
+use placewright_text::{Fonts, GlyphKey, RectKind, StrokeJoin};
 
 use crate::pictures::images::ImageFeed;
+use crate::viewports::{name_of, Shown};
 
 /// The sides of the atlas's texture, at first and at most.
 const ATLAS: u32 = 1024;
@@ -138,6 +140,8 @@ struct Held {
     /// The images that had come then, if one it shows had not.
     waits: Option<u64>,
     shapes: Rc<GuiShapes>,
+    /// The `ViewportFrame`s in it that show.
+    views: Vec<Shown>,
 }
 
 /// Paints the interface.
@@ -268,19 +272,27 @@ impl GuiPainter {
                         done: Vec::new(),
                         groups: Vec::new(),
                         gradients: Vec::new(),
+                        views: Vec::new(),
+                        loaded: Vec::new(),
                         waits: false,
                     };
                     for step in steps.iter() {
                         brush.step(*step);
                     }
                     let waits = brush.waits;
+                    let views = std::mem::take(&mut brush.views);
+                    let loaded = std::mem::take(&mut brush.loaded);
                     let shapes = Rc::new(brush.finish());
+                    for id in loaded {
+                        gui.note_loaded(id);
+                    }
                     self.held.insert(
                         layer.id,
                         Held {
                             version: layer.version,
                             waits: waits.then(|| images.came()),
                             shapes: shapes.clone(),
+                            views,
                         },
                     );
                     shapes
@@ -292,6 +304,18 @@ impl GuiPainter {
         }
         gui.fonts = fonts;
         layers
+    }
+
+    /// The `ViewportFrame`s in the interface as it was last painted, whose
+    /// [pictures](crate::viewports) the frame is to hold too.
+    pub fn views(&self) -> Vec<Shown> {
+        let mut views: Vec<Shown> = self
+            .held
+            .values()
+            .flat_map(|held| held.views.clone())
+            .collect();
+        views.sort_by_key(|view| view.id);
+        views
     }
 
     /// Gives the renderer the letters first drawn since the last call.
@@ -344,6 +368,9 @@ struct Brush<'a> {
     done: Vec<GuiQuad>,
     groups: Vec<GuiGroup>,
     gradients: Vec<GuiGradient>,
+    views: Vec<Shown>,
+    /// The objects whose image has come.
+    loaded: Vec<InstanceId>,
     waits: bool,
 }
 
@@ -403,17 +430,37 @@ fn narrowed(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// A gradient over an object's box, turned with it.
+/// A gradient over an object's box, turned with it: along it by its rotation, or round its
+/// middle.
 fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
     let size = look.place.size;
     let angle = gradient.rotation.to_radians();
-    // The whole of the box is covered whichever way it is turned.
-    let span = (size[0] * angle.cos().abs() + size[1] * angle.sin().abs()).max(0.001)
-        * gradient.scale.max(0.001);
+    let scale = gradient.scale.max(0.001);
+    // How far it runs along its own way and across that.
+    let (span, wide, shape) = match gradient.shape {
+        1 => {
+            let radius = (size[0] + size[1]) / 4.0 * scale;
+            (radius, radius, GuiGradientShape::Round)
+        }
+        2 => (1.0, 1.0, GuiGradientShape::Sweep(scale.min(1.0))),
+        3 => (
+            size[0] / 2.0 * scale,
+            size[1] / 2.0 * scale,
+            GuiGradientShape::Round,
+        ),
+        // The whole of the box is covered whichever way it is turned.
+        _ => (
+            (size[0] * angle.cos().abs() + size[1] * angle.sin().abs()) * scale,
+            1.0,
+            GuiGradientShape::Line,
+        ),
+    };
+    let (span, wide) = (span.max(1e-6), wide.max(1e-6));
     let (sin, cos) = (gradient.rotation + look.place.rotation)
         .to_radians()
         .sin_cos();
     let along = [cos / span, sin / span];
+    let across = [-sin / wide, cos / wide];
     let centre = look.place.centre();
     let moved = turn(
         [gradient.offset[0] * size[0], gradient.offset[1] * size[1]],
@@ -425,7 +472,13 @@ fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
         stops_colour: gradient.colours.clone(),
         stops_alpha: gradient.alphas.clone(),
         along,
-        start: 0.5 - along[0] * middle[0] - along[1] * middle[1],
+        start: match shape {
+            GuiGradientShape::Line => 0.5,
+            _ => 0.0,
+        } - along[0] * middle[0]
+            - along[1] * middle[1],
+        across: (across, -across[0] * middle[0] - across[1] * middle[1]),
+        shape,
         tile: match gradient.tile {
             1 => GuiGradientTile::Repeat,
             2 => GuiGradientTile::Mirror,
@@ -435,7 +488,8 @@ fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
 }
 
 impl<'a> Brush<'a> {
-    fn push(&mut self, quad: GuiQuad) {
+    /// Draws a quad, and says whether any of it could show.
+    fn push(&mut self, quad: GuiQuad) -> bool {
         let [left, top, right, bottom] = quad.clip;
         let shows = shown(quad.colour)
             && left < right
@@ -445,6 +499,7 @@ impl<'a> Brush<'a> {
         if let Some(level) = self.levels.last_mut().filter(|_| shows) {
             level.push(quad);
         }
+        shows
     }
 
     /// An object with its place in the pixels it is painted in. Its words keep the
@@ -587,16 +642,150 @@ impl<'a> Brush<'a> {
         }
         let paint = self.keep(quads, bounds);
         let (colour, transparency) = look.object.group.unwrap_or(([1.0; 3], 0.0));
-        let mut quad = GuiQuad::filled(bounds, alpha(colour, transparency));
-        quad.paint = paint;
-        quad.clip = place.clip;
-        quad.gradient = self.gradient(look.parts.gradient.as_deref(), look);
-        if !turned {
-            quad.corners = corners(look);
-        }
+        let lie = Lie {
+            centre: place.centre(),
+            rotation: place.rotation,
+            clip: place.clip,
+            gradient: self.gradient(look.parts.gradient.as_deref(), look),
+        };
+        // Its own box, turned as it is, is a window on what was painted in it.
+        let mut quad = lie.quad(edges, alpha(colour, transparency), paint);
+        quad.corners = corners(look);
+        self.shadows(look, &lie, edges, false);
         self.push(quad);
+        self.shadows(look, &lie, edges, true);
         for stroke in &look.parts.strokes {
             self.outline(look, stroke, edges, false);
+        }
+    }
+
+    /// The shadows of an object's box: those behind it, or those that fall `into` it.
+    fn shadows(&mut self, look: &Look, lie: &Lie, edges: [f32; 4], into: bool) {
+        let own = |shadow: &&Shadow| !shadow.text && shadow.into == into;
+        for shadow in look.parts.shadows.iter().filter(own) {
+            let (deep, [x, y], spread) = shade(look, shadow);
+            let round = |by: f32| {
+                let by = [by; 4];
+                let own = corners(look);
+                [0, 1, 2, 3].map(|n| if own[n] > 0.0 { own[n] + by[n] } else { 0.0 })
+            };
+            let lie = Lie {
+                gradient: self.gradient(shadow.gradient.as_deref(), look),
+                ..*lie
+            };
+            let colour = alpha(shadow.colour, shadow.transparency);
+            let mut quad = lie.quad(edges, colour, GuiPaint::Solid);
+            let half = quad.half;
+            if into {
+                quad.corners = corners(look);
+                let hole = [half[0] - spread[0], half[1] - spread[1]];
+                quad.paint = GuiPaint::Shadow(GuiShadow {
+                    blur: deep,
+                    cast: GuiCast::Into(GuiShape {
+                        offset: [x, y],
+                        half: hole,
+                        corners: round(-spread[0].min(spread[1])).map(|n| n.max(0.0)),
+                    }),
+                });
+                self.push(quad);
+                continue;
+            }
+            // It goes with the box as it is turned.
+            let moved = turn([x, y], [0.0; 2], lie.rotation);
+            quad.centre = [quad.centre[0] + moved[0], quad.centre[1] + moved[1]];
+            quad.half = [half[0] + spread[0], half[1] + spread[1]];
+            quad.corners = round(spread[0].min(spread[1])).map(|n| n.max(0.0));
+            let cast = if shadow.behind {
+                GuiCast::Whole
+            } else {
+                GuiCast::Outside(GuiShape {
+                    offset: [-x, -y],
+                    half,
+                    corners: corners(look),
+                })
+            };
+            quad.paint = GuiPaint::Shadow(GuiShadow { blur: deep, cast });
+            self.push(quad);
+        }
+    }
+
+    /// A ready-made look in place of an object's own background and border.
+    fn preset(&mut self, look: &Look, lie: &Lie, edges: [f32; 4], preset: Preset, dim: f32) {
+        let lie = Lie {
+            gradient: None,
+            ..*lie
+        };
+        let scale = look.place.scale;
+        let round = [preset.round * scale; 4];
+        if preset.shade > 0.0 {
+            let mut quad = lie.quad(edges, [0.0, 0.0, 0.0, 0.5], GuiPaint::Solid);
+            let shape = GuiShape {
+                offset: [0.0, -preset.shade / 2.0 * scale],
+                half: quad.half,
+                corners: round,
+            };
+            let down = turn([0.0, -shape.offset[1]], [0.0; 2], lie.rotation);
+            quad.centre = [quad.centre[0] + down[0], quad.centre[1] + down[1]];
+            quad.corners = round;
+            quad.paint = GuiPaint::Shadow(GuiShadow {
+                blur: preset.shade / 2.0 * scale,
+                cast: GuiCast::Outside(shape),
+            });
+            self.push(quad);
+        }
+        let dark = |[r, g, b, a]: [f32; 4]| [r * dim, g * dim, b * dim, a];
+        let mut quad = lie.quad(edges, dark(preset.fill), GuiPaint::Solid);
+        quad.corners = round;
+        self.push(quad.clone());
+        if let Some((colour, width)) = preset.border {
+            quad.colour = dark(colour);
+            quad.band = Some((-width * scale, 0.0, GuiJoin::Mitre));
+            self.push(quad);
+        }
+    }
+
+    /// The line of a `Path2D`.
+    fn path(&mut self, look: &Look, lie: &Lie) {
+        let Some(style) = look.object.path.as_deref() else {
+            return;
+        };
+        let place = look.place;
+        let half = style.thickness * place.scale / 2.0;
+        let line = style.spline.line(place.size, place.scale);
+        let mut colour = alpha(style.colour, style.transparency);
+        if half <= 0.0 || line.len() < 2 || !shown(colour) {
+            return;
+        }
+        // Its pieces lie over each other where they meet, so a faded one is drawn whole
+        // and faded as one picture.
+        let faded = std::mem::replace(&mut colour[3], 1.0);
+        if faded < 1.0 {
+            self.levels.push(Vec::new());
+        }
+        let at = |[x, y]: [f32; 2]| [place.position[0] + x, place.position[1] + y];
+        let mut put = |from: [f32; 2], to: [f32; 2], thick: f32, round: f32| {
+            let way = [to[0] - from[0], to[1] - from[1]];
+            let long = way[0].hypot(way[1]);
+            let middle = at([(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0]);
+            let mut quad = lie.quad([0.0; 4], colour, GuiPaint::Solid);
+            quad.centre = turn(middle, lie.centre, lie.rotation);
+            quad.half = [long / 2.0 + round, thick];
+            quad.rotation = lie.rotation + way[1].atan2(way[0]).to_degrees();
+            quad.corners = [round; 4];
+            self.push(quad);
+        };
+        for pair in line.windows(2) {
+            put(pair[0], pair[1], half, 0.0);
+        }
+        // Round where two meet, and square at the ends.
+        let ends = style.spline.closed && line.first() == line.last();
+        let first = usize::from(!ends);
+        for joint in &line[first..line.len() - 1] {
+            put(*joint, *joint, half, half);
+        }
+        if faded < 1.0 {
+            let quads = self.levels.pop().unwrap_or_default();
+            self.fade(quads, faded, lie.clip);
         }
     }
 
@@ -614,15 +803,23 @@ impl<'a> Brush<'a> {
             clip: look.place.clip,
             gradient,
         };
+        if object.kind == Kind::Path {
+            self.path(look, &lie);
+            return;
+        }
         let mut fill = alpha(object.background, object.background_transparency);
         let dim = dimmed(look);
         for channel in &mut fill[..3] {
             *channel *= dim;
         }
-        let solid = fill[3] >= 1.0 && gradient.is_none();
+        let preset = Preset::of(look);
+        let solid = fill[3] >= 1.0 && gradient.is_none() && preset.is_none();
         let words_only = object.text.is_some();
         let outlines =
             |stroke: &&Stroke| object.kind != Kind::Canvas && (stroke.border || !words_only);
+        if object.kind != Kind::Canvas {
+            self.shadows(look, &lie, edges, false);
+        }
         if solid {
             for stroke in look.parts.strokes.iter().filter(outlines) {
                 if stroke.position == 0 {
@@ -633,6 +830,10 @@ impl<'a> Brush<'a> {
         // A border outside the fill starts under it, so that no gap shows; one over its
         // edge comes after it.
         let outside = object.border_mode == 0;
+        if let Some(preset) = preset {
+            self.preset(look, &lie, edges, preset, dim);
+            fill[3] = 0.0;
+        }
         if outside {
             self.border(look, &lie, edges, fill, solid);
         }
@@ -646,6 +847,12 @@ impl<'a> Brush<'a> {
         }
         if let Some(image) = object.image.as_deref() {
             self.picture(look, image, &lie, edges, dim);
+        }
+        if let Some((colour, transparency)) = object.view {
+            self.view(look, alpha(colour, transparency), &lie, edges);
+        }
+        if object.kind != Kind::Canvas {
+            self.shadows(look, &lie, edges, true);
         }
         self.words(look, &lie, edges);
         for stroke in look.parts.strokes.iter().filter(outlines) {
@@ -723,6 +930,9 @@ impl<'a> Brush<'a> {
             self.waits = true;
             return;
         };
+        if own.is_none() {
+            self.loaded.push(look.id);
+        }
         let whole = size.map(|side| side as f32);
         let mut colour = alpha(style.colour, style.transparency);
         // A button with a picture for it does not darken as well.
@@ -802,6 +1012,19 @@ impl<'a> Brush<'a> {
         }
     }
 
+    /// The picture of a `ViewportFrame`'s world.
+    fn view(&mut self, look: &Look, colour: [f32; 4], lie: &Lie, edges: [f32; 4]) {
+        let mut quad = lie.quad(edges, colour, GuiPaint::View(name_of(look.id)));
+        quad.corners = corners(look);
+        if self.push(quad) {
+            let side = |from: f32, to: f32| (to - from).round().max(1.0) as u32;
+            self.views.push(Shown {
+                id: look.id,
+                size: [side(edges[0], edges[2]), side(edges[1], edges[3])],
+            });
+        }
+    }
+
     fn words(&mut self, look: &Look, lie: &Lie, edges: [f32; 4]) {
         let (Some(words), Some(style)) = (look.words, look.object.text.as_deref()) else {
             return;
@@ -851,6 +1074,26 @@ impl<'a> Brush<'a> {
         for rect in words.rects.iter().filter(|r| r.kind == RectKind::Mark) {
             self.push(mark(rect));
         }
+        for shadow in look.parts.shadows.iter().filter(|shadow| shadow.text) {
+            let (deep, moved, _) = shade(look, shadow);
+            let gradient = self.gradient(shadow.gradient.as_deref(), look);
+            let lie = Lie { gradient, ..lie };
+            let at = [at[0] + moved[0], at[1] + moved[1]];
+            let mut colour = alpha(shadow.colour, shadow.transparency);
+            // The blurs of letters side by side lie over each other.
+            let faded = std::mem::replace(&mut colour[3], 1.0);
+            self.levels.push(Vec::new());
+            for glyph in &words.glyphs {
+                let key = glyph.key.blurred(deep);
+                self.glyph(&lie, key, at, [glyph.x, glyph.y], colour);
+            }
+            let quads = self.levels.pop().unwrap_or_default();
+            if faded < 1.0 {
+                self.fade(quads, faded, lie.clip);
+            } else if let Some(level) = self.levels.last_mut() {
+                level.extend(quads);
+            }
+        }
         // What is round the letters is all drawn before any of them.
         for stroke in look.parts.strokes.iter().filter(|stroke| !stroke.border) {
             let gradient = self.gradient(stroke.gradient.as_deref(), look);
@@ -867,7 +1110,11 @@ impl<'a> Brush<'a> {
             for glyph in &words.glyphs {
                 self.glyph(
                     &lie,
-                    glyph.key.stroked(width),
+                    glyph.key.stroked(width).joined(match stroke.join {
+                        1 => StrokeJoin::Bevel,
+                        2 => StrokeJoin::Mitre,
+                        _ => StrokeJoin::Round,
+                    }),
                     at,
                     [glyph.x, glyph.y],
                     colour,
@@ -883,9 +1130,14 @@ impl<'a> Brush<'a> {
         for glyph in &words.glyphs {
             let place = [glyph.x, glyph.y];
             if let Some(own) = &glyph.stroke {
-                let width = own.width * look.place.scale;
+                let width = if own.scaled {
+                    own.width * shorter(look.place.size)
+                } else {
+                    own.width * look.place.scale
+                };
                 let colour = alpha(own.colour, own.transparency);
-                self.glyph(&plain, glyph.key.stroked(width), at, place, colour);
+                let key = glyph.key.stroked(width).joined(own.join);
+                self.glyph(&plain, key, at, place, colour);
             } else if shown(stroke) {
                 let width = TEXT_STROKE * look.place.scale;
                 self.glyph(&plain, glyph.key.stroked(width), at, place, stroke);
@@ -946,12 +1198,170 @@ impl<'a> Brush<'a> {
             gradient: None,
         };
         let colour = alpha(style.bar_colour, style.bar_transparency);
-        for bar in bars.into_iter().flatten() {
+        let plain = style.images.iter().all(|image| *image == ThumbImage::Usual);
+        for (axis, bar) in bars.into_iter().enumerate() {
+            let Some(bar) = bar else {
+                continue;
+            };
             let edges = bar.thumb.map(|n| (n * self.by).round());
+            if !plain {
+                self.thumb(&style.images, axis, edges, &lie, colour);
+                continue;
+            }
             let mut quad = lie.quad(edges, colour, GuiPaint::Solid);
             quad.corners = [quad.half[0].min(quad.half[1]); 4];
             self.push(quad);
         }
+    }
+}
+
+impl Brush<'_> {
+    /// A thumb drawn with images: its two ends as long as it is thick, and what is
+    /// between them stretched. That of the bar across is the other's, turned a quarter
+    /// back.
+    fn thumb(
+        &mut self,
+        images: &[ThumbImage; 3],
+        axis: usize,
+        edges: [f32; 4],
+        lie: &Lie,
+        colour: [f32; 4],
+    ) {
+        let thick = edges[(1 - axis) + 2] - edges[1 - axis];
+        let long = edges[axis + 2] - edges[axis];
+        let end = thick.min(long / 2.0);
+        let cuts = [0.0, end, long - end, long].map(|n| edges[axis] + n);
+        for (image, cut) in images.iter().zip(cuts.windows(2)) {
+            let mut piece = edges;
+            piece[axis] = cut[0];
+            piece[axis + 2] = cut[1];
+            let paint = match image {
+                ThumbImage::Empty => continue,
+                ThumbImage::Usual => GuiPaint::Solid,
+                ThumbImage::Own(name) => {
+                    if self.images.size_of(name).is_none() {
+                        self.waits = true;
+                        continue;
+                    }
+                    GuiPaint::Image {
+                        name: name.clone(),
+                        uv: [0.0, 0.0, 1.0, 1.0],
+                        tile: [1.0; 2],
+                        pixelated: false,
+                    }
+                }
+            };
+            let mut quad = lie.quad(piece, colour, paint);
+            if axis == 0 {
+                quad.rotation -= 90.0;
+                quad.half.swap(0, 1);
+            }
+            self.push(quad);
+        }
+    }
+}
+
+/// How far a shadow is blurred, as a standard deviation, how far it is moved and how
+/// much larger it is on each side, in pixels.
+fn shade(look: &Look, shadow: &Shadow) -> (f32, [f32; 2], [f32; 2]) {
+    let place = look.place;
+    let area = |area: placewright_core::value::UDim2| {
+        [
+            area.x.length(place.size[0], place.scale),
+            area.y.length(place.size[1], place.scale),
+        ]
+    };
+    let blur = shadow.blur.length(shorter(place.size), place.scale);
+    (
+        blur.max(0.0) / 2.0,
+        area(shadow.offset),
+        area(shadow.spread),
+    )
+}
+
+/// A ready-made look, drawn as the public reference describes it.
+#[derive(Clone, Copy, Debug)]
+struct Preset {
+    fill: [f32; 4],
+    /// A colour and a width, inside the edge.
+    border: Option<([f32; 4], f32)>,
+    round: f32,
+    /// How far the shadow under it goes; 0 for none.
+    shade: f32,
+}
+
+impl Preset {
+    fn of(look: &Look) -> Option<Preset> {
+        let object = look.object;
+        let grey = |shade: f32, alpha: f32| [shade, shade, shade, alpha];
+        let bubble = |r: f32, g: f32, b: f32| Preset {
+            fill: [r, g, b, 0.8],
+            border: Some(([1.0, 1.0, 1.0, 0.35], 1.0)),
+            round: 10.0,
+            shade: 0.0,
+        };
+        let plain = Preset {
+            fill: grey(0.12, 0.6),
+            border: None,
+            round: 0.0,
+            shade: 0.0,
+        };
+        let mut found = match (object.kind, object.preset) {
+            (Kind::Frame, 1) => bubble(0.15, 0.35, 0.75),
+            (Kind::Frame, 2) => plain,
+            (Kind::Frame, 3) => Preset {
+                round: 8.0,
+                ..plain
+            },
+            (Kind::Frame, 4) => bubble(0.15, 0.55, 0.25),
+            (Kind::Frame, 5) => bubble(0.7, 0.18, 0.15),
+            (Kind::Frame, 6) => Preset {
+                fill: grey(0.3, 0.6),
+                shade: 8.0,
+                ..plain
+            },
+            (Kind::Button, 1) => Preset {
+                fill: grey(0.05, 1.0),
+                border: Some(([0.8, 0.15, 0.1, 1.0], 2.0)),
+                round: 6.0,
+                shade: 0.0,
+            },
+            (Kind::Button, 2) => Preset {
+                fill: grey(0.05, 1.0),
+                border: Some((grey(0.6, 1.0), 2.0)),
+                round: 6.0,
+                shade: 0.0,
+            },
+            (Kind::Button, 3) => Preset {
+                fill: grey(0.68, 1.0),
+                border: None,
+                round: 5.0,
+                shade: 4.0,
+            },
+            (Kind::Button, 4) => Preset {
+                fill: [0.05, 0.5, 0.9, 1.0],
+                border: None,
+                round: 5.0,
+                shade: 4.0,
+            },
+            (Kind::Button, 5) => Preset {
+                fill: grey(1.0, 1.0),
+                border: Some((grey(0.7, 1.0), 1.0)),
+                round: 5.0,
+                shade: 4.0,
+            },
+            _ => return None,
+        };
+        if object.selected && object.colours_itself {
+            // Lit up: dark ones lighter, light ones towards blue.
+            let [r, g, b, a] = found.fill;
+            found.fill = if r > 0.9 {
+                [0.75, 0.88, 1.0, a]
+            } else {
+                [r, g, b, a].map(|n| (n + 0.2).min(1.0))
+            };
+        }
+        Some(found)
     }
 }
 

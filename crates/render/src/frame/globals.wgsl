@@ -69,7 +69,8 @@ struct Globals {
     air: vec4<f32>,
     // rgb: as the haze's, for the haze away from the sun. w: how much of it there is.
     decay: vec4<f32>,
-    // rgb: the glow of the haze round the sun.
+    // rgb: the glow of the haze round the sun. w: 1 if the picture shows light as it is,
+    // with no tone curve.
     glare: vec4<f32>,
     // rgb: the light on a face turned square away from the sun. w: 1 if what stands
     // under a roof is lit by `indoors`.

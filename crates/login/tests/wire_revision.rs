@@ -21,11 +21,20 @@ use placewright_roles::{
     Arrival, Challenge, Destination, GameId, JoinAnswer, PlaceId, Seat, ServerAddress, ServerAsk,
     ServerId, ServerReply, Teleport, Teleported, Ticket, TicketIssuer, UserId, UserRecord,
 };
+use placewright_terrain::{Grid, Material, Voxel};
 use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("8", 2_455_691_770);
+const RECORDED: (&str, u32) = ("9", 488_907_526);
+
+/// The gist of a chunk of flat ground, as a server sends it.
+fn far_chunks() -> Vec<u8> {
+    let mut grid = Grid::new();
+    grid.fill([0, 0, 0], [31, 11, 31], Voxel::full(Material::GRASS));
+    let gist = placewright_terrain::far::gist(&grid, [0; 3]);
+    placewright_terrain::far::message(true, [&gist[..]])
+}
 
 fn track() -> TrackReport {
     TrackReport {
@@ -192,6 +201,10 @@ fn frames() -> Vec<Vec<u8>> {
         ToClient::Terrain {
             terrain: NetId(12),
             chunks: vec![1, 2],
+        },
+        ToClient::Terrain {
+            terrain: NetId(12),
+            chunks: far_chunks(),
         },
         ToClient::Ping {
             seconds: 0.25,

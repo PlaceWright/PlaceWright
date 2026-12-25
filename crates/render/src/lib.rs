@@ -39,13 +39,13 @@ pub use frame::plan::uv_rows;
 pub use frame::quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use frame::{
     AlphaMode, Atmosphere, Block, Camera, Color, Face, Fidelity, Finish, Fit, Fog, Frame,
-    Highlight, Lay, Lighting, Maps, Material, Model, Placing, Pointer, Shade, Shape, Skin, Sky,
-    Surface, Tiling, Transform, Vignette,
+    Highlight, Lay, Lighting, Maps, Material, Model, Placing, PlainLight, Pointer, Shade, Shape,
+    Skin, Sky, Surface, Tiling, Transform, Viewport, Vignette,
 };
 pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{
-    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
-    GuiShapes,
+    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
+    GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes,
 };
 pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;
@@ -56,8 +56,9 @@ pub use parts::mesh::shape_mesh;
 pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
 pub use terrain::grass::Grass;
 pub use terrain::{
-    Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
-    DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
+    Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTiling,
+    TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS,
+    TERRAIN_MATERIALS,
 };
 
 /// Why a renderer could not be made, or could not do what was asked.

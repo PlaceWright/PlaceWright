@@ -404,10 +404,30 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 436. How far past a listener a source must go in a step for the Doppler effect to take it as put there. The design takes the speed of sound.
 437. Whether Firefox and Safari give an audio worklet a WebAssembly module, as Chrome does. The browser client's sound was tried in Chrome alone.
 438. Which parts beyond those with `AudioCanCollide` off a sound goes through, such as those near the source.
-439. Whether `SetAsync` of an ordered data store returns nil, and whether `IncrementAsync` returns a key info. The design returns nil, and only the value.
-440. How many user ids `SetAsync` takes before error 512, which the guide leaves out. The design takes any number.
-441. What `GetAsync` and its kin say in a data store opened with `AllScopes` for a key with no scope, and for a version that is not one.
-442. Whether a data store's one-time start of 6000 requests, seen in Studio, is the same on a live server, and what `OnUpdate`'s budget of 15 grows by for each player.
-443. What a memory store's errors read as in a published game, and whether a transform that cancels returns nil. Studio would not reach the service from an unpublished place.
-444. How `MessagingService` words its limits, and whether a message past them is lost or refused.
-445. What `ReadAsync` of a queue returns when its time is up. The design gives an empty table and nil.
+439. How far terrain that is not streamed in looks in Studio, and how soon it shows. The design draws it in voxels 32 studs wide, told nearest first at 4 KiB a turn.
+440. Whether a `MaterialVariant`'s `ColorMap` on terrain is tinted by `MaterialColors` and by its slot's colour. The design tints it by the colour over the base's default, as the base's own image is.
+441. What terrain shows whose variant has maps but no `ColorMap`, and whose variant has no image at all. The design shows the slot's colour under the maps, and the base material as it is.
+442. How `MaterialPattern.Organic` looks on terrain and at what scale. The design mixes copies of the image turned aside, in patches of about a tile and a half, as on parts.
+443. Which `TerrainDetail` counts where two name one face. The design takes the first child.
+444. Whether grass blades grow on a slot of a place's own whose base is grass, and in what colour under an override. The design grows them on the grass material alone, in its colour.
+445. What a slot shows once the `MaterialVariant` it names is deleted and one of that name is made again. The public page says the slot loses the name; the design finds the new one by it.
+446. Which material a corner of terrain takes where three or more meet as equals. The design's rule gives another than Studio's at five cells of the terrain place, and no simple change of the rule gives all five.
+447. How the stations of [the materials place](../materials-place.md) look in Studio, with their images uploaded: metal, glow and relief on terrain beside the same on parts.
+448. How bright a `ViewportFrame` is beside the same parts in `Workspace`: whether its light goes through the tone curve, whether neon and `Reflectance` differ, and whether `LightDirection` is the way the light goes. The design has no tone curve, and takes it for the way it goes.
+449. How far a `UIShadow` of a given `BlurRadius` reaches, and whether `Spread` is for each side or for both together. The design blurs by half the radius as a deviation, and spreads each side.
+450. How the six `FrameStyle`s and five `ButtonStyle`s look and how far each pads what is in it. The design's are our own drawing.
+451. Where a radial gradient ends in a box that is not square, and where a conical one begins. The design ends it at half the mean of the two sides, and begins at the right, clockwise.
+452. Whether the limits of a `UIDragDetector` are of one drag or of all of them together. The design takes all.
+453. How soon a second click must follow for `Activated` to count 2. The design says half a second.
+454. How far past its end a finger takes an elastic canvas, and how fast it springs back.
+455. What a `StyleRule` in a rule matches when its selector begins with a class, a tag or a name; which of two sheets' tokens of one name counts; and whether a property set by a script to its class's own default holds against a style.
+456. How a file stores the points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule`. A place saved with one of each would tell.
+457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
+458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.
+459. Whether `SetAsync` of an ordered data store returns nil, and whether `IncrementAsync` returns a key info. The design returns nil, and only the value.
+460. How many user ids `SetAsync` takes before error 512, which the guide leaves out. The design takes any number.
+461. What `GetAsync` and its kin say in a data store opened with `AllScopes` for a key with no scope, and for a version that is not one.
+462. Whether a data store's one-time start of 6000 requests, seen in Studio, is the same on a live server, and what `OnUpdate`'s budget of 15 grows by for each player.
+463. What a memory store's errors read as in a published game, and whether a transform that cancels returns nil. Studio would not reach the service from an unpublished place.
+464. How `MessagingService` words its limits, and whether a message past them is lost or refused.
+465. What `ReadAsync` of a queue returns when its time is up. The design gives an empty table and nil.

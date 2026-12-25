@@ -148,7 +148,12 @@ impl GuiPainter {
 
         let mut told = Vec::with_capacity(shapes.quads.len() * QUAD_BYTES);
         for quad in &shapes.quads {
-            told.extend_from_slice(&encoded(quad, &lie, shapes.gradients.len()));
+            told.extend_from_slice(&encoded(
+                quad,
+                &lie,
+                shapes.gradients.len(),
+                self.linear_views(),
+            ));
         }
         let fits = old
             .iter()

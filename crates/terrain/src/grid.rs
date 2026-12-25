@@ -306,6 +306,16 @@ impl Chunk {
         self.solid == 0 && self.liquid == 0
     }
 
+    /// Whether any voxel's solid is of one of the slots `of` says.
+    pub fn holds_any(&self, of: impl Fn(Material) -> bool) -> bool {
+        match &self.store {
+            Store::Runs(runs) => runs
+                .iter()
+                .any(|run| run.1.is_solid() && of(run.1.material)),
+            Store::Dense(voxels) => voxels.iter().any(|v| v.is_solid() && of(v.material)),
+        }
+    }
+
     /// The voxel every voxel is, if they are all the same.
     pub(crate) fn uniform(&self) -> Option<Voxel> {
         match &self.store {

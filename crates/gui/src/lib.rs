@@ -9,15 +9,19 @@
 //! This crate is client-safe: no files, threads, sockets or clock.
 
 mod arrange;
+mod drag;
 pub mod gesture;
 mod input;
 mod navigate;
 mod paging;
+pub mod path;
+mod sheets;
 mod solve;
 mod style;
 mod touch;
 mod tree;
 mod typing;
+mod wardrobe;
 mod world;
 
 use std::collections::HashMap;
@@ -26,13 +30,15 @@ use std::rc::Rc;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_text::{Fonts, TextLayout};
 
+pub use drag::Proposal;
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
 pub use navigate::Way;
 pub use paging::Turn;
+pub use sheets::{selector_error, Surroundings};
 pub use solve::turn;
 pub use style::{
-    Aspect, Colour, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Stroke,
-    TextStyle, Typing,
+    Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,
+    Sink, Stroke, TextStyle, ThumbImage, Typing,
 };
 pub use tree::{Canvas, Placed, State, Where};
 pub use typing::Held;
@@ -44,6 +50,18 @@ use tree::{LayerKind, Tree, What};
 
 /// The height of the bar along the top that a `ScreenGui` keeps clear of, in pixels.
 pub const INSET: f32 = 58.0;
+
+/// How often one refresh lays out again for styles that go by sizes.
+const MOST_FITTINGS: usize = 4;
+
+/// The number of the `DisplaySize` of a screen, by its shorter side, as phones have it.
+fn display([wide, high]: [f32; 2]) -> u32 {
+    match wide.min(high) {
+        side if side < 600.0 => 0,
+        side if side >= 2000.0 => 2,
+        _ => 1,
+    }
+}
 
 /// One thing to draw, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +93,7 @@ pub struct LayerLook {
 
 /// Everything there is to know of an object to draw it.
 pub struct Look<'a> {
+    pub id: InstanceId,
     pub object: &'a Object,
     pub parts: &'a Parts,
     pub place: Placed,
@@ -127,6 +146,8 @@ pub struct Gui {
     /// How many of the window's pixels a pixel of the interface is, across and down: the
     /// display's scale.
     pub scale: f32,
+    /// What of the player's device and settings a style may go by.
+    pub surroundings: Surroundings,
     tree: Tree,
     pages: Pages,
     player: Option<InstanceId>,
@@ -145,6 +166,7 @@ impl Default for Gui {
             fonts: Fonts::new(),
             taken_of_bar: 0.0,
             scale: 1.0,
+            surroundings: Surroundings::default(),
             tree: Tree::default(),
             pages: Pages::default(),
             player: None,
@@ -258,8 +280,29 @@ impl Gui {
             return;
         }
         self.follow(model);
-        self.look_for_words(model);
+        self.follow_nudges(model);
         self.view = *view;
+        // A style may go by how large something is, which may then be another size.
+        for _ in 0..MOST_FITTINGS {
+            let place = sheets::Place {
+                around: self.surroundings,
+                display: display(view.size),
+            };
+            self.tree.dress(model, place);
+            self.arrange(model, view);
+            if !self.tree.sizes_matter() {
+                break;
+            }
+        }
+        self.tell_moods(model);
+        // What was just written is this module's own.
+        model.take_changes();
+    }
+
+    /// Lays out what changed.
+    fn arrange(&mut self, model: &mut DataModel, view: &View) {
+        self.look_for_words(model);
+        let hand = world::held_tool(model, self.player);
         if self.generation != self.fonts.generation() {
             self.generation = self.fonts.generation();
             self.tree.fonts_came();
@@ -279,6 +322,8 @@ impl Gui {
             let layer = solver.tree.layer(index);
             let (mut size, place, distance) =
                 world::locate(model, node.id, layer, view, self.scale, self.player);
+            let yields = world::is_past_reach(&layer.kind, &place, size, hand);
+            let away = world::told_distance(model, node.id, layer, view);
             let origin = match layer.kind {
                 LayerKind::Screen { insets: 2, .. } => [0.0; 2],
                 // Beside the bar's own buttons.
@@ -291,12 +336,15 @@ impl Gui {
                 _ => [0.0; 2],
             };
             let clips = layer.clips;
+            let id = node.id;
             let in_world = !matches!(layer.kind, LayerKind::Screen { .. });
             let resized = layer.size != size;
             let layer = solver.tree.layer_mut(index);
             layer.size = size;
             layer.place = place;
             layer.distance = distance;
+            layer.yields = yields;
+            world::tell_distance(model, id, away);
             if resized {
                 solver.tree.disturb(index);
             }
@@ -333,8 +381,59 @@ impl Gui {
         let placed = solver.placed;
         self.follow_caret();
         self.tell(model, placed);
-        // What was just written is this module's own.
-        model.take_changes();
+    }
+
+    /// What a property of an object is with what its style says of it, as `GetStyled` has
+    /// it. None for what is in no interface.
+    pub fn styled(&self, model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
+        let node = self.tree.get(self.tree.find(id)?);
+        let class = model.class_name(id).ok()?;
+        let link = model.class_db().link(&class, property);
+        let read = model.read_styled(id, &node.dress.own);
+        match link.and_then(|link| Some((link, link.view(property)?))) {
+            Some((link, view)) => read.value(&link.stored).map(|value| (view.get)(&value)),
+            None => match model.class_db().spread(&class, property) {
+                Some(spread) => read.value(spread.over.first()?),
+                None => read.value(property),
+            },
+        }
+    }
+
+    /// Notes that the image of an object has come: whoever draws it says so. Scripts are
+    /// told by its `IsLoaded` from the next [`refresh`](Self::refresh).
+    pub fn note_loaded(&mut self, id: InstanceId) {
+        let Some(index) = self.tree.find(id) else {
+            return;
+        };
+        if !self.tree.get(index).loaded {
+            self.tree.get_mut(index).loaded = true;
+            self.tree.moods.push(id);
+        }
+    }
+
+    /// Writes what the pointer does to each object into the tree: its `GuiState`.
+    fn tell_moods(&mut self, model: &mut DataModel) {
+        for id in std::mem::take(&mut self.tree.moods) {
+            let Some(index) = self.tree.find(id) else {
+                continue;
+            };
+            let able = self.tree.object(index).is_some_and(|o| o.interactable);
+            let node = self.tree.get_mut(index);
+            if node.loaded != node.told_loaded {
+                node.told_loaded = node.loaded;
+                let _ = model.set_unchecked(id, "IsLoaded", Value::Bool(node.loaded));
+            }
+            let mood = match node.state {
+                _ if !able => 3,
+                State::Idle => 0,
+                State::Hover => 1,
+                State::Press => 2,
+            };
+            if node.mood != mood {
+                node.mood = mood;
+                let _ = model.set_unchecked(id, "GuiState", Value::enum_item("GuiState", mood));
+            }
+        }
     }
 
     /// Writes where things are into the tree.
@@ -351,6 +450,14 @@ impl Gui {
             let id = node.id;
             let place = node.place;
             let before = node.told;
+            let mut features: Option<Rc<str>> = None;
+            if self
+                .tree
+                .object(index)
+                .is_some_and(|o| o.kind == Kind::Path)
+            {
+                continue;
+            }
             if before.map(|b| b.position) != Some(place.position) {
                 say(id, "AbsolutePosition", Value::Vector2(place.position));
             }
@@ -370,6 +477,16 @@ impl Gui {
                     Value::String(words.layout.content.clone())
                 };
                 say(id, "ContentText", content);
+                if let What::Object(object) = &node.what {
+                    let list = object.text.as_ref().map(|text| &text.features);
+                    if list.is_some_and(|list| **list != *node.features) {
+                        features = list.cloned();
+                    }
+                }
+            }
+            if let Some(list) = &features {
+                let error = placewright_text::features_error(list);
+                say(id, "OpenTypeFeaturesError", Value::string(error));
             }
             if let What::Object(object) = &node.what {
                 if let Some(scroll) = &object.scroll {
@@ -384,6 +501,9 @@ impl Gui {
             let position = node.canvas.position;
             let node = self.tree.get_mut(index);
             node.told = Some(place);
+            if let Some(list) = features {
+                node.features = list;
+            }
             if let What::Object(object) = &mut node.what {
                 if let Some(scroll) = &mut object.scroll {
                     scroll.position = position;
@@ -526,6 +646,7 @@ impl Gui {
         let inside = solve::within(node.place.size, edges);
         let at = node.place.position;
         Some(Look {
+            id: node.id,
             object,
             parts: &node.parts,
             place: node.place,

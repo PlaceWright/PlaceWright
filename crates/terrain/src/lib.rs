@@ -7,6 +7,7 @@
 //! This crate is client-safe: no files, threads or clocks, and no dependencies.
 
 mod decode;
+pub mod far;
 mod grid;
 mod live;
 mod material;

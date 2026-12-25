@@ -239,6 +239,14 @@ pub(super) const STRETCH_SOURCE: &str = concat!(
     "\n",
     include_str!("../post/stretch.wgsl")
 );
+/// The shader that draws an image at the size of a layer of terrain's images.
+pub(crate) const FITTED_SOURCE: &str = concat!(
+    include_str!("../frame/srgb.wgsl"),
+    "\n",
+    include_str!("../post/cover.wgsl"),
+    "\n",
+    include_str!("../terrain/fitted.wgsl")
+);
 pub(super) const VIGNETTE_SOURCE: &str = include_str!("../post/vignette.wgsl");
 
 #[cfg(test)]
@@ -278,6 +286,7 @@ mod tests {
         check("terrain shadow", TERRAIN_SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
         check("stretch", STRETCH_SOURCE);
+        check("fitted", FITTED_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("effects", &effect_source());
         check("adornments", &adorn_source());

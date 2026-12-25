@@ -10,7 +10,7 @@ use crate::caret::Stop;
 use crate::face::Face;
 use crate::families::Choice;
 use crate::fonts::Fonts;
-use crate::raster::{GlyphKey, STEPS};
+use crate::raster::{GlyphKey, StrokeJoin, STEPS};
 use crate::rich::{self, Caps, Rich, Style};
 use crate::shape::{self, Measures, Shaped, ShapedGlyph};
 use crate::Colour;
@@ -52,6 +52,9 @@ pub struct Request<'a> {
     /// Shows only so many characters, laid out as though all were shown.
     pub max_graphemes: Option<usize>,
     pub direction: Direction,
+    /// The OpenType features it is shaped with, with commas between. A list that is wrong
+    /// asks for none: see [`features_error`](crate::features_error).
+    pub features: &'a str,
 }
 
 impl<'a> Request<'a> {
@@ -71,6 +74,7 @@ impl<'a> Request<'a> {
             y_align: Align::Start,
             max_graphemes: None,
             direction: Direction::Auto,
+            features: "",
         }
     }
 }
@@ -146,8 +150,10 @@ pub struct PlacedGlyph {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub colour: Colour,
-    /// In pixels.
+    /// In pixels, or, if it is `scaled`, a share of the box's shorter side.
     pub width: f32,
+    pub scaled: bool,
+    pub join: StrokeJoin,
     pub transparency: f32,
 }
 
@@ -286,6 +292,7 @@ impl Fonts {
             content: request.text.to_string(),
             spans: vec![(request.text.len(), Style::plain(request.face))],
         });
+        self.feature(request.features);
         let prepared = self.prepare(&content, spans, request.direction);
         let bounds = request.bounds.unwrap_or([f32::INFINITY; 2]);
         let line_height = if request.line_height.is_finite() {
@@ -921,6 +928,8 @@ impl Prepared<'_> {
                     em: GlyphKey::em_of(em),
                     step: (quarters - whole * STEPS) as u8,
                     stroke: 0,
+                    join: StrokeJoin::Round,
+                    blur: 0,
                 },
                 x: whole,
                 y: (pen.place.baseline - glyph.y * em).round(),

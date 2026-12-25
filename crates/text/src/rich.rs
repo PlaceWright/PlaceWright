@@ -3,6 +3,7 @@
 
 use crate::face::Face;
 use crate::layout::Stroke;
+use crate::raster::StrokeJoin;
 use crate::Colour;
 
 /// How a stretch of text differs from the rest.
@@ -243,6 +244,8 @@ impl Tag {
         let mut stroke = Stroke {
             colour: [0.0; 3],
             width: 1.0,
+            scaled: false,
+            join: StrokeJoin::Round,
             transparency: 0.0,
         };
         for (name, value) in &self.attributes {
@@ -252,9 +255,21 @@ impl Tag {
                     stroke.width = number(value).filter(|width| *width >= 0.0)?;
                 }
                 "transparency" | "tr" => stroke.transparency = fraction(value)?,
-                // Read, and drawn round and at a fixed width all the same.
-                "joins" => one_of(value, &["round", "bevel", "miter"])?,
-                "sizing" => one_of(value, &["fixed", "scaled"])?,
+                "joins" => {
+                    stroke.join = match value.to_ascii_lowercase().as_str() {
+                        "round" => StrokeJoin::Round,
+                        "bevel" => StrokeJoin::Bevel,
+                        "miter" => StrokeJoin::Mitre,
+                        _ => return None,
+                    };
+                }
+                "sizing" => {
+                    stroke.scaled = match value.to_ascii_lowercase().as_str() {
+                        "fixed" => false,
+                        "scaled" => true,
+                        _ => return None,
+                    };
+                }
                 _ => return None,
             }
         }
@@ -283,13 +298,6 @@ fn word(text: &str) -> Option<(String, &str)> {
         .find(|c: char| !c.is_ascii_alphabetic())
         .unwrap_or(text.len());
     (end > 0).then(|| (text[..end].to_ascii_lowercase(), &text[end..]))
-}
-
-fn one_of(value: &str, known: &[&str]) -> Option<()> {
-    known
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(value))
-        .then_some(())
 }
 
 fn number(value: &str) -> Option<f32> {

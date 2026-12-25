@@ -13,6 +13,7 @@ use crate::device::graphics::{device_for, Attached, Gpu, Present};
 use crate::device::images::{fits_live, hold, hold_live, write_patches, BoundSky, Held};
 use crate::device::later::{Away, Later};
 use crate::device::targets::Targets;
+use crate::device::viewports::Viewports;
 use crate::effects::EffectPainter;
 use crate::frame::frame_timer::FrameTimer;
 use crate::frame::plan;
@@ -101,6 +102,10 @@ pub struct WgpuRenderer {
     pub(super) instances: wgpu::Buffer,
     /// How many instances the instance buffer has room for.
     pub(super) instance_room: usize,
+    /// The pictures within the interfaces.
+    pub(super) viewports: Viewports,
+    /// Counts what the renderer has been given.
+    pub(super) given: u64,
     /// Where what is slow to make is made, if there is somewhere: the runner the host
     /// gave, or the browser.
     pub(super) away: Option<Away>,
@@ -247,6 +252,7 @@ impl Renderer for WgpuRenderer {
     }
 
     fn set_image(&mut self, name: &str, image: &Image) {
+        self.given += 1;
         let held = hold(
             &self.device,
             &self.queue,
@@ -257,21 +263,24 @@ impl Renderer for WgpuRenderer {
         self.images.insert(name.to_owned(), held);
         self.gui.image_changed(name);
         // The sky may have been bound without it.
-        self.sky_group = None;
-        // Terrain may hold an older image of this name, or want it at another size.
-        self.terrain.offer(&self.device, &self.queue, name, image);
+        self.sky_changed();
+        // Terrain may hold an older image of this name.
+        self.terrain.offer(name);
     }
 
     fn set_mesh(&mut self, name: &str, mesh: Option<ModelMesh>) {
+        self.given += 1;
         self.models.set_mesh(&self.device, name, mesh);
     }
 
     fn set_map(&mut self, name: &str, kind: MapKind, map: Option<ModelMap>) {
+        self.given += 1;
         self.models
             .set_map(&self.device, &self.queue, name, kind, map);
     }
 
     fn patch_image(&mut self, name: &str, live: &LiveImage, patches: &[Patch]) {
+        self.given += 1;
         if live.kind().is_some() {
             let (device, queue) = (&self.device, &self.queue);
             return self.models.patch_map(device, queue, name, live, patches);
@@ -281,7 +290,7 @@ impl Renderer for WgpuRenderer {
             let held = hold_live(&self.device, &self.image_layout, &self.sampler, live);
             self.images.insert(name.to_owned(), held);
             self.gui.image_changed(name);
-            self.sky_group = None;
+            self.sky_changed();
         }
         if let Some(held) = self.images.get(name) {
             write_patches(&self.queue, &held.texture, patches);
@@ -290,9 +299,10 @@ impl Renderer for WgpuRenderer {
     }
 
     fn forget(&mut self, name: &str) {
+        self.given += 1;
         if self.images.remove(name).is_some() {
             self.gui.image_changed(name);
-            self.sky_group = None;
+            self.sky_changed();
         }
         self.models.forget(name);
     }
@@ -329,16 +339,24 @@ impl Renderer for WgpuRenderer {
     ) -> Result<usize, RenderError> {
         self.host_prepares = true;
         self.effects.want(frame.effects.as_ref());
-        self.patterned.wanted |= plan::has_patterned(frame, &|block| self.models.stand(block));
+        let mut drawn = std::iter::once(frame).chain(frame.viewports.iter().map(|v| &*v.frame));
+        self.patterned.wanted |=
+            drawn.any(|frame| plan::has_patterned(frame, &|block| self.models.stand(block)));
         self.post.want(&frame.post, &self.detail);
         let terrain = frame.terrain.as_ref();
         self.start_pipelines(terrain.is_some());
         if self.away.is_none() {
             self.make_pipelines(terrain.is_some(), more);
         }
-        let models = self
+        let mut models = self
             .models
             .prepare(&self.device, &frame.blocks, self.away.as_ref(), more);
+        for view in &frame.viewports {
+            let blocks = &view.frame.blocks;
+            models += self
+                .models
+                .prepare(&self.device, blocks, self.away.as_ref(), more);
+        }
         let highlights = self.highlights.prepare(frame, self.away.as_ref(), more);
         let adorns = self.adorns.ready(&frame.adorns, self.away.as_ref(), more);
         let pipelines = self.pipelines_waiting(terrain.is_some()) + models + highlights + adorns;

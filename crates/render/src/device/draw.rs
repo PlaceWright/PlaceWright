@@ -25,9 +25,24 @@ pub(super) type Mark<'a> = dyn FnMut(&mut wgpu::RenderPass<'_>, &'static str) + 
 pub(super) type ShadowDraws = [(Range<u32>, Range<u32>)];
 
 impl WgpuRenderer {
+    /// Puts the blocks' instances on the device, for the draws after it.
+    pub(super) fn send_instances(&mut self, instances: &[f32]) {
+        let count = instances.len() / INSTANCE_FLOATS;
+        if count > self.instance_room {
+            self.instance_room = count.next_power_of_two();
+            self.instances = instance_buffer(&self.device, self.instance_room);
+        }
+        self.queue
+            .write_buffer(&self.instances, 0, &bytes(instances));
+    }
+
     /// Draws a frame to a texture of the picture's size and format.
     pub(super) fn draw(&mut self, frame: &Frame, picture: &wgpu::Texture) {
         let shown = &picture.create_view(&Default::default());
+        self.models.next_frame();
+        // The pictures within this one are drawn and sent first: they are drawn from the
+        // same buffers.
+        let viewports_whole = self.draw_viewports(&frame.viewports);
         // Drawn smaller only once there is what stretches it.
         let resolution = match self.stretch.get() {
             Some(_) => self.detail.resolution,
@@ -98,7 +113,7 @@ impl WgpuRenderer {
             frame.time,
         );
         // Whether all the frame wants is drawn as it is meant to be.
-        let mut whole = frame.terrain.is_none() || !self.terrain.waits();
+        let mut whole = viewports_whole && (frame.terrain.is_none() || !self.terrain.waits());
         whole &= !highlit || self.highlights.ready();
         let highlit = highlit && self.highlights.ready();
 
@@ -169,13 +184,16 @@ impl WgpuRenderer {
 
         // The interfaces are sent, and their groups drawn, before the picture.
         let rows = drawn_side(self.config.height, self.targets.resolution);
-        let images = &self.images;
+        let (images, viewports) = (&self.images, &self.viewports);
         whole &= self.gui.prepare(
             gui_painter::Job {
                 device: &self.device,
                 queue: &self.queue,
                 encoder: &mut encoder,
-                image: &|name| images.get(name).map(|held| held.view.clone()),
+                image: &|name| {
+                    let held = images.get(name).map(|held| &held.view);
+                    held.or_else(|| viewports.picture(name)).cloned()
+                },
                 timed: &mut timed,
                 mark: &mut mark,
             },
@@ -205,13 +223,7 @@ impl WgpuRenderer {
         // The pointer is no part of what is changed.
         let pointer_last = (over || finish.is_some()) && frame.pointer.is_some();
 
-        let count = instances.len() / INSTANCE_FLOATS;
-        if count > self.instance_room {
-            self.instance_room = count.next_power_of_two();
-            self.instances = instance_buffer(&self.device, self.instance_room);
-        }
-        self.queue
-            .write_buffer(&self.instances, 0, &bytes(&instances));
+        self.send_instances(&instances);
 
         let first = if shadows { 0 } else { CASCADES };
         let looked_in: Vec<_> = maps.into_iter().filter(|_| shadows).chain(roofs).collect();

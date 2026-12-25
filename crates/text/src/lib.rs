@@ -11,6 +11,7 @@
 mod caret;
 mod face;
 mod families;
+mod features;
 mod fonts;
 mod layout;
 mod raster;
@@ -20,11 +21,12 @@ mod shape;
 pub use caret::Caret;
 pub use face::Face;
 pub use families::{family_names, FontFile, FONT_FILES};
+pub use features::features_error;
 pub use fonts::{FamilyInfo, Fonts};
 pub use layout::{
     Align, Direction, Line, PlacedGlyph, Rect, RectKind, Request, Stroke, TextLayout, Truncate,
 };
-pub use raster::{GlyphImage, GlyphKey};
+pub use raster::{GlyphImage, GlyphKey, StrokeJoin};
 
 /// A colour as red, green and blue, each from 0 to 1.
 pub type Colour = [f32; 3];

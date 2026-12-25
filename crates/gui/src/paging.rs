@@ -104,6 +104,30 @@ impl Gui {
         fires
     }
 
+    /// The page beside another, round the end of a circle.
+    pub(crate) fn page_after(
+        &self,
+        layout: InstanceId,
+        page: InstanceId,
+        to: Turn,
+    ) -> Option<InstanceId> {
+        let owner = self.tree.owner(self.tree.find(layout)?)?;
+        let pages = self.page_order(owner);
+        let at = pages.iter().position(|known| *known == page)?;
+        let circular = matches!(
+            &self.tree.get(owner).parts.layout,
+            Some((_, layout)) if matches!(layout.what, LayoutKind::Page { circular: true, .. })
+        );
+        let next = match to {
+            Turn::Next if at + 1 == pages.len() && circular => 0,
+            Turn::Next => at + 1,
+            Turn::Previous if at == 0 && circular => pages.len() - 1,
+            Turn::Previous => at.checked_sub(1)?,
+            _ => return None,
+        };
+        pages.get(next).copied().filter(|next| *next != page)
+    }
+
     /// The pages of the layout in `owner`, in order.
     fn page_order(&self, owner: usize) -> Vec<InstanceId> {
         let by_name = matches!(&self.tree.get(owner).parts.layout, Some((_, l)) if l.by_name);
@@ -136,7 +160,7 @@ impl Gui {
     /// blinks. Returns what to fire.
     pub fn advance(&mut self, seconds: f32) -> Vec<Fire> {
         self.blink(seconds);
-        let mut fires = Vec::new();
+        let mut fires = self.pass(seconds);
         let sliding: Vec<InstanceId> = self
             .pages
             .states

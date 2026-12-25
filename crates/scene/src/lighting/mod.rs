@@ -40,6 +40,7 @@ pub fn lighting(model: &DataModel) -> Lighting {
             end: of.number("FogEnd", 100_000.0),
         }),
         sky: child(model, service, "Sky").map(|id| sky(model, id)),
+        plain: None,
     }
 }
 
@@ -77,7 +78,7 @@ fn atmosphere(model: &DataModel, id: InstanceId) -> Atmosphere {
     }
 }
 
-fn sky(model: &DataModel, id: InstanceId) -> Sky {
+pub(crate) fn sky(model: &DataModel, id: InstanceId) -> Sky {
     let image = |name: &str| match model.get(id, name) {
         Ok(Value::Content(image)) => image,
         _ => None,

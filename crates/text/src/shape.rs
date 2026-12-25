@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use harfrust::{unicode, Buffer, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont};
+use harfrust::{unicode, Buffer, Feature, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont};
 use skrifa::font::glyph::outline::PathElement;
 use skrifa::{DrawMemory, Font, GlyphId, ScalerFont};
 
@@ -70,13 +70,14 @@ pub(crate) struct Cut {
     pub measures: Measures,
     ascii: [bool; 128],
     plans: Vec<ShapePlan>,
+    features: Rc<[Feature]>,
     /// Text shaped of late, and text shaped before that, each by direction and capitals.
     recent: [HashMap<Box<str>, Rc<Shaped>>; 4],
     old: [HashMap<Box<str>, Rc<Shaped>>; 4],
 }
 
 impl Cut {
-    pub fn new(file: &Font, choice: &Choice) -> Cut {
+    pub fn new(file: &Font, choice: &Choice, features: Rc<[Feature]>) -> Cut {
         let font = file
             .instance_builder()
             .variations([
@@ -109,6 +110,7 @@ impl Cut {
             measures,
             ascii,
             plans: Vec::new(),
+            features,
             recent: Default::default(),
             old: Default::default(),
             font,
@@ -165,16 +167,19 @@ impl Cut {
         };
         buffer.set_direction(direction);
         buffer.set_script(script);
-        let key = ShapePlanKey::new(&self.font, script, direction);
+        let features = &self.features;
+        let key = ShapePlanKey::new(&self.font, script, direction).features(features);
         let plan = match self.plans.iter().position(|plan| key.matches(plan)) {
             Some(at) => at,
             None => {
-                self.plans
-                    .push(ShapePlan::new(&self.font, direction, script, None, &[]));
+                let plan = ShapePlan::new(&self.font, direction, script, None, features);
+                self.plans.push(plan);
                 self.plans.len() - 1
             }
         };
-        let options = ShapeOptions::new().plan(Some(&self.plans[plan]));
+        let options = ShapeOptions::new()
+            .plan(Some(&self.plans[plan]))
+            .features(features);
         if harfrust::shape(&ShaperFont::new(&self.font), &mut buffer, options).is_err() {
             return estimate(text);
         }

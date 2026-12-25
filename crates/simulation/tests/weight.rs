@@ -138,6 +138,74 @@ fn it_weighs_on_its_seat() {
     assert!((pressed - wanted).abs() < 0.02, "{pressed}, not {wanted}");
 }
 
+/// A sled with a seat that slides over the floor along -Z at 20 studs a second, with the
+/// character in it, whose head is 1.5 studs over the middle of its root part.
+fn on_a_sled(source: &str) -> World {
+    let world = started(
+        &format!(
+            r#"
+        local head = part {{ Name = "Head", Size = Vector3.one, Position = root.Position + Vector3.new(0, 1.5, 0), Parent = walker, Massless = true }}
+        local neck = Instance.new("Weld")
+        neck.C0 = CFrame.new(0, 1.5, 0)
+        neck.Part0, neck.Part1, neck.Parent = root, head, head
+        local slippery = PhysicalProperties.new(0.7, 0, 0, 100, 100)
+        local sled = part({{ Size = Vector3.new(4, 1, 6), Position = Vector3.new(0, 0.5, -20), CustomPhysicalProperties = slippery }}, "Seat")
+        sled.Name = "Seat"
+        local hold = Instance.new("Weld")
+        hold.Name = "SeatWeld"
+        hold.C0 = CFrame.new(0, 1.5, 0)
+        hold.Part0, hold.Part1 = sled, root
+        hold.Parent = sled
+        task.wait(0.2)
+        {source}
+        task.wait(0.4)
+        sled.AssemblyLinearVelocity = Vector3.new(0, 0, -20)
+        "#
+        ),
+        10,
+    );
+    let workspace = world.model.borrow().service("Workspace").unwrap();
+    let seat = world.child(workspace, "Seat").unwrap();
+    let walker = world.child(workspace, "Walker").unwrap();
+    let humanoid = world.child(walker, "Humanoid").unwrap();
+    let sits = Value::Instance(Some(seat));
+    let set = (world.model.borrow_mut()).set_unchecked(humanoid, "SeatPart", sits);
+    set.unwrap();
+    world.steps(110);
+    world
+}
+
+fn sled(world: &World) -> CFrame {
+    let workspace = world.model.borrow().service("Workspace").unwrap();
+    world.cframe(world.child(workspace, "Seat").unwrap())
+}
+
+#[test]
+fn a_rider_stops_what_it_rides_on() {
+    // A bar over the way, which clears the sled and the legs and meets the head.
+    let bar = "part { Anchored = true, Size = Vector3.new(20, 1, 1), Position = Vector3.new(0, HEIGHT, -30) }";
+    let clear = on_a_sled(&bar.replace("HEIGHT", "6"));
+    assert!(sled(&clear).position[2] < -34.0, "{:?}", sled(&clear));
+    let met = on_a_sled(&bar.replace("HEIGHT", "3.5"));
+    let at = sled(&met).position[2];
+    assert!(at > -30.5, "went on to {at}");
+}
+
+#[test]
+fn a_rider_is_hit_and_moves_what_it_rides_on() {
+    let world = on_a_sled(
+        r#"
+        local ball = part { Shape = Enum.PartType.Ball, Size = Vector3.one * 2, Position = Vector3.new(6, 4.3, -20),
+            CustomPhysicalProperties = PhysicalProperties.new(5, 0, 0) }
+        ball.AssemblyLinearVelocity = Vector3.new(-60, 0, 0)
+        head.Touched:Once(function(other) print("hit", other == ball) end)
+        "#,
+    );
+    let at = sled(&world).position[0];
+    assert!(at < -0.5, "not pushed: {at}");
+    assert_eq!(world.printed(), ["hit true"]);
+}
+
 #[test]
 fn it_pushes_every_loose_part_it_meets() {
     passes(

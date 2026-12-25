@@ -11,7 +11,7 @@ Part of the [headless core design](../core-design.md): `crates/text`, which hold
 | `Face` | A family's address, a weight and whether it is italic, as a place's `Font` value has them. `Face::from_legacy` gives the face an `Enum.Font` item stands for, `Face::from_name` a family's by its name |
 | `Fonts::layout(&Request)` | Lays out text and gives a `TextLayout`: its size (`TextBounds`), the text size used, whether it fits, the content without tags, the lines, glyphs and rectangles |
 | `Fonts::raster(&GlyphKey)` | One glyph as coverage. It keeps nothing: the caller keeps pictures by their key |
-| `GlyphKey::stroked(width)` | The same glyph grown outwards, to be drawn beneath it |
+| `GlyphKey::stroked(width)`, `joined(join)`, `blurred(deviation)` | The same glyph grown outwards with round, bevelled or mitred corners, or blurred, to be drawn beneath it |
 | `TextLayout::caret(offset)`, `offset_at(x, y)` | Where a caret stands before a byte of the content, and the place nearest to a point |
 | `Fonts::take_wanted`, `supply`, `refuse`, `generation` | [Getting fonts](#fonts-in-the-pack) |
 
@@ -38,7 +38,11 @@ The tags, attributes and escapes of Roblox's public guide: `b`, `i`, `u`, `s`, `
 - Tag names are read in any case. `<br>` is taken for `<br/>`.
 - A mark with no colour is yellow; a stroke is black and a pixel wide.
 - A `size` tag is in pixels, also in `TextScaled` text. Small capitals are 0.8 of the size.
-- A stroke's `joins` and `sizing` are read and not acted on: every stroke has round corners and a fixed width.
+- A stroke's `joins` are `round`, `bevel` or `miter`, and its `sizing` `fixed` in pixels or `scaled` as a share of the text size.
+
+## OpenType features
+
+`OpenTypeFeatures` is a list with commas, each entry a feature's tag, with `=` and a number, or `-` before it, for one other than on. `features_error` gives the words of `OpenTypeFeaturesError` for a list that cannot be read, whose text is then drawn with none. The tags taken are those a font offers as a choice of looks, and `ss01` to `ss20` and `cv01` to `cv99`; what a script needs to be written at all is always on. A font without a feature shows no difference. **Proposed:** the list of tags.
 
 ## Fonts in the pack
 
@@ -134,7 +138,6 @@ face 700 italic rbxassetid://125
 ## Not built
 
 - Chinese, Japanese, Korean, Arabic, Thai and emoji: no font held has them.
-- Bevelled and mitred stroke corners, and strokes that scale with the text.
 - A bold made up for a family with one weight.
 
 ## Looking at it
