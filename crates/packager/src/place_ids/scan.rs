@@ -28,6 +28,14 @@ const CALLS: [&str; 8] = [
 /// is more often a place in a race.
 const LEAST_NAMED: u64 = 1_000_000;
 
+/// What a game as a whole is called, which has an id of its own.
+const UNIVERSE: [&str; 2] = ["universe", "experience"];
+
+/// The other things a name says an id is of.
+const NOT_PLACES: [&str; 9] = [
+    "user", "player", "owner", "creator", "group", "badge", "pass", "gamepass", "product",
+];
+
 /// How many reasons one teleport is given.
 const MOST_REASONS: usize = 2;
 
@@ -143,7 +151,8 @@ impl Scanner<'_, '_> {
             });
         }
         let named = seen.why.iter().any(|why| {
-            matches!(why, Why::NoObject(name) | Why::Property(name) if name == "TeleportService")
+            matches!(why, Why::NoObject(name) | Why::Property(name) | Why::NoField(name)
+                if name == "TeleportService")
         });
         named || {
             let path = self.follow.words_of(at);
@@ -165,7 +174,7 @@ impl Scanner<'_, '_> {
             .take(MOST_REASONS)
             .collect();
         why.extend(bad);
-        if why.is_empty() && !some && !is_own(&seen) {
+        if why.is_empty() && !some && !seen.is_this_place() {
             why.push(if seen.vals.is_empty() {
                 "the id is never given a value".to_owned()
             } else {
@@ -200,6 +209,10 @@ impl Scanner<'_, '_> {
                 Ok(id) => good.push((origin, id, guess)),
                 Err(why) => bad = Some(format!("`{text}` is no id: {why}")),
             }
+        }
+        // Of a table's, those it says are something else are not meant.
+        if good.iter().any(|(from, ..)| !self.is_other(from)) {
+            good.retain(|(from, ..)| !self.is_other(from));
         }
         let several = good.iter().any(|(_, id, _)| *id != good[0].1);
         for (origin, id, guess) in &good {
@@ -256,13 +269,28 @@ impl Scanner<'_, '_> {
             let tree = self.follow.tree(at);
             match tree.node(at.expr) {
                 Node::Equal(parts) => {
+                    // Most are with `nil` or a word, which no id is.
+                    let no_id = |&part: &usize| match tree.node(part) {
+                        Node::Plain => true,
+                        Node::Text(text) => check_id(text).is_err(),
+                        _ => false,
+                    };
+                    if parts.iter().any(no_id) {
+                        continue;
+                    }
+                    if !parts
+                        .iter()
+                        .any(|&part| self.follow.is_this_place(of(part)))
+                    {
+                        continue;
+                    }
                     let seen: Vec<_> = parts
                         .iter()
                         .map(|&part| self.follow.follow(of(part), &None))
                         .collect();
                     let own = |seen: &Seen| {
                         let number = |val: &Val| matches!(val, Val::Number { .. });
-                        is_own(seen) && !seen.vals.iter().any(number)
+                        seen.is_this_place() && !seen.vals.iter().any(number)
                     };
                     if !seen.iter().any(|seen| own(seen)) {
                         continue;
@@ -273,14 +301,14 @@ impl Scanner<'_, '_> {
                 }
                 // `Places[game.PlaceId]`
                 Node::Index(base, key) if !matches!(tree.node(*key), Node::Text(_)) => {
-                    if is_own(&self.follow.follow(of(*key), &None)) {
+                    if self.follow.is_this_place(of(*key)) {
                         self.listed(at, of(*base), true);
                     }
                 }
                 // `table.find(places, game.PlaceId)`
                 Node::Call(callee, args) if tree.library(*callee) == Some(("table", "find")) => {
                     if let [list, wanted, ..] = args[..] {
-                        if is_own(&self.follow.follow(of(wanted), &None)) {
+                        if self.follow.is_this_place(of(wanted)) {
                             self.listed(at, of(list), false);
                         }
                     }
@@ -348,6 +376,23 @@ impl Scanner<'_, '_> {
         };
         names.retain(|name| !name.is_empty());
         names
+    }
+
+    /// Whether a number's own name says it is the id of something other than a place, as
+    /// `universeId`, whatever the table it is in is called.
+    fn is_other(&self, origin: &Origin) -> bool {
+        match origin {
+            Origin::Object(_, Some(attribute)) => is_other_id(attribute),
+            Origin::Object(id, None) => {
+                let name = self.follow.model.name(*id);
+                name.is_ok_and(|name| is_other_id(&name))
+            }
+            Origin::Script(at) => {
+                let names = self.follow.names_to(*at);
+                let own = names.iter().rev().find(|name| !name.is_empty());
+                own.is_some_and(|name| is_other_id(name))
+            }
+        }
     }
 
     /// The texts beside a number that name it: `{ Name = "Lobby", Id = 5 }`,
@@ -429,7 +474,10 @@ impl Scanner<'_, '_> {
                 .iter()
                 .any(|word| word == "place" || word == "placeid")
         };
-        if self.used.contains(&origin) || !self.names_of(&origin).iter().any(says_place) {
+        if self.used.contains(&origin)
+            || !self.names_of(&origin).iter().any(says_place)
+            || self.is_other(&origin)
+        {
             return;
         }
         let (at, script) = match &origin {
@@ -444,7 +492,25 @@ impl Scanner<'_, '_> {
     }
 }
 
-/// Whether an expression may be `game.PlaceId`.
-fn is_own(seen: &Seen) -> bool {
-    seen.why.contains(&Why::ThisPlace)
+/// Whether a name says its number is the id of something other than a place: `groupId`,
+/// `VIP_BADGE_ID`, `experience`. `gameId` is a universe's, as `game.GameId` is, but
+/// `LOBBY_GAME_ID` may well be a place's.
+fn is_other_id(name: &str) -> bool {
+    let mut words = words_of(name);
+    if words
+        .iter()
+        .any(|word| word == "place" || word == "placeid")
+    {
+        return false;
+    }
+    let Some(last) = words.pop() else {
+        return false;
+    };
+    let of = match last.strip_suffix("id") {
+        Some("") => words.pop().unwrap_or_default(),
+        Some(of) => of.to_owned(),
+        None => return words.is_empty() && UNIVERSE.contains(&last.as_str()),
+    };
+    let of = of.as_str();
+    UNIVERSE.contains(&of) || NOT_PLACES.contains(&of) || (of == "game" && words.is_empty())
 }

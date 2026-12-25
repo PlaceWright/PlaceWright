@@ -17,10 +17,14 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::asset_refs::ids;
 use crate::asset_refs::references::{self, AssetKind};
-use crate::scripts::luau::{self, BindId, ExprId, FnId, Goes, Node, Source, Tree};
+use crate::scripts::luau::{BindId, ExprId, FnId, Goes, Node, Source, Tree};
 
 /// How many steps one value is followed through before it is given up.
 const MOST_STEPS: usize = 20_000;
+
+/// The same for a question asked of very many expressions, whose answer is near when there
+/// is one.
+const NEAR_STEPS: usize = 200;
 
 /// How many steps are followed one inside another: more would run out of stack.
 const DEEPEST: usize = 60;
@@ -186,6 +190,11 @@ impl Seen {
         })
     }
 
+    /// Whether it may be `game.PlaceId`.
+    pub fn is_this_place(&self) -> bool {
+        self.why.contains(&Why::ThisPlace)
+    }
+
     /// The texts it can be, numbers as written, when it can be nothing else.
     fn texts(&self) -> Option<Vec<Rc<str>>> {
         let texts: Option<Vec<_>> = self
@@ -282,6 +291,8 @@ pub struct Follower<'t> {
     doing_sites: HashSet<(usize, FnId)>,
     depth: usize,
     steps: usize,
+    /// How many steps the question now asked may take.
+    most_steps: usize,
     /// How many times something was left out because it was being worked out already or
     /// went on too long: what is found meanwhile is not kept as the whole answer.
     cuts: usize,
@@ -305,14 +316,21 @@ impl<'t> Follower<'t> {
                             }
                         }
                         Node::Name(bind) => {
-                            let required = tree.bindings[*bind].sources.iter().any(|source| {
-                                matches!(source, Source::Expr(value) if is_require(tree, *value))
-                            });
-                            if required {
-                                module_calls.push(at);
+                            for source in &tree.bindings[*bind].sources {
+                                let Source::Expr(value) = source else {
+                                    continue;
+                                };
+                                // `local asset = require(module).asset`
+                                if let Node::Index(_, key) = tree.node(*value) {
+                                    if let Some(name) = tree.text(*key) {
+                                        calls.entry(name).or_default().push(at);
+                                    }
+                                } else if gives_module(tree, *value) {
+                                    module_calls.push(at);
+                                }
                             }
                         }
-                        Node::Call(..) if is_require(tree, *callee) => module_calls.push(at),
+                        Node::Call(..) if gives_module(tree, *callee) => module_calls.push(at),
                         _ => {}
                     },
                     _ => {}
@@ -354,6 +372,7 @@ impl<'t> Follower<'t> {
             doing_sites: HashSet::new(),
             depth: 0,
             steps: 0,
+            most_steps: MOST_STEPS,
             cuts: 0,
         }
     }
@@ -380,6 +399,19 @@ impl<'t> Follower<'t> {
         self.eval(at, env)
     }
 
+    /// The same by a few steps alone: what is further off is [`Why::TooLong`].
+    pub fn follow_near(&mut self, at: At) -> Rc<Seen> {
+        self.most_steps = NEAR_STEPS;
+        let seen = self.follow(at, &None);
+        self.most_steps = MOST_STEPS;
+        seen
+    }
+
+    /// Whether an expression may be `game.PlaceId`.
+    pub fn is_this_place(&mut self, at: At) -> bool {
+        self.follow_near(at).is_this_place()
+    }
+
     fn eval(&mut self, at: At, env: &Env) -> Rc<Seen> {
         if env.is_none() {
             if let Some(known) = self.known.get(&at) {
@@ -387,7 +419,7 @@ impl<'t> Follower<'t> {
             }
         }
         self.steps += 1;
-        if self.steps > MOST_STEPS || self.depth >= DEEPEST {
+        if self.steps > self.most_steps || self.depth >= DEEPEST {
             self.cuts += 1;
             return Rc::new(Seen::why(Why::TooLong));
         }
@@ -966,6 +998,11 @@ impl<'t> Follower<'t> {
             },
             _ => None,
         };
+        name.map(|name| self.all_named(name)).unwrap_or_default()
+    }
+
+    /// Every object of the place with a name.
+    fn all_named(&self, name: &str) -> Vec<InstanceId> {
         let named = self.named.get_or_init(|| {
             let mut named: HashMap<_, Vec<_>> = HashMap::new();
             for id in self
@@ -979,9 +1016,7 @@ impl<'t> Follower<'t> {
             }
             named
         });
-        name.and_then(|name| named.get(name))
-            .cloned()
-            .unwrap_or_default()
+        named.get(name).cloned().unwrap_or_default()
     }
 
     fn attribute(&mut self, on: At, name: &str, env: &Env) -> Seen {
@@ -1025,9 +1060,45 @@ impl<'t> Follower<'t> {
                 modules.push(one);
             }
         }
+        self.returned(&modules)
+    }
+
+    /// What the module at the end of a path of names returns, as [`imported`] reads it.
+    fn import(&mut self, from: At, path: &[&str], env: &Env) -> Seen {
+        let Some(last) = path.last() else {
+            return self.module(from, env);
+        };
+        let from = self.eval(from, env);
+        let to = |id| path.iter().try_fold(id, |at, name| self.child(at, name));
+        let mut modules: Vec<_> = from.objects().filter_map(to).collect();
+        if modules.is_empty() {
+            // As for `require`: the one module of that name.
+            if let [one] = self.all_named(last)[..] {
+                modules.push(one);
+            }
+        }
+        self.returned(&modules)
+    }
+
+    /// The package `TS.getModule` finds: in the nearest `node_modules` folder that has it,
+    /// going up from the script.
+    fn package(&self, script: usize, scope: &str, name: &str) -> Seen {
+        let mut up = Some(self.scripts[script].id);
+        while let Some(at) = up {
+            let path = ["node_modules", scope, name];
+            if let Some(found) = path.iter().try_fold(at, |at, name| self.child(at, name)) {
+                return Seen::val(Val::Object(found));
+            }
+            up = self.model.parent(at).ok().flatten();
+        }
+        Seen::why(Why::NoObject(name.to_owned()))
+    }
+
+    /// What modules return.
+    fn returned(&mut self, modules: &[InstanceId]) -> Seen {
         let mut seen = Seen::default();
         for id in modules {
-            let Some(&script) = self.by_object.get(&id) else {
+            let Some(&script) = self.by_object.get(id) else {
                 continue;
             };
             for returned in &self.scripts[script].tree.functions[0].returns {
@@ -1085,6 +1156,23 @@ impl<'t> Follower<'t> {
         match tree.node(at.expr) {
             Node::Call(callee, args) => {
                 let all = |args: &[ExprId]| args.iter().map(|&expr| of(expr)).collect::<Vec<_>>();
+                if let Some((from, path)) = imported(tree, at.expr) {
+                    return self.import(of(from), &path, env);
+                }
+                match runtime_call(tree, at.expr, "getModule").as_deref() {
+                    Some([scope, name]) => {
+                        if let (Some(scope), Some(name)) = (tree.text(*scope), tree.text(*name)) {
+                            return self.package(at.script, scope, name);
+                        }
+                    }
+                    // The scope is `@rbxts` when none is given.
+                    Some([name]) => {
+                        if let Some(name) = tree.text(*name) {
+                            return self.package(at.script, "@rbxts", name);
+                        }
+                    }
+                    _ => {}
+                }
                 match tree.builtin(*callee) {
                     Some("tostring" | "tonumber") => return first(self, args),
                     Some("assert") => return first(self, args.get(n..).unwrap_or_default()),
@@ -1428,6 +1516,11 @@ impl<'t> Follower<'t> {
             candidates.extend(self.calls.get(name).into_iter().flatten());
         }
         for call in candidates {
+            if self.steps > self.most_steps {
+                // Nothing more of any of them would be told.
+                self.cuts += 1;
+                break;
+            }
             let tree = self.tree(call);
             let of = |expr| At { expr, ..call };
             let (called, mut args, name) = match tree.node(call.expr) {
@@ -1669,8 +1762,35 @@ pub fn loaded_by(tree: &Tree<'_>, call: ExprId) -> Option<Option<AssetKind>> {
     })
 }
 
-fn is_require(tree: &luau::Tree<'_>, expr: ExprId) -> bool {
-    matches!(tree.node(expr), Node::Call(callee, _) if tree.builtin(*callee) == Some("require"))
+/// Whether an expression is what a module returns: `require(module)`, or the same as
+/// roblox-ts writes it.
+pub fn gives_module(tree: &Tree<'_>, expr: ExprId) -> bool {
+    let require = matches!(tree.node(expr), Node::Call(callee, _)
+        if tree.builtin(*callee) == Some("require"));
+    require || imported(tree, expr).is_some()
+}
+
+/// The `require` of roblox-ts, `TS.import(script, from, "Common", "ids")`: the object its
+/// path starts from, and the names from there to the module.
+fn imported<'t>(tree: &Tree<'t>, call: ExprId) -> Option<(ExprId, Vec<&'t str>)> {
+    let args = runtime_call(tree, call, "import")?;
+    let (&from, path) = args.split_first()?;
+    let path: Option<Vec<_>> = path.iter().map(|&name| tree.text(name)).collect();
+    Some((from, path?))
+}
+
+/// What a call of a function of roblox-ts's runtime library is given after the script that
+/// calls it. The library is told by that first argument, whatever variable it is in.
+fn runtime_call(tree: &Tree<'_>, call: ExprId, name: &str) -> Option<Vec<ExprId>> {
+    let Node::Call(callee, args) = tree.node(call) else {
+        return None;
+    };
+    let Node::Index(_, key) = tree.node(*callee) else {
+        return None;
+    };
+    let (&script, rest) = args.split_first()?;
+    let is_it = tree.text(*key) == Some(name) && tree.builtin(script) == Some("script");
+    is_it.then(|| rest.to_vec())
 }
 
 /// Whether a text is a number, and not a word that reads as one, as `Infinity`.
