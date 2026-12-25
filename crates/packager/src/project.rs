@@ -129,7 +129,7 @@ pub struct PlaceEntry {
 /// Which outputs to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outputs {
-    /// The single-player game for Windows: one exe holding every role.
+    /// The single-player game: one program holding every role.
     pub standalone: bool,
     /// The client for players of a hosted game.
     pub client: bool,
@@ -137,7 +137,8 @@ pub struct Outputs {
     pub server: bool,
     /// The browser client's files.
     pub browser: bool,
-    /// Attach the pack into the single-player exe, rather than beside it.
+    /// Attach the pack into the single-player exe, rather than beside it. The Linux
+    /// program always has it attached.
     pub attach: bool,
 }
 

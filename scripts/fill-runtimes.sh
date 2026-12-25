@@ -6,7 +6,7 @@
 # `placewright-cli build` looks for them (or give it --runtimes):
 #   windows-x86_64/placewright-player.exe, placewright-server.exe   built here on Windows
 #   linux-x86_64/placewright-player, placewright-server             built here on Linux;
-#                                    on Windows, --linux builds the server in WSL
+#                                    on Windows, --linux builds them in WSL
 #   web/                             with --web, the browser client's files (build-web.sh)
 #   build                            the build id they are, which the packager checks
 #
@@ -18,7 +18,9 @@
 # .claude/docs/hosting.md describes: PLACEWRIGHT_WSL_DIR (default ~/placewright-linux)
 # holds the toolchain in rust/, the vendored crates in vendor/ and the source in src/,
 # whose .cargo/config.toml points at vendor/. The working tree's files are copied into
-# src/ first. Without that folder, the Linux runtime is left out and the packager says so.
+# src/ first. Without that folder, the Linux runtimes are left out and the packager says so.
+# The player also needs the ALSA and udev headers there (libasound2-dev, libudev-dev); if
+# it does not build, the server is kept and the player alone is left out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${CARGO_TARGET_DIR:-target}"
@@ -58,7 +60,7 @@ fi
 if [[ "$linux" == 1 && "$here" == windows ]]; then
     wsl_dir="${PLACEWRIGHT_WSL_DIR:-~/placewright-linux}"
     if wsl.exe -e bash -c "test -d $wsl_dir/src && test -d $wsl_dir/vendor"; then
-        echo "fill-runtimes: building the Linux server in WSL, in $wsl_dir" >&2
+        echo "fill-runtimes: building the Linux runtimes in WSL, in $wsl_dir" >&2
         git ls-files -z --cached --others --exclude-standard \
             | tar --null -T - -cf - \
             | wsl.exe -e bash -c "cd $wsl_dir/src && tar -xf -"
@@ -69,8 +71,29 @@ if [[ "$linux" == 1 && "$here" == windows ]]; then
             > "$out/linux-x86_64/placewright-server"
         built="$(wsl.exe -e bash -c "$wsl_dir/target/release/placewright-server --version" | tr -d '\r')"
         echo "fill-runtimes: $built for Linux" >&2
+
+        # The player: one of an earlier build must not stay if this one does not build.
+        rm -f "$out/linux-x86_64/placewright-player"
+        left_out=""
+        if ! wsl.exe -e bash -c "test -f /usr/include/alsa/asoundlib.h"; then
+            left_out="the ALSA headers are not installed in WSL (libasound2-dev)"
+        elif ! wsl.exe -e bash -c "test -f /usr/include/libudev.h"; then
+            left_out="the udev headers are not installed in WSL (libudev-dev)"
+        elif ! wsl.exe -e bash -lc "cd $wsl_dir/src && PATH=$wsl_dir/rust/bin:\$PATH \
+            cargo build --release --offline -p placewright-player --target-dir $wsl_dir/target"; then
+            left_out="it did not build in WSL; cargo's error is above"
+        elif ! wsl.exe -e bash -c "cat $wsl_dir/target/release/placewright-player" \
+            > "$out/linux-x86_64/placewright-player"; then
+            rm -f "$out/linux-x86_64/placewright-player"
+            left_out="it could not be copied out of WSL"
+        fi
+        if [[ -n "$left_out" ]]; then
+            echo "fill-runtimes: the Linux player is LEFT OUT: $left_out. The Linux server is kept" >&2
+        else
+            echo "fill-runtimes: the Linux player is built" >&2
+        fi
     else
-        echo "fill-runtimes: no $wsl_dir in WSL with src/ and vendor/, so no Linux runtime" >&2
+        echo "fill-runtimes: no $wsl_dir in WSL with src/ and vendor/, so no Linux runtimes" >&2
     fi
 fi
 

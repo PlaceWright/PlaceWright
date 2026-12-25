@@ -3,7 +3,8 @@
 //! in `fixtures/places/01-baseplate`, or the file `PLACEWRIGHT_BASEPLATE` names. The
 //! game is the packager's single-player output, made with this build's player as its
 //! runtime: the player renamed to the game's name with the pack beside it, and the
-//! pack attached to the player with a certificate table after it, as signing leaves.
+//! pack attached to the player with a certificate table after it, as signing leaves;
+//! and on Linux the Linux program made beside the first, its pack attached.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -88,12 +89,15 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let project = placewright_packager::read(&project).unwrap();
     let built =
         placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
-    // The runtimes: this build's player, as the one for Windows.
+    // The runtimes: this build's player, as the one for each platform.
     let runtimes = dir.join("runtimes");
     let windows = runtimes.join(outputs::WINDOWS);
     std::fs::create_dir_all(&windows).unwrap();
     let player = Path::new(env!("CARGO_BIN_EXE_placewright-player"));
     std::fs::copy(player, windows.join("placewright-player.exe")).unwrap();
+    let linux = runtimes.join(outputs::LINUX);
+    std::fs::create_dir_all(&linux).unwrap();
+    std::fs::copy(player, linux.join("placewright-player")).unwrap();
     let runtimes = outputs::Runtimes { folder: runtimes };
     let out = dir.join("out");
     let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
@@ -108,6 +112,11 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let packed = play(&folder("packed"), &beside, &[]);
     assert_eq!(raw.len(), 2, "{raw:?}");
     assert_eq!(raw, packed);
+    // The Linux program in the same folder, which finds the pack attached to it.
+    if cfg!(target_os = "linux") {
+        let linux = beside.with_file_name("Packed Baseplate-linux");
+        assert_eq!(raw, play(&folder("packed-linux"), &linux, &[]));
+    }
 
     // The pack attached, and then a certificate table after it, as signing leaves.
     let mut attached = project.clone();

@@ -6,7 +6,7 @@ How to run `placewright-server run` on a Linux machine and join it from players 
 
 `placewright-server` builds with the workspace's toolchain and a C compiler (`ring` and the bundled SQLite compile C): `cargo build --release -p placewright-server`. It links no renderer and needs no graphics libraries. On a machine with no network, run `cargo vendor` on one that has it, copy the vendored folder and the source across, point `[source.crates-io]` at the folder in `.cargo/config.toml`, and build with `--offline --locked`. Build on the machine's own disk, not a shared Windows folder, which is much slower.
 
-`bash scripts/fill-runtimes.sh --linux` does this from Windows in WSL, where the toolchain, the vendored crates and the source sit on the distribution's disk, and puts the Linux server among the packager's [runtimes](packager.md#the-runtimes). The vendored crates must hold every crate of `Cargo.lock`: `cargo vendor --locked <folder>` on a machine with the network, copied over the old folder.
+`bash scripts/fill-runtimes.sh --linux` does this from Windows in WSL, where the toolchain, the vendored crates and the source sit on the distribution's disk, and puts the Linux server and player among the packager's [runtimes](packager.md#the-runtimes). The player also needs the ALSA and udev headers in WSL (`libasound2-dev`, `libudev-dev`); where it does not build, the script says why and keeps the server. The vendored crates must hold every crate of `Cargo.lock`: `cargo vendor --locked <folder>` on a machine with the network, copied over the old folder.
 
 ## The server output
 

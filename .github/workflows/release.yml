@@ -2,8 +2,8 @@ name: Release
 
 # On a tag v*, or by hand: builds PlaceWright's release for Windows, its zip and its
 # installer, and attaches both to a draft GitHub release for the owner to look over
-# and publish. The Linux job builds the Linux server and the browser client, which
-# the Windows job puts in the release's runtimes folder.
+# and publish. The Linux job builds the Linux server and player and the browser
+# client, which the Windows job puts in the release's runtimes folder.
 
 on:
   push:
@@ -14,6 +14,8 @@ permissions:
   contents: read
 
 env:
+  # What the player builds with: the ALSA and udev headers.
+  LINUX_PACKAGES: "libasound2-dev libudev-dev"
   WASI_SDK_VERSION: "34"
   WASI_SDK_SHA256: "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
   # The version Cargo.lock holds; build-web.sh refuses any other.
@@ -26,6 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup show active-toolchain || rustup toolchain install
+      - name: Install the player's build packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - name: Install the WASI SDK
         shell: bash
         run: |
@@ -48,11 +52,13 @@ jobs:
         run: bash scripts/build-web.sh
       - name: Build the Linux server
         run: cargo build --release --locked -p placewright-server
+      - name: Build the Linux player
+        run: cargo build --release --locked -p placewright-player
       - name: Gather
         shell: bash
         run: |
           mkdir -p linux-runtimes
-          cp target/release/placewright-server linux-runtimes/
+          cp target/release/placewright-server target/release/placewright-player linux-runtimes/
           cp -r target/web linux-runtimes/web
       - uses: actions/upload-artifact@v4
         with:
@@ -80,7 +86,8 @@ jobs:
         shell: bash
         run: |
           bash scripts/release.sh --web-from linux-runtimes/web \
-            --linux-server linux-runtimes/placewright-server
+            --linux-server linux-runtimes/placewright-server \
+            --linux-player linux-runtimes/placewright-player
           ls target/release/dist/*-setup.exe
           echo "folder=$(ls -d target/release/dist/PlaceWright-*-windows-x86_64)" >> "$GITHUB_OUTPUT"
       # Signing, through SignPath, once the repository's variables name its

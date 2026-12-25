@@ -740,7 +740,12 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
     );
     style::space_section(ui);
     style::card(ui, |ui| {
-        style::card_title(ui, "Single-player game for Windows");
+        style::card_title(ui, "Single-player game");
+        style::muted(
+            ui,
+            "For each platform the runtimes hold: Windows and Linux. The Linux program \
+             always has its pack attached.",
+        );
         let mut how = wizard.standalone();
         let before = how;
         ui.radio_value(&mut how, Standalone::Off, "Do not make it");
@@ -764,7 +769,10 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
         style::card_title(ui, "Hosted game");
         let mut client = outputs.client;
         if ui
-            .checkbox(&mut client, "Client for players, for Windows")
+            .checkbox(
+                &mut client,
+                "Client for players, for each platform the runtimes hold: Windows and Linux",
+            )
             .changed()
         {
             wizard.set_client(client);
