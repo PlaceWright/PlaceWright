@@ -2,12 +2,11 @@
 //! the defaults the database lacks for them. From the public docs.
 
 use placewright_core::humanoid;
-use placewright_core::value::CFrame;
 use placewright_core::{
     ClassDbBuilder, PropertyInfo, PropertyLink, PropertyTags, Value, ValueType,
 };
 
-use crate::links::{brick_color, set_brick_color};
+use crate::links::{brick_color, frame, position as position_of, set_brick_color, set_position};
 
 /// The parts of a body that have a colour of their own.
 const LIMBS: [&str; 6] = [
@@ -286,24 +285,6 @@ fn whole(value: &Value) -> Value {
 fn set_whole(_: &Value, value: Value) -> Option<Value> {
     match value {
         Value::Int(n) => Some(Value::Number(n.clamp(-1, 1) as f64)),
-        _ => None,
-    }
-}
-
-fn frame(value: &Value) -> CFrame {
-    match value {
-        Value::CFrame(frame) => *frame,
-        _ => CFrame::IDENTITY,
-    }
-}
-
-fn position_of(value: &Value) -> Value {
-    Value::Vector3(frame(value).position)
-}
-
-fn set_position(old: &Value, value: Value) -> Option<Value> {
-    match value {
-        Value::Vector3(at) => Some(Value::CFrame(frame(old).with_position(at))),
         _ => None,
     }
 }

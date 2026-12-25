@@ -12,8 +12,8 @@ use rbx_types::{
     Vector2int16, Vector3, Vector3int16,
 };
 
-use crate::kept::{length, put_floats, read_leaf, write_value};
-use crate::wire::Fields;
+use crate::kept::{length, read_leaf, write_value};
+use crate::wire::{floats, Fields};
 use crate::{opaque, other_variant};
 
 /// The type byte of nothing, of a text, of a table that is a list and of one with keys, and
@@ -87,17 +87,17 @@ pub fn write(value: &Value) -> Option<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let kind = match value {
         Value::NumberSequenceKeypoint(point) => {
-            put_floats(&mut out, &[point.envelope, point.time, point.value]);
+            floats(&mut out, &[point.envelope, point.time, point.value]);
             NUMBER_POINT
         }
         Value::ColorSequenceKeypoint(point) => {
-            put_floats(&mut out, &[0.0, point.time]);
-            put_floats(&mut out, &point.color);
+            floats(&mut out, &[0.0, point.time]);
+            floats(&mut out, &point.color);
             COLOR_POINT
         }
         Value::PhysicalProperties(Some(custom)) => {
             out.push(1);
-            put_floats(
+            floats(
                 &mut out,
                 &[
                     custom.density,
@@ -136,13 +136,13 @@ fn write_variant(out: &mut Vec<u8>, variant: &Variant) -> Option<u8> {
             REGION3INT16
         }
         Variant::Ray(ray) => {
-            put_floats(out, &vector(&ray.origin));
-            put_floats(out, &vector(&ray.direction));
+            floats(out, &vector(&ray.origin));
+            floats(out, &vector(&ray.direction));
             RAY
         }
         Variant::Region3(region) => {
-            put_floats(out, &vector(&region.min));
-            put_floats(out, &vector(&region.max));
+            floats(out, &vector(&region.min));
+            floats(out, &vector(&region.max));
             REGION3
         }
         Variant::Axes(axes) => {
