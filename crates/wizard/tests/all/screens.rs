@@ -3,7 +3,7 @@
 //! the build folder, `target/tmp/wizard-steps`, to be looked over. No real dialog
 //! opens and no file manager is started: both are the test's stand-ins.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -1,7 +1,7 @@
 //! The wizard's Assets step, with no window and no network: a fake downloader, a cache
 //! in the test's own folder and a key kept in memory. Every id and key is made up.
 
-mod common;
+use crate::common;
 
 use placewright_download::{Event, Failure, NamedKey};
 use placewright_packager::assets::Status;

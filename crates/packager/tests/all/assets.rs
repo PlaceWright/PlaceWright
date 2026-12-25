@@ -2,7 +2,7 @@
 //! the files supplied for it, and those reaching the packs. Every id and file is made
 //! up.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 
@@ -297,7 +297,7 @@ fn files_that_cannot_be_used_say_why() {
 
 #[test]
 fn an_mp3_file_is_packed_as_it_is_and_a_flac_file_as_a_wav() {
-    const DEATH_MP3: &[u8] = include_bytes!("../../sound/tests/death.mp3");
+    const DEATH_MP3: &[u8] = include_bytes!("../../../sound/tests/death.mp3");
     let project = project_in("mp3", "");
     supply(&project, "502.mp3", DEATH_MP3);
     let built = build(&project).unwrap();

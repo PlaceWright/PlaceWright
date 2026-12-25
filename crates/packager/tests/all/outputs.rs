@@ -5,7 +5,7 @@
 //! carries one build id, and a changed place another; the game key is made once and
 //! kept.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

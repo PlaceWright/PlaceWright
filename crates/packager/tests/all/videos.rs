@@ -2,7 +2,7 @@
 //! may have none, as those that check this code do: what needs a real one says that it
 //! was left out.
 
-mod common;
+use crate::common;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -13,9 +13,9 @@ use placewright_pack::Side;
 use placewright_packager::assets::{self, Asset, Seen, Status};
 use placewright_packager::{inspect, project, videos, Project};
 
-const MP4: &[u8] = include_bytes!("../../video/tests/clips/h264.mp4");
-const VP9: &[u8] = include_bytes!("../../video/tests/clips/vp9.webm");
-const PLAYS: &[u8] = include_bytes!("../../video/tests/clips/colours.webm");
+const MP4: &[u8] = include_bytes!("../../../video/tests/clips/h264.mp4");
+const VP9: &[u8] = include_bytes!("../../../video/tests/clips/vp9.webm");
+const PLAYS: &[u8] = include_bytes!("../../../video/tests/clips/colours.webm");
 
 /// A project whose place plays video 60, with these files and a line of `[assets]`.
 fn project_with(name: &str, files: &[(&str, &[u8])], assets: &str) -> Project {

@@ -1,7 +1,7 @@
 //! The outputs step and the build, with no window: every combination of outputs the
 //! wizard offers builds, on the build's own thread, with every output made.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::time::Instant;

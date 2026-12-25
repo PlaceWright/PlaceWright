@@ -1,7 +1,5 @@
 //! What the wizard's tests share: a folder of their own and a small place of our own.
 
-#![allow(dead_code)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

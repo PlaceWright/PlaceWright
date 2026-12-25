@@ -27,4 +27,4 @@ The images each say what type of file they are.
 
 `ServerScriptService.LoadCrate` loads a model by its id: a crate with a decal and a script that turns it, at (0, 3, -10). In Studio, where there is no such asset, it warns instead.
 
-`crates/packager/tests/supplied.rs` checks that every asset of the place reaches its packs.
+`crates/packager/tests/all/supplied.rs` checks that every asset of the place reaches its packs.

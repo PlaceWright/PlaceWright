@@ -2,7 +2,7 @@
 //! place file does, Roblox's defaults are mapped to our originals, and each side's
 //! pack holds only what that side may.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 

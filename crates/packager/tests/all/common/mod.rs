@@ -1,7 +1,5 @@
 //! What the packager's tests share: folders of their own, a build and a pack's reader.
 
-#![allow(dead_code)]
-
 pub mod tree;
 
 use std::path::PathBuf;

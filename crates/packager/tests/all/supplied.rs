@@ -1,7 +1,7 @@
 //! Files of every type an asset may be, supplied to a project and read back from its packs
 //! as the game reads them. Every id and file is made up.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use placewright_packager::{inspect, project, AssetKind, Project};
 use placewright_simulation::models::GameModel;
 use placewright_testkit::{files, unions};
 
-const FONT: &[u8] = include_bytes!("../../../assets/fonts/AmaticSC-Bold.ttf");
+const FONT: &[u8] = include_bytes!("../../../../assets/fonts/AmaticSC-Bold.ttf");
 
 /// A project of one place with `inside` its workspace.
 fn project_with(name: &str, inside: &str, more: &str) -> Project {
@@ -485,7 +485,7 @@ fn what_cannot_be_used_says_exactly_why() {
 fn a_video_goes_to_the_clients_as_it_is() {
     let frame = item("VideoFrame", "V", &content("Video", "rbxassetid://60"));
     let project = project_with("video", &frame, "");
-    let clip = include_bytes!("../../video/tests/clips/colours.webm");
+    let clip = include_bytes!("../../../video/tests/clips/colours.webm");
     supply(&project, "60.webm", clip);
     let built = bake(&project);
     let id = "rbxassetid://60";

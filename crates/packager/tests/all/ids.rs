@@ -1,7 +1,7 @@
 //! The ids scripts join to an asset prefix, worked out without running them: one test
 //! for each way they are written. Every id is made up.
 
-mod common;
+use crate::common;
 
 use std::fmt::Write as _;
 use std::path::Path;
