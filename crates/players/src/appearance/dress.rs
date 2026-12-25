@@ -26,7 +26,12 @@ const ANIMATIONS: [(&str, &str); 8] = [
 ];
 
 /// Sets a property that names an image, as text or as content, whichever it is.
-fn set_image(model: &mut DataModel, id: InstanceId, name: &str, image: &str) -> Result<(), Error> {
+pub(super) fn set_image(
+    model: &mut DataModel,
+    id: InstanceId,
+    name: &str,
+    image: &str,
+) -> Result<(), Error> {
     let class = model.class_name(id)?;
     let info = model.class_db().property(&class, name);
     let value = match info.map(|info| info.value_type.clone()) {
@@ -64,6 +69,7 @@ impl Appearance {
         reset: bool,
     ) -> Result<Vec<String>, Error> {
         let mut missing = Vec::new();
+        self.add_own(model, description)?;
         let kept = model.clone_tree(description)?;
         model.set(kept, "Name", Value::string(DESCRIPTION))?;
         let before = description::applied(model, humanoid);
@@ -273,6 +279,7 @@ impl Appearance {
         model: &mut DataModel,
         description: InstanceId,
     ) -> Result<InstanceId, Error> {
+        self.add_own(model, description)?;
         let holder = model.create("Model")?;
         for (asset, _, _) in description::assets(model, description) {
             let Some(template) = self.assets.get(&asset).copied() else {

@@ -11,7 +11,7 @@ use placewright_render::sky::SkyFace;
 use placewright_render::Image;
 use placewright_rig::bundled;
 use placewright_scene::effects::images as effects;
-use placewright_scene::{avatar, placeholders, terrain};
+use placewright_scene::{avatar, placeholders, terrain, wardrobe};
 
 /// The grid on the baseplate.
 pub const GRID: &str = "placewright://textures/grid";
@@ -243,7 +243,8 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     pack.add(placewright_pack::ids::PERSON, Kind::Image, person);
     let replaced = |id: &str| REPLACEMENTS.iter().any(|(_, ours)| *ours == id);
     let effects = effects::all().into_iter().filter(|(id, _)| !replaced(id));
-    for (id, image) in avatar::all().into_iter().chain(effects) {
+    let worn = avatar::all().into_iter().chain(wardrobe::images());
+    for (id, image) in worn.chain(effects) {
         pack.add(id, Kind::Image, png(&image)?);
     }
     for (id, image) in crate::glyphs::all() {
@@ -272,6 +273,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
         Kind::Rig,
         bundled::RIG_TEXT.as_bytes().to_vec(),
     );
+    for (id, mesh) in wardrobe::hair() {
+        pack.add(id, Kind::Mesh, mesh.write());
+    }
     // How round the edges of a limb and of the head are.
     for (id, rounded) in [(bundled::LIMB_CAGE, 0.1), (bundled::HEAD_CAGE, 0.6)] {
         pack.add(
@@ -335,6 +339,28 @@ pub fn read_place(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_piece_a_player_may_choose_is_there_and_hair_is_the_size_it_is_worn_at() {
+        use placewright_players::appearance::own;
+        let mut ids: Vec<&str> = avatar::all().into_iter().map(|(id, _)| id).collect();
+        ids.extend(wardrobe::images().into_iter().map(|(id, _)| id));
+        let hair = wardrobe::hair();
+        ids.extend(hair.iter().map(|(id, _)| *id));
+        for piece in own::PIECES {
+            assert!(ids.contains(&piece.content), "{piece:?}");
+        }
+        for ((id, mesh), (named, size, middle)) in hair.iter().zip(own::HAIR) {
+            assert_eq!(*id, named);
+            let (low, high) = mesh.bounds();
+            for axis in 0..3 {
+                let long = high[axis] - low[axis];
+                let at = (high[axis] + low[axis]) / 2.0;
+                let off = (long - size[axis]).abs().max((at - middle[axis]).abs());
+                assert!(off < 0.002, "{id}: {long} {at}");
+            }
+        }
+    }
 
     #[test]
     fn each_font_is_the_file_its_id_names() {

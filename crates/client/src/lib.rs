@@ -40,6 +40,7 @@ mod feeds;
 mod fonts;
 mod ground;
 pub mod limits;
+mod looks;
 mod own_character;
 mod parts;
 mod reaching;
@@ -137,6 +138,7 @@ pub struct Client {
     chat: Chat,
     /// How much of the top bar the chat's button takes.
     chat_bar: f32,
+    looks: looks::Looks,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
 }
@@ -233,6 +235,7 @@ impl Client {
             interact: Interact::default(),
             chat: Chat::default(),
             chat_bar: 0.0,
+            looks: looks::Looks::default(),
             locale: String::new(),
         })
     }
@@ -319,6 +322,7 @@ impl Client {
         if steps > 0 {
             self.take_step();
         }
+        self.tell_look();
         talked.and_then(|()| self.send())?;
         self.show_between();
         self.load_fonts();
@@ -328,6 +332,7 @@ impl Client {
         self.runtime.render_step(passed);
         self.reach(passed);
         self.chat(passed);
+        self.look();
         self.send_remotes()?;
         self.play_videos(passed);
         self.play_sounds();

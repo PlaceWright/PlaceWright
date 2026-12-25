@@ -22,6 +22,7 @@ placewright-sound.workspace = true
 placewright-text.workspace = true
 
 [dev-dependencies]
+placewright-players.workspace = true
 placewright-testkit.workspace = true
 placewright-place.workspace = true
 

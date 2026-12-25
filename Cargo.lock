@@ -3951,6 +3951,7 @@ dependencies = [
  "placewright-native",
  "placewright-pack",
  "placewright-place",
+ "placewright-players",
  "placewright-render",
  "placewright-replication",
  "placewright-rig",

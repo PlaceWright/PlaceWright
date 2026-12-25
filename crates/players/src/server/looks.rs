@@ -78,7 +78,7 @@ impl Server {
 
     /// Whether what the player's next character looks like is here.
     pub(super) fn is_ready(&mut self, model: &mut DataModel, player: InstanceId) -> bool {
-        if self.looks.offered.coming {
+        if self.looks.offered.coming || self.awaits_choice(model, player) {
             return false;
         }
         let look = self.look_of(model, player);
@@ -158,6 +158,11 @@ impl Server {
                 return model.clone_tree(worn).map_err(tree);
             }
         }
+        self.plain_look(model)
+    }
+
+    /// How our own rig looks, as a description out of the tree.
+    pub(super) fn plain_look(&mut self, model: &mut DataModel) -> Result<InstanceId, Error> {
         let rig = own_rig(&mut self.rig)?;
         let plain = dress::build(model, rig, false).map_err(tree)?;
         let described = appearance::humanoid_of(model, plain)

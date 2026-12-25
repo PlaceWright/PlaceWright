@@ -8,6 +8,8 @@
 //!   on a character.
 //! - [`look`] writes one as text and reads it back.
 //! - [`offered`] is how the game's pack says people look.
+//! - [`own`] is the hair, faces and clothes that are ours, and [`choice`] what a player
+//!   may choose of those and of the game's, and what one chose.
 //! - [`parts`] puts one limb in the place of another, and joins loose limbs up.
 //!
 //! What a description names by asset id is looked for among the models the host gave
@@ -16,10 +18,12 @@
 pub(crate) mod accessories;
 pub(crate) mod attachments;
 pub mod body;
+pub mod choice;
 pub mod description;
 pub(crate) mod dress;
 pub mod look;
 pub(crate) mod offered;
+pub mod own;
 pub(crate) mod parts;
 pub(crate) mod scale;
 
@@ -76,6 +80,22 @@ impl Appearance {
         self.assets.insert(id, template);
     }
 
+    /// Makes the models of the pieces of [ours](own) that a description names.
+    fn add_own(
+        &mut self,
+        model: &mut DataModel,
+        description: InstanceId,
+    ) -> Result<(), placewright_core::Error> {
+        for (id, _, _) in description::assets(model, description) {
+            let piece = own::piece(id).filter(|_| !self.assets.contains_key(&id));
+            if let Some(piece) = piece {
+                let made = own::build(model, piece)?;
+                self.assets.insert(id, made);
+            }
+        }
+        Ok(())
+    }
+
     /// The assets a description names whose model may still come.
     pub(crate) fn needs(&self, model: &DataModel, description: InstanceId) -> Vec<i64> {
         if !self.fed {
@@ -83,7 +103,10 @@ impl Appearance {
         }
         let named = description::assets(model, description).into_iter();
         let mut ids: Vec<i64> = named.map(|(id, _, _)| id).collect();
-        ids.retain(|id| !self.assets.contains_key(id) && !self.without.contains(id));
+        ids.retain(|id| {
+            let is_here = self.assets.contains_key(id) || own::piece(*id).is_some();
+            !is_here && !self.without.contains(id)
+        });
         ids
     }
 

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use placewright_core::{DataModel, InstanceId};
 use serde_json::{Map, Value as Json};
 
+use super::choice::{Choice, Offer};
 use super::look;
 
 /// What the pack says, and the descriptions made of it so far.
@@ -14,6 +15,8 @@ pub(crate) struct Offered {
     /// Whether the host is still to bring it.
     pub(crate) coming: bool,
     list: Map<String, Json>,
+    /// What players may choose, if they do.
+    pub(crate) offer: Option<Offer>,
     made: BTreeMap<(&'static str, i64), InstanceId>,
 }
 
@@ -26,8 +29,10 @@ const EVERYONE: &str = "Everyone";
 
 impl Offered {
     pub(crate) fn read(list: &[u8]) -> Offered {
+        let list: Map<String, Json> = serde_json::from_slice(list).unwrap_or_default();
         Offered {
-            list: serde_json::from_slice(list).unwrap_or_default(),
+            offer: Offer::read(&list),
+            list,
             ..Offered::default()
         }
     }
@@ -41,6 +46,17 @@ impl Offered {
     pub(crate) fn of_user(&mut self, model: &mut DataModel, user: i64) -> Option<InstanceId> {
         let own = self.get(model, USERS, user);
         own.or_else(|| self.get(model, EVERYONE, 0))
+    }
+
+    /// The description that what a player chose makes, as far as it is offered. `None` if
+    /// it chose nothing.
+    pub(crate) fn chosen(&self, model: &mut DataModel, text: &str) -> Option<InstanceId> {
+        let offer = self.offer.as_ref()?;
+        let choice = Choice::read(text, offer);
+        if choice == Choice::default() {
+            return None;
+        }
+        look::read(model, &choice.look(offer, self.list.get(EVERYONE))).ok()
     }
 
     fn get(&mut self, model: &mut DataModel, part: &'static str, id: i64) -> Option<InstanceId> {
