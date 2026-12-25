@@ -21,7 +21,7 @@ test-group = "graphics"
 # highest priority starts first; tests of one priority start in order of name.
 [[profile.default.overrides]]
 filter = '''
-(package(=placewright-player) & (test(a_packaged_) | test(every_station_of_the_sound_place)))
+(package(=placewright-player) & (test(a_packaged_) | test(sound_place::)))
 | (package(=placewright-wizard) & test(a_developer_picks_a_place))
 '''
 priority = 100

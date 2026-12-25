@@ -34,8 +34,9 @@ fi
 wasm() { LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" "$@"; }
 
 if [[ "$MODE" == --warm ]]; then
-    cargo clippy --workspace --all-targets
-    wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
+    # With the check's own arguments: with others it lints every crate again.
+    cargo clippy --workspace --all-targets -- -D warnings
+    wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
     # Starts each test program once to list its tests, which has a virus scanner read it.
     cargo nextest run --workspace --no-run
     exit 0
