@@ -6,7 +6,13 @@
 pub const LARGEST_ID: u64 = 999_999_999_999_999;
 
 /// The beginnings of a reference to an asset, compared without case.
-const SCHEMES: [&str; 4] = ["rbxassetid://", "rbxasset://", "rbxthumb://", "rbxhttp://"];
+const SCHEMES: [&str; 5] = [
+    "rbxassetid://",
+    "rbxasset://",
+    "rbxgameasset://",
+    "rbxthumb://",
+    "rbxhttp://",
+];
 
 /// `text` after `prefix`, compared without case.
 pub fn after<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
@@ -132,6 +138,7 @@ mod tests {
             assert_eq!(canonical(&format!(" {text} ")), text, "{text}");
         }
         assert!(is_reference("RBXASSET://textures/a.png"));
+        assert!(is_reference("rbxgameasset://Images/My Potion"));
         assert!(!is_reference("https://example.com/asset"));
     }
 }

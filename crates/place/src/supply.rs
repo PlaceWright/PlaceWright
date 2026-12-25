@@ -11,6 +11,7 @@ use std::io::Cursor;
 
 use image::{ImageDecoder, ImageFormat, ImageReader, Limits};
 use placewright_pack::{image as packed, FileType, Kind};
+use skrifa::raw::TableProvider;
 
 /// The most pixels a side an image may have. The public documentation takes images under
 /// 8000.
@@ -36,6 +37,14 @@ pub fn supply(bytes: &[u8]) -> Result<(Kind, Cow<'_, [u8]>), String> {
         FileType::Webp => image_to_png(bytes, ImageFormat::WebP)?,
         FileType::Flac => flac_to_wav(bytes)?,
         FileType::FontFamily => family_to_lines(bytes)?,
+        FileType::Font => {
+            let has_glyphs = skrifa::FontRef::from_index(bytes, 0)
+                .is_ok_and(|font| font.maxp().is_ok_and(|maxp| maxp.num_glyphs() > 0));
+            if !has_glyphs {
+                return Err("it is damaged, or cut short".to_owned());
+            }
+            return Ok((kind, Cow::Borrowed(bytes)));
+        }
         _ => return Ok((kind, Cow::Borrowed(bytes))),
     };
     Ok((kind, Cow::Owned(made)))

@@ -21,6 +21,8 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
 
+use placewright_pack::ids::{Thumbnail, PERSON};
+
 use crate::asset_refs::ids::{self, Refusal, Sure};
 use crate::asset_refs::references::{self, AssetKind};
 use crate::place_ids::Evidence;
@@ -214,7 +216,8 @@ impl<'t> Scanner<'t> {
                 let Some(name) = name else {
                     return;
                 };
-                if let Some(kind) = references::kind_of(None, name) {
+                let holds_id = references::id_kind_of(None, name);
+                if let Some(kind) = references::kind_of(None, name).or(holds_id) {
                     let how = format!("set to `{name}`");
                     values.push((At { script, expr }, Some(kind), how, Sure::Possible));
                 }
@@ -233,6 +236,11 @@ impl<'t> Scanner<'t> {
                 let (Node::Call(_, args) | Node::Method(_, _, args)) = &made.node else {
                     continue;
                 };
+                for expr in emotes_in(tree, &made.node) {
+                    let how = "given as an emote".to_owned();
+                    let kind = Some(AssetKind::Animation);
+                    values.push((At { script, expr }, kind, how, Sure::Meant));
+                }
                 if let (Some(kind), Some(&expr)) = (loaded_by(tree, call), args.first()) {
                     let how = "given to a call that loads an asset".to_owned();
                     values.push((At { script, expr }, kind, how, Sure::Meant));
@@ -252,9 +260,17 @@ impl<'t> Scanner<'t> {
                         let key = (origin.clone(), text.clone(), *guess);
                         numbers.entry(key).or_default().insert(kind);
                     }
-                    Val::Text(_, Some(text)) => {
+                    Val::Text(text, Some(from)) => {
+                        // A list of ids, as the hats of a `HumanoidDescription`.
+                        let list = || text.split(',').map(str::trim);
+                        if list().all(|id| ids::check(id, Sure::Meant).is_ok()) {
+                            for id in list() {
+                                let key = (Origin::Script(*from), id.into(), false);
+                                numbers.entry(key).or_default().insert(kind);
+                            }
+                        }
                         if let Some(kind) = kind {
-                            self.kinds.entry(*text).or_insert(kind);
+                            self.kinds.entry(*from).or_insert(kind);
                         }
                     }
                     _ => {}
@@ -395,10 +411,21 @@ impl<'t> Scanner<'t> {
     /// Follows the id of one join, and takes what it finds. `id` is none when it is more
     /// than one part.
     fn join(&mut self, at: At, before: &str, after: String, id: Option<At>) {
-        if before.to_ascii_lowercase().starts_with("rbxthumb://") {
-            let why = "it makes a thumbnail, which has no file to supply".to_owned();
-            self.made(at, why, false);
-            return;
+        let of_thumbnail = Thumbnail::read(&format!("{before}1")).map(|made| made.of);
+        match of_thumbnail {
+            None => {}
+            // A picture of an asset is one of the asset's own.
+            Some("Asset") => {}
+            // The engine has its own for every person.
+            Some(of) if (Thumbnail { of, id: 1 }).stands_for().as_deref() == Some(PERSON) => return,
+            Some(of) => {
+                let why = format!(
+                    "it makes a thumbnail: give its picture as rbxthumb/{of}-<id>.png in the \
+                     assets folder"
+                );
+                self.made(at, why, false);
+                return;
+            }
         }
         let mut numbers = Numbers::new();
         let mut why = BTreeSet::new();
@@ -525,11 +552,11 @@ impl<'t> Scanner<'t> {
                 };
                 any = true;
                 let possible = usage.possible || doubted || guess;
-                let form = (usage.before.as_str(), usage.after.as_str());
+                let reference = format!("{}{id}{}", usage.before, usage.after);
                 // One table may feed a join on every line: the first is enough to tell of.
                 if kinds
                     .iter()
-                    .all(|&kind| self.is_known(&origin, form, kind, possible))
+                    .all(|&kind| self.is_known(&origin, &reference, kind, possible))
                 {
                     continue;
                 }
@@ -539,7 +566,6 @@ impl<'t> Scanner<'t> {
                         "; {bad} of the {all} values it gives there are no asset ids"
                     ));
                 }
-                let reference = format!("{}{id}{}", usage.before, usage.after);
                 for kind in kinds {
                     self.found(
                         Found {
@@ -561,7 +587,7 @@ impl<'t> Scanner<'t> {
     fn is_known(
         &self,
         origin: &Origin,
-        (before, after): (&str, &str),
+        reference: &str,
         kind: Option<AssetKind>,
         possible: bool,
     ) -> bool {
@@ -570,8 +596,7 @@ impl<'t> Scanner<'t> {
                 let old = &self.scan.found[n];
                 (kind.is_none() || old.kind == kind)
                     && (possible || !old.possible)
-                    && old.reference.starts_with(before)
-                    && old.reference.ends_with(after)
+                    && old.reference == reference
             })
         })
     }
@@ -655,6 +680,7 @@ impl<'t> Scanner<'t> {
             let Node::Text(text) = self.follow.node(at) else {
                 continue;
             };
+            let whole = text.trim();
             let mut from = 0;
             for start in references::starts(text) {
                 if start < from {
@@ -664,12 +690,16 @@ impl<'t> Scanner<'t> {
                 let end = rest
                     .find(|c: char| c.is_whitespace() || "\"'`<>{}()[],;|\\".contains(c))
                     .unwrap_or(rest.len());
+                // The name of an asset of the game may have spaces in it.
+                let named = references::is_by_name(whole) && rest.starts_with(whole);
+                let end = if named { whole.len() } else { end };
                 let reference = &rest[..end];
                 if !references::is_reference(reference) {
                     continue;
                 }
                 from = start + end;
-                if reference.ends_with("://") || reference.contains('%') {
+                let has_mark = reference.contains('%') && !references::is_by_name(reference);
+                if reference.ends_with("://") || has_mark {
                     // It names nothing yet.
                     continue;
                 }
@@ -838,6 +868,23 @@ impl<'t> Scanner<'t> {
                 self.found(found, &origin);
             }
         }
+    }
+}
+
+/// The ids an emote is given by: the second argument of `AddEmote`, and each of the lists
+/// in the table `SetEmotes` takes.
+fn emotes_in(tree: &luau::Tree<'_>, call: &Node<'_>) -> Vec<usize> {
+    match call {
+        Node::Method(_, "AddEmote", args) => args.get(1).copied().into_iter().collect(),
+        Node::Method(_, "SetEmotes", args) => {
+            let items = |expr: usize| match tree.node(expr) {
+                Node::Table(items) => items.iter().map(|(_, value)| *value).collect(),
+                _ => Vec::new(),
+            };
+            let lists = args.first().map(|&emotes| items(emotes));
+            lists.into_iter().flatten().flat_map(items).collect()
+        }
+        _ => Vec::new(),
     }
 }
 

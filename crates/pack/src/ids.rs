@@ -118,3 +118,124 @@ impl Thumbnail {
 pub fn union(hash: &crate::Hash) -> String {
     format!("{SCHEME}unions/{hash}")
 }
+
+/// The folders in an assets folder whose files stand for references that name no asset
+/// id: each is the scheme of such a reference.
+pub const NAMED_FOLDERS: [&str; 3] = ["rbxasset", "rbxgameasset", "rbxthumb"];
+
+/// A file's name less its extension: up to five letters and digits, not digits alone.
+fn less_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, end))
+            if !stem.is_empty()
+                && !stem.ends_with('/')
+                && (1..=5).contains(&end.len())
+                && end.bytes().all(|b| b.is_ascii_alphanumeric())
+                && !end.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            stem
+        }
+        _ => name,
+    }
+}
+
+/// The file in an assets folder that stands for a reference that names no asset id, by its
+/// path there less its extension: `rbxasset/textures/Star` for
+/// `rbxasset://textures/Star.png`, `rbxgameasset/Images/My Potion` and
+/// `rbxthumb/GamePass-12`. Two references with one file differ by case alone, or by what
+/// no file's name can hold.
+pub fn file_of(reference: &str) -> Option<String> {
+    if let Some(thumbnail) = Thumbnail::read(reference) {
+        return Some(format!("rbxthumb/{}-{}", thumbnail.of, thumbnail.id));
+    }
+    let (scheme, path) = reference.trim().split_once("://")?;
+    let folder = NAMED_FOLDERS[..2]
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(scheme))?;
+    let path = path.replace("%20", " ").replace('\\', "/");
+    let fit = |c: char| match c {
+        '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
+        c if c.is_control() => '_',
+        c => c,
+    };
+    let path: String = path.chars().map(fit).collect();
+    let mut parts = path.split('/');
+    // No part may leave the folder, or be one that a system drops the end of.
+    let whole = parts.all(|part| !part.is_empty() && !part.ends_with(['.', ' ']));
+    whole.then(|| format!("{folder}/{}", less_extension(&path)))
+}
+
+/// The reference that a file of an assets folder stands for, by its path there with `/`
+/// between its parts, as `rbxthumb/GamePass-12.png`. `None` for one in no folder of
+/// [`NAMED_FOLDERS`].
+pub fn reference_of(path: &str) -> Option<String> {
+    let (folder, rest) = path.split_once('/')?;
+    let folder = NAMED_FOLDERS
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(folder))?;
+    match *folder {
+        "rbxthumb" => {
+            let (of, id) = less_extension(rest).rsplit_once('-')?;
+            let written = format!("rbxthumb://type={of}&id={id}");
+            Thumbnail::read(&written).map(|thumbnail| thumbnail.reference())
+        }
+        "rbxgameasset" => Some(format!("{folder}://{}", less_extension(rest))),
+        _ => Some(format!("{folder}://{rest}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reference_that_names_no_id_has_a_file_of_its_own() {
+        for (reference, file) in [
+            ("rbxasset://textures/Star.png", "rbxasset/textures/Star"),
+            ("RBXASSET://sounds\\v1.5", "rbxasset/sounds/v1.5"),
+            (
+                "rbxgameasset://Images/My%20Potion",
+                "rbxgameasset/Images/My Potion",
+            ),
+            (
+                "rbxthumb://type=gamepass&w=150&h=150&id=12",
+                "rbxthumb/GamePass-12",
+            ),
+        ] {
+            assert_eq!(file_of(reference).as_deref(), Some(file), "{reference}");
+        }
+        for reference in [
+            "rbxasset://../secret",
+            "rbxasset:///a",
+            "rbxasset://a/. /b",
+            "rbxassetid://5",
+            "rbxhttp://a",
+            "rbxthumb://type=Nothing&id=5",
+        ] {
+            assert_eq!(file_of(reference), None, "{reference}");
+        }
+        for (file, reference) in [
+            (
+                "rbxasset/textures/Star.png",
+                Some("rbxasset://textures/Star.png"),
+            ),
+            (
+                "rbxgameasset/Images/My Potion.tga",
+                Some("rbxgameasset://Images/My Potion"),
+            ),
+            (
+                "rbxthumb/GamePass-12.png",
+                Some("rbxthumb://type=GamePass&id=12"),
+            ),
+            ("rbxthumb/notes.txt", None),
+            ("other/a.png", None),
+            ("a.png", None),
+        ] {
+            assert_eq!(reference_of(file).as_deref(), reference, "{file}");
+            if let Some(reference) = reference {
+                let again = file_of(reference).unwrap();
+                assert_eq!(again, less_extension(file), "{file}");
+            }
+        }
+    }
+}

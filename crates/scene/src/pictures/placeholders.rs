@@ -228,6 +228,28 @@ pub fn moon() -> Image {
     })
 }
 
+/// Our figure for the picture of any person, as a thumbnail of an avatar is: a head and
+/// shoulders, light on a round of grey.
+pub fn person() -> Image {
+    const SIZE: u32 = 256;
+    const GROUND: [f32; 3] = [98.0, 106.0, 120.0];
+    const FIGURE: [f32; 3] = [216.0, 221.0, 229.0];
+    let within = |x: f32, y: f32, middle: [f32; 2], radius: [f32; 2]| {
+        let away = ((x - middle[0]) / radius[0]).hypot((y - middle[1]) / radius[1]);
+        1.0 - smooth(0.98, 1.01, away)
+    };
+    Image::from_fn(SIZE, SIZE, |x, y| {
+        let [x, y] = [x, y].map(|at| (at as f32 + 0.5) / SIZE as f32);
+        let round = within(x, y, [0.5, 0.5], [0.5, 0.5]);
+        let head = within(x, y, [0.5, 0.38], [0.17, 0.19]);
+        let shoulders = within(x, y, [0.5, 0.96], [0.34, 0.33]);
+        let figure = head.max(shoulders);
+        let channel = |n: usize| (GROUND[n] + (FIGURE[n] - GROUND[n]) * figure).round() as u8;
+        let alpha = (round * 255.0).round() as u8;
+        [channel(0), channel(1), channel(2), alpha]
+    })
+}
+
 /// 0 below `from`, 1 above `to`, and a smooth rise between.
 fn smooth(from: f32, to: f32, at: f32) -> f32 {
     let t = ((at - from) / (to - from)).clamp(0.0, 1.0);

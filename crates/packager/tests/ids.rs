@@ -387,6 +387,55 @@ fn a_property_set_from_a_variable_is_followed() {
 }
 
 #[test]
+fn what_a_description_and_an_emote_name_by_number_is_found() {
+    check(
+        "description",
+        &[
+            (
+                "local d = { HatAccessory = '7000001, 7000002', Height = 5 }",
+                "7000001? 7000002?",
+            ),
+            ("description.GraphicTShirt = 7000001", "7000001?"),
+            ("description:AddEmote('Wave', 103)", "103?"),
+            (
+                "description:SetEmotes({ Wave = { 103, 104 }, Point = { 105 } })",
+                "103? 104? 105?",
+            ),
+            ("provider:GetKeyframeSequenceById(106, true)", "106?"),
+            // Any script may keep a `Head` of its own.
+            ("t.Head = 7000001", ""),
+        ],
+    );
+}
+
+#[test]
+fn pictures_of_things_and_names_of_assets_are_found() {
+    let found = |name: &str, source: &str| {
+        let report = one_script(name, source);
+        assert!(report.made.is_empty(), "{source}\n{:?}", report.made);
+        let uses = report.uses.into_iter().map(|used| used.reference);
+        uses.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        found(
+            "by-name",
+            "i.Image = 'rbxgameasset://Images/My 100% Potion'"
+        ),
+        ["rbxgameasset://Images/My 100% Potion"]
+    );
+    assert_eq!(
+        found(
+            "thumb",
+            "i.Image = 'rbxthumb://type=Asset&w=150&h=150&id=' .. 101"
+        ),
+        ["rbxthumb://type=Asset&w=150&h=150&id=101"]
+    );
+    // Our own figure stands for every person.
+    let face = "i.Image = 'rbxthumb://type=AvatarHeadShot&id=' .. p.UserId .. '&w=48&h=48'";
+    assert!(found("face", face).is_empty());
+}
+
+#[test]
 fn what_running_alone_tells_is_said_with_why() {
     for (n, (source, why)) in [
         ("local function play(id) print('rbxassetid://' .. id) end", "the id is an argument of the function `play`, and no call of it was found"),
@@ -408,7 +457,7 @@ fn what_running_alone_tells_is_said_with_why() {
         ("print('rbxassetid://' .. pick())", "the id is a result of `pick`, which is only known as the game runs"),
         ("for i = 1, 5 do print('rbxassetid://' .. i) end", "the id is a place in a list or a count"),
         ("local Prefix = 'rbxassetid://' print(join(Prefix, 5))", "what this is joined with could not be followed"),
-        ("print('rbxthumb://type=Asset&w=150&h=150&id=' .. 101)", "it makes a thumbnail, which has no file to supply"),
+        ("print('rbxthumb://type=GamePass&w=150&h=150&id=' .. 101)", "it makes a thumbnail: give its picture as rbxthumb/GamePass-<id>.png in the assets folder"),
     ]
     .into_iter()
     .enumerate()

@@ -11,6 +11,7 @@ use placewright_pack::{image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
 use placewright_testkit::animations::{GRAPH, RAISE};
+use placewright_testkit::files;
 
 const PLACE: &str = r#"<roblox version="4">
   <Item class="Workspace" referent="W">
@@ -223,8 +224,8 @@ fn a_supplied_animation_reaches_both_packs_and_a_default_one_is_ours() {
         find(&list, 507771019).status,
         Status::Ours("placewright://animations/dance")
     );
-    let why = find(&list, 503).packed().unwrap().unwrap_err();
-    assert!(why.contains("holds none"), "{why}");
+    // A part is a model, and is taken as one where a model is asked for.
+    assert_eq!(find(&list, 503).packed(), Some(Ok(Kind::Model)));
 
     let built = build(&project).unwrap();
     let classes = std::rc::Rc::new(placewright_classdata::class_db());
@@ -253,7 +254,7 @@ fn an_animation_graph_asks_for_the_animations_it_plays() {
     assert_eq!(clip.status, Status::Missing);
     assert_eq!(
         clip.uses_text(),
-        "used by the animation graph rbxassetid://43"
+        "used by the model rbxassetid://43: Lifting.Raise.AnimationId"
     );
     // A graph kept in the place asks for its own.
     let graph = GRAPH.replace(
@@ -295,7 +296,7 @@ fn files_that_cannot_be_used_say_why() {
 }
 
 #[test]
-fn an_mp3_file_is_packed_as_a_sound_and_a_flac_file_is_not() {
+fn an_mp3_file_is_packed_as_it_is_and_a_flac_file_as_a_wav() {
     const DEATH_MP3: &[u8] = include_bytes!("../../sound/tests/death.mp3");
     let project = project_in("mp3", "");
     supply(&project, "502.mp3", DEATH_MP3);
@@ -306,10 +307,14 @@ fn an_mp3_file_is_packed_as_a_sound_and_a_flac_file_is_not() {
     );
 
     let project = project_in("flac", "");
+    let samples: Vec<i32> = (0..16).map(|n| n * 1000).collect();
+    supply(&project, "502.flac", &files::flac(&samples, 16));
+    let built = build(&project).unwrap();
+    let wav = load(&built.client, Side::Client, "rbxassetid://502");
+    assert_eq!(FileType::of(&wav), FileType::Wav);
     supply(&project, "502.flac", b"fLaC");
-    let list = look(&project);
-    let why = find(&list, 502).packed().unwrap().unwrap_err();
-    assert!(why.contains("WAV, Ogg and MP3 sounds alone"), "{why}");
+    let why = find(&look(&project), 502).packed().unwrap().unwrap_err();
+    assert!(why.starts_with("the file cannot be read: "), "{why}");
 }
 
 #[test]

@@ -7,8 +7,9 @@
 
 use std::fmt;
 
-use placewright_assets::content::REPLACEMENTS;
+use placewright_assets::content::{REPLACEMENTS, SHIPPED};
 use placewright_core::value::asset::{after, id_digits, site_path};
+use placewright_pack::ids::{Thumbnail, PERSON};
 use placewright_rig::bundled;
 
 pub use placewright_core::value::asset::{asset_id, is_reference, reference_to};
@@ -40,6 +41,9 @@ pub enum AssetKind {
     Module,
     /// The parts a union is made of, which the packager makes its mesh of.
     Union,
+    /// What a `HumanoidDescription` names to wear: a model with the clothing or the face
+    /// in it, or the image itself.
+    Clothing,
 }
 
 impl fmt::Display for AssetKind {
@@ -54,6 +58,7 @@ impl fmt::Display for AssetKind {
             AssetKind::Model => "model",
             AssetKind::Module => "module",
             AssetKind::Union => "union",
+            AssetKind::Clothing => "clothing",
         })
     }
 }
@@ -83,6 +88,11 @@ pub(crate) fn open_end(text: &str) -> Option<usize> {
     open.then_some(start)
 }
 
+/// Whether a text names an asset of the game by its name, `rbxgameasset://Images/My Potion`.
+pub(crate) fn is_by_name(text: &str) -> bool {
+    after(text, "rbxgameasset://").is_some()
+}
+
 /// Where a reference in a text may start: at `rbx` or `http`.
 pub(crate) fn starts(text: &str) -> impl Iterator<Item = usize> + '_ {
     let bytes = text.as_bytes();
@@ -108,11 +118,34 @@ pub(crate) fn format_mark(text: &str) -> Option<usize> {
         .then_some(options + 2)
 }
 
+/// What the engine makes itself where a place names one of Roblox's, by the reference and
+/// what is said of it.
+const NOT_NEEDED: [(&str, &str); 5] = [
+    ("rbxasset://textures/ui/Scroll/scroll-bottom.png", OWN_BARS),
+    ("rbxasset://textures/ui/Scroll/scroll-middle.png", OWN_BARS),
+    ("rbxasset://textures/ui/Scroll/scroll-top.png", OWN_BARS),
+    ("rbxassetid://114817445425875", OWN_PARTICLES),
+    ("rbxassetid://136564188360271", OWN_PARTICLES),
+];
+const OWN_BARS: &str = "the usual scroll bar, which the engine draws itself";
+const OWN_PARTICLES: &str = "a particle's usual detail, which the engine does not draw";
+
 /// What stands for a reference.
 pub fn resolve(reference: &str) -> Resolution {
     let trimmed = reference.trim();
     let id = asset_id(trimmed);
     let same = |from: &str| from == trimmed || (id.is_some() && asset_id(from) == id);
+    let is_shipped = |from: &str| from.eq_ignore_ascii_case(trimmed);
+    if let Some((_, ours)) = SHIPPED.iter().find(|(from, _)| is_shipped(from)) {
+        return Resolution::Replaced(ours);
+    }
+    if let Some((_, why)) = NOT_NEEDED.iter().find(|(from, _)| same(from)) {
+        return Resolution::NotNeeded(why);
+    }
+    let person = Thumbnail::read(trimmed).and_then(|thumbnail| thumbnail.stands_for());
+    if person.as_deref() == Some(PERSON) {
+        return Resolution::Replaced(PERSON);
+    }
     if let Some((_, ours)) = REPLACEMENTS.iter().find(|(from, _)| same(from)) {
         return Resolution::Replaced(ours);
     }
@@ -133,6 +166,58 @@ const UNIONS: [&str; 4] = [
     "PartOperation",
 ];
 
+/// The properties whose reference the game has no use for: what is made from others that
+/// are named one by one, the package a copy in the place came from, a script's old link
+/// to a source kept elsewhere, and what only Studio shows.
+pub fn is_unused(property: &str) -> bool {
+    let name = property.strip_suffix("Content").unwrap_or(property);
+    matches!(
+        name,
+        "TexturePack"
+            | "Package"
+            | "PackageId"
+            | "PackageIdSerialize"
+            | "PackageContentSerialize"
+            | "LinkedSource"
+            | "ExplorerIcon"
+            | "TemporaryCageMesh"
+            | "TemporaryCageMeshId"
+            | "TemporaryReferenceMesh"
+            | "TemporaryReferenceId"
+            | "HSR"
+            | "HSRAssetId"
+    )
+}
+
+/// What a property that holds an id by its number, or a list of them, names. `class` is
+/// its instance's; without it, only names nothing else has are known.
+pub fn id_kind_of(class: Option<&str>, property: &str) -> Option<AssetKind> {
+    let described = class == Some("HumanoidDescription");
+    Some(match property {
+        "HatAccessory" | "HairAccessory" | "FaceAccessory" | "NeckAccessory"
+        | "ShouldersAccessory" | "FrontAccessory" | "BackAccessory" | "WaistAccessory" => {
+            AssetKind::Model
+        }
+        "GraphicTShirt" => AssetKind::Clothing,
+        "ClimbAnimation" | "FallAnimation" | "IdleAnimation" | "JumpAnimation"
+        | "MoodAnimation" | "RunAnimation" | "SwimAnimation" | "WalkAnimation" => {
+            AssetKind::Animation
+        }
+        "Shirt" | "Pants" | "Face" if described => AssetKind::Clothing,
+        "Head" | "Torso" | "LeftArm" | "RightArm" | "LeftLeg" | "RightLeg" if described => {
+            AssetKind::Model
+        }
+        "AssetId" => match class? {
+            "AccessoryDescription" | "BodyPartDescription" => AssetKind::Model,
+            "MakeupDescription" => AssetKind::Clothing,
+            _ => return None,
+        },
+        "MeshId" if class == Some("CharacterMesh") => AssetKind::Mesh,
+        "BaseTextureId" | "OverlayTextureId" => AssetKind::Image,
+        _ => return None,
+    })
+}
+
 /// What kind of asset a property holds, where its name says: `class` is its
 /// instance's, when that is known. A property that takes `Content` is known by the
 /// name of the older one it replaced: `TextureContent` as `Texture`.
@@ -143,15 +228,45 @@ pub fn kind_of(class: Option<&str>, property: &str) -> Option<AssetKind> {
     let name = property.strip_suffix("Content").unwrap_or(property);
     Some(match name {
         "SoundId" | "Audio" => AssetKind::Sound,
-        "AnimationId" => AssetKind::Animation,
-        "MeshId" | "Mesh" | "CageMesh" | "CageMeshId" | "ReferenceMesh" | "ReferenceMeshId" => {
-            AssetKind::Mesh
-        }
-        "Texture" | "TextureId" | "TextureID" | "Image" | "HoverImage" | "PressedImage"
-        | "Graphic" | "ShirtTemplate" | "PantsTemplate" | "ColorMap" | "NormalMap"
-        | "MetalnessMap" | "RoughnessMap" | "EmissiveMask" | "BottomImage" | "MidImage"
-        | "TopImage" | "Icon" | "MouseIcon" | "UniformScale" | "NonUniformScale"
-        | "RotateUniformScale" => AssetKind::Image,
+        "Asset" if class == Some("AudioPlayer") => AssetKind::Sound,
+        "AnimationId" | "Animation" => AssetKind::Animation,
+        "MeshId" | "Mesh" | "CageMesh" | "CageMeshId" | "ReferenceMesh" | "ReferenceMeshId"
+        | "ReferenceCageMesh" => AssetKind::Mesh,
+        "Texture"
+        | "TextureId"
+        | "TextureID"
+        | "Image"
+        | "HoverImage"
+        | "PressedImage"
+        | "Graphic"
+        | "ShirtTemplate"
+        | "PantsTemplate"
+        | "ColorMap"
+        | "NormalMap"
+        | "MetalnessMap"
+        | "RoughnessMap"
+        | "EmissiveMask"
+        | "BottomImage"
+        | "MidImage"
+        | "TopImage"
+        | "Icon"
+        | "MouseIcon"
+        | "UniformScale"
+        | "NonUniformScale"
+        | "RotateUniformScale"
+        | "ColorLut"
+        | "Detail"
+        | "Warp"
+        | "CursorIcon"
+        | "ActivatedCursorIcon"
+        | "DisplayImage"
+        | "FallbackImage"
+        | "RewardImage"
+        | "BaseTexture"
+        | "OverlayTexture"
+        | "Outfit1"
+        | "Outfit2"
+        | "CameraButtonIcon" => AssetKind::Image,
         "FontFace" => AssetKind::Font,
         "Video" => AssetKind::Video,
         "AssetId" => match class? {
@@ -229,6 +344,20 @@ mod tests {
             Resolution::Replaced("placewright://animations/dance")
         );
         assert_eq!(resolve("rbxassetid://1"), Resolution::Unresolved);
+        for (shipped, ours) in [
+            ("RBXASSET://textures/face.png", "placewright://avatar/face"),
+            ("rbxasset://sky/moon.jpg", "placewright://sky/moon"),
+            (
+                "rbxthumb://type=AvatarHeadShot&id=1&w=48&h=48",
+                "placewright://thumbnails/person",
+            ),
+        ] {
+            assert_eq!(resolve(shipped), Resolution::Replaced(ours), "{shipped}");
+        }
+        assert!(matches!(
+            resolve("rbxassetid://136564188360271"),
+            Resolution::NotNeeded(_)
+        ));
         assert!(matches!(
             resolve("rbxasset://fonts/families/BuilderSans.json"),
             Resolution::NotNeeded(_)
@@ -250,5 +379,13 @@ mod tests {
         );
         assert_eq!(kind_of(None, "AssetId"), None);
         assert_eq!(kind_of(Some("StringValue"), "Value"), None);
+        let described = Some("HumanoidDescription");
+        assert_eq!(id_kind_of(described, "Shirt"), Some(AssetKind::Clothing));
+        assert_eq!(id_kind_of(described, "Head"), Some(AssetKind::Model));
+        // Any script may keep a `Head` of its own.
+        assert_eq!(id_kind_of(None, "Head"), None);
+        assert_eq!(id_kind_of(None, "HatAccessory"), Some(AssetKind::Model));
+        assert_eq!(id_kind_of(described, "Height"), None);
+        assert!(is_unused("TexturePackContent") && !is_unused("TextureContent"));
     }
 }

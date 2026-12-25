@@ -54,6 +54,22 @@ pub const REPLACEMENTS: [(&str, &str); 10] = [
     (effects::DEFAULT_SMOKE, effects::SMOKE),
 ];
 
+/// The other files Studio ships that one of our originals stands for: the sky a new `Sky`
+/// has, the face, and the sounds of a character that dies.
+pub const SHIPPED: [(&str, &str); 11] = [
+    ("rbxasset://textures/sky/sky512_bk.tex", SKY_SIDE),
+    ("rbxasset://textures/sky/sky512_ft.tex", SKY_SIDE),
+    ("rbxasset://textures/sky/sky512_lf.tex", SKY_SIDE),
+    ("rbxasset://textures/sky/sky512_rt.tex", SKY_SIDE),
+    ("rbxasset://textures/sky/sky512_up.tex", SKY_UP),
+    ("rbxasset://textures/sky/sky512_dn.tex", SKY_DOWN),
+    ("rbxasset://sky/sun.jpg", SUN),
+    ("rbxasset://sky/moon.jpg", MOON),
+    ("rbxasset://textures/face.png", avatar::FACE),
+    ("rbxasset://sounds/uuhhh.mp3", placewright_sound::DEATH),
+    ("rbxasset://sounds/ouch.ogg", placewright_sound::DEATH),
+];
+
 /// The images of a terrain material, as `assets/terrain` holds them: its colour, a tile
 /// 512 pixels square, and its normal map and roughness map, 256 pixels square.
 pub struct TerrainImages {
@@ -220,6 +236,11 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
         pack.add(id, Kind::Image, png(&draw(id))?);
         pack.alias(reference, id);
     }
+    for (reference, id) in SHIPPED {
+        pack.alias(reference, id);
+    }
+    let person = png(&placeholders::person())?;
+    pack.add(placewright_pack::ids::PERSON, Kind::Image, person);
     let replaced = |id: &str| REPLACEMENTS.iter().any(|(_, ours)| *ours == id);
     let effects = effects::all().into_iter().filter(|(id, _)| !replaced(id));
     for (id, image) in avatar::all().into_iter().chain(effects) {

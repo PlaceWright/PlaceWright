@@ -4132,6 +4132,7 @@ dependencies = [
 name = "placewright-native"
 version = "0.0.0"
 dependencies = [
+ "placewright-classdata",
  "placewright-core",
  "placewright-pack",
  "placewright-place",
@@ -4182,6 +4183,7 @@ dependencies = [
  "placewright-simulation",
  "placewright-sound",
  "placewright-testkit",
+ "serde_json",
  "toml_edit",
 ]
 
@@ -4223,6 +4225,7 @@ dependencies = [
  "rbx_types",
  "rbx_xml",
  "serde_json",
+ "skrifa",
 ]
 
 [[package]]
