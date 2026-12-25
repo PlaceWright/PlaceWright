@@ -90,6 +90,6 @@ In a release build, on the development machine, for one scheduler step of four p
 
 - `crates/physics/tests/constraints_place.rs`: each station of the constraints place against its number, and the measurement above.
 - `crates/physics/tests/studio_record.rs`: stations 30 and 32 against Studio's record.
-- `crates/script/tests/constraints.rs`: what scripts read and set.
+- `crates/script/tests/all/constraints.rs`: what scripts read and set.
 - `crates/scene/tests/constraints.rs`: what is drawn.
 - `crates/player/src/tests/parts.rs`: the server's motion reaching a client, and a part welded to a hand.

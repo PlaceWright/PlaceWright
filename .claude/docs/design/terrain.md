@@ -103,7 +103,7 @@ A chunk's mesh holds the faces between each of its voxels and the next along X, 
 
 ## From a script
 
-`placewright-script` gives the `Terrain` its methods, in `crates/script/src/world/terrain.rs`. Each hands `SmoothGrid`'s bytes to `Live::sync`, then reads or writes the live grid. What follows is what Studio does, from calls made in the scratch area of [the terrain place](../terrain-place.md); the script tests hold Studio's numbers.
+`placewright-script` gives the `Terrain` its methods, in `crates/script/src/world/terrain/`. Each hands `SmoothGrid`'s bytes to `Live::sync`, then reads or writes the live grid. What follows is what Studio does, from calls made in the scratch area of [the terrain place](../terrain-place.md); the script tests hold Studio's numbers.
 
 `Region3`, `Region3int16` and `Vector3int16` are `Value::Other` holding the `rbx_types` value, as the place loader keeps them. `Region3:ExpandToGrid(r)` moves the low corner down and the high corner up to multiples of `r`. `MaxExtents` is -32000 to 32000 voxels on each axis.
 
