@@ -11,7 +11,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use super::app::{App, Phase};
 use super::view::capture;
-use crate::screens::menu::{Choice, Menu};
+use crate::screens::menu::{self, Choice, Menu};
 use crate::session::game::Game;
 
 /// How long a frame under the loading screen may spend on the work spread over
@@ -100,6 +100,13 @@ impl App {
                 return Phase::Playing(game);
             }
         }
+        if let Some(menu) = &mut self.menu {
+            let runtime = &game.client.runtime;
+            menu.allow(menu::Allowed {
+                button: runtime.has_top_bar(),
+                reset: runtime.can_reset(),
+            });
+        }
         match self.draw_menu() {
             None => {}
             Some(Choice::Toggle | Choice::Resume) => {
@@ -108,6 +115,12 @@ impl App {
                 }
             }
             Some(Choice::Fullscreen) => self.toggle_fullscreen(),
+            Some(Choice::Reset) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.toggle();
+                }
+                game.client.runtime.reset_character();
+            }
             // As closing the window does.
             Some(Choice::Leave) => close = true,
         }

@@ -61,6 +61,8 @@ pub(crate) enum ConnectionRef {
     Subscription(u64),
     /// One that `BindToCollisionSummaries` gave.
     Contacts(u64),
+    /// One that `BindToSimulation` and its like gave.
+    Bound(u64),
 }
 
 impl UserData for ConnectionRef {
@@ -288,6 +290,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Signal(connection)) => s.model.borrow_mut().disconnect(connection),
                 Some(Connection::Subscription(id)) => crate::stores::unsubscribe(&s, id),
                 Some(Connection::Contacts(id)) => crate::world::contacts::unbind(&s, id),
+                Some(Connection::Bound(id)) => crate::runtime::simulating::unbind(&s, id),
                 None => return not_its_method("Disconnect"),
             }
             Ok(())
@@ -303,6 +306,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Signal(c)) => s.model.borrow().is_connected(c),
                 Some(Connection::Subscription(id)) => crate::stores::subscribed(&s, id),
                 Some(Connection::Contacts(id)) => crate::world::contacts::is_bound(&s, id),
+                Some(Connection::Bound(id)) => crate::runtime::simulating::is_bound(&s, id),
                 None => false,
             })
         })?,
@@ -314,6 +318,7 @@ enum Connection {
     Signal(ConnectionId),
     Subscription(u64),
     Contacts(u64),
+    Bound(u64),
 }
 
 fn connection_of(value: &LuaValue) -> Option<Connection> {
@@ -325,5 +330,6 @@ fn connection_of(value: &LuaValue) -> Option<Connection> {
         ConnectionRef::Signal(id) => Connection::Signal(*id),
         ConnectionRef::Subscription(id) => Connection::Subscription(*id),
         ConnectionRef::Contacts(id) => Connection::Contacts(*id),
+        ConnectionRef::Bound(id) => Connection::Bound(*id),
     })
 }

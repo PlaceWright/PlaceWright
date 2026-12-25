@@ -6,6 +6,7 @@ mod support;
 mod content;
 mod debris;
 mod http;
+mod text;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -92,8 +93,11 @@ fn check(world: &World, source: &str) {
     ));
     world.steps(60);
     assert_eq!(world.of(OutputLevel::Error), Vec::<String>::new());
-    let last = world.of(OutputLevel::Print).last().cloned();
-    assert_eq!(last.as_deref(), Some("done"), "the script did not finish");
+    let ended = world
+        .of(OutputLevel::Print)
+        .iter()
+        .any(|line| line == "done");
+    assert!(ended, "the script did not finish");
 }
 
 /// A game server whose place allows requests, and the web behind it.

@@ -62,7 +62,7 @@ impl App {
             return None;
         };
         let size = view.size();
-        let now = (size, menu.is_open());
+        let now = (size, menu.is_open(), menu.allowed());
         if !menu.is_open() && !view.ui.has_heard() && self.menu_drawn == Some(now) {
             return None;
         }

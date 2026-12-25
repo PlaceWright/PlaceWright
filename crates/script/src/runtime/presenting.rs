@@ -174,6 +174,37 @@ impl Runtime {
         self.shared.gui.gui.borrow_mut().taken_of_bar = pixels;
     }
 
+    /// Says which locale the machine is set to, as the system names it: what
+    /// `LocalizationService.SystemLocaleId` reads. The host does it at startup.
+    pub fn set_locale(&self, locale: &str) {
+        crate::localization::set_system(&self.shared, locale);
+    }
+
+    /// Says which locale a player's machine is set to, which gives its
+    /// `Player.LocaleId` and the country it is in.
+    pub fn set_player_locale(&self, player: InstanceId, locale: &str) {
+        crate::localization::set_player(&self.shared, player, locale);
+    }
+
+    /// Whether scripts want the top bar shown, which the host's own button is in:
+    /// `StarterGui:SetCore("TopbarEnabled")`.
+    pub fn has_top_bar(&self) -> bool {
+        crate::interface::core_gui::has_bar(&self.shared)
+    }
+
+    /// Whether the player may reset the character now: there is one, and scripts have not
+    /// turned it off with `StarterGui:SetCore("ResetButtonCallback")`.
+    pub fn can_reset(&self) -> bool {
+        crate::interface::core_gui::can_reset(&self.shared)
+    }
+
+    /// The player asked to reset the character: it dies, or what scripts put in place of
+    /// that is told.
+    pub fn reset_character(&self) {
+        crate::interface::core_gui::reset(&self.shared);
+        self.resumption_point();
+    }
+
     /// Whether a finger that taps there, in the viewport's pixels, begins to type in a
     /// text box, for a host that must bring up its keyboard while it hears the tap.
     pub fn text_box_at(&self, pixel: [f32; 2]) -> bool {

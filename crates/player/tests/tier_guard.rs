@@ -227,6 +227,11 @@ const RULES: &[Rule] = &[
                 why: "reads the list of emotes a signal carries in a `Value::Other`, not a role",
             },
             Allow {
+                path: "crates/web/src/client.rs",
+                item: Some("fn from_io"),
+                why: "reads the error inside an I/O error, not a role",
+            },
+            Allow {
                 path: "crates/place/src/lib.rs",
                 item: None,
                 why: "reads the message of a caught panic, not a role",

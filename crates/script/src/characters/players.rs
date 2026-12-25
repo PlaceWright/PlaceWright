@@ -100,7 +100,7 @@ fn from_character(
 }
 
 /// The player in the place with that `UserId`.
-pub(super) fn with_id(model: &DataModel, user: i64) -> Option<InstanceId> {
+pub(crate) fn with_id(model: &DataModel, user: i64) -> Option<InstanceId> {
     let service = model.service(PLAYERS)?;
     let mut players = players_of(model, service).into_iter();
     players.find(|player| model.read(*player).whole("UserId", 0) == user)

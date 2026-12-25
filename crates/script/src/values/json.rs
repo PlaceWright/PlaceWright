@@ -48,6 +48,27 @@ pub(crate) fn encode_strict(value: &LuaValue) -> Result<String, Refused> {
     encode_with(value, true)
 }
 
+/// Writes a text as JSON does, in quotes.
+pub(crate) fn quote(out: &mut String, text: &str) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if c < ' ' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
 fn encode_with(value: &LuaValue, strict: bool) -> Result<String, Refused> {
     let mut encoder = Encoder {
         text: String::new(),
@@ -123,28 +144,8 @@ impl Encoder {
                 false => why("Can't convert to JSON"),
             };
         };
-        self.quoted(&text);
+        quote(&mut self.text, &text);
         Ok(())
-    }
-
-    fn quoted(&mut self, text: &str) {
-        self.text.push('"');
-        for c in text.chars() {
-            match c {
-                '"' => self.text.push_str("\\\""),
-                '\\' => self.text.push_str("\\\\"),
-                '\n' => self.text.push_str("\\n"),
-                '\r' => self.text.push_str("\\r"),
-                '\t' => self.text.push_str("\\t"),
-                '\u{8}' => self.text.push_str("\\b"),
-                '\u{c}' => self.text.push_str("\\f"),
-                c if c < ' ' => {
-                    let _ = write!(self.text, "\\u{:04x}", u32::from(c));
-                }
-                c => self.text.push(c),
-            }
-        }
-        self.text.push('"');
     }
 
     fn table(&mut self, table: &Table) -> Result<(), Refused> {
@@ -221,7 +222,7 @@ impl Encoder {
                         None if self.strict => return why("a table's key must be a whole number"),
                         None => number_of(key).unwrap_or(0.0).trunc(),
                     };
-                    self.quoted(&number_text(n));
+                    quote(&mut self.text, &number_text(n));
                 }
                 _ if self.strict => {
                     let kind = script_type_name(key);

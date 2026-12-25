@@ -78,6 +78,9 @@ impl Runtime {
             bindings: Default::default(),
             mouse: Default::default(),
             navigation: Default::default(),
+            core_gui: Default::default(),
+            fixed: Default::default(),
+            localization: Default::default(),
             haptics: Default::default(),
             camera: Default::default(),
             animation: crate::playback::animation::AnimationState::new()?,
@@ -185,7 +188,9 @@ impl Runtime {
         crate::characters::register(&lua, &shared, &raw)?;
         crate::interface::register(&lua, &shared, &raw)?;
         crate::camera::register(&lua, &shared, &raw)?;
-        let lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
+        let mut lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
+        lists.push(&crate::runtime::simulating::METHODS);
+        lists.push(crate::localization::METHODS);
         crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(
             "print",

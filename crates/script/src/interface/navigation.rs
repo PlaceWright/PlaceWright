@@ -34,7 +34,7 @@ pub(super) const METHODS: Methods = (
         ("GetGameplayPausedNotificationEnabled", get_paused),
         ("SetGameplayPausedNotificationEnabled", set_paused),
         ("SendNotification", send_notification),
-        ("DismissNotification", no),
+        ("DismissNotification", dismiss_notification),
         ("AddSelectionParent", add_group),
         ("AddSelectionTuple", add_group),
         ("RemoveSelectionGroup", remove_group),
@@ -550,8 +550,24 @@ fn no(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue
 }
 
 /// Nothing here shows a notification, so none has a name.
-fn send_notification(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    one(lua, s, &Value::string(""))
+/// Roblox has not turned these on for any game.
+fn send_notification(_: &Lua, _: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    if args.get(1).is_nil() {
+        return missing(1);
+    }
+    fail("GuiService:SendNotification is not yet enabled!")
+}
+
+fn dismiss_notification(
+    _: &Lua,
+    _: &Shared,
+    _: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    if args.get(1).is_nil() {
+        return missing(1);
+    }
+    fail("GuiService:DismissNotification is not yet enabled!")
 }
 
 /// What belongs to a menu that does not exist here.

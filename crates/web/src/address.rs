@@ -58,8 +58,8 @@ fn is_public(address: IpAddr) -> bool {
 fn is_public_v4(address: Ipv4Addr) -> bool {
     let [a, b, c, _] = address.octets();
     !(a == 0
+        || a == 127
         || a >= 224
-        || address.is_loopback()
         || address.is_private()
         || address.is_link_local()
         || address.is_documentation()

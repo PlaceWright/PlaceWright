@@ -20,7 +20,7 @@ use crate::dev::replay::Replay;
 use crate::dev::timings::{self, Timings};
 use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
-use crate::screens::menu::Menu;
+use crate::screens::menu::{self, Menu};
 use crate::screens::screen::Choice;
 use crate::session::game::Game;
 use crate::session::join::{Fault, Join, Joined};
@@ -98,7 +98,7 @@ pub struct App {
     /// The core menu, unless the game hides it, and what it was last drawn as: the
     /// picture's size, and whether it was open.
     pub menu: Option<Menu>,
-    pub menu_drawn: Option<([u32; 2], bool)>,
+    pub menu_drawn: Option<([u32; 2], bool, menu::Allowed)>,
     /// The game's client content, made on a thread of its own as the window opens.
     pub content: Coming,
     /// The gamepads, but in a hidden run, which takes only recorded input.

@@ -107,6 +107,18 @@ pub struct Bar {
 
 type Steps = (u64, Rc<[Step]>);
 
+/// Gives the words of an object in the player's language, or `None` if they are in no
+/// table: asked of the tree, the object, the table it names for that and its words.
+pub type Translate =
+    Rc<dyn Fn(&DataModel, InstanceId, Option<InstanceId>, &str) -> Option<Rc<str>>>;
+
+/// How words are shown in the player's language.
+pub struct Translation {
+    pub of: Translate,
+    /// Whether an object that names no table is looked for too.
+    pub everywhere: bool,
+}
+
 /// Every interface the local player sees.
 pub struct Gui {
     pub fonts: Fonts,
@@ -124,6 +136,7 @@ pub struct Gui {
     input: input::Input,
     typing: Option<typing::Session>,
     clipboard: String,
+    translation: Option<Translation>,
 }
 
 impl Default for Gui {
@@ -144,6 +157,7 @@ impl Default for Gui {
             input: input::Input::default(),
             typing: None,
             clipboard: String::new(),
+            translation: None,
         }
     }
 }
@@ -189,6 +203,54 @@ impl Gui {
         }
     }
 
+    /// Shows words in the player's language from now on, looking for all of them again.
+    pub fn translate(&mut self, translation: Translation) {
+        self.translation = Some(translation);
+        for layer in self.tree.layers.clone() {
+            self.tree.translate_again(layer);
+        }
+    }
+
+    /// The words of an object in the player's language, if they are in a table.
+    pub fn translation(&self, id: InstanceId) -> Option<Rc<str>> {
+        let node = self.tree.get(self.tree.find(id)?);
+        let is_box = matches!(&node.what, What::Object(object) if object.kind == Kind::Box);
+        node.translated.clone().filter(|_| !is_box)
+    }
+
+    /// Looks for the words that changed in the player's language.
+    fn look_for_words(&mut self, model: &DataModel) {
+        let ids = std::mem::take(&mut self.tree.untranslated);
+        let Some(translation) = &self.translation else {
+            return;
+        };
+        for id in ids {
+            let Some(index) = self.tree.find(id) else {
+                continue;
+            };
+            let Some(style) = self.tree.object(index).and_then(|o| o.text.as_deref()) else {
+                continue;
+            };
+            // What a player typed is the player's own.
+            let words = match &style.typing {
+                Some(typing) => Rc::clone(&typing.placeholder),
+                None => Rc::clone(&style.text),
+            };
+            let table = self.tree.localised(index);
+            let table = table.filter(|table| translation.everywhere || table.is_some());
+            let found = match table {
+                Some(table) if !words.is_empty() => (translation.of)(model, id, table, &words),
+                _ => None,
+            };
+            let node = self.tree.get_mut(index);
+            if node.translated != found {
+                node.translated = found;
+                node.words = None;
+                self.tree.disturb(index);
+            }
+        }
+    }
+
     /// Lays out what changed, and writes what scripts read of it into the tree: where
     /// everything is, the size of its text and of what a layout arranged.
     pub fn refresh(&mut self, model: &mut DataModel, view: &View) {
@@ -196,6 +258,7 @@ impl Gui {
             return;
         }
         self.follow(model);
+        self.look_for_words(model);
         self.view = *view;
         if self.generation != self.fonts.generation() {
             self.generation = self.fonts.generation();

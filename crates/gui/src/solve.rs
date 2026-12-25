@@ -133,9 +133,11 @@ impl Solver<'_> {
                 return Some(words.layout.clone());
             }
         }
+        let node_text = node.translated.as_ref();
         let text = match &style.typing {
-            Some(typing) if placeholder => &typing.placeholder,
-            _ => &style.text,
+            Some(typing) if placeholder => node_text.unwrap_or(&typing.placeholder),
+            Some(_) => &style.text,
+            None => node_text.unwrap_or(&style.text),
         };
         let limits = node.parts.text_limits;
         let scaled = style.scaled.then(|| {

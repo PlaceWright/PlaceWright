@@ -7,6 +7,7 @@ mod content;
 mod debris;
 mod http;
 pub(crate) mod secret;
+mod text;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -18,8 +19,12 @@ use placewright_roles::{RequestId, TextFilter, Web, WebAnswer, WebError, WebSecr
 use crate::runtime::services::ServiceMethod;
 use crate::runtime::Shared;
 
-pub(crate) const METHODS: [&[ServiceMethod]; 3] =
-    [http::METHODS, content::METHODS, debris::METHODS];
+pub(crate) const METHODS: [&[ServiceMethod]; 4] = [
+    http::METHODS,
+    content::METHODS,
+    debris::METHODS,
+    text::METHODS,
+];
 
 /// The signals of the services here, by class.
 pub(crate) const SIGNALS: (&str, &[&str]) = content::SIGNALS;
@@ -49,6 +54,8 @@ type WebResult = Result<WebAnswer, WebError>;
 pub(crate) struct ServiceState {
     outside: RefCell<Outside>,
     requests: RefCell<HashMap<RequestId, Then<WebResult>>>,
+    filtering: RefCell<HashMap<RequestId, Then<Result<String, String>>>>,
+    text: text::TextState,
     http: http::HttpState,
     content: content::ContentState,
     pub(crate) debris: debris::DebrisState,
@@ -69,7 +76,18 @@ pub(crate) fn poll(shared: &Rc<Shared>, lua: &Lua) {
         Some(web) => web.poll(),
         None => Vec::new(),
     };
+    let filtered = match &mut state.outside.borrow_mut().filter {
+        Some(filter) => filter.poll(),
+        None => Vec::new(),
+    };
     content::step(shared, lua);
+    text::step(shared, lua);
+    for (id, answer) in filtered {
+        let then = state.filtering.borrow_mut().remove(&id);
+        if let Some(then) = then {
+            then(shared, lua, answer);
+        }
+    }
     for (id, answer) in answers {
         let then = state.requests.borrow_mut().remove(&id);
         if let Some(then) = then {

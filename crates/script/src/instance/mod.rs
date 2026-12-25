@@ -71,6 +71,7 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::runtime::log::SIGNALS[2],
     crate::runtime::settings::SIGNALS[0],
     crate::services::SIGNALS,
+    crate::runtime::simulating::SIGNALS,
     tree_methods::SIGNALS[0],
     tree_methods::SIGNALS[1],
     tree_methods::SIGNALS[2],

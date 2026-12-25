@@ -227,6 +227,10 @@ pub(crate) struct Node {
     pub state: State,
     /// Where scripts were last told it is.
     pub told: Option<Placed>,
+    /// Whether it and what is in it are translated, and the table it names for that.
+    pub localised: (bool, Option<InstanceId>),
+    /// Its words in the player's language, if they are in a table.
+    pub translated: Option<Rc<str>>,
 }
 
 /// Every layer and what is in it.
@@ -241,6 +245,14 @@ pub(crate) struct Tree {
     pub places: Vec<InstanceId>,
     /// The last version given to a layer. No two are ever given the same.
     versions: u64,
+    /// The objects whose words are still to be looked for in the tables.
+    pub untranslated: Vec<InstanceId>,
+}
+
+/// Whether an object of the interface is translated, and by which table.
+fn localised(read: Reader<'_>) -> (bool, Option<InstanceId>) {
+    let table = read.instance("RootLocalizationTable");
+    (read.flag("AutoLocalize", true), table)
 }
 
 /// The properties of an object that change how it looks and not where anything is.
@@ -430,7 +442,10 @@ impl Tree {
             shift: 0.0,
             state: State::Idle,
             told: None,
+            localised: localised(read),
+            translated: None,
         };
+        self.untranslated.push(id);
         if index == self.nodes.len() {
             self.nodes.push(Some(node));
         } else if let Some(slot) = self.nodes.get_mut(index) {
@@ -558,7 +573,47 @@ impl Tree {
         }
     }
 
+    /// The table an object's words are looked for in first, or `None` if they are not to
+    /// be translated.
+    pub fn localised(&self, index: usize) -> Option<Option<InstanceId>> {
+        let mut table = None;
+        let mut at = Some(index);
+        while let Some(index) = at {
+            let node = self.get(index);
+            let (is, own) = node.localised;
+            if !is {
+                return None;
+            }
+            table = table.or(own);
+            at = node.parent;
+        }
+        Some(table)
+    }
+
+    /// Has the words of a node and of all in it looked for again.
+    pub fn translate_again(&mut self, index: usize) {
+        let mut stack = vec![index];
+        while let Some(index) = stack.pop() {
+            let node = self.get(index);
+            stack.extend(&node.children);
+            let id = node.id;
+            self.untranslated.push(id);
+        }
+    }
+
     fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
+        match property {
+            "Text" | "PlaceholderText" => {
+                let id = self.get(index).id;
+                self.untranslated.push(id);
+            }
+            "AutoLocalize" | "RootLocalizationTable" | "Name" => {
+                let read = model.read(self.get(index).id);
+                self.get_mut(index).localised = localised(read);
+                self.translate_again(index);
+            }
+            _ => {}
+        }
         let node = self.get_mut(index);
         let id = node.id;
         let read = model.read(id);

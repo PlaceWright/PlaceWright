@@ -21,5 +21,15 @@ Input.InputEnded:Connect(function(input)
 		print(`SAID up {input.KeyCode.Name}`)
 	end
 end)
+-- T takes the top bar away and brings it back.
+local StarterGui = game:GetService("StarterGui")
+Input.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.T then
+		StarterGui:SetCore("TopbarEnabled", not StarterGui:GetCore("TopbarEnabled"))
+	end
+end)
+local reset = Instance.new("BindableEvent")
+reset.Event:Connect(function() print("SAID reset") end)
+StarterGui:SetCore("ResetButtonCallback", reset)
 task.wait(0.5)
 print(`SAID bar {Gui.TopbarInset.Min.X}`)

@@ -560,7 +560,7 @@ end
 -- A place may take the list off the screen.
 local function isOn()
 	local ok, on = pcall(function()
-		return StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+		return StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
 	end)
 	return not ok or on
 end

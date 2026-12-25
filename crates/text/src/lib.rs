@@ -20,7 +20,7 @@ mod shape;
 pub use caret::Caret;
 pub use face::Face;
 pub use families::{family_names, FontFile, FONT_FILES};
-pub use fonts::Fonts;
+pub use fonts::{FamilyInfo, Fonts};
 pub use layout::{
     Align, Direction, Line, PlacedGlyph, Rect, RectKind, Request, Stroke, TextLayout, Truncate,
 };

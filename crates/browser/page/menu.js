@@ -97,7 +97,7 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
     box.remove();
     client.fullscreen(screen.is());
     return {
-      isOpen: () => false, takes: () => false, open() {}, close() {}, gone() {},
+      isOpen: () => false, takes: () => false, open() {}, close() {}, gone() {}, after() {},
       filled: (is) => client.fullscreen(is),
     };
   }
@@ -129,6 +129,11 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
   row.addEventListener("click", () => screen.toggle());
   document.getElementById("core-menu-resume").addEventListener("click", () => set(false));
   document.getElementById("core-menu-leave").addEventListener("click", () => leave());
+  const reset = document.getElementById("core-menu-reset");
+  reset.addEventListener("click", () => {
+    set(false);
+    client.reset_character();
+  });
   for (const over of [button, box]) {
     over.addEventListener("contextmenu", (event) => event.preventDefault());
     // The page is not zoomed under the game.
@@ -161,6 +166,12 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
       set(true);
     },
     close: () => set(false),
+    /** After each frame: the game's scripts may take the button and the reset away. */
+    after() {
+      if (gone) return;
+      button.hidden = !client.has_menu_button();
+      reset.hidden = !client.can_reset();
+    },
     /** The game has gone, and the menu with it. */
     gone() {
       set(false);

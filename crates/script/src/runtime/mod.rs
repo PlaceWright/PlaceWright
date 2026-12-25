@@ -16,6 +16,7 @@ pub(crate) mod settings;
 mod setup;
 mod shared;
 pub(crate) mod signal;
+pub(crate) mod simulating;
 pub(crate) mod starting;
 mod stepping;
 pub(crate) mod task;

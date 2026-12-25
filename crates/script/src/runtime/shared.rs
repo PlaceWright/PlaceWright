@@ -61,6 +61,10 @@ pub(crate) struct Shared {
     pub(crate) handles: crate::interface::handles::HandleState,
     /// What is selected in the interface.
     pub(crate) navigation: crate::interface::navigation::NavigationState,
+    pub(crate) localization: crate::localization::LocalizationState,
+    /// What is called at a fixed rate.
+    pub(crate) fixed: crate::runtime::simulating::Bindings,
+    pub(crate) core_gui: crate::interface::core_gui::CoreState,
     pub(crate) haptics: crate::interface::haptics::HapticState,
     pub(crate) camera: crate::camera::CameraState,
     /// The clips scripts can load and the tracks that play them.

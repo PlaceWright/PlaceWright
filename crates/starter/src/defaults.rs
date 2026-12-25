@@ -73,6 +73,12 @@ pub const SELECTION: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/selection.luau"),
 };
 
+/// Shows what `StarterGui:SetCore("SendNotification")` asks for.
+pub const NOTIFICATIONS: DefaultScript = DefaultScript {
+    name: "DefaultNotifications",
+    source: include_str!("../../../assets/scripts/notifications.luau"),
+};
+
 /// The name of a place's own script that replaces the default control and camera.
 pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
 /// The name of a place's own script that replaces the default animation script.
@@ -82,7 +88,7 @@ pub const PLACE_ANIMATE: &str = "Animate";
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
 
 /// The default scripts.
-pub const ALL: [DefaultScript; 10] = [
+pub const ALL: [DefaultScript; 11] = [
     PLAYER_MODULE,
     CONTROL,
     CAMERA,
@@ -93,6 +99,7 @@ pub const ALL: [DefaultScript; 10] = [
     NAMES,
     PLAYER_LIST,
     SELECTION,
+    NOTIFICATIONS,
 ];
 
 /// Whether the instance is one of the default scripts, wherever it is: in a starter
@@ -144,6 +151,8 @@ pub struct Wanted {
     pub player_list: bool,
     /// The selection script.
     pub selection: bool,
+    /// The notifications.
+    pub notifications: bool,
 }
 
 impl Wanted {
@@ -158,6 +167,7 @@ impl Wanted {
         names: true,
         player_list: true,
         selection: true,
+        notifications: true,
     };
 }
 
@@ -217,7 +227,8 @@ fn add(
 ///   child named `Animate` or one of the script's own name;
 /// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
 ///   named `RbxCharacterSounds` or one of the script's own name;
-/// - the tools, the speed, the names, the player list and the selection scripts go into
+/// - the tools, the speed, the names, the player list, the selection and the notifications
+///   scripts go into
 ///   `StarterPlayerScripts`, each unless it holds a child of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
@@ -257,6 +268,7 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
         (NAMES, wanted.names),
         (PLAYER_LIST, wanted.player_list),
         (SELECTION, wanted.selection),
+        (NOTIFICATIONS, wanted.notifications),
     ] {
         if wanted && !has_child(model, player_scripts, &[script.name]) {
             add(model, player_scripts, script, &mut installed)?;

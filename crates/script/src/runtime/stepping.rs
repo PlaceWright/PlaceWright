@@ -8,6 +8,7 @@ use placewright_core::scheduler::{StepHost, StepReport};
 use placewright_core::{DataModel, Value};
 
 use crate::interface::input;
+use crate::runtime::simulating::{self, Phase};
 use crate::runtime::task::Task;
 use crate::runtime::{signal, OutputLevel, Runtime, Shared};
 
@@ -50,6 +51,7 @@ impl Runtime {
         // What the stores answered resumes its threads in this step.
         crate::stores::poll(&self.shared, &self.lua);
         crate::services::poll(&self.shared, &self.lua);
+        crate::localization::step(&self.shared);
         crate::runtime::services::sweep(&self.shared);
         crate::world::paths::step(&self.shared);
         let mut host = StepDriver {
@@ -101,6 +103,7 @@ impl Runtime {
             }
         }
         self.resumption_point();
+        crate::localization::follow_interface(&self.shared);
         crate::interface::gui::frame(&self.shared, dt);
         self.resumption_point();
         // What scripts did on hearing of it shows in this frame too.
@@ -135,6 +138,16 @@ impl Runtime {
 
 struct StepDriver<'a> {
     shared: &'a Rc<Shared>,
+}
+
+impl StepDriver<'_> {
+    /// Calls what scripts bound to this moment of a step.
+    fn call_fixed(&self, phase: Phase, seconds: f64) {
+        if let Some(lua) = self.shared.lua.try_upgrade() {
+            simulating::step(self.shared, &lua, phase, seconds);
+            signal::flush_if_immediate(self.shared);
+        }
+    }
 }
 
 impl StepHost<Task> for StepDriver<'_> {
@@ -175,6 +188,7 @@ impl StepHost<Task> for StepDriver<'_> {
                 &[Value::Number(seconds)],
             );
         }
+        self.call_fixed(Phase::Animation, seconds);
         crate::playback::animation::step(self.shared, seconds);
         crate::playback::sound::step(self.shared, seconds);
         let dt = Value::Number(dt);
@@ -190,6 +204,7 @@ impl StepHost<Task> for StepDriver<'_> {
                 signal::fire(self.shared, run_service, name, args);
             }
             if name == "Stepped" {
+                self.call_fixed(Phase::Simulation, seconds);
                 // Taken out while it runs, so it may not be replaced from inside.
                 let simulation = self.shared.simulation.borrow_mut().take();
                 if let Some(mut simulation) = simulation {

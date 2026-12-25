@@ -14,6 +14,7 @@ mod characters;
 mod instance;
 mod interface;
 mod lighting;
+mod localization;
 mod playback;
 mod remote;
 mod runtime;
