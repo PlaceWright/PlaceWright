@@ -48,9 +48,9 @@ impl Dialogs for NativeDialogs {
             .pick_file()
     }
 
-    fn pick_asset(&mut self, id: u64) -> Option<PathBuf> {
+    fn pick_asset(&mut self, asset: &str) -> Option<PathBuf> {
         rfd::FileDialog::new()
-            .set_title(format!("Choose the file for asset {id}"))
+            .set_title(format!("Choose the file for {asset}"))
             .pick_file()
     }
 

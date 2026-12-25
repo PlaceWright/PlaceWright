@@ -128,7 +128,7 @@ impl Assets {
         &self.list
     }
 
-    /// The files in the folder that are not named for an id.
+    /// The files in the folder that are named for no asset.
     pub fn unnamed(&self) -> &[String] {
         &self.unnamed
     }
@@ -235,7 +235,9 @@ impl Assets {
         };
         self.list = assets::list(project, &uses, &files);
         self.made = assets::made(project, places);
+        self.made.extend(files.made());
         self.refused_ids = assets::refused(project, places);
+        self.refused_ids.extend(files.refused());
         self.unnamed = files.unnamed;
         result
     }
@@ -257,7 +259,8 @@ impl Assets {
     }
 
     /// The ids that the files a download brought need in their turn, and that have not
-    /// been asked for: the parts of a union can name other assets.
+    /// been asked for: a model names its images, a decal its one, a font family its files
+    /// and a union its parts.
     pub(crate) fn needed_next(&self) -> Vec<u64> {
         if self.asked.is_empty() || self.stopped {
             return Vec::new();
@@ -362,6 +365,18 @@ impl Assets {
         assets::attach(folder, id, file)?;
         self.seen.forget(id);
         self.fetched.remove(&id);
+        Ok(())
+    }
+
+    /// Copies a file into the folder as the one for a reference that names no id.
+    pub(crate) fn attach_named(
+        &mut self,
+        folder: &Path,
+        reference: &str,
+        file: &Path,
+    ) -> Result<(), String> {
+        let kept = assets::attach_named(folder, reference, file)?;
+        self.seen.forget_file(&kept);
         Ok(())
     }
 

@@ -329,7 +329,8 @@ fn a_union_with_its_file_is_ready() {
     wizard.add_place(&place).unwrap();
     wizard.save_as(&folder.join("placewright.toml")).unwrap();
     std::fs::create_dir_all(folder.join("assets")).unwrap();
-    std::fs::write(folder.join("assets/801.rbxm"), "<roblox!").unwrap();
+    let parts = placewright_testkit::unions::asset();
+    std::fs::write(folder.join("assets/801.rbxm"), parts).unwrap();
     wizard.look_at_assets().unwrap();
     assert_eq!(wizard.assets().list()[0].kinds_text(), "union");
     let counts = wizard.assets().counts();
@@ -368,6 +369,65 @@ fn a_download_goes_on_to_what_its_files_are_made_of() {
     assert!(folder.join("assets/901.rbxm").is_file());
     let list = wizard.assets().list();
     let nested = list.iter().find(|asset| asset.id() == Some(901)).unwrap();
-    assert_eq!(nested.uses_text(), "used by the union rbxassetid://801");
+    assert_eq!(
+        nested.uses_text(),
+        "used by the model rbxassetid://801: UnionOperation.Content"
+    );
     assert!(matches!(wizard.notice, Some(Notice::Refused(_))));
+}
+
+/// What a file that came names is fetched after it: a decal's image, a font family's font.
+#[test]
+fn what_a_downloaded_file_names_is_downloaded_too() {
+    let folder = common::folder("assets-chain");
+    let fake = Fake::new(&[901]);
+    let decal = |id: u64| {
+        format!(
+            "<roblox version=\"4\"><Item class=\"Decal\" referent=\"A\"><Properties>\
+             <Content name=\"Texture\"><url>rbxassetid://{id}</url></Content>\
+             </Properties></Item></roblox>"
+        )
+    };
+    fake.give_as(801, decal(900).into_bytes());
+    fake.give_as(900, decal(901).into_bytes());
+    let mut wizard = Wizard::new();
+    let services = fake.services(&folder.join("cache"));
+    let key = NamedKey::new("Mine", KEY).unwrap();
+    services.keys.save(&key).unwrap();
+    wizard.set_services(services);
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    assert_eq!(fake.take_asked(), [801, 802, 803, 900, 901]);
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.used, counts.missing), (3, 2));
+}
+
+#[test]
+fn a_file_is_attached_to_a_reference_with_no_id() {
+    let folder = common::folder("assets-named");
+    let place = common::place_with_assets(&folder, "Lobby.rbxlx");
+    let text = std::fs::read_to_string(&place).unwrap();
+    let star = "rbxasset://textures/Star.png";
+    std::fs::write(&place, text.replace("rbxassetid://801", star)).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&place).unwrap();
+    let picture = folder.join("picture.png");
+    std::fs::write(&picture, common::png()).unwrap();
+    assert!(wizard.attach_named(star, &picture).is_err(), "not saved");
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    assert_eq!(wizard.assets().counts().missing, 3);
+    wizard.attach_named(star, &picture).unwrap();
+    assert!(folder.join("assets/rbxasset/textures/Star.png").is_file());
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.used, counts.missing), (1, 2));
+    // Another in its place is seen, whatever its type.
+    std::fs::write(&picture, "nothing known").unwrap();
+    wizard.attach_named(star, &picture).unwrap();
+    assert_eq!(wizard.assets().counts().not_used, 1);
+    assert!(wizard.attach_named("rbxhttp://a", &picture).is_err());
 }

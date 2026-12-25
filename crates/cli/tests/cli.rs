@@ -463,6 +463,64 @@ fn check_prints_the_game_and_hosting_fields() {
     assert!(!text.contains("note:"), "{text}");
 }
 
+/// `check` lists each asset with its file, what the file's own type is and what it cannot
+/// be used for, and what a model file names in its turn.
+#[test]
+fn check_says_what_each_assets_file_is() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check-assets");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/rbxthumb")).unwrap();
+    let label = |name: &str, image: &str| {
+        format!(
+            "<Item class=\"ImageLabel\" referent=\"{name}\"><Properties>\
+             <string name=\"Name\">{name}</string>\
+             <Content name=\"Image\"><url>{image}</url></Content></Properties></Item>"
+        )
+    };
+    let place = [
+        label("Decal", "rbxassetid://41"),
+        label("Pass", "rbxthumb://type=GamePass&amp;id=5"),
+        label("Badge", "rbxthumb://type=BadgeIcon&amp;id=6"),
+        label("Film", "rbxassetid://43"),
+    ];
+    let place = format!(
+        "<roblox version=\"4\"><Item class=\"StarterGui\" referent=\"W\"><Properties>\
+         <string name=\"Name\">StarterGui</string></Properties>{}</Item></roblox>",
+        place.concat()
+    );
+    std::fs::write(dir.join("Small.rbxlx"), place).unwrap();
+    let decal = "<roblox version=\"4\"><Item class=\"Decal\" referent=\"A\"><Properties>\
+        <string name=\"Name\">Star</string>\
+        <Content name=\"Texture\"><url>rbxassetid://42</url></Content>\
+        </Properties></Item></roblox>";
+    std::fs::write(dir.join("assets/41.rbxmx"), decal).unwrap();
+    std::fs::write(dir.join("assets/42.bmp"), placewright_testkit::files::bmp()).unwrap();
+    std::fs::write(dir.join("assets/43.mp4"), b"\0\0\0\x18ftypmp42").unwrap();
+    let picture = placewright_testkit::files::tga();
+    std::fs::write(dir.join("assets/rbxthumb/GamePass-5.tga"), picture).unwrap();
+    let project = dir.join("placewright.toml");
+    std::fs::write(
+        &project,
+        "[game]\nname = \"Small\"\n\n[[places]]\nid = 1\nfile = \"Small.rbxlx\"\n",
+    )
+    .unwrap();
+    let output = run(&["check", project.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    for line in [
+        "  rbxassetid://41 (image; used by StarterGui.Decal.ImageContent): 41.rbxmx (model file)\n",
+        "  rbxassetid://42 (image; used by the model rbxassetid://41: Star.TextureContent): \
+         42.bmp (BMP image)\n",
+        "43.mp4 (video) NOT USED: it is used as image, and the file is a video\n",
+        "  rbxthumb://type=GamePass&id=5 (image; used by StarterGui.Pass.ImageContent): \
+         GamePass-5.tga (TGA image)\n",
+        "MISSING: it names no asset id. Give a file for it, rbxthumb/BadgeIcon-6, in the assets \
+         folder\n",
+    ] {
+        assert!(text.contains(line), "`{line}` missing from:\n{text}");
+    }
+}
+
 /// The mesh a part collides as comes from the assets folder beside the place.
 #[test]
 fn a_mesh_beside_the_place_is_what_its_part_collides_as() {

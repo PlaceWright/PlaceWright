@@ -605,6 +605,17 @@ impl Wizard {
         self.look_at_assets()
     }
 
+    /// Has a file the developer chose stand for a reference that names no asset id.
+    pub fn attach_named(&mut self, reference: &str, file: &Path) -> Result<(), String> {
+        let folder = self.needs_assets_folder()?;
+        if let Err(why) = self.assets.attach_named(&folder, reference, file) {
+            return self.refuse(capitalise(&why));
+        }
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.done(format!("Attached {name} to {reference}."));
+        self.look_at_assets()
+    }
+
     /// Fetches every asset that has no file; `retry` asks again for those refused too.
     pub fn download_assets(&mut self, retry: bool) -> Result<(), String> {
         let ids = self.assets.wanted(retry);

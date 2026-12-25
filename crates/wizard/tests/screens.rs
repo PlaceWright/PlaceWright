@@ -42,7 +42,7 @@ impl Dialogs for TestDialogs {
     fn pick_icon(&mut self) -> Option<PathBuf> {
         self.icon.clone()
     }
-    fn pick_asset(&mut self, _id: u64) -> Option<PathBuf> {
+    fn pick_asset(&mut self, _asset: &str) -> Option<PathBuf> {
         self.asset.take()
     }
     fn pick_runtimes(&mut self) -> Option<PathBuf> {
@@ -199,6 +199,11 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         .push(Arc::new(Dropped(arena.clone())));
     harness.run();
     assert_eq!(harness.state().0.project().places.len(), 2);
+    picture(&mut harness, "debug");
+    // What is said of the place added may stand over it, as the path is long.
+    let second = harness.get_all_by_label("Start place").nth(1).unwrap();
+    second.scroll_to_me();
+    harness.run();
     let radios = harness.get_all_by_label("Start place").collect::<Vec<_>>();
     assert_eq!(radios.len(), 2);
     radios[1].click();

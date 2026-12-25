@@ -616,3 +616,87 @@ fn keys_that_cannot_tell_an_owner_still_fetch() {
     let (ends, _) = run(&job, &OpenCloud::at(&address));
     assert_eq!(ends[&11], Event::Failed(11, Failure::NotPermitted(None)));
 }
+
+/// What the service says of an asset with a good status, an address of content that ran
+/// out before it was used, and a key without the scope.
+#[test]
+fn an_error_in_a_good_answer_and_an_address_that_ran_out_are_told() {
+    let (address, requests) = serve(|request, here| {
+        let place = |id: &str, n: usize| {
+            let body = format!("{{\"location\":\"{here}/content/{id}/{n}\"}}");
+            (200, vec![], json(&body))
+        };
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        match request.path.as_str() {
+            "/asset-delivery-api/v1/assetId/91" => {
+                let (_, headers, body) = error(200, "User is not authorized to access Asset.");
+                (200, headers, body)
+            }
+            "/asset-delivery-api/v1/assetId/92" => {
+                place("92", ASKED.fetch_add(1, Ordering::SeqCst))
+            }
+            "/asset-delivery-api/v1/assetId/93" => error(403, "Scope not authorized."),
+            "/asset-delivery-api/v1/assetId/94" => (200, vec![], json("{\"location\":\"\"}")),
+            "/asset-delivery-api/v1/assetId/95" => (200, vec![], b"not json".to_vec()),
+            // The first address has run out; the next is good.
+            "/content/92/0" => (403, vec![], b"<Error>Request has expired</Error>".to_vec()),
+            "/content/92/1" => (200, vec![], b"OggS".to_vec()),
+            _ => error(404, "no such page"),
+        }
+    });
+    let service = OpenCloud::at(&address);
+    let key = ApiKey::new(KEY).unwrap();
+    let why = |id| service.download(id, &key).unwrap_err();
+    assert!(matches!(why(91), Failure::Refused(why) if why.contains("not authorized")));
+    assert_eq!(why(93), Failure::MissingScope);
+    assert!(matches!(why(94), Failure::Refused(_)));
+    assert!(matches!(why(95), Failure::Refused(_)));
+    let (ends, _) = run(&job(&folder("ran-out"), &[92]), &service);
+    assert_eq!(ends[&92], Event::Downloaded(92));
+    let asked = requests.lock().unwrap();
+    let paths = asked.iter().map(|request| request.path.as_str());
+    let of_it: Vec<_> = paths.filter(|path| path.contains("92")).collect();
+    assert_eq!(of_it.len(), 4, "{of_it:?}");
+}
+
+/// Whatever type an asset's content is of, it is kept with the end that type has.
+#[test]
+fn content_of_every_type_is_kept_under_its_own_end() {
+    const ALL: [(&[u8], &str); 12] = [
+        (b"\x89PNG\r\n\x1a\n", "png"),
+        (b"\xff\xd8\xff\xe0", "jpg"),
+        (b"BM\x46\0\0\0\0\0\0\0", "bmp"),
+        (b"GIF89a", "gif"),
+        (b"RIFF\0\0\0\0WEBPVP8 ", "webp"),
+        (b"OggS\0", "ogg"),
+        (b"ID3\x04", "mp3"),
+        (b"fLaC", "flac"),
+        (b"version 5.00\n", "mesh"),
+        (b"<roblox!\x89\xff", "rbxm"),
+        (b"\0\x01\0\0\0\x0c", "ttf"),
+        (br#"{"faces":[{"assetId":"rbxassetid://1"}]}"#, "json"),
+    ];
+    let (address, _) = serve(|request, here| {
+        let (of, id) = request.path.rsplit_once('/').unwrap();
+        match of {
+            "/content" => (
+                200,
+                vec![],
+                ALL[id.parse::<usize>().unwrap() - 1].0.to_vec(),
+            ),
+            _ => (
+                200,
+                vec![],
+                json(&format!("{{\"location\":\"{here}/content/{id}\"}}")),
+            ),
+        }
+    });
+    let ids: Vec<u64> = (1..=ALL.len() as u64).collect();
+    let job = job(&folder("types"), &ids);
+    let (ends, _) = run(&job, &OpenCloud::at(&address));
+    for (id, (bytes, end)) in ids.iter().zip(ALL) {
+        assert_eq!(ends[id], Event::Downloaded(*id));
+        let kept = job.folder.join(format!("{id}.{end}"));
+        assert_eq!(std::fs::read(kept).unwrap(), bytes, "{end}");
+    }
+}
