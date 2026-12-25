@@ -38,10 +38,30 @@ fn loudness(mix: &Mix, clips: &[(String, Vec<u8>)]) -> [f32; 2] {
     })
 }
 
+/// The stations that show one effect after another, which takes them most of a minute, and
+/// so have a test each.
+const LONG: [&str; 2] = ["SoundEffects", "AudioEffects"];
+
 #[test]
 fn every_station_of_the_sound_place_is_heard() {
+    assert_eq!(stations_heard(|name| !LONG.contains(&name)), 18);
+}
+
+#[test]
+fn every_station_of_the_sound_place_is_heard_sound_effects() {
+    assert_eq!(stations_heard(|name| name == LONG[0]), 1);
+}
+
+#[test]
+fn every_station_of_the_sound_place_is_heard_audio_effects() {
+    assert_eq!(stations_heard(|name| name == LONG[1]), 1);
+}
+
+/// Goes to each station whose name, without its number, is `wanted`, and listens there.
+/// Gives how many there were.
+fn stations_heard(wanted: impl Fn(&str) -> bool) -> usize {
     let clips = clips();
-    let mut pair = Pair::over(places::load(PLACE), |connection| Box::new(connection));
+    let mut pair = Pair::on(places::load(PLACE));
     pair.join();
     let recording = Recording::new();
     pair.client.set_sounds(sounds_with(&recording, &clips));
@@ -60,11 +80,10 @@ fn every_station_of_the_sound_place_is_heard() {
         let stations = model.children(folder).unwrap();
         let names = stations.iter().map(|id| model.name(*id).unwrap());
         names
-            .filter(|name| &**name != "Go")
+            .filter(|name| &**name != "Go" && wanted(&name[3..]))
             .map(|name| name.to_string())
             .collect()
     };
-    assert_eq!(names.len(), 20);
     for name in &names {
         let go = format!("workspace.Stations.Go:FireServer(workspace.Stations['{name}'])");
         pair.client.runtime.run_source("go", &go);
@@ -104,4 +123,5 @@ fn every_station_of_the_sound_place_is_heard() {
         .run_source("leave", "workspace.Ada:PivotTo(CFrame.new(0, 5, 40))");
     pair.frames(10);
     assert_eq!(ours(&recording.playing()), 0, "it is quiet away from them");
+    names.len()
 }
