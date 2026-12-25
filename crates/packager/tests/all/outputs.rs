@@ -421,7 +421,7 @@ fn the_games_exe_carries_its_name_and_icon() {
     std::fs::write(dir.join("icon.png"), &png).unwrap();
     let runtimes = dir.join("runtimes");
     std::fs::create_dir_all(runtimes.join(outputs::WINDOWS)).unwrap();
-    let this = placewright_testkit::process::small_program();
+    let this = placewright_testkit::process::small_program(std::env::var_os("SystemRoot"));
     let said = |program: &Path| {
         let ran = std::process::Command::new(program).output().unwrap();
         assert!(ran.status.success(), "{} does not run", program.display());

@@ -56,7 +56,11 @@ pub fn runtimes(folder: &Path, real_player: bool) -> PathBuf {
     std::fs::create_dir_all(runtimes.join("web/pkg")).unwrap();
     let player = runtimes.join(WINDOWS).join("placewright-player.exe");
     if real_player && cfg!(windows) {
-        std::fs::copy(placewright_testkit::process::small_program(), &player).unwrap();
+        std::fs::copy(
+            placewright_testkit::process::small_program(std::env::var_os("SystemRoot")),
+            &player,
+        )
+        .unwrap();
     } else {
         std::fs::write(&player, b"MZ a runtime").unwrap();
     }
