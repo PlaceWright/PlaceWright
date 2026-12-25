@@ -147,6 +147,7 @@ impl Runtime {
         crate::instance::attributes::register(&lua, &shared, &raw)?;
         crate::world::params::register(&lua, &shared, &raw, &libraries)?;
         crate::world::terrain::register(&lua, &shared, &raw)?;
+        crate::world::cells::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
         crate::lighting::register(&lua, &shared, &raw)?;

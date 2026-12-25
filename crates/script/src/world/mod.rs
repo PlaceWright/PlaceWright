@@ -1,6 +1,7 @@
 //! The methods of `Workspace`, its terrain, materials and camera.
 
 pub(crate) mod camera;
+pub(crate) mod cells;
 pub(crate) mod contacts;
 pub(crate) mod groups;
 pub(crate) mod host;

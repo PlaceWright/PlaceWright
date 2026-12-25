@@ -16,7 +16,7 @@ use std::rc::Rc;
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::material::find_variant;
 use placewright_core::value::CFrame;
-use placewright_core::{EnumKey, InstanceId, Value};
+use placewright_core::{EnumKey, Follower, InstanceId, TreeChange, Value};
 use placewright_terrain::{Grid, Live, Material, SlotLook, Slots, Voxel, NEW_PLACE_COLORS, SLOTS};
 use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
@@ -25,15 +25,16 @@ use crate::runtime::call::{add_methods, cannot_cast, fail, missing, or_fail, Arg
 use crate::runtime::Shared;
 use crate::values::region::{region3_of, region3int16, variant};
 use crate::values::{from_lua, script_type_name};
+use crate::world::cells::{cell, expect};
 
-const CLASS: &str = "Terrain";
+pub(super) const CLASS: &str = "Terrain";
 const MATERIAL_ENUM: &str = "Material";
 /// How wide a voxel is, in studs.
 const STUDS: f64 = 4.0;
 /// The most voxels one region may hold: Studio refuses a larger one.
-const MOST_VOXELS: f64 = 4_194_304.0;
+pub(super) const MOST_VOXELS: f64 = 4_194_304.0;
 /// How far the terrain reaches from the origin along each axis, in voxels.
-const EXTENT: i32 = 32000;
+pub(super) const EXTENT: i32 = 32000;
 
 /// The methods this module adds, and the class each belongs to.
 pub(crate) const METHODS: [(&str, &str); 22] = [
@@ -133,7 +134,7 @@ fn merge(old: Voxel, material: Material, q: f64, n: u8) -> Voxel {
         if n >= main {
             return Voxel::EMPTY;
         }
-        let left = ((1.0 - q) * 256.0).round().clamp(0.0, 255.0) as u8;
+        let left = (256.0 - (q * 255.0).round()).clamp(0.0, 255.0) as u8;
         let mut voxel = old;
         if old.solid > 0 {
             voxel.solid = old.solid.min(left);
@@ -180,6 +181,10 @@ fn merge(old: Voxel, material: Material, q: f64, n: u8) -> Voxel {
 
 // ----- Shapes -----
 
+/// How near a turned wedge comes to a voxel's side, in studs, before it counts as
+/// touching it: more than a turned frame's rounding.
+const TOUCH: f64 = 1e-4;
+
 /// A shape to fill, in studs.
 enum Shape {
     Block {
@@ -216,14 +221,14 @@ fn frame_bounds(frame: &CFrame, half: [f64; 3], reach: f64) -> ([i32; 3], [i32; 
             .map(|a| f64::from(frame.rotation[i][a]).abs() * half[a])
             .sum();
         let centre = f64::from(frame.position[i]);
-        low[i] = cell(centre - width - reach);
-        high[i] = cell(centre + width + reach);
+        low[i] = cell_at(centre - width - reach);
+        high[i] = cell_at(centre + width + reach);
     }
     (low, high)
 }
 
 /// The voxel that holds a coordinate, held within the terrain's extents.
-fn cell(studs: f64) -> i32 {
+fn cell_at(studs: f64) -> i32 {
     (studs / STUDS)
         .floor()
         .clamp(f64::from(-EXTENT), f64::from(EXTENT - 1)) as i32
@@ -240,7 +245,10 @@ impl Shape {
             Shape::Wedge { frame, half } => frame_bounds(frame, *half, reach),
             Shape::Ball { centre, radius } => {
                 let r = radius.abs() + reach;
-                (centre.map(|c| cell(c - r)), centre.map(|c| cell(c + r)))
+                (
+                    centre.map(|c| cell_at(c - r)),
+                    centre.map(|c| cell_at(c + r)),
+                )
             }
             Shape::Cylinder {
                 frame,
@@ -293,14 +301,20 @@ impl Shape {
                 (radius - (p[0] * p[0] + p[2] * p[2]).sqrt()) / STUDS
             }
             // Every voxel the wedge's box touches, filled to the slope as it is at the
-            // voxel's side nearer the low end. The slope rises along the frame's Z.
+            // voxel's side nearer the low end, and no more than the wedge covers of it
+            // along the wedge's width. The slope rises along the frame's Z.
             Shape::Wedge { frame, half } => {
                 let p = local(frame, point);
-                if (0..3).any(|a| p[a].abs() >= half[a] + half_voxel) {
+                if (0..3).any(|a| p[a].abs() >= half[a] + half_voxel - TOUCH) {
                     return 0.0;
                 }
                 let top = -half[1] + half[1] * (p[2] - half_voxel + half[2]) / half[2];
-                (top - p[1]) / STUDS + 0.5
+                let across = (p[0] + half_voxel).min(half[0]) - (p[0] - half_voxel).max(-half[0]);
+                let q = ((top - p[1]) / STUDS + 0.5).min(across / STUDS);
+                if q < TOUCH {
+                    return 0.0;
+                }
+                q
             }
         };
         q.min(1.0)
@@ -536,7 +550,7 @@ impl Cells {
 // ----- The grid -----
 
 /// The terrain's grid, up to date with its `SmoothGrid` and its `Materials`.
-fn live(s: &Shared, id: InstanceId) -> mlua::Result<Rc<RefCell<Live>>> {
+pub(super) fn live(s: &Shared, id: InstanceId) -> mlua::Result<Rc<RefCell<Live>>> {
     let live = {
         let model = s.model.borrow();
         let live = or_fail(model.attached::<RefCell<Live>>(id))?;
@@ -546,6 +560,7 @@ fn live(s: &Shared, id: InstanceId) -> mlua::Result<Rc<RefCell<Live>>> {
         live
     };
     sync_slots(s, id, &mut live.borrow_mut());
+    lose_names(s, id, &mut live.borrow_mut())?;
     Ok(live)
 }
 
@@ -785,6 +800,104 @@ pub(crate) fn sync_slots(s: &Shared, id: InstanceId, live: &mut Live) {
     live.sync_slots(&stored, || Some(colour_bytes(&colours(s, id))));
 }
 
+/// Which of a terrain's slots name a variant there is, so that a name is dropped only
+/// when its variant goes. Kept with the `Terrain`.
+#[derive(Default)]
+struct Named {
+    /// The journal that tells of variants that go, once any slot names one.
+    journal: Option<Follower>,
+    /// The slots when last looked at, by their revision.
+    revision: u64,
+    found: Vec<(u8, u32, String)>,
+}
+
+/// Takes the name of a variant from each slot whose variant is gone: deleted, moved out of
+/// `MaterialService`, renamed or made of another material, as in Studio, where one that
+/// comes back later is not found again. A slot whose variant was never there keeps its
+/// name.
+fn lose_names(s: &Shared, id: InstanceId, live: &mut Live) -> mlua::Result<()> {
+    let names: Vec<(u8, u32, String)> = (2..SLOTS as u8)
+        .filter_map(|slot| {
+            let look = live.slots().look(slot)?;
+            let name = Some(look.variant.clone()).filter(|name| !name.is_empty())?;
+            Some((slot, look.base.enum_value(), name))
+        })
+        .collect();
+    let model = s.model.borrow();
+    let named = or_fail(model.attached::<RefCell<Named>>(id))?;
+    let mut named = named.borrow_mut();
+    if names.is_empty() {
+        if let Some(journal) = named.journal.take() {
+            model.unfollow(journal);
+        }
+        return Ok(());
+    }
+    let first = named.journal.is_none();
+    let journal = *named.journal.get_or_insert_with(|| model.follow());
+    let is_variant = |id: InstanceId| model.is_a(id, "MaterialVariant") == Ok(true);
+    // Whether a variant may have gone: one moved, or something it is under did.
+    let gone = match model.changes_for(journal) {
+        None => true,
+        Some(changes) => changes.iter().any(|change| match change {
+            TreeChange::Property { id, property } => {
+                matches!(&**property, "Name" | "BaseMaterial") && is_variant(*id)
+            }
+            TreeChange::Parent { id, .. } => {
+                is_variant(*id)
+                    || model
+                        .descendants(*id)
+                        .is_ok_and(|under| under.into_iter().any(is_variant))
+            }
+        }),
+    };
+    let changed = first || named.revision != live.slots_revision();
+    if !gone && !changed {
+        return Ok(());
+    }
+    let (there, missing): (Vec<_>, Vec<_>) = names
+        .into_iter()
+        .partition(|(_, base, name)| find_variant(&model, *base, name).is_some());
+    let lost: Vec<u8> = missing
+        .into_iter()
+        .filter(|gone| named.found.contains(gone))
+        .map(|(slot, ..)| slot)
+        .collect();
+    named.found = there;
+    named.revision = live.slots_revision();
+    drop(model);
+    if lost.is_empty() {
+        return Ok(());
+    }
+    let mut slots = live.slots().clone();
+    for slot in lost {
+        if let Some(look) = slots.look(slot).cloned() {
+            slots.set(
+                slot,
+                SlotLook {
+                    variant: String::new(),
+                    ..look
+                },
+            );
+        }
+    }
+    live.set_slots(slots);
+    named.revision = live.slots_revision();
+    store_slots(s, id, live)
+}
+
+/// Looks, once a step, for slots whose variant is gone.
+pub(crate) fn step(s: &Shared) {
+    let terrain = {
+        let model = s.model.borrow();
+        let workspace = model.service("Workspace");
+        workspace.and_then(|w| model.find_first_child_of_class(w, CLASS).ok().flatten())
+    };
+    if let Some(terrain) = terrain {
+        // It fails only for an instance that is gone.
+        let _ = live(s, terrain);
+    }
+}
+
 /// Writes a terrain's slots to its `Materials`, so the place holds them and they reach
 /// every client.
 fn store_slots(s: &Shared, id: InstanceId, live: &mut Live) -> mlua::Result<()> {
@@ -818,6 +931,7 @@ fn set_material_slot(
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
+    expect(args, 4)?;
     let slot = slot_index(args, 1)?;
     let number = material_number(s, args.get(2), 2)?;
     let variant = match args.get(3) {
@@ -860,6 +974,8 @@ fn set_material_slot(
     );
     live.set_slots(slots);
     store_slots(s, id, &mut live)?;
+    // Its variant is known to be there from now on.
+    lose_names(s, id, &mut live)?;
     nothing(lua)
 }
 
@@ -907,7 +1023,7 @@ fn reset_material_slot(
 
 // ----- Methods -----
 
-fn nothing(lua: &Lua) -> mlua::Result<MultiValue> {
+pub(super) fn nothing(lua: &Lua) -> mlua::Result<MultiValue> {
     ().into_lua_multi(lua)
 }
 
@@ -924,6 +1040,7 @@ fn fill(
 }
 
 fn fill_block(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    expect(args, 3)?;
     let frame = args.cast_cframe(1)?;
     let size = args.cast_vector3(2)?;
     let material = material(s, args, 3)?;
@@ -935,6 +1052,7 @@ fn fill_block(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Resul
 }
 
 fn fill_ball(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    expect(args, 3)?;
     let centre = args.cast_vector3(1)?.map(f64::from);
     let radius = args.cast_number(2)?;
     let material = material(s, args, 3)?;
@@ -945,6 +1063,7 @@ fn fill_ball(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result
 }
 
 fn fill_cylinder(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    expect(args, 4)?;
     let frame = args.cast_cframe(1)?;
     let height = args.cast_number(2)?;
     let radius = args.cast_number(3)?;
@@ -961,6 +1080,7 @@ fn fill_cylinder(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Re
 }
 
 fn fill_wedge(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    expect(args, 3)?;
     let frame = args.cast_cframe(1)?;
     let size = args.cast_vector3(2)?;
     let material = material(s, args, 3)?;
@@ -972,6 +1092,7 @@ fn fill_wedge(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Resul
 }
 
 fn fill_region(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    expect(args, 3)?;
     let cells = Cells::of(region(args, 1)?)?;
     resolution(args, 2)?;
     let material = material(s, args, 3)?;
@@ -1003,6 +1124,7 @@ fn replace_material(
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
+    expect(args, 4)?;
     let cells = Cells::of(region(args, 1)?)?;
     resolution(args, 2)?;
     let source = material(s, args, 3)?;
@@ -1015,6 +1137,18 @@ fn replace_material(
         .grid_mut()
         .edit(cells.low, cells.high(), |_, old| {
             let only_water = old.solid == 0 && old.liquid > 0;
+            // The air and the water beside a solid that does not fill its voxel count
+            // too, to water and to air.
+            let beside = old.solid > 0 && old.solid < 255;
+            match (source, target) {
+                (Material::AIR, Material::WATER) if beside => {
+                    return Voxel { liquid: 255, ..old };
+                }
+                (Material::WATER, Material::AIR) if beside => {
+                    return Voxel { liquid: 0, ..old };
+                }
+                _ => {}
+            }
             let matches = match source {
                 Material::AIR => old == Voxel::EMPTY,
                 Material::WATER => only_water,
@@ -1031,7 +1165,7 @@ fn replace_material(
             match target {
                 Material::AIR => Voxel::EMPTY,
                 Material::WATER => Voxel {
-                    liquid: amount.max(old.liquid),
+                    liquid: amount,
                     ..Voxel::EMPTY
                 },
                 solid => Voxel {
@@ -1111,13 +1245,18 @@ fn write_voxels(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Res
     nothing(lua)
 }
 
+/// The region the channel methods take, which word their complaint in their own way.
+fn channel_region(args: &Args) -> mlua::Result<([f32; 3], [f32; 3])> {
+    region(args, 1).or_else(|_| fail("Argument 1 must be a Region3"))
+}
+
 fn read_voxel_channels(
     lua: &Lua,
     s: &Shared,
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
-    let cells = Cells::of(region(args, 1)?)?;
+    let cells = Cells::of(channel_region(args)?)?;
     resolution(args, 2)?;
     let not_ids = || fail("Argument 3 must be array of channel ids");
     let LuaValue::Table(ids) = args.get(3) else {
@@ -1178,7 +1317,7 @@ fn write_voxel_channels(
     args: &Args,
 ) -> mlua::Result<MultiValue> {
     const NAME: &str = "WriteVoxelChannels";
-    let cells = Cells::of(region(args, 1)?)?;
+    let cells = Cells::of(channel_region(args)?)?;
     resolution(args, 2)?;
     let given = args.get(3);
     let LuaValue::Table(channels) = given else {
@@ -1267,7 +1406,14 @@ fn write_voxel_channels(
             if let Some(liquids) = &liquids {
                 voxel.liquid = floor_amount(liquids[i]);
             }
-            if voxel.solid == 255 && voxel.material != Material::WATER {
+            if voxel.material == Material::WATER && voxel.solid > 0 {
+                // Written as a solid, water is as much water as that.
+                return Voxel {
+                    liquid: voxel.solid,
+                    ..Voxel::EMPTY
+                };
+            }
+            if voxel.solid == 255 {
                 voxel.liquid = 0;
             }
             voxel
@@ -1282,7 +1428,9 @@ fn vector_result(lua: &Lua, s: &Shared, v: [f64; 3]) -> mlua::Result<MultiValue>
 
 fn world_to_cell(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let point = args.cast_vector3(1)?;
-    vector_result(lua, s, point.map(|n| (f64::from(n) / STUDS).floor()))
+    // As in `cell_numbers`.
+    let cell = point.map(|n| (f64::from(n) / STUDS).floor() as i64 as i16);
+    vector_result(lua, s, cell.map(f64::from))
 }
 
 /// The voxel at a point if it is solid, or empty, as wanted; else the nearest of its
@@ -1299,7 +1447,8 @@ fn prefer(
     let live = live(s, id)?;
     let live = live.borrow();
     let grid = live.grid();
-    let fits = |at: [i32; 3]| grid.voxel(at).is_solid() == solid;
+    // Water is solid here, as in Studio: what counts is whether the voxel is empty.
+    let fits = |at: [i32; 3]| (grid.voxel(at) != Voxel::EMPTY) == solid;
     let mut best: Option<(f64, [i32; 3])> = None;
     if !fits(home) {
         for dx in -1..=1 {
@@ -1340,12 +1489,11 @@ fn world_to_cell_prefer_empty(
     prefer(lua, s, id, args, false)
 }
 
+/// The voxel three numbers name. The engine keeps each in 16 bits, so one past them comes
+/// round from the other end.
 fn cell_numbers(args: &Args) -> mlua::Result<[f64; 3]> {
-    Ok([
-        args.cast_number(1)?.round(),
-        args.cast_number(2)?.round(),
-        args.cast_number(3)?.round(),
-    ])
+    expect(args, 3)?;
+    Ok(cell(args)?.map(|n| f64::from(n as i16)))
 }
 
 fn cell_center_to_world(
@@ -1405,6 +1553,7 @@ fn set_material_color(
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
+    expect(args, 2)?;
     let (material, slot) = colour_material(s, args, 1)?;
     let given = args.get(2);
     let colour = match from_lua(given) {

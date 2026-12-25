@@ -54,6 +54,7 @@ impl Runtime {
         crate::localization::step(&self.shared);
         crate::runtime::services::sweep(&self.shared);
         crate::world::paths::step(&self.shared);
+        crate::world::terrain::step(&self.shared);
         let mut host = StepDriver {
             shared: &self.shared,
         };
