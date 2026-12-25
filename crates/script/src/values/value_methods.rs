@@ -10,6 +10,7 @@ use placewright_core::Value;
 
 use crate::runtime::call::{fail, guard, not_its_method, Args};
 use crate::runtime::Shared;
+use crate::services::secret;
 use crate::values::value_types::enum_arg;
 use crate::values::{date_time, region, small_types, value_types};
 use crate::values::{float, from_lua, library, operand, script_type_name, Operand};
@@ -47,6 +48,7 @@ pub(crate) fn is_method(value: &Value, name: &str) -> bool {
         Value::Other(_) => {
             region::has_method(value, name)
                 || small_types::has_method(value, name)
+                || secret::has_method(value, name)
                 || (matches!(Record::of(value), Some(Record::DateTime(_)))
                     && date_time::METHODS.contains(&name))
         }
@@ -532,7 +534,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 _ => match (
                     Record::of(&this),
                     date_time::METHODS.contains(&call.name),
-                    small_types::call(&s, &call, &this)?,
+                    match small_types::call(&s, &call, &this)? {
+                        None => secret::call(&call, &this)?,
+                        some => some,
+                    },
                 ) {
                     (Some(Record::DateTime(at)), true, _) => {
                         Out::Lua(date_time::call(lua, &s, &call, *at)?)

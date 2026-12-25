@@ -17,6 +17,7 @@ mod lighting;
 mod playback;
 mod remote;
 mod runtime;
+mod services;
 mod solid;
 mod stores;
 mod teleport;
@@ -34,6 +35,7 @@ pub use runtime::{
     compile, terminal_output, Error, Outcome, OutputLevel, OutputSink, Runtime,
     DEFAULT_SCRIPT_TIMEOUT,
 };
+pub use services::Outside;
 pub use stores::Stores;
 pub use teleport::{Belongings, Here, Leaving, TeleportAsk, TeleportNews, Wish};
 pub use world::camera::CameraView;

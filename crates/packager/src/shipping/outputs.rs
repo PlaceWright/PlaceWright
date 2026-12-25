@@ -646,7 +646,10 @@ fn game_server_settings(text: &mut String, port: u16, here: bool, host: &str) {
         text,
         "server-bind = \"{all}\"        # the address game servers listen on, UDP\n\
          # server-ports = \"{}-{}\"   # the game servers' UDP ports; the system chooses without\n\
-         {host}",
+         {host}\n\
+         # secrets = \"secrets.toml\"  # what HttpService:GetSecret gives scripts to send, never to read\n\
+         # text-filter = \"https://...\"  # your service, or a file of words, that filters what players \
+         write; without it text is shown as written",
         port + 1,
         port + 20
     );

@@ -18,6 +18,7 @@ placewright-roles.workspace = true
 placewright-replication.workspace = true
 placewright-transport.workspace = true
 placewright-store.workspace = true
+placewright-web.workspace = true
 placewright-ticket.workspace = true
 placewright-starter.workspace = true
 placewright-scene.workspace = true

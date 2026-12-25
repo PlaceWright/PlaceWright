@@ -40,6 +40,8 @@ pub struct ChildSetup {
     /// The Redis server's URL, for the memory store and messaging, handed on the
     /// same way.
     pub redis_url: Option<String>,
+    /// What the servers' scripts may reach outside the game, handed on the same way.
+    pub outside: placewright_web::Settings,
 }
 
 /// A game server running as a child process.
@@ -88,6 +90,7 @@ pub fn start(
     if let Some(url) = &setup.redis_url {
         command.env(crate::commands::place::REDIS_URL_VAR, url);
     }
+    command.envs(setup.outside.variables());
     if let Some(host) = &setup.host {
         command.args(["--host", host]);
     }

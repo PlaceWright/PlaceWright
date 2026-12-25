@@ -21,7 +21,7 @@ use placewright_roles::{
     hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
     PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey, BUILD_ID,
 };
-use placewright_script::{terminal_output, OutputLevel, Stores};
+use placewright_script::{terminal_output, OutputLevel, Outside, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
 use placewright_simulation::animations::AnimationFeed;
@@ -30,6 +30,7 @@ use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
+use placewright_web::Settings;
 
 use crate::commands::stop::Stop;
 use crate::commands::{flags, pack};
@@ -64,6 +65,7 @@ pub struct Options {
     save: Option<String>,
     data_url: Option<String>,
     redis_url: Option<String>,
+    outside: Settings,
     server_scripts: Vec<String>,
     steps: Option<u64>,
     seconds: Option<f64>,
@@ -85,6 +87,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut save = None;
     let mut data_url = None;
     let mut redis_url = None;
+    let mut outside = Settings::default();
     let mut server_scripts = Vec::new();
     let mut steps = None;
     let mut seconds = None;
@@ -127,6 +130,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                     .ok_or_else(|| format!("`--seconds` needs a number above 0, not `{text}`"))?;
                 seconds = Some(s);
             }
+            other if outside.take(other, &mut value)? => {}
             other => flags::place(&mut place, other)?,
         }
     }
@@ -145,6 +149,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         save,
         data_url: data_url.or_else(|| from_env(DATA_URL_VAR)),
         redis_url: redis_url.or_else(|| from_env(REDIS_URL_VAR)),
+        outside: outside.or_from(from_env),
         server_scripts,
         steps,
         seconds,
@@ -215,11 +220,13 @@ fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening
 
 /// The server's stores: `data`, and the memory store and messaging, which are a
 /// Redis server every game server of the game shares, or, without one, hubs of this
-/// process's own, which reach this server alone. The URL is never written out.
+/// process's own, which reach this server alone, with what `outside` says its scripts may
+/// reach besides. The URL is never written out.
 fn stores(
     game: GameId,
     data: Box<dyn DataStore>,
     redis_url: Option<&str>,
+    outside: &Settings,
 ) -> Result<Stores, String> {
     let (messaging, memory): (Box<dyn Messaging>, Box<dyn MemoryStore>) = match redis_url {
         Some(url) => (
@@ -236,12 +243,18 @@ fn stores(
             )
         }
     };
+    let outside = outside.open(|file| files::read_text(file))?;
     Ok(Stores {
         game,
         data,
         messaging,
         memory,
         unix_ms: Box::new(unix_ms),
+        outside: Outside {
+            web: Some(outside.web),
+            secrets: outside.secrets,
+            filter: outside.filter,
+        },
     })
 }
 
@@ -280,7 +293,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         Some(url) => Box::new(PostgresDataStore::connect(url).map_err(|error| error.to_string())?),
         None => Box::new(SqliteDataStore::open_in(&save).map_err(|error| error.to_string())?),
     };
-    let stores = stores(places.game, data, options.redis_url.as_deref())?;
+    let stores = stores(
+        places.game,
+        data,
+        options.redis_url.as_deref(),
+        &options.outside,
+    )?;
     // With no key from a coordinator, the server checks tickets against a key whose
     // private half is thrown away, so it admits none.
     let key = match &options.ticket_key {

@@ -11,7 +11,7 @@
 //! A runtime given no stores, as a client's is, has the services but refuses their
 //! calls. The design is in `.claude/docs/design/store-services.md`.
 
-mod budget;
+pub(crate) mod budget;
 mod data;
 mod lists;
 mod memory;
@@ -60,6 +60,8 @@ pub struct Stores {
     /// The machine's clock in milliseconds since the Unix epoch, for when a value was
     /// written and a message was sent.
     pub unix_ms: Box<dyn Fn() -> u64>,
+    /// What the server's scripts may reach besides the stores.
+    pub outside: crate::Outside,
 }
 
 /// The store services' state in one runtime.
@@ -160,7 +162,7 @@ pub(crate) fn subscribed(shared: &Shared, connection: u64) -> bool {
 
 /// Calls a script's function in a thread of its own at the next resumption point,
 /// unless the script was stopped.
-fn call_later(
+pub(crate) fn call_later(
     shared: &Shared,
     lua: &Lua,
     run: Option<RunId>,

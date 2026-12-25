@@ -7,6 +7,7 @@ use std::fmt;
 use crate::bundle::{Trailer, TRAILER_LEN};
 use crate::encoding;
 use crate::fetch::{Fetch, FetchError, Reply, Span};
+use crate::fetches::Fetches;
 use crate::hash::Hash;
 use crate::index::{Index, IndexError, Piece, Side, VERSION};
 use crate::{piece_path, INDEX_PATH};
@@ -208,6 +209,7 @@ pub struct Loader {
     /// For each piece being fetched, the ids waiting for it.
     waiting: BTreeMap<Hash, Vec<String>>,
     done: Vec<Loaded>,
+    fetches: Fetches,
 }
 
 impl Loader {
@@ -231,7 +233,15 @@ impl Loader {
             asked: BTreeSet::new(),
             waiting: BTreeMap::new(),
             done: Vec::new(),
+            fetches: Fetches::default(),
         }
+    }
+
+    /// Tells `fetches`, which other loaders of the game tell too, what is asked for and
+    /// what becomes of it, and gives what it holds without fetching it.
+    pub fn report_to(mut self, fetches: &Fetches) -> Loader {
+        self.fetches = fetches.clone();
+        self
     }
 
     /// Refuses a pack made for another build: one that is neither `build` nor a
@@ -273,6 +283,10 @@ impl Loader {
     pub fn request(&mut self, id: &str) {
         if !self.asked.insert(id.to_owned()) {
             return;
+        }
+        self.fetches.begun(id);
+        if let Some(bytes) = self.fetches.take(id) {
+            return self.finish(id.to_owned(), Ok(bytes));
         }
         match &self.index {
             IndexState::Waiting => {}
@@ -512,11 +526,8 @@ impl Loader {
             }
             Target::Trailer | Target::Index(_) => {
                 self.index = IndexState::Failed(error.clone());
-                for id in std::mem::take(&mut self.asked) {
-                    self.done.push(Loaded {
-                        id,
-                        result: Err(error.clone()),
-                    });
+                for id in self.asked.clone() {
+                    self.finish(id, Err(error.clone()));
                 }
             }
         }
@@ -549,6 +560,7 @@ impl Loader {
 
     fn finish(&mut self, id: String, result: Result<Vec<u8>, LoadError>) {
         self.asked.remove(&id);
+        self.fetches.ended(&id, result.is_ok());
         self.done.push(Loaded { id, result });
     }
 }

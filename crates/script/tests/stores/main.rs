@@ -138,6 +138,7 @@ impl Backing {
             messaging: Box::new(self.messaging.connect()),
             memory: Box::new(self.memory.connect()),
             unix_ms: Box::new(move || clock.load(Ordering::SeqCst)),
+            outside: Default::default(),
         });
         game.run(PRELUDE);
         game

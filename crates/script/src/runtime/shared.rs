@@ -87,6 +87,8 @@ pub(crate) struct Shared {
     pub(crate) loose: super::services::Loose,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
+    /// What scripts reach outside the game, and the other utility services.
+    pub(crate) services: crate::services::ServiceState,
     /// The teleports asked for and what players brought here.
     pub(crate) teleport: crate::teleport::TeleportState,
     /// Every `Sound` in the game and what the host's output was told of it.
@@ -104,8 +106,6 @@ pub(crate) struct Shared {
     pub(crate) attributes: crate::instance::attributes::AttributeState,
     /// The local player's interface.
     pub(crate) gui: crate::interface::gui::GuiState,
-    /// What `Debris` is to destroy.
-    pub(crate) debris: crate::instance::instance_methods::DebrisState,
     /// The remotes and bindables: what waits to be sent, heard or answered.
     pub(crate) remote: crate::remote::RemoteState,
     /// The groups of instances that follow a selector.

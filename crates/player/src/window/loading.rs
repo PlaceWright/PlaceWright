@@ -12,7 +12,7 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
+use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::{audio, graphics, input};
@@ -127,16 +127,20 @@ impl App {
             return Err("the game's files have not come".to_owned());
         };
         let found = self.setup.found.as_ref();
-        let mut images = ImageFeed::new(content.open(found)?);
+        // What each fetches is told to one place, for the scripts that ask.
+        let fetches = client.fetches().clone();
+        let open = || content.open(found).map(|loader| loader.report_to(&fetches));
+        let mut images = ImageFeed::new(open()?);
         // Images are decoded on threads of their own, leaving some for the game.
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
         images.set_runner(graphics::runner(), (threads / 2).clamp(1, 8));
         // A hidden window opens no audio device.
-        let sounds = content.open(found)?;
+        let sounds = open()?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
-        client.set_fonts(FontFeed::new(content.open(found)?));
-        client.set_animations(AnimationFeed::new(content.open(found)?));
-        client.set_meshes(MeshFeed::new(content.open(found)?));
+        client.set_fonts(FontFeed::new(open()?));
+        client.set_animations(AnimationFeed::new(open()?));
+        client.set_meshes(MeshFeed::new(open()?));
+        client.set_content(ContentFeed::new(open()?));
         // Before any script asks where the top bar begins.
         if self.menu.is_some() {
             client.runtime.take_of_bar(menu::TAKEN_OF_BAR);

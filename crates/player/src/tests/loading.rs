@@ -174,6 +174,7 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
         places: roles::Places::of(None),
         place: roles::PlaceFrom::File(place),
         scripts: Vec::new(),
+        outside: Default::default(),
         failed: Arc::clone(&failed),
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();

@@ -33,6 +33,7 @@ placewright-mesh = { path = "crates/mesh" }
 placewright-solid = { path = "crates/solid" }
 placewright-path = { path = "crates/path" }
 placewright-store = { path = "crates/store" }
+placewright-web = { path = "crates/web" }
 placewright-ticket = { path = "crates/ticket" }
 placewright-login = { path = "crates/login" }
 placewright-identity = { path = "crates/identity" }
@@ -130,11 +131,16 @@ egui = { version = "0.38.1", default-features = false, features = ["default_font
 # BSD-2-Clause. Without `images`, so it links no image library: the packager hands it
 # an icon file it makes itself.
 editpe = { version = "0.2.4", default-features = false, features = ["std"] }
-# Fetches the developer's own assets over HTTPS, with `ring` and the public roots.
-# `placewright-download` alone links it. MIT or Apache-2.0.
+# Makes HTTPS requests with `ring` and the public roots: for the developer's own assets,
+# in `placewright-download`, and for a game's scripts, in `placewright-web`. MIT or
+# Apache-2.0.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
-# Unpacks an asset's content sent compressed; `ureq` links it already.
+# Unpacks an asset's content sent compressed, and packs what a game's scripts send;
+# `ureq` links it already.
 flate2 = "1.1.11"
+# Reads and joins web addresses as browsers do; `sqlx` and `wtransport` link it already.
+# MIT or Apache-2.0.
+url = "2.5.9"
 # Keeps the developer's API key in the system's own credential store: Credential Manager
 # on Windows, the keychain on macOS. The wizard alone links it, and on Linux not at
 # all. MIT or Apache-2.0.

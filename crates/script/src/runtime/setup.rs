@@ -92,6 +92,7 @@ impl Runtime {
             service_methods: Default::default(),
             loose: Default::default(),
             stores: crate::stores::StoreState::default(),
+            services: Default::default(),
             teleport: Default::default(),
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
@@ -100,7 +101,6 @@ impl Runtime {
             wires: crate::world::wires::WireState::default(),
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
-            debris: crate::instance::instance_methods::DebrisState::default(),
             collections: crate::instance::collections::CollectionState::default(),
             persistent: RefCell::default(),
             given_primary: RefCell::default(),
@@ -185,7 +185,8 @@ impl Runtime {
         crate::characters::register(&lua, &shared, &raw)?;
         crate::interface::register(&lua, &shared, &raw)?;
         crate::camera::register(&lua, &shared, &raw)?;
-        crate::runtime::services::register(&lua, &shared, &raw, &crate::stores::METHODS)?;
+        let lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
+        crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,

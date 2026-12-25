@@ -17,6 +17,7 @@
 pub mod bundle;
 mod encoding;
 mod fetch;
+mod fetches;
 mod file_type;
 mod hash;
 pub mod ids;
@@ -27,6 +28,7 @@ mod memory;
 mod write;
 
 pub use fetch::{Answer, Fetch, FetchError, Reply, Span};
+pub use fetches::{FetchState, Fetches};
 pub use file_type::FileType;
 pub use hash::Hash;
 pub use index::{

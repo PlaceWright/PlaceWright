@@ -128,6 +128,7 @@ fn stores() -> Stores {
         messaging: Box::new(InProcessMessageHub::new().connect()),
         memory: Box::new(InProcessMemoryHub::new(Box::new(|| 0)).connect()),
         unix_ms: Box::new(|| NOW),
+        outside: Default::default(),
     }
 }
 

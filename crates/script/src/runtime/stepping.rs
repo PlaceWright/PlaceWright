@@ -49,6 +49,7 @@ impl Runtime {
     pub fn step(&self, dt: f64) -> StepReport {
         // What the stores answered resumes its threads in this step.
         crate::stores::poll(&self.shared, &self.lua);
+        crate::services::poll(&self.shared, &self.lua);
         crate::runtime::services::sweep(&self.shared);
         crate::world::paths::step(&self.shared);
         let mut host = StepDriver {

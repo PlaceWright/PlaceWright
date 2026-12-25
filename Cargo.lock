@@ -4264,6 +4264,7 @@ dependencies = [
  "placewright-ticket",
  "placewright-transport",
  "placewright-view",
+ "placewright-web",
  "pollster",
  "rustls",
  "serde_json",
@@ -4408,6 +4409,7 @@ dependencies = [
  "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
+ "placewright-web",
  "rcgen",
  "rustls",
  "serde_json",
@@ -4550,6 +4552,19 @@ dependencies = [
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",
+]
+
+[[package]]
+name = "placewright-web"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "placewright-roles",
+ "rustls",
+ "serde_json",
+ "toml_edit",
+ "ureq",
+ "url",
 ]
 
 [[package]]

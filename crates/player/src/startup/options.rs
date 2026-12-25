@@ -83,6 +83,14 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                        play this animation file, made in Studio, wherever the
                        client loads an animation with this id, such as
                        rbxassetid://1=walk.rbxm
+  --secrets <file>     a TOML file of what HttpService:GetSecret gives scripts to
+                       send: a table for each, with its value and the domain it
+                       may be sent to. For trying a game that is played from a
+                       server; a player's own copy has none
+  --text-filter <url | file>
+                       filter what players write through this web service, or by
+                       this file of words to hide, one a line
+  --http-allow-private let HttpService reach this machine and its network too
   --pack <pack>        read the game from this pack: a folder, a .pwpack file
                        or an http:// URL of either. With a place file, only the
                        images and animations are read from it; with neither,
@@ -109,6 +117,8 @@ pub struct Options {
     pub game_key: Option<String>,
     pub scripts: Vec<String>,
     pub server_scripts: Vec<String>,
+    /// What the game server's scripts may reach outside the game.
+    pub outside: placewright_web::Settings,
     /// Animation files the client plays, each with the id it answers to.
     pub animations: Vec<(String, String)>,
     pub frames: Option<u64>,
@@ -149,6 +159,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut server_scripts = Vec::new();
+    let mut outside = placewright_web::Settings::default();
     let mut animations = Vec::new();
     let mut screenshot = None;
     let mut loading_screenshot = None;
@@ -254,6 +265,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                         .map_err(|_| format!("`--frames` needs a whole number, not `{text}`"))?,
                 );
             }
+            flag if placewright_web::Settings::is_flag(flag) => {
+                outside.take(flag, |what| {
+                    let word = rest.next().cloned();
+                    word.ok_or_else(|| format!("`{flag}` needs {what}"))
+                })?;
+            }
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             path if place.is_none() => place = Some(path.to_owned()),
             extra => return Err(format!("unexpected argument `{extra}`")),
@@ -291,6 +308,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         game_key,
         scripts,
         server_scripts,
+        outside,
         animations,
         frames,
         screenshot,

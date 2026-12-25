@@ -1,0 +1,20 @@
+[package]
+name = "placewright-web"
+description = "A game server's way to the web: the requests its scripts make, the developer's text filter, and the secrets they may send."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-roles.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+flate2.workspace = true
+url.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+
+[lints]
+workspace = true

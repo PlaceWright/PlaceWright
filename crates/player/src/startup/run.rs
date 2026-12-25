@@ -172,6 +172,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
                 places: roles::Places::of(index.as_ref().filter(|_| options.place.is_none())),
                 place,
                 scripts: server_scripts,
+                outside: options.outside.clone(),
                 failed: Arc::clone(&server_failed),
             };
             if options.host {
