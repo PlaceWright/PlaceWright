@@ -879,7 +879,7 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 					<B>0.113725491</B>
 				</Color3>
 				<double name="BackgroundTransparency">0.2999999999999999889</double>
-				<bool name="Enabled">true</bool>
+				<bool name="Enabled">false</bool>
 				<Font name="FontFace">
 					<Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family>
 					<Weight>500</Weight>
@@ -923,7 +923,7 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 					<B>0.113725491</B>
 				</Color3>
 				<double name="BackgroundTransparency">0.2000000000000000111</double>
-				<bool name="Enabled">true</bool>
+				<bool name="Enabled">false</bool>
 				<Font name="FontFace">
 					<Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family>
 					<Weight>500</Weight>

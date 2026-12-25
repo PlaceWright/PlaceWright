@@ -8,8 +8,11 @@ use placewright_pack::image::decode_png;
 use placewright_testkit::{places, process};
 
 /// Draws the character that the camera hid as it would look, on P, and takes it out of
-/// the picture altogether on L. It casts no shadow, so that only itself is compared.
+/// the picture altogether on L. There is no chat, which would fade. It casts no shadow, so that only itself is compared.
 const SCRIPT: &str = r#"
+local chat = game:GetService("TextChatService")
+chat:WaitForChild("ChatWindowConfiguration").Enabled = false
+chat:WaitForChild("ChatInputBarConfiguration").Enabled = false
 local character = game.Players.LocalPlayer.Character or game.Players.LocalPlayer.CharacterAdded:Wait()
 local function each(with)
     for _, drawn in character:GetDescendants() do

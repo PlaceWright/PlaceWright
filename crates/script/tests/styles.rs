@@ -276,3 +276,41 @@ fn a_query_holds_while_its_conditions_do() {
     assert_eq!(world.printed(show), ["true 0.5"]);
     world.assert_no_errors();
 }
+
+#[test]
+fn a_rule_says_how_its_properties_change() {
+    let world = world();
+    let told = world.printed(
+        r#"
+        local rule = _G.rule("Frame")
+        print(rule:GetDefaultPropertyTransition())
+        rule:SetDefaultPropertyTransition(TweenInfo.new(2))
+        rule:SetPropertyTransition("BackgroundTransparency", TweenInfo.new(1, Enum.EasingStyle.Linear))
+        rule:SetPropertyTransition("Size", "$Slow")
+        -- What cannot be one is passed over in silence.
+        rule:SetPropertyTransition("Rotation", 5)
+        rule:SetPropertyTransition("Position", function() end)
+        local all = rule:GetPropertyTransitions()
+        print(rule:GetDefaultPropertyTransition().Time, all.BackgroundTransparency.Time, all.Size, all.Rotation, all.Position)
+        rule:SetPropertyTransition("Size", nil)
+        print(rule:GetPropertyTransitions().Size)
+        rule:SetPropertyTransitions({ BackgroundTransparency = TweenInfo.new(1, Enum.EasingStyle.Linear) })
+        print(rule:GetDefaultPropertyTransition())
+        print(pcall(function() return rule.GetPropertyTransition end))
+        rule.Parent = _G.sheet
+        _G.moving = rule
+        "#,
+    );
+    let last = "GetPropertyTransition is not a valid member of StyleRule";
+    assert_eq!(told[..4], ["nil", "2 1 $Slow nil nil", "nil", "nil"]);
+    assert!(told[4].contains(last), "{told:?}");
+    world.frame(&[]);
+    world.printed("_G.moving:SetProperty('BackgroundTransparency', 1)");
+    for _ in 0..30 {
+        world.frame(&[]);
+    }
+    let now = world.printed("print(_G.frame:GetStyled('BackgroundTransparency'))");
+    let now: f32 = now[0].parse().unwrap();
+    assert!((0.3..0.7).contains(&now), "{now}");
+    world.assert_no_errors();
+}

@@ -641,3 +641,68 @@ fn an_image_that_has_come_says_so() {
     w.paint();
     assert_eq!(loaded(&w), Value::Bool(true));
 }
+
+#[test]
+#[allow(clippy::disallowed_methods)] // A test reads a font from disk.
+fn what_an_input_method_composes_is_underlined() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let typed = w.put(
+        screen,
+        "TextBox",
+        &[
+            ("Size", px(200, 100)),
+            ("Text", Value::string("ab")),
+            ("ClearTextOnFocus", Value::Bool(false)),
+            ("BackgroundTransparency", Value::Number(1.0)),
+            ("BorderSizePixel", Value::Int(0)),
+        ],
+    );
+    w.paint();
+    w.gui.capture(&mut w.model, typed);
+    w.paint();
+    for id in w.gui.fonts.take_wanted() {
+        let file = id.replace("placewright://", "../../assets/");
+        let font = std::fs::read(file).unwrap().into();
+        w.gui.fonts.supply(&id, font).unwrap();
+    }
+    let lines = |w: &mut World| -> Vec<[f32; 2]> {
+        let quads = w.paint()[0].shapes.quads.clone();
+        quads.iter().filter(|q| solid(q)).map(|q| q.half).collect()
+    };
+    assert_eq!(lines(&mut w).len(), 1, "the caret alone");
+    let composed = placewright_gui::Edit::Compose {
+        text: "xyz".to_owned(),
+        clause: Some((1, 2)),
+    };
+    let placewright_core::input::InputEvent::Text(due) = w.gui.hand(composed) else {
+        panic!();
+    };
+    w.gui.type_text(&mut w.model, &due.to_string());
+    let [all, chosen, caret] = lines(&mut w)[..] else {
+        panic!();
+    };
+    assert!(all[0] > chosen[0] && all[1] == 0.5 && chosen[1] == 1.0);
+    assert!(caret[1] > caret[0]);
+}
+
+#[test]
+fn a_video_fills_its_frame_with_round_corners_and_not_by_its_background() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let frame = w.put(screen, "VideoFrame", &[("Size", px(160, 90))]);
+    w.put(frame, "UICorner", &[]);
+    let shown = pictures(&w.paint());
+    let [(quad, uv, tile)] = &shown[..] else {
+        panic!("{shown:?}");
+    };
+    assert_eq!((quad.half, quad.colour), ([80.0, 45.0], [1.0; 4]));
+    assert_eq!((*uv, *tile), ([0.0, 0.0, 1.0, 1.0], [1.0; 2]));
+    assert_eq!(quad.corners, [8.0; 4]);
+    // What it plays has nothing laid out or painted anew.
+    let before = w.paint();
+    w.model.set(frame, "Playing", Value::Bool(true)).unwrap();
+    let time = Value::Number(3.0);
+    w.model.set(frame, "TimePosition", time).unwrap();
+    assert_eq!(before[0].shapes.quads, w.paint()[0].shapes.quads);
+}

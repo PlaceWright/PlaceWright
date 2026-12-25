@@ -19,7 +19,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `PreferredPlayers` | Partial | Held; the coordinator fills a server up to `MaxPlayers` |
 | `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync` | Platform | Fail, as when the platform is down |
 | `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Platform | Fail. A game can keep its own list in a data store and `Kick` |
-| `BubbleChat`, `ClassicChat` | Not built | With chat |
+| `BubbleChat`, `ClassicChat` | Not built | Of the legacy [chat](chat.md) |
 
 ## Player
 
@@ -44,7 +44,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `GetMouse` | Built | [The mouse](input.md#mouse) |
 | `Idled` | Built | [With input](input.md#the-rest) |
 | `OnTeleport` | Built | [On both sides](../design/teleports.md#what-scripts-see) |
-| `Chatted` | Not built | Can be connected. It fires for what a player says in the chat, which [is not built](index.md#common); no public method of a script says anything as a player |
+| `Chatted` | Built | For what a player says in the [chat](chat.md), on the server and on that player's own client |
 | `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Platform | They need Server Authority and avatar settings |
 | `SaveNumber`, `LoadNumber` and the rest of the older data saving | Platform | Roblox no longer keeps what they save |
 
@@ -70,7 +70,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Equipped`, `Unequipped`, `Activated`, `Deactivated`, `Activate`, `Deactivate`, `Enabled` | Built | On the client and the server. The player's own client gets the `Mouse` with `Equipped` |
 | `Grip` and its four parts, `RequiresHandle`, `CanBeDropped`, `ManualActivationOnly` | Built | |
 | Dropping and picking up | Built | |
-| The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own. No dragging, and no more than ten |
+| The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own: ten places, and a panel for the rest that tools are dragged to and from, by mouse or finger |
 | `ToolTip` | Built | Over the tool in the bar while the mouse is on it |
 | The arm that holds a tool, and `toolanim` | Built | Slash and lunge |
 | Scripts in a tool | Built | A `LocalScript` and a server `Script` run in the backpack and in the hand |

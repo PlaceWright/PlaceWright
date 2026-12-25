@@ -12,9 +12,10 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds};
+use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds, Videos};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
+use crate::machine::typing::TextEntry;
 use crate::machine::{audio, graphics, input};
 use crate::screens::menu;
 use crate::session::game::Game;
@@ -139,10 +140,17 @@ impl App {
         // A hidden window opens no audio device.
         let sounds = open()?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
+        let mut videos = Videos::new(open()?);
+        videos.set_runner(graphics::runner());
+        client.set_videos(videos);
         client.set_fonts(FontFeed::new(open()?));
         client.set_animations(AnimationFeed::new(open()?));
         client.set_meshes(MeshFeed::new(open()?));
         client.set_content(ContentFeed::new(open()?));
+        let typing = TextEntry::new(self.setup.hidden);
+        if let Some(clipboard) = typing.clipboard() {
+            client.runtime.gui().clipboard = Some(clipboard);
+        }
         // Before any script asks where the top bar begins.
         if self.menu.is_some() {
             client.runtime.take_of_bar(menu::TAKEN_OF_BAR);
@@ -204,6 +212,7 @@ impl App {
             held: false,
             menu_open: false,
             fullscreen: false,
+            typing,
         })
     }
 }

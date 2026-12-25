@@ -6,6 +6,8 @@
 placewright-player fixtures/places/16-services/Services.rbxlx --locale de-at --text-filter fixtures/places/16-services/words.txt
 ```
 
+The place has no chat window, which would be over the buttons.
+
 The buttons' words are in a `LocalizationTable` in German, Spanish and French; with another locale they are English.
 
 | Button | Demonstrates |

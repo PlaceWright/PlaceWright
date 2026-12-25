@@ -10,7 +10,10 @@
 
 mod answers;
 mod arrange;
+pub mod build;
 mod drag;
+mod ease;
+mod entry;
 pub mod gesture;
 mod input;
 mod navigate;
@@ -25,17 +28,21 @@ mod typing;
 mod wardrobe;
 mod world;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_text::{Fonts, TextLayout};
 
 pub use drag::Proposal;
+pub use entry::{Clipboard, Edit, Entry, ReturnKey, TextKind};
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
 pub use navigate::Way;
 pub use paging::Turn;
-pub use sheets::{selector_error, Surroundings};
+pub use sheets::{
+    conditions, selector_error, set_condition, set_conditions, set_transition, set_transitions,
+    transitions, Surroundings, EVERY,
+};
 pub use solve::turn;
 pub use style::{
     Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,
@@ -115,6 +122,9 @@ pub struct CaretLook {
     /// Left, top, right, bottom of the caret, while it is lit.
     pub bar: Option<[f32; 4]>,
     pub selected: Vec<[f32; 4]>,
+    /// The lines under what an input method is composing; the part it is choosing has a
+    /// thicker one.
+    pub composed: Vec<[f32; 4]>,
 }
 
 /// Where a scroll bar and its thumb are: left, top, right, bottom, before the frame is
@@ -149,6 +159,11 @@ pub struct Gui {
     pub scale: f32,
     /// What of the player's device and settings a style may go by.
     pub surroundings: Surroundings,
+    /// What the keys for copying, cutting and pasting use. None for a host that hears of
+    /// those by itself, as a page does, and tells of them with [`Gui::hand`].
+    pub clipboard: Option<Box<dyn Clipboard>>,
+    /// Whether the on-screen keyboard is up, whose return key a box tells of.
+    pub screen_keyboard: bool,
     tree: Tree,
     pages: Pages,
     player: Option<InstanceId>,
@@ -157,8 +172,15 @@ pub struct Gui {
     steps: HashMap<usize, Steps>,
     input: input::Input,
     typing: Option<typing::Session>,
-    clipboard: String,
     translation: Option<Translation>,
+    /// The boxes that were left, which are still to be told so.
+    left: Vec<typing::Left>,
+    /// What the host handed over, until its turn comes.
+    edits: VecDeque<Edit>,
+    /// How many sessions of typing and composing there were.
+    sessions: u64,
+    /// Whether a finger pressed last, and not the mouse.
+    by_finger: bool,
 }
 
 impl Default for Gui {
@@ -168,6 +190,8 @@ impl Default for Gui {
             taken_of_bar: 0.0,
             scale: 1.0,
             surroundings: Surroundings::default(),
+            clipboard: Some(Box::new(entry::Kept::default())),
+            screen_keyboard: false,
             tree: Tree::default(),
             pages: Pages::default(),
             player: None,
@@ -179,8 +203,11 @@ impl Default for Gui {
             steps: HashMap::new(),
             input: input::Input::default(),
             typing: None,
-            clipboard: String::new(),
             translation: None,
+            left: Vec::new(),
+            edits: VecDeque::new(),
+            sessions: 0,
+            by_finger: false,
         }
     }
 }
@@ -220,6 +247,7 @@ impl Gui {
 
     /// Takes in what changed in the tree.
     fn follow(&mut self, model: &mut DataModel) {
+        self.tell_left(model);
         let changes = model.take_changes();
         if !changes.is_empty() {
             self.tree.follow(model, changes);
@@ -282,6 +310,7 @@ impl Gui {
         }
         self.follow(model);
         self.follow_nudges(model);
+        self.heed_scripts(model);
         self.view = *view;
         // A style may go by how large something is, which may then be another size.
         for _ in 0..MOST_FITTINGS {
@@ -315,6 +344,7 @@ impl Gui {
                 .typing
                 .as_ref()
                 .and_then(|typing| self.tree.find(typing.id)),
+            composed: self.typing.as_ref().and_then(typing::Session::whole),
             placed: Vec::new(),
             tree: &mut self.tree,
         };

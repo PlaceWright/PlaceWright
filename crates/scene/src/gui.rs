@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use placewright_core::InstanceId;
+use placewright_core::{video, InstanceId};
 use placewright_gui::{
     turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke, ThumbImage,
     Where,
@@ -520,7 +520,7 @@ impl<'a> Brush<'a> {
         look.words_box = look.words_box.map(|n| n * by);
         if let Some(caret) = &mut look.caret {
             caret.bar = caret.bar.map(|bar| bar.map(|n| n * by));
-            for selected in &mut caret.selected {
+            for selected in caret.selected.iter_mut().chain(&mut caret.composed) {
                 *selected = selected.map(|n| n * by);
             }
         }
@@ -851,6 +851,18 @@ impl<'a> Brush<'a> {
         if let Some((colour, transparency)) = object.view {
             self.view(look, alpha(colour, transparency), &lie, edges);
         }
+        if object.kind == Kind::Video {
+            // Nothing is drawn while there is no picture of it.
+            let paint = GuiPaint::Image {
+                name: video::name_of(look.id),
+                uv: [0.0, 0.0, 1.0, 1.0],
+                tile: [1.0; 2],
+                pixelated: false,
+            };
+            let mut quad = lie.quad(edges, [1.0; 4], paint);
+            quad.corners = corners(look);
+            self.push(quad);
+        }
         if object.kind != Kind::Canvas {
             self.shadows(look, &lie, edges, true);
         }
@@ -1153,6 +1165,10 @@ impl<'a> Brush<'a> {
         }
         for rect in words.rects.iter().filter(over) {
             self.push(mark(rect));
+        }
+        for [l, t, r, b] in look.caret.iter().flat_map(|caret| &caret.composed) {
+            let edges = [at[0] + l, at[1] + t, at[0] + r, at[1] + b].map(f32::round);
+            self.push(plain.quad(edges, alpha(style.colour, 0.0), GuiPaint::Solid));
         }
         if let Some([l, t, r, b]) = look.caret.as_ref().and_then(|caret| caret.bar) {
             let edges = [at[0] + l, at[1] + t, at[0] + r, at[1] + b].map(f32::round);

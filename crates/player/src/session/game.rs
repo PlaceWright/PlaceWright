@@ -12,6 +12,7 @@ use crate::client::Client;
 use crate::dev::fly_camera::FlyCamera;
 use crate::dev::replay::Replay;
 use crate::dev::timings::Timings;
+use crate::machine::typing::TextEntry;
 use crate::window::view::View;
 
 /// One game the window is in: the client, let in, and what its frames need.
@@ -47,6 +48,8 @@ pub struct Game {
     /// window fills the screen.
     pub menu_open: bool,
     pub fullscreen: bool,
+    /// What the system does for a text box that is typed in.
+    pub typing: TextEntry,
 }
 
 impl Game {
@@ -69,6 +72,7 @@ impl Game {
         }
         let passed = self.world.step(&mut self.client, now, budget, timings)?;
         self.camera.advance(passed as f32);
+        self.serve_typing(view);
         let shot = Shot {
             pointer: self.apply_pointer_mode(view, focused),
             camera: self.camera(),

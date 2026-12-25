@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use placewright_core::remote::{Argument, RemoteLeaf, RemoteMessage};
 use placewright_core::value::{CFrame, UDim, UDim2};
+use placewright_core::word::Details;
 use placewright_core::{ClassDbBuilder, DataModel, Value};
 use placewright_login::servers::{Ask, Reply};
 use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
@@ -26,7 +27,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("11", 2_792_517_188);
+const RECORDED: (&str, u32) = ("12", 1_410_574_194);
 
 /// The gist of a chunk of flat ground, as a server sends it.
 fn far_chunks() -> Vec<u8> {
@@ -292,7 +293,15 @@ fn frames() -> Vec<Vec<u8>> {
         ToServer::Ask {
             what: 1,
             about: Some(NetId(15)),
-            numbers: [1.0, 2.0],
+            numbers: [1.0, 2.0].into(),
+        },
+        ToServer::Ask {
+            what: 64,
+            about: None,
+            numbers: Details {
+                numbers: vec![1.0, 2.0, 3.0],
+                texts: vec!["hi".to_owned()],
+            },
         },
     ] {
         frames.push(frame(&message));

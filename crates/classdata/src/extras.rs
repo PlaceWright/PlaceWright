@@ -220,6 +220,9 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default("GuiObject", "GuiState", Value::enum_item("GuiState", 0))
         .add_default("ImageLabel", "IsLoaded", Value::Bool(false))
         .add_default("ImageButton", "IsLoaded", Value::Bool(false))
+        .add_default("VideoFrame", "IsLoaded", Value::Bool(false))
+        .add_default("VideoFrame", "TimeLength", Value::Number(0.0))
+        .add_default("VideoFrame", "Resolution", Value::Vector2([0.0; 2]))
         .add_default("StyleRule", "SelectorError", Value::string(""))
         .add_default("StyleQuery", "IsActive", Value::Bool(false))
         .add_default("BillboardGui", "CurrentDistance", Value::Number(0.0))
@@ -310,6 +313,10 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         does_not_serialize: true,
         ..PropertyTags::default()
     };
+    // The database lacks this one too.
+    let mut stamp = PropertyInfo::new("Timestamp", ValueType::Other("DateTime".into()));
+    stamp.tags = tween_info.tags;
+    builder.add_property("TextChatMessage", stamp);
     let made_by_its_service = ClassTags {
         not_creatable: true,
         ..ClassTags::default()

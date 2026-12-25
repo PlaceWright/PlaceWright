@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use placewright_pack::Loader;
+use placewright_sound::mix::{Kind, Link, Mix, Node, NodeId};
 use placewright_sound::{Clip, Command, Output, Reader, Reading};
+
+use crate::video::Heard;
 
 /// A waveform asked for before its clip had come.
 struct Asked {
@@ -28,6 +31,42 @@ pub struct Sounds {
     /// The clips that have come and are being read, a stretch of each to a turn.
     reading: Vec<(String, Reader)>,
     waveforms: Vec<Asked>,
+    /// The mix the runtime last gave, and what is heard of videos beside it.
+    mix: Mix,
+    videos: Vec<Heard>,
+}
+
+/// The number of the device in a mix that has none of the runtime's.
+const DEVICE: NodeId = NodeId(u64::MAX);
+
+/// A mix with the voices of videos in it. They go straight to the device.
+fn with_videos(mix: &Mix, videos: &[Heard]) -> Mix {
+    let mut mix = mix.clone();
+    if videos.is_empty() {
+        return mix;
+    }
+    let device = mix.nodes.iter().find(|node| node.kind == Kind::Output);
+    let device = match device {
+        Some(node) => node.id,
+        None => {
+            mix.nodes.push(Node {
+                id: DEVICE,
+                kind: Kind::Output,
+            });
+            DEVICE
+        }
+    };
+    for heard in videos {
+        mix.nodes.push(Node {
+            id: heard.node,
+            kind: Kind::Voice(heard.voice.clone()),
+        });
+        mix.links.push(Link {
+            place: heard.place,
+            ..Link::plain(heard.node, device)
+        });
+    }
+    mix
 }
 
 /// What came of one turn of [`Sounds::run`].
@@ -54,6 +93,20 @@ impl Sounds {
             asked: HashSet::new(),
             reading: Vec::new(),
             waveforms: Vec::new(),
+            mix: Mix::default(),
+            videos: Vec::new(),
+        }
+    }
+
+    /// Hands the output the sounds of the videos that have come, and has it play what is
+    /// heard of videos now.
+    pub(crate) fn hear_videos(&mut self, clips: Vec<(String, Arc<Clip>)>, heard: Vec<Heard>) {
+        for (name, clip) in clips {
+            self.output.clip(&name, clip);
+        }
+        if self.videos != heard {
+            self.videos = heard;
+            self.output.mix(&with_videos(&self.mix, &self.videos));
         }
     }
 
@@ -69,7 +122,10 @@ impl Sounds {
         for command in commands {
             match command {
                 Command::Load { content } => self.ask(&content),
-                Command::Mix(mix) => self.output.mix(&mix),
+                Command::Mix(mix) => {
+                    self.output.mix(&with_videos(&mix, &self.videos));
+                    self.mix = mix;
+                }
                 Command::Waveform {
                     ticket,
                     content,

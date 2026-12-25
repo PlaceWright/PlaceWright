@@ -7,6 +7,7 @@ use placewright_core::value::{FontStyle, UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_text::{Align, Direction, Face, Truncate};
 
+use crate::entry::{ReturnKey, TextKind};
 use crate::path::PathStyle;
 use crate::sheets::{Dress, Made};
 
@@ -24,6 +25,8 @@ pub enum Kind {
     Box,
     /// It shows a world of its own.
     Viewport,
+    /// It shows a video.
+    Video,
     /// A `Path2D`: a line over the whole of what it is in, which the pointer goes
     /// through.
     Path,
@@ -116,6 +119,8 @@ pub struct Typing {
     pub placeholder_colour: Colour,
     pub multi_line: bool,
     pub clears: bool,
+    pub kind: TextKind,
+    pub return_key: ReturnKey,
     pub editable: bool,
 }
 
@@ -192,6 +197,8 @@ pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
         Kind::Label
     } else if read.is("ViewportFrame") {
         Kind::Viewport
+    } else if read.is("VideoFrame") {
+        Kind::Video
     } else {
         Kind::Frame
     })
@@ -321,6 +328,8 @@ impl TextStyle {
                 placeholder_colour: read.color("PlaceholderColor3", [1.0; 3]),
                 multi_line: read.flag("MultiLine", false),
                 clears: read.flag("ClearTextOnFocus", true),
+                kind: TextKind::from_number(read.item("TextInputType", 0)),
+                return_key: ReturnKey::from_number(read.item("ReturnKeyType", 0)),
                 editable: read.flag("TextEditable", true),
             }),
         }

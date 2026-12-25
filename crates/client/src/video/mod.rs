@@ -1,0 +1,405 @@
+//! What the client's `VideoFrame`s play: the videos, fetched from the game's pack as they
+//! are first named, the picture each shows, its time and its signals, and what of it is
+//! heard.
+//!
+//! See `.claude/docs/design/video.md`.
+
+mod films;
+mod hearing;
+
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+use placewright_core::video::{self, Pictures};
+use placewright_core::{DataModel, InstanceId, Value};
+use placewright_pack::Loader;
+use placewright_sound::mix::{NodeId, Place, Voice};
+use placewright_sound::Clip;
+use placewright_video::{Film, Picture, Projector};
+
+use films::{sound_of, Films};
+pub use films::{Job, Runner};
+use hearing::Ear;
+
+/// How many pictures one turn decodes to catch up: where it is done between the frames,
+/// and where it is done elsewhere.
+const MOST_HERE: usize = 3;
+const MOST_THERE: usize = 60;
+
+/// The seconds a video's sound may be from its picture before it is put right. A pitch
+/// that the Doppler effect moved moves the sound's own time.
+const OUT_OF_STEP: f64 = 0.12;
+
+/// The voice of a video in the client's mix.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Heard {
+    pub node: NodeId,
+    pub voice: Voice,
+    pub place: Option<Place>,
+}
+
+/// What came of one turn of [`Videos::run`].
+#[derive(Default)]
+pub(crate) struct Turn {
+    /// The sound of each video that has come.
+    pub clips: Vec<(String, Arc<Clip>)>,
+    /// All that is heard of videos now.
+    pub heard: Vec<Heard>,
+    pub warnings: Vec<String>,
+}
+
+/// What decodes the pictures of a frame, wherever it is.
+enum Decoder {
+    Here(Box<Projector>),
+    /// It is at work elsewhere.
+    Away,
+}
+
+/// One `VideoFrame` that is in an interface.
+struct Showing {
+    content: Option<Rc<str>>,
+    film: Option<Arc<Film>>,
+    has_sound: bool,
+    decoder: Option<Decoder>,
+    /// Another number for each video it is given: what was decoded of the last is then
+    /// thrown away.
+    turn: u64,
+    playing: bool,
+    /// The seconds into the video, as `TimePosition` was last set here.
+    time: f64,
+    node: NodeId,
+    /// How often the sound was put somewhere, where it was then, and where it is.
+    cue: u64,
+    from: f64,
+    sound_at: f64,
+    /// Where its part was a frame ago.
+    was: Option<[f32; 3]>,
+}
+
+type Decoded = (InstanceId, u64, Box<Projector>, Option<Picture>);
+
+/// Plays the `VideoFrame`s of a client's tree.
+pub struct Videos {
+    films: Films,
+    runner: Option<Runner>,
+    showing: BTreeMap<InstanceId, Showing>,
+    back: (Sender<Decoded>, Receiver<Decoded>),
+    /// How many were ever shown, which numbers their voices.
+    made: u64,
+    ear: Option<[f32; 3]>,
+}
+
+/// The interface a frame is in, if it is in one the player may see, and whether nothing
+/// it is in is hidden.
+fn layer_of(
+    model: &DataModel,
+    id: InstanceId,
+    roots: &[Option<InstanceId>],
+) -> Option<(InstanceId, bool)> {
+    let is = |id, class| model.is_a(id, class) == Ok(true);
+    let mut shows = true;
+    let mut layer = None;
+    let mut at = id;
+    loop {
+        if layer.is_none() {
+            if is(at, "GuiObject") {
+                shows &= model.read(at).flag("Visible", true);
+            } else if is(at, "LayerCollector") {
+                shows &= model.read(at).flag("Enabled", true);
+                layer = Some(at);
+            }
+        }
+        at = model.parent(at).ok()??;
+        if roots.contains(&Some(at)) {
+            return Some((layer?, shows));
+        }
+    }
+}
+
+impl Showing {
+    /// Puts the sound where the picture is.
+    fn cue(&mut self) {
+        self.cue += 1;
+        self.from = self.time;
+        self.sound_at = self.time;
+    }
+
+    fn set_time(&mut self, model: &mut DataModel, id: InstanceId, time: f64) {
+        self.time = time;
+        // As with a sound, no script is told that it goes on.
+        let _ = model.set_unchecked_quietly(id, "TimePosition", Value::Number(time));
+    }
+
+    /// Takes the video the frame names now, if it is another.
+    fn follow_content(&mut self, model: &mut DataModel, id: InstanceId, fresh: bool) {
+        let content = video::content(model, id);
+        if !fresh && content == self.content {
+            return;
+        }
+        self.content = content;
+        self.film = None;
+        self.decoder = None;
+        self.turn += 1;
+        Pictures::of(model).remove(id);
+        tell_of(model, id, None);
+        // A place may have it start part way, and so may the script that names another.
+        let position = model.read(id).wide_number("TimePosition", 0.0);
+        if !fresh && position == self.time {
+            self.set_time(model, id, 0.0);
+            self.cue();
+        }
+    }
+
+    /// Goes on by a frame of `passed` seconds, and fires what comes of it.
+    fn play(
+        &mut self,
+        model: &mut DataModel,
+        id: InstanceId,
+        passed: f64,
+    ) -> Result<(), placewright_core::Error> {
+        video::tell(model, id)?;
+        let read = model.read(id);
+        let playing = read.flag("Playing", false);
+        let looped = read.flag("Looped", false);
+        let position = read.wide_number("TimePosition", 0.0);
+        let Some(length) = self.film.as_ref().map(|film| film.length()) else {
+            return Ok(());
+        };
+        let starts = playing && !self.playing;
+        self.playing = playing;
+        let mut time = self.time;
+        let moved = position != time;
+        if moved {
+            time = position.max(0.0).min(length);
+        }
+        if starts && time >= length {
+            time = 0.0;
+        }
+        if starts || moved {
+            self.time = time;
+            self.cue();
+        }
+        if playing && !starts {
+            time += passed;
+        }
+        if playing && time >= length {
+            if looped && length > 0.0 {
+                self.time = time % length;
+                self.cue();
+                time = self.time;
+                video::fire(model, id, video::DID_LOOP);
+            } else {
+                time = length;
+                self.playing = false;
+                video::end(model, id)?;
+            }
+        }
+        if time != position {
+            self.set_time(model, id, time);
+        }
+        Ok(())
+    }
+
+    /// Has the picture of now decoded, unless it is shown already.
+    fn show(
+        &mut self,
+        model: &DataModel,
+        id: InstanceId,
+        runner: Option<&Runner>,
+        back: &Sender<Decoded>,
+    ) {
+        let Some(film) = &self.film else {
+            return;
+        };
+        let decoder = self
+            .decoder
+            .get_or_insert_with(|| Decoder::Here(Box::new(Projector::new(Arc::clone(film)))));
+        let Decoder::Here(projector) = decoder else {
+            return;
+        };
+        if !projector.is_due(self.time) {
+            return;
+        }
+        let time = self.time;
+        let Some(run) = runner else {
+            if let Some(picture) = projector.turn_to(time, MOST_HERE) {
+                Pictures::of(model).put(id, picture.size, picture.rgba);
+            }
+            return;
+        };
+        let Decoder::Here(mut projector) = std::mem::replace(decoder, Decoder::Away) else {
+            return;
+        };
+        let (back, turn) = (back.clone(), self.turn);
+        run(Box::new(move || {
+            let picture = projector.turn_to(time, MOST_THERE);
+            // The client may be gone by now.
+            let _ = back.send((id, turn, projector, picture));
+        }));
+    }
+
+    /// Its voice, if it is heard at all.
+    fn hear(
+        &mut self,
+        model: &DataModel,
+        id: InstanceId,
+        layer: InstanceId,
+        ear: &Ear,
+        passed: f64,
+    ) -> Option<Heard> {
+        let (place, speed) = ear.hears(model, id, layer, &mut self.was);
+        let content = sound_of(self.content.as_ref()?);
+        if !self.playing || !self.has_sound || self.film.is_none() {
+            return None;
+        }
+        if self.sound_at != self.time {
+            self.sound_at += passed * speed;
+        }
+        if (self.sound_at - self.time).abs() > OUT_OF_STEP {
+            self.cue();
+        }
+        let voice = Voice {
+            volume: model.read(id).number("Volume", 1.0).clamp(0.0, 100.0),
+            speed,
+            cue: self.cue,
+            from: self.from,
+            ..Voice::of(content)
+        };
+        Some(Heard {
+            node: self.node,
+            voice,
+            place,
+        })
+    }
+}
+
+/// Sets what a frame says of its video.
+fn tell_of(model: &mut DataModel, id: InstanceId, film: Option<&Film>) {
+    let [width, height] = film.map_or([0; 2], Film::size);
+    for (property, value) in [
+        ("IsLoaded", Value::Bool(film.is_some())),
+        ("TimeLength", Value::Number(film.map_or(0.0, Film::length))),
+        ("Resolution", Value::Vector2([width as f32, height as f32])),
+    ] {
+        if model.get(id, property).as_ref() != Ok(&value) {
+            let _ = model.set_unchecked(id, property, value);
+        }
+    }
+}
+
+impl Videos {
+    /// Fetches videos through a loader over the game's pack. Without a
+    /// [runner](Self::set_runner) they are decoded between the frames.
+    pub fn new(loader: Loader) -> Videos {
+        Videos {
+            films: Films::new(loader),
+            runner: None,
+            showing: BTreeMap::new(),
+            back: channel(),
+            made: 0,
+            ear: None,
+        }
+    }
+
+    /// Has videos read and decoded by `runner`.
+    pub fn set_runner(&mut self, runner: Runner) {
+        self.runner = Some(runner);
+    }
+
+    /// How many videos are asked for and are not yet ready.
+    pub fn pending(&self) -> usize {
+        self.films.pending()
+    }
+
+    /// Goes on by a frame. `player` is whose interface shows, `now` the host's clock and
+    /// `passed` the seconds since the last frame.
+    pub(crate) fn run(
+        &mut self,
+        model: &mut DataModel,
+        player: Option<InstanceId>,
+        now: f64,
+        passed: f64,
+    ) -> Turn {
+        let (clips, warnings) = self.films.turn(now, self.runner.as_ref());
+        let mut turn = Turn {
+            clips,
+            warnings,
+            heard: Vec::new(),
+        };
+        while let Ok((id, of, projector, picture)) = self.back.1.try_recv() {
+            let Some(showing) = self.showing.get_mut(&id).filter(|s| s.turn == of) else {
+                continue;
+            };
+            showing.decoder = Some(Decoder::Here(projector));
+            if let Some(picture) = picture {
+                Pictures::of(model).put(id, picture.size, picture.rgba);
+            }
+        }
+
+        let own = player.and_then(|player| {
+            let found = model.find_first_child_of_class(player, "PlayerGui");
+            found.ok().flatten()
+        });
+        let roots = [own, model.service("Workspace"), model.service("CoreGui")];
+        let frames: Vec<_> = model
+            .instances_of(video::CLASS)
+            .filter_map(|id| Some((id, layer_of(model, id, &roots)?)))
+            .collect();
+        self.showing.retain(|id, _| {
+            let stays = frames.iter().any(|(shown, _)| shown == id);
+            if !stays {
+                Pictures::of(model).remove(*id);
+            }
+            stays
+        });
+
+        let ear = Ear::of(model, &mut self.ear, passed);
+        let mut wanted = HashSet::new();
+        for (id, (layer, shows)) in frames {
+            let fresh = !self.showing.contains_key(&id);
+            let made = &mut self.made;
+            let showing = self.showing.entry(id).or_insert_with(|| {
+                *made += 1;
+                Showing {
+                    content: None,
+                    film: None,
+                    has_sound: false,
+                    decoder: None,
+                    // Unlike any it had before it was last hidden away.
+                    turn: *made << 32,
+                    playing: false,
+                    time: 0.0,
+                    // The runtime numbers its own from the other end.
+                    node: NodeId(u64::MAX - *made),
+                    cue: 0,
+                    from: 0.0,
+                    sound_at: 0.0,
+                    was: None,
+                }
+            });
+            showing.follow_content(model, id, fresh);
+            if let Some(content) = &showing.content {
+                wanted.insert(Rc::clone(content));
+                if showing.film.is_none() {
+                    if let Some((film, has_sound)) = self.films.get(content) {
+                        tell_of(model, id, Some(&film));
+                        showing.film = Some(film);
+                        showing.has_sound = has_sound;
+                        video::fire(model, id, video::LOADED);
+                    }
+                }
+            }
+            // It fails for an instance that is gone, which none here is.
+            let _ = showing.play(model, id, passed);
+            if shows {
+                showing.show(model, id, self.runner.as_ref(), &self.back.0);
+            }
+            turn.heard
+                .extend(showing.hear(model, id, layer, &ear, passed));
+        }
+        self.films.keep(&wanted);
+        turn
+    }
+}

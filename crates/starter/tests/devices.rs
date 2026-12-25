@@ -522,6 +522,60 @@ fn a_place_turns_the_controls_off_and_on_through_the_player_module() {
 }
 
 #[test]
+fn fingers_open_the_panel_of_tools_and_drag_one_into_the_row() {
+    let world = on_a_phone();
+    world.eval(
+        r#"
+        for index = 1, 14 do
+            local tool = Instance.new("Tool")
+            tool.Name, tool.RequiresHandle = "T" .. index, false
+            tool.Parent = game.Players.LocalPlayer.Backpack
+        end
+        "#,
+    );
+    world.frames(3);
+    let at = |path: &str| -> [f32; 2] {
+        let told = world.eval(&format!(
+            "local b = game.Players.LocalPlayer.PlayerGui.DefaultTools.{path}
+            local at = b.AbsolutePosition + b.AbsoluteSize / 2 + game:GetService('GuiService'):GetGuiInset()
+            print(at.X) print(at.Y)"
+        ));
+        [told[0].parse().unwrap(), told[1].parse().unwrap()]
+    };
+    let shows = |what: &str| {
+        let gui = "local gui = game.Players.LocalPlayer.PlayerGui.DefaultTools";
+        world.eval(&format!("{gui} print({what})")).join(" ")
+    };
+    assert_eq!(shows("gui.Panel.Visible"), "false");
+    let [x, y] = at("Bar.More");
+    world.push(touch(1, TouchPhase::Began, x, y));
+    world.frames(2);
+    world.push(touch(1, TouchPhase::Ended, x, y));
+    world.frames(3);
+    assert_eq!(shows("gui.Panel.Visible"), "true");
+    let first = "gui.Bar['1'].Title.Text, gui.Panel.List.Spare1.Title.Text";
+    let was = shows(first);
+    let (from, to) = (at("Panel.List.Spare1"), at("Bar['1']"));
+    // At once it scrolls, and after a rest it drags.
+    for (rest, changes) in [(2, false), (30, true)] {
+        world.push(touch(2, TouchPhase::Began, from[0], from[1]));
+        world.frames(rest);
+        for share in [0.3, 0.7, 1.0] {
+            let on = [0, 1].map(|i| from[i] + (to[i] - from[i]) * share);
+            world.push(touch(2, TouchPhase::Moved, on[0], on[1]));
+            world.frames(2);
+        }
+        world.push(touch(2, TouchPhase::Ended, to[0], to[1]));
+        world.frames(5);
+        assert_eq!(shows(first) != was, changes, "{} {was}", shows(first));
+        assert_eq!(shows("gui.Panel.List.ScrollingEnabled"), "true");
+    }
+    let mut both: Vec<&str> = was.split(' ').collect();
+    both.reverse();
+    assert_eq!(shows(first), both.join(" "));
+}
+
+#[test]
 fn the_gamepads_pointer_is_drawn_while_it_is_shown() {
     let world = with_pad();
     let shown = r#"

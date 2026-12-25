@@ -1,9 +1,9 @@
 //! A `Path2D`: a curve through control points, each with a tangent on either side.
 //!
 //! Its points are the one value of the hidden property [`POINTS`], which files store and
-//! which goes to clients as any other. How Roblox writes that value is not documented,
-//! so one it wrote in another way than this module does has no points here.
+//! which goes to clients as any other.
 
+use placewright_classdata::kept;
 use placewright_core::value::vector::{length, sub};
 use placewright_core::value::{Rect, UDim, UDim2};
 use placewright_core::{InstanceId, Reader, Value};
@@ -15,9 +15,6 @@ pub const POINTS: &str = "PropertiesSerialize";
 
 /// The most points a path has: `GetMaxControlPoints`.
 pub const MOST_POINTS: usize = 100;
-
-/// The bytes of one point.
-const BYTES: usize = 48;
 
 /// How many straight pieces a stretch between two points is measured in.
 const PIECES: usize = 32;
@@ -56,48 +53,30 @@ type Area = [f32; 4];
 /// The four points a stretch bends by.
 type Stretch = [Area; 4];
 
-/// The points as [`POINTS`] holds them: how many, then for each its position, its left
-/// and its right tangent, each as a `UDim2`'s four numbers.
+/// The points as [`POINTS`] holds them.
 pub fn write_points(points: &[ControlPoint]) -> Value {
-    let mut out = Vec::with_capacity(4 + points.len() * BYTES);
-    out.extend((points.len() as u32).to_le_bytes());
-    for area in points.iter().flat_map(|p| [p.position, p.left, p.right]) {
-        for side in [area.x, area.y] {
-            out.extend(side.scale.to_le_bytes());
-            out.extend(side.offset.to_le_bytes());
-        }
-    }
-    Value::Bytes(out.into())
+    let points: Vec<[UDim2; 3]> = points
+        .iter()
+        .map(|p| [p.position, p.left, p.right])
+        .collect();
+    Value::Bytes(kept::write_points(&points).into())
 }
 
-/// The points a value of [`POINTS`] holds. None if it is not one this module wrote.
+/// The points a value of [`POINTS`] holds. None if it is damaged or has too many.
 pub fn read_points(value: &Value) -> Vec<ControlPoint> {
     let Value::Bytes(bytes) = value else {
         return Vec::new();
     };
-    let Some((count, rest)) = bytes.split_first_chunk::<4>() else {
-        return Vec::new();
-    };
-    let count = u32::from_le_bytes(*count) as usize;
-    if count > MOST_POINTS || rest.len() != count * BYTES {
+    let points = kept::read_points(bytes).unwrap_or_default();
+    if points.len() > MOST_POINTS {
         return Vec::new();
     }
-    let side = |bytes: &[u8]| {
-        let word = |at: usize| bytes[at..at + 4].try_into().unwrap_or_default();
-        UDim {
-            scale: f32::from_le_bytes(word(0)),
-            offset: i32::from_le_bytes(word(4)),
-        }
-    };
-    let area = |bytes: &[u8]| UDim2 {
-        x: side(&bytes[..8]),
-        y: side(&bytes[8..]),
-    };
-    rest.chunks_exact(BYTES)
-        .map(|point| ControlPoint {
-            position: area(&point[..16]),
-            left: area(&point[16..32]),
-            right: area(&point[32..]),
+    points
+        .into_iter()
+        .map(|[position, left, right]| ControlPoint {
+            position,
+            left,
+            right,
         })
         .collect()
 }

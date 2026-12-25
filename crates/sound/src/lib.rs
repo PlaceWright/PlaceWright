@@ -13,6 +13,8 @@ mod mp3;
 mod ogg;
 mod output;
 mod reader;
+mod roll_off;
+mod vorbis;
 pub mod wav;
 mod wire;
 
@@ -23,6 +25,8 @@ pub use length::{read_lengths, seconds, write_lengths};
 pub use mix::{Mix, NodeId};
 pub use output::{Command, Heard, Late, Output, Recording, Settings, Silent};
 pub use reader::{read, Reader};
+pub use roll_off::{rolled_off, spread};
+pub use vorbis::Vorbis;
 pub use wire::{read_mix, read_reading, write_mix, write_reading};
 
 /// The content id of the sound a character makes when it dies.

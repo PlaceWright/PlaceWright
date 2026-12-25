@@ -76,6 +76,13 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_fires(["CFrame", "PrimaryAxis", "SecondaryAxis"]),
     );
     builder.add_link(
+        "DragDetector",
+        PropertyLink::new("Orientation")
+            .with_view("Axis", turned_axis, set_turned_axis)
+            .with_view("SecondaryAxis", turned_secondary, set_turned_secondary)
+            .with_fires(["Orientation", "Axis", "SecondaryAxis"]),
+    );
+    builder.add_link(
         "BallSocketConstraint",
         PropertyLink::new("MaxFrictionTorque")
             .with_view("MaxFrictionTorqueXml", same, set_same_number)
@@ -290,6 +297,30 @@ fn set_axis(cframe: &Value, axis: Value) -> Option<Value> {
     let now = frame(cframe);
     let up = now.up_vector();
     Some(Value::CFrame(constraint::with_axes(&now, axis, up)))
+}
+
+/// The frame an orientation in degrees turns to.
+fn turned(degrees: &Value) -> Value {
+    Value::CFrame(match degrees {
+        Value::Vector3(degrees) => CFrame::from_orientation(*degrees),
+        _ => CFrame::IDENTITY,
+    })
+}
+
+fn turned_axis(degrees: &Value) -> Value {
+    axis(&turned(degrees))
+}
+
+fn set_turned_axis(degrees: &Value, wanted: Value) -> Option<Value> {
+    set_axis(&turned(degrees), wanted).map(|frame| orientation(&frame))
+}
+
+fn turned_secondary(degrees: &Value) -> Value {
+    secondary_axis(&turned(degrees))
+}
+
+fn set_turned_secondary(degrees: &Value, wanted: Value) -> Option<Value> {
+    set_secondary_axis(&turned(degrees), wanted).map(|frame| orientation(&frame))
 }
 
 fn secondary_axis(cframe: &Value) -> Value {

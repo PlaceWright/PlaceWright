@@ -3,6 +3,7 @@
 
 use placewright_core::effects::EffectCommand;
 use placewright_core::value::CFrame;
+use placewright_core::word::{Details, MOST_BYTES, MOST_NUMBERS, MOST_TEXTS};
 use placewright_core::InstanceId;
 use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
@@ -300,7 +301,7 @@ pub enum ToServer {
         what: u8,
         /// The instance it is about, if it is about one.
         about: Option<NetId>,
-        numbers: [f32; 2],
+        numbers: Details,
     },
     /// A script of the client has its player go to another place.
     Teleport(TeleportWish),
@@ -355,6 +356,51 @@ const SET: u8 = 3;
 const PARENT: u8 = 4;
 const REMOVE: u8 = 5;
 const STREAM_OUT: u8 = 6;
+
+/// The numbers of a word from the one `from` on, and its texts.
+pub(crate) fn write_details(out: &mut Writer, details: &Details, from: usize) {
+    let numbers = details.numbers.get(from..).unwrap_or_default();
+    let numbers = &numbers[..numbers.len().min(MOST_NUMBERS)];
+    let texts = &details.texts[..details.texts.len().min(MOST_TEXTS)];
+    out.u8(numbers.len() as u8);
+    for number in numbers {
+        out.f32(*number);
+    }
+    out.u8(texts.len() as u8);
+    for text in texts {
+        let mut end = text.len().min(MOST_BYTES);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.str(&text[..end]);
+    }
+}
+
+pub(crate) fn read_details(
+    payload: &mut Reader<'_>,
+    details: &mut Details,
+) -> Result<(), FrameError> {
+    let too_many = || FrameError::Payload("a word that is too long".to_owned());
+    let count = usize::from(payload.u8()?);
+    if count > MOST_NUMBERS {
+        return Err(too_many());
+    }
+    for _ in 0..count {
+        details.numbers.push(payload.f32()?);
+    }
+    let count = usize::from(payload.u8()?);
+    if count > MOST_TEXTS {
+        return Err(too_many());
+    }
+    for _ in 0..count {
+        let text = payload.str()?;
+        if text.len() > MOST_BYTES {
+            return Err(too_many());
+        }
+        details.texts.push(text.to_owned());
+    }
+    Ok(())
+}
 
 fn write_change(out: &mut Writer, change: &Change) {
     match change {
@@ -826,11 +872,16 @@ impl Message for ToServer {
                 numbers,
             } => {
                 out.u8(*what);
-                out.u8(u8::from(about.is_some()));
+                // Most have two numbers and no text, and say no more than that.
+                let more = numbers.numbers.len() > 2 || !numbers.texts.is_empty();
+                out.u8(u8::from(about.is_some()) | u8::from(more) << 1);
                 if let Some(about) = about {
                     out.u64(about.0);
                 }
-                floats(out, numbers);
+                floats(out, &[numbers.number(0), numbers.number(1)]);
+                if more {
+                    write_details(out, numbers, 2);
+                }
             }
         }
     }
@@ -888,14 +939,23 @@ impl Message for ToServer {
                     })
                     .collect::<Result<_, FrameError>>()?,
             },
-            ASK => ToServer::Ask {
-                what: payload.u8()?,
-                about: match payload.u8()? {
+            ASK => {
+                let what = payload.u8()?;
+                let flags = payload.u8()?;
+                let about = match flags & 1 {
                     0 => None,
                     _ => Some(NetId(payload.u64()?)),
-                },
-                numbers: read_floats(payload)?,
-            },
+                };
+                let mut numbers = Details::from(read_floats::<2>(payload)?);
+                if flags & 2 != 0 {
+                    read_details(payload, &mut numbers)?;
+                }
+                ToServer::Ask {
+                    what,
+                    about,
+                    numbers,
+                }
+            }
             other => return Err(FrameError::UnknownKind(other)),
         })
     }

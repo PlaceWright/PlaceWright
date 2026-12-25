@@ -10,7 +10,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `ScreenGui`, `SurfaceGui`, `BillboardGui` | Built | |
 | `Frame`, `TextLabel`, `TextButton`, `ImageLabel`, `ImageButton` | Built | |
-| `TextBox` | Partial | A phone's keyboard in a browser; no input method editor on a desktop, a clipboard of its own |
+| `TextBox` | Built | With the system's [clipboard](../design/gui.md#the-clipboard), [input methods](../design/gui.md#input-methods) and [on-screen keyboard](../design/gui.md#the-on-screen-keyboard) |
 | `ScrollingFrame`, `CanvasGroup` | Built | |
 | `UIListLayout`, `UIGridLayout`, `UITableLayout`, `UIPageLayout` | Built | |
 | `UIPadding`, `UIScale`, `UICorner`, `UIFlexItem` | Built | |
@@ -19,11 +19,11 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `PlayerGui`, `StarterGui`, `GuiService` | Built | [Below](#services) |
 | `ViewportFrame` | Built | [Its members](#viewportframe) |
 | `UIDragDetector` | Built | [Its members](#dragging) |
-| `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Partial | All but transitions; [its members](#styles) |
-| `Path2D` | Partial | All but the points a file holds; [its members](#path2d) |
-| `VideoFrame` | Not built | Laid out as a frame. Playing it takes a decoder of video |
+| `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Built | [Its members](#styles) |
+| `Path2D` | Built | [Its members](#path2d) |
+| `VideoFrame` | Partial | Plays; its methods and events have no binding. [Its members](#videoframe) |
 | `AdGui` | Built | There are no ads: it shows its `FallbackImage`, or nothing. `Status` stays `Inactive` and `OnAdEvent` is never called |
-| `ClickDetector`, `ProximityPrompt`, `DragDetector` | Not built | |
+| `ClickDetector`, `ProximityPrompt`, `DragDetector` | Partial | [Their own list](interaction.md) |
 
 ## Every GUI object
 
@@ -99,7 +99,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `CursorPosition`, `SelectionStart` | Built | |
 | `CaptureFocus`, `ReleaseFocus`, `IsFocused` | Built | |
 | `Focused`, `FocusLost` | Built | |
-| `ShowNativeInput`, `ReturnPressedFromOnScreenKeyboard` | Not built | |
+| `ShowNativeInput` | Partial | [Changes nothing](../design/gui.md#the-on-screen-keyboard) |
+| `ReturnPressedFromOnScreenKeyboard` | Partial | No binding |
+| `TextInputType`, `ReturnKeyType` | Partial | In a browser; a password is drawn as it is. Not for a game's scripts |
 
 ## Images
 
@@ -182,6 +184,17 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 - Particles, beams, trails, lights, terrain, highlights and interfaces in it are not shown. Roblox documents that only parts and what is on them are.
 - It works on a `SurfaceGui` and a `BillboardGui` as on a screen.
 
+## VideoFrame
+
+| Member | Status | Note |
+|---|---|---|
+| `Video`, `VideoContent` | Built | A [WebM file](../design/video.md#the-file) of the game's own. Not a `VideoCapture`, which is in the platform's gallery |
+| `Playing`, `Looped`, `TimePosition`, `Volume` | Built | |
+| `IsLoaded`, `TimeLength`, `Resolution` | Built | |
+| `RollOffMode`, `RollOffMinDistance`, `RollOffMaxDistance` | Built | On a `SurfaceGui` on a part |
+| `Play`, `Pause` | Partial | No binding; setting `Playing` does the same |
+| `Loaded`, `Played`, `Paused`, `Ended`, `DidLoop` | Partial | They fire; no binding |
+
 ## Dragging
 
 | Member of `UIDragDetector` | Status | Note |
@@ -199,7 +212,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Member | Status | Note |
 |---|---|---|
 | `Closed`, `Color3`, `Thickness`, `Visible`, `ZIndex` | Built | |
-| The control points and their tangents | Partial | A script's are drawn; a file's are not read, as how it stores them is on no public page |
+| The control points and their tangents | Built | Read from a file and written as Studio stores them |
 | `GetControlPoint`, `GetControlPoints`, `SetControlPoints`, `InsertControlPoint`, `RemoveControlPoint`, `UpdateControlPoint`, `GetMaxControlPoints`, `GetLength`, `GetBoundingRect`, `GetPositionOnCurve`, `GetPositionOnCurveArcLength`, `GetTangentOnCurve`, `GetTangentOnCurveArcLength`, `ControlPointChanged` | Built | |
 
 ## Styles
@@ -210,13 +223,14 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `StyleRule.Selector`: classes, tags, names, states, queries, `>`, `>>`, `::` and lists | Built | |
 | `StyleRule.Priority`, the properties of a rule, rules in rules, components made by `::` | Built | |
 | Tokens: attributes of a sheet or a rule, named with `$` | Built | |
-| `StyleQuery` | Partial | A script's conditions count; one a place holds is not read, as how a file stores its conditions is on no public page |
+| `StyleQuery` and its conditions, `MinAspectRatio` and `MaxAspectRatio` among them | Built | |
 | `StyleRule.SelectorError`, `StyleQuery.IsActive` | Built | |
 | `StyleRule:SetProperty`, `SetProperties`, `GetProperty`, `GetProperties` | Built | |
 | `GetStyleRules`, `SetStyleRules`, `InsertStyleRule`, `StyleRulesChanged`, `StyleSheet:SetDerives`, `GetDerives` | Built | |
 | `StyleQuery:SetCondition`, `SetConditions`, `GetCondition`, `GetConditions` | Built | |
 | `GetPropertyResolved`, `GetPropertiesResolved` | Platform | Refused to scripts, as Roblox does |
-| Transitions: `SetPropertyTransition`, `SetPropertyTransitions`, `GetPropertyTransitions`, `SetDefaultPropertyTransition`, `GetDefaultPropertyTransition` | Not built | How a file stores them is on no public page |
+| Transitions: a property's own, the default and tokens | Built | |
+| `StyleRule:SetPropertyTransition`, `SetPropertyTransitions`, `GetPropertyTransitions`, `SetDefaultPropertyTransition`, `GetDefaultPropertyTransition` | Built | |
 
 ## Services
 
@@ -238,4 +252,4 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TextService:GetTextSize` | Built | |
 | `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Built | [Every member](services.md#textservice) |
 
-There is no chat. The list of players and the tool bar are default scripts, and the menu is [the engine's](../design/core-menu.md).
+The list of players, the tool bar and the health bar are default scripts; the [chat](chat.md) and the menu are [the engine's](../design/core-menu.md).

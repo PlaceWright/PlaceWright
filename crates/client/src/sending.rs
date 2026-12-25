@@ -1,6 +1,8 @@
 //! What the client tells the server of its own character, once a frame.
 
 use placewright_core::humanoid::{self, HumanoidState, ROOT_PART_NAME};
+use placewright_core::word;
+use placewright_players::Request;
 use placewright_replication::{tracks_differ, Movement, NetId, ToServer, TrackReport};
 use placewright_simulation::tracks;
 use placewright_transport::{Channel, MessageConnection};
@@ -32,10 +34,14 @@ impl Client {
     /// of remotes.
     pub fn send(&mut self) -> Result<(), String> {
         let entered = std::mem::take(&mut *self.entered.borrow_mut());
-        let said = self.read_own_character();
+        let own = self.read_own_character();
         let failed = |error| format!("cannot reach the game server: {error}");
 
-        for request in self.runtime.take_requests() {
+        let said = self.player.map_or(Vec::new(), |player| {
+            word::take_said(&self.runtime.model().borrow(), player)
+        });
+        let requests = self.runtime.take_requests().into_iter();
+        for request in requests.chain(said.into_iter().map(Request::Word)) {
             let (what, about, numbers) = request.parts();
             let named = about.map(|about| self.mirror.name(about));
             // What the server has not made it knows nothing of.
@@ -52,7 +58,7 @@ impl Client {
                 .map_err(failed)?;
         }
 
-        if let Some(now) = said.movement {
+        if let Some(now) = own.movement {
             let unchanged = self.told_movement.is_some_and(|(told, _)| {
                 (told.root, told.cframe, told.velocity, told.move_direction)
                     == (now.root, now.cframe, now.velocity, now.move_direction)
@@ -83,8 +89,8 @@ impl Client {
         }
 
         self.told_floors
-            .retain(|told, _| said.humanoids.iter().any(|(humanoid, _)| humanoid == told));
-        for (humanoid, floor) in said.humanoids {
+            .retain(|told, _| own.humanoids.iter().any(|(humanoid, _)| humanoid == told));
+        for (humanoid, floor) in own.humanoids {
             let own = self.mirror.instance(humanoid);
             let states: Vec<u32> = entered
                 .iter()
@@ -106,7 +112,7 @@ impl Client {
             }
         }
 
-        if let Some((animator, tracks)) = said.tracks {
+        if let Some((animator, tracks)) = own.tracks {
             let differ = match &self.told_tracks {
                 Some((told, before)) => *told != animator || tracks_differ(before, &tracks),
                 None => true,

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+placewright-gui.workspace = true
 placewright-classdata.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
@@ -39,16 +40,20 @@ winit.workspace = true
 gilrs.workspace = true
 cpal.workspace = true
 egui.workspace = true
+arboard.workspace = true
 pollster.workspace = true
 toml_edit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Globalization"] }
+windows.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+placewright-interact.workspace = true
+placewright-chat.workspace = true
 serde_json.workspace = true
 placewright-packager.workspace = true
 placewright-testkit = { workspace = true, features = ["world"] }

@@ -84,18 +84,37 @@ A `ViewportFrame` paints one quad, `GuiPaint::View`, that shows a picture the re
 
 **Proposed:** its light is the ambient plus the light by the angle it falls at, as numbers of linear light with no tone curve and no shadow; `LightDirection` is the way the light goes; neon shows its own colour.
 
+A `VideoFrame` draws the picture `core::video::Pictures` has for it: see [video](video.md).
+
 ## Style sheets
 
 `sheets.rs` reads each `StyleSheet` a `StyleLink` names, with those it derives from, and `wardrobe.rs` dresses what is beside or under the link. A dressed object keeps its own properties in the tree; what the rules say is laid over them as they are read (`DataModel::read_styled`), so layout, painting and input know nothing of styles.
 
 - **What a selector says.** `Class`, `.Tag`, `#Name`, `:State` of the `GuiState`, `@Query`, several of them together, `>` for a child, `>>` for anything within, `::Class` for a component that only the style gives, and commas between several. One that cannot be read says so in `SelectorError` and matches nothing.
 - **Which counts.** The rule with the greater `Priority`, then the later. What a sheet derives from counts less than its own rules.
-- **Tokens.** A value that is the text `$Name` is that attribute of the rule, the rules it is in, the sheet a link names, or those that sheet derives from, the first that has it.
-- **Queries.** A `StyleQuery` in a sheet holds while all its conditions do. The sizes are those of the object the query is asked of. What a player's device and settings are, `Gui::surroundings` is told by the host. The conditions are kept as properties of the `StyleQuery` by their names.
+- **Tokens.** A value that is the text `$Name` is that attribute of the rule, the rules it is in, the sheet a link names, or those that sheet derives from, the first that has it. The attribute may be a `TweenInfo`, for a transition.
+- **Queries.** A `StyleQuery` in a sheet holds while all its conditions do. The sizes are those of the object the query is asked of. What a player's device and settings are, `Gui::surroundings` is told by the host.
+- **Transitions.** `ease.rs` changes what a style says of a property over the time its transition says, from what shows at that moment. Every rule that matches gives its transitions as it gives its values, so the one of a rule holds for what a rule in it says too. A property's own counts before the default, `*`. `RepeatCount` and `Reverses` are ignored. What a style says of something the first time is there at once.
 - `Gui::styled` gives a property with its style, for `GetStyled`.
 - A change to a sheet dresses everything again; a change to an object, its name, tags, state or place in the tree, that object and what is in it.
 
-**Proposed:** a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
+**As files store them.** Studio was seen to save these as binary strings, little-endian, and `kept.rs` in `crates/classdata` reads and writes them so. A **value** is a type byte and its bytes, as in the publicly described format of attributes, with two types that format's description lacks. A **list** is a `u32` count, then for each a `u32` length, that many bytes of name, and a value.
+
+| Property | Holds |
+|---|---|
+| `Path2D.PropertiesSerialize` | A `u32` count, then that many values of type `0x23`, with no names |
+| `StyleQuery.ConditionsSerialize` | A list by the names of the conditions. An enum is type `0x15`: its enum's name, then the item's number as a `u32` |
+| `StyleRule.PropertiesSerialize` | A list by the names of properties; a token is text |
+| `StyleRule.PropertyTransitionsSerialize` | A `u16` of 2, then a list by the names of properties, with the default as `*` |
+
+| Type | Bytes |
+|---|---|
+| `0x23`, `Path2DControlPoint` | 48: the position, the left and the right tangent, each a `UDim2` as four numbers, `f32` scale and `i32` offset across, then down. A tangent not given is zeros |
+| `0x24`, `TweenInfo` | 21: `f32` time, `f32` delay, `i32` repeat count, `u32` easing style, `u32` easing direction, a byte for `Reverses` |
+
+An attribute may be of either type too. The file reader has no such types, so the loader puts attributes of them in a property of our own beside `Attributes`, `AttributesMore`, as a list.
+
+**Proposed:** a transition leaves a boolean and an enum to change at once, as there is nothing between two; a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
 
 ## Painting
 
@@ -167,9 +186,37 @@ No service here has an ad to give. An `AdGui` in `Workspace` shows its `Fallback
 A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and loses it by a press elsewhere, Enter in a single-line box, Escape or `ReleaseFocus`. While it has it every key is sunk, and the default controls and camera ignore the keyboard.
 
 - Letters come as `InputEvent::Text`, one character at a time, as the system's keyboard layout makes them; keys such as the arrows come as `KeyDown`, repeated when held.
-- The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. The clipboard is the interface's own, not the system's.
+- The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. See [the clipboard](#the-clipboard).
 - `CursorPosition` and `SelectionStart` are byte positions from 1, and -1 with no focus or no selection.
 - A single-line box scrolls sideways to keep the caret in view.
+- `ClearTextOnFocus` clears the text of a box with `TextEditable` off too, as the public documentation has it.
+
+### What the host serves
+
+`Gui` holds the state of typing, and a host serves it, natively and in a browser alike. After each frame it reads `Gui::entry()`: the box, its caret in the window, the keyboard it asks for, and a `session` that changes when the box took or dropped what was being composed. What the system does to the text, other than by keys, it hands over with `Gui::hand(Edit)`: `Compose`, `Commit`, `Paste` or `Cut`. That returns an `InputEvent` to push, so an edit keeps its place among the keys.
+
+**Proposed:** that event is `InputEvent::EDIT`, a `Text` of a character that is no text, so nothing between the host and the interface has to know of it.
+
+### The clipboard
+
+A host gives `Gui::clipboard`. The native player's is the system's, through `arboard`; a hidden run's is the interface's own, so that a test leaves the system's alone. In a browser it is none: the page's own `copy`, `cut` and `paste` events carry the text, so nothing asks for permission, and Command works on a Mac.
+
+- **Proposed:** in a single-line box each line break of what is pasted becomes a space, and one at the end is dropped, as Chrome does.
+- Tabs stay, and other control characters are dropped.
+
+### Input methods
+
+What an input method composes is drawn at the caret with a line under it, thicker under the part being chosen, and is not in `Text` until it is done. The keys it uses reach neither the box nor scripts. Its window of candidates opens at the caret.
+
+**Proposed:** leaving the box, or pressing in it, keeps what was composed so far as text.
+
+### The on-screen keyboard
+
+It comes up when a finger taps a box, and again when it taps the box being typed in. In a browser it is the [phone's](browser-client.md#input), and natively that of Windows; a Linux desktop brings its own up. Putting it away natively leaves the box as it is.
+
+- `TextInputType` and `ReturnKeyType` pick the keyboard in a browser. A game's scripts cannot set either in Roblox. The native player's system gives no such choice. What is typed as a password is drawn as it is.
+- `ReturnPressedFromOnScreenKeyboard` fires for Return while the keyboard is up, before `FocusLost`. Return on a real keyboard at that time cannot be told from it.
+- **Proposed:** `ShowNativeInput` is kept and changes nothing: the system's keyboard comes up either way, and what is typed shows in the box.
 
 ## Tests
 
@@ -177,4 +224,5 @@ A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and
 - `crates/gui/tests/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
 - `crates/simulation/tests/viewports.rs` holds that a viewport's camera and rig reach a client.
 - `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
+- `crates/gui/tests/typing.rs` holds the clipboard, composing and the on-screen keyboard; `crates/player/src/machine/typing.rs` what the native host does for them. `scripts/typing-check.mjs`, a part of `check-web.sh`, holds the page's side in headless Chrome over a client that only writes down what it is told.
 - `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part. `viewports_place.rs` beside it does the viewports place.

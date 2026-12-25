@@ -7,6 +7,7 @@ use std::rc::Rc;
 use mlua::{Lua, MultiValue, Value as LuaValue};
 use placewright_classdata::{attributes_of, opaque};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_gui::{conditions, transitions, EVERY};
 use rbx_types::{Attributes, Variant};
 
 use super::{list, nothing, one, Methods};
@@ -26,6 +27,11 @@ pub(super) const RULE_METHODS: Methods = (
         ("SetProperties", set_properties),
         ("GetPropertyResolved", not_for_scripts::<0>),
         ("GetPropertiesResolved", not_for_scripts::<1>),
+        ("SetPropertyTransition", set_transition),
+        ("SetPropertyTransitions", set_transitions),
+        ("GetPropertyTransitions", get_transitions),
+        ("SetDefaultPropertyTransition", set_default_transition),
+        ("GetDefaultPropertyTransition", get_default_transition),
     ],
 );
 pub(super) const BASE_METHODS: Methods = (
@@ -188,6 +194,73 @@ fn get_properties(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Resu
 fn set_properties(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     keep_values(s, id, &dictionary(args)?)?;
     nothing()
+}
+
+/// What was given for a transition. Studio says nothing of what cannot be one, which is
+/// as good as nil.
+fn transition_of(given: &LuaValue) -> Value {
+    from_lua(given).unwrap_or(Value::Nil)
+}
+
+fn keep_transition(s: &Shared, rule: InstanceId, name: &str, to: Value) -> mlua::Result<()> {
+    or_fail(placewright_gui::set_transition(
+        &mut s.model.borrow_mut(),
+        rule,
+        name,
+        to,
+    ))?;
+    flush_if_immediate(s);
+    Ok(())
+}
+
+fn set_transition(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    keep_transition(s, id, &args.cast_string(1)?, transition_of(args.get(2)))?;
+    nothing()
+}
+
+fn set_default_transition(
+    _: &Lua,
+    s: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    keep_transition(s, id, EVERY, transition_of(args.get(1)))?;
+    nothing()
+}
+
+fn set_transitions(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    let given = match args.get(1) {
+        LuaValue::Table(given) => given,
+        LuaValue::Nil => return missing(1),
+        other => return cannot_cast(other, "Dictionary"),
+    };
+    let mut all = Named::new();
+    for pair in given.pairs::<LuaValue, LuaValue>() {
+        let (name, value) = pair?;
+        put(&mut all, &key_text(&name), transition_of(&value));
+    }
+    or_fail(placewright_gui::set_transitions(
+        &mut s.model.borrow_mut(),
+        id,
+        &all,
+    ))?;
+    flush_if_immediate(s);
+    nothing()
+}
+
+fn get_transitions(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
+    let all = transitions(&s.model.borrow(), id);
+    table(lua, s, &all)
+}
+
+fn get_default_transition(
+    lua: &Lua,
+    s: &Shared,
+    id: InstanceId,
+    _: &Args,
+) -> mlua::Result<MultiValue> {
+    let all = transitions(&s.model.borrow(), id);
+    named(lua, s, &all, EVERY)
 }
 
 /// What Roblox keeps for its own scripts.
@@ -401,62 +474,36 @@ fn set_derives(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result
 
 // ----- StyleQuery -----
 
-/// The property that lists the conditions of a query by name. Each is a property of its
-/// own name beside it too, which is what the interface goes by.
-const CONDITIONS: &str = "Conditions";
-
-fn conditions_of(model: &DataModel, query: InstanceId) -> Named {
-    match model.set_value(query, CONDITIONS) {
-        Ok(Some(value)) => attributes_of(value),
-        _ => Vec::new(),
-    }
-}
-
 fn keep_conditions(s: &Shared, query: InstanceId, all: &Named) -> mlua::Result<()> {
-    let mut kept = Attributes::new();
-    for (name, value) in all {
-        let Some(value) = to_variant(value) else {
-            return fail(format!(
-                "{} is not a supported style type",
-                value.type_name()
-            ));
-        };
-        kept.insert(name.to_string(), value);
+    if let Some((_, odd)) = all.iter().find(|(_, value)| to_variant(value).is_none()) {
+        return fail(format!("{} is not a supported style type", odd.type_name()));
     }
-    {
-        let mut model = s.model.borrow_mut();
-        for (name, _) in conditions_of(&model, query) {
-            if !all.iter().any(|(own, _)| *own == name) {
-                or_fail(model.set_unchecked(query, &name, Value::Nil))?;
-            }
-        }
-        for (name, value) in all {
-            or_fail(model.set_unchecked(query, name, value.clone()))?;
-        }
-        let kept = opaque(&Variant::Attributes(kept));
-        or_fail(model.set_unchecked(query, CONDITIONS, kept))?;
-    }
+    or_fail(placewright_gui::set_conditions(
+        &mut s.model.borrow_mut(),
+        query,
+        all,
+    ))?;
     flush_if_immediate(s);
     Ok(())
 }
 
 fn get_condition(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let name = args.cast_string(1)?;
-    let all = conditions_of(&s.model.borrow(), id);
+    let all = conditions(&s.model.borrow(), id);
     named(lua, s, &all, &name)
 }
 
 fn set_condition(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let name = args.cast_string(1)?;
     let value = value_of(args.get(2))?;
-    let mut all = conditions_of(&s.model.borrow(), id);
+    let mut all = conditions(&s.model.borrow(), id);
     put(&mut all, &name, value);
     keep_conditions(s, id, &all)?;
     nothing()
 }
 
 fn get_conditions(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    let all = conditions_of(&s.model.borrow(), id);
+    let all = conditions(&s.model.borrow(), id);
     table(lua, s, &all)
 }
 

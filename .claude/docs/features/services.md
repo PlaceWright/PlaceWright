@@ -43,13 +43,13 @@ Every member a game's script can use of the smaller services. How they work is i
 
 | Member | State | Notes |
 |---|---|---|
-| `SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Built | For the list of players, the tool bar, health and the rest |
+| `SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Built | For the list of players, the tool bar and the health bar. `Chat` is kept and does not reach the [chat](chat.md) |
 | `SetCore("SendNotification")` | Built | Up to three cards at the bottom right, with a title, a text, an icon, buttons and a callback, drawn by the default script `DefaultNotifications` |
-| `SetCore("TopbarEnabled")` | Built | Takes away the core menu's button, the list of players and the tool bar. Escape still opens the menu |
+| `SetCore("TopbarEnabled")` | Built | Takes away the core menu's button, the list of players, the tool bar and the health bar. Escape still opens the menu |
 | `SetCore("ResetButtonCallback")` | Built | The core menu's **Reset**: false takes it away, and a `BindableEvent` is fired in its place |
 | `ChatActive`, `ChatWindowSize`, `ChatWindowPosition`, `PointsNotificationsActive`, `BadgesNotificationsActive`, `AvatarContextMenuEnabled`, `DevConsoleVisible` | Built | Kept and given back. What they would show is not here |
 | `GetBlockedUserIds`, `PlayerBlockedEvent` and its kin | Built | Nobody is blocked, muted or a friend |
-| `ChatMakeSystemMessage`, `PromptSendFriendRequest`, `PromptBlockPlayer` and their kin | Taken | Do nothing: they are the chat's and the platform's |
+| `ChatMakeSystemMessage`, `PromptSendFriendRequest`, `PromptBlockPlayer` and their kin | Taken | Do nothing: the first has no binding to the [chat](chat.md), and the others are the platform's |
 | `PlayerGui:SetTopbarTransparency`, `GetTopbarTransparency`, `TopbarTransparencyChangedSignal` | Built | Kept. Deprecated on Roblox, where they change nothing either |
 
 ## GuiService, Stats and settings

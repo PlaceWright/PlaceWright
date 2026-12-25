@@ -32,7 +32,7 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Ten `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Eleven `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
@@ -44,6 +44,7 @@ Ten `LocalScript`s and a `ModuleScript`, original Luau written against the scrip
 | `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
 | `DefaultPlayerList` | `player_list.luau` | `StarterPlayerScripts` | It holds a child named `DefaultPlayerList` |
 | `DefaultNotifications` | `notifications.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNotifications` |
+| `DefaultHealth` | `health.luau` | `StarterPlayerScripts` | It holds a child named `DefaultHealth` |
 | `DefaultSelection` | `selection.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSelection` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
 | `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
@@ -152,11 +153,16 @@ The interface of these scripts matches Studio's, [measured from what it shows](.
 `DefaultTools` shows the player's tools in a row along the bottom of the screen: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the row and its right trigger uses the held tool, and a tap in the world does as a click. A tool's `ToolTip` is shown over it while the mouse is on it.
 
 - **Places.** A tool takes the first free of ten places and keeps its number when another goes; the row closes up over an empty one. The numbers do not show on a touch screen. **Proposed:** a screen too narrow for ten has as many as fit.
-- **The panel.** The backquote key opens a panel over the row with the tools that found no place, and all ten places show. A click takes a tool in the hand; one dragged over another changes places with it. The box at the top searches by name. The key again, or a click elsewhere, closes it. Nothing opens it on a touch screen.
+- **The panel.** The backquote key opens a panel over the row with the tools that found no place, and all ten places show. A click takes a tool in the hand; one dragged over another changes places with it. The box at the top searches by name. The key again, or a click elsewhere, closes it.
+- **By touch** a button with three dots at the end of the row opens and closes the panel, while there are tools without a place. A finger that rests 0.3 seconds on a tool in the panel drags it, and one that moves sooner scrolls. **Proposed:** the button and the rest.
 
 ## The speed display
 
 `DefaultSpeed` shows how fast the `VehicleSeat` the player sits in goes, as a whole number, rounded down, and as a row of 36 marks that light up from yellow to red, all of them at its `MaxSpeed`, over the tool bar, while the seat's `HeadsUpDisplay` is on.
+
+## The health bar
+
+`DefaultHealth` shows a bar at the right of the top bar while the player's own character is hurt, green, yellow at half and red near nothing, which follows the `Humanoid`'s health. `StarterGui:SetCoreGuiEnabled` with `Health`, or `SetCore` with `TopbarEnabled`, takes it away.
 
 ## Names and health
 

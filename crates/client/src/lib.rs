@@ -13,8 +13,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_character::Follower;
+use placewright_chat::Chat;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_interact::Interact;
 use placewright_pack::Fetches;
 use placewright_replication::{
     Change, Interpolator, Mirror, Movement, NetId, ToServer, TrackReport,
@@ -31,6 +33,7 @@ pub use placewright_simulation::animations::AnimationFeed;
 use placewright_simulation::pace::Pace;
 
 mod between;
+mod chatting;
 mod content;
 mod feeds;
 mod fonts;
@@ -38,6 +41,7 @@ mod ground;
 pub mod limits;
 mod own_character;
 mod parts;
+mod reaching;
 mod receiving;
 mod remotes;
 mod sending;
@@ -45,12 +49,14 @@ mod smooth;
 pub mod sound;
 mod teleports;
 mod turns;
+pub mod video;
 
 pub use content::ContentFeed;
 pub use fonts::FontFeed;
 pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
 pub use teleports::Departure;
+pub use video::Videos;
 
 use ground::Ground;
 
@@ -116,11 +122,18 @@ pub struct Client {
     fetches: Fetches,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
+    /// What its videos come from, if the host gave it anything.
+    videos: Option<Videos>,
     /// What the player brought from the server it was teleported from, until the scripts
     /// are given it.
     luggage: Option<teleports::Luggage>,
     /// Where the server has said the player goes next.
     departure: Option<Departure>,
+    /// What the player reaches for in the world.
+    interact: Interact,
+    chat: Chat,
+    /// How much of the top bar the chat's button takes.
+    chat_bar: f32,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
 }
@@ -209,8 +222,12 @@ impl Client {
             animations: AnimationFeed::default(),
             meshes: None,
             sounds: None,
+            videos: None,
             luggage: None,
             departure: None,
+            interact: Interact::default(),
+            chat: Chat::default(),
+            chat_bar: 0.0,
             locale: String::new(),
         })
     }
@@ -268,8 +285,8 @@ impl Client {
     /// One frame of the client, the same in every host: takes what the server sent,
     /// runs `steps` simulation steps (none while it [holds them](Self::holds_steps)),
     /// tells the server where they put the client's own character, runs the render
-    /// step for `passed` seconds of real time, then [plays the sounds](Self::play_sounds)
-    /// that changed.
+    /// step for `passed` seconds of real time, then [plays the videos](Self::play_videos)
+    /// and [the sounds](Self::play_sounds).
     /// The host draws after it, from the tree as the render step left it. Fails once
     /// the connection has closed.
     pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
@@ -303,7 +320,10 @@ impl Client {
         self.load_content();
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
+        self.reach(passed);
+        self.chat(passed);
         self.send_remotes()?;
+        self.play_videos(passed);
         self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),
@@ -334,6 +354,9 @@ impl Client {
             .map_err(|error| fail(&error))?;
         starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
         attach_interface(runtime.model(), player).map_err(|error| fail(&error))?;
+        // Where the engine's own interface is.
+        let core = runtime.model().borrow_mut().create_service("CoreGui");
+        core.map_err(|error| fail(&error))?;
         // The server tells the language of no player.
         runtime.set_player_locale(player, &self.locale);
         runtime.start_client_scripts(player);

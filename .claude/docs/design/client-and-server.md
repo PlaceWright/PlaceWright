@@ -50,7 +50,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToServer::Remote` | 5 | As `ToClient::Remote` | The same |
 | `ToServer::Parts` | 6 | Unreliable; reliable at rest | A sequence number and up to 12 bodies the client simulates: the epoch, the root part, its `CFrame` and both velocities |
 | `ToServer::Sound` | 7 | Reliable | A `Sound` a script of the client played or stopped, and whether from its start; sent only with `SoundService.RespectFilteringEnabled` off |
-| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand: a number for what, the instance it is about, if any, and numbers |
+| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand, and every other [word](#words): a number for what, the instance it is about, if any, numbers and texts |
 
 A change is one of:
 
@@ -101,6 +101,10 @@ The changes of one call are in this order:
 So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
 
 **References.** A property that refers to an instance the client lacks is told as a reference to none, and the view notes it. When the client is given that instance, the property is told again in the same list, though nothing set it.
+
+## Words
+
+What an engine part on one side tells its other half, as a click on a detector or a line of chat, is a `Word` of `placewright_core::word`: a number for what, an instance, up to 64 numbers and 8 texts of 8192 bytes. `say` leaves it with the `Player`, the host carries it, and `take_heard` gives it to whoever its kind is for: kinds under 32 are what a player asks for its character, from 32 the [interaction](interaction.md)'s and from 64 the [chat](chat.md)'s. A client's goes as `ToServer::Ask`. A server's goes to that player's client among the changes, after those made before it, as a set of a property that no `Player` has, so what it is about is there when it is heard. At most 256 of a player wait.
 
 ## The terrain
 

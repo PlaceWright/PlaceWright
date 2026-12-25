@@ -70,7 +70,7 @@ fn escape_opens_the_menu_over_the_game_and_leave_ends_it() {
     assert_eq!(
         said,
         [
-            "said bar 64",
+            "said bar 116",
             "said W Keyboard",
             "said end W",
             "said opened true",
@@ -88,10 +88,11 @@ fn escape_opens_the_menu_over_the_game_and_leave_ends_it() {
         let start = ((y * image.width + x) * 4) as usize;
         [0, 1, 2].map(|i| i32::from(image.rgba[start + i]))
     };
-    // The stem of the mark is white and the button round it dark.
+    // The stem of the mark is white and the button round it dark. The chat's button is
+    // beside it.
     assert_eq!(at(&closed, 28, 32), [255; 3]);
     let sum = |of: [i32; 3]| of.iter().sum::<i32>();
-    assert!(sum(at(&closed, 17, 29)) * 2 < sum(at(&closed, 70, 29)));
+    assert!(sum(at(&closed, 17, 29)) * 2 < sum(at(&closed, 120, 29)));
     // The game is dimmed behind the open menu.
     let light = |image| sum(at(image, 200, 650));
     assert!(light(&open) * 10 < light(&closed) * 8);

@@ -18,8 +18,12 @@ placewright-roles.workspace = true
 placewright-starter.workspace = true
 placewright-transport.workspace = true
 placewright-simulation.workspace = true
+placewright-interact.workspace = true
+placewright-chat.workspace = true
+placewright-gui.workspace = true
 placewright-pack.workspace = true
 placewright-sound.workspace = true
+placewright-video.workspace = true
 
 [lints]
 workspace = true

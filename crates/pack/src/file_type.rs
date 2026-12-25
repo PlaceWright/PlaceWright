@@ -30,7 +30,10 @@ pub enum FileType {
     Font,
     /// The list of a font family's faces, each naming the asset that is its font file.
     FontFamily,
+    /// A WebM video, or one of its larger family, Matroska.
     Video,
+    /// A video as uploads take it, MP4 or MOV.
+    Mp4,
     /// A web page, which is never an asset.
     Page,
     Unknown,
@@ -148,11 +151,10 @@ impl FileType {
             FileType::Texture
         } else if starts(b"\0\x01\0\0\0") || starts(b"OTTO") || starts(b"true\0") {
             FileType::Font
-        } else if starts(b"\x1a\x45\xdf\xa3")
-            || holds(4, b"ftyp")
-            || (holds(4, b"moov") || holds(4, b"mdat") || holds(4, b"wide"))
-        {
+        } else if starts(b"\x1a\x45\xdf\xa3") {
             FileType::Video
+        } else if holds(4, b"ftyp") || holds(4, b"moov") || holds(4, b"mdat") || holds(4, b"wide") {
+            FileType::Mp4
         } else if text("<!doctype html") || text("<html") {
             FileType::Page
         } else if starts(b"ID3") {
@@ -198,6 +200,7 @@ impl FileType {
             FileType::Font => "ttf",
             FileType::FontFamily => "json",
             FileType::Video => "webm",
+            FileType::Mp4 => "mp4",
             FileType::Page => "html",
             FileType::Unknown => return None,
         })
@@ -229,9 +232,11 @@ impl FileType {
                 Err("it only lists the images of a surface, which the place names one by one")
             }
             FileType::Font | FileType::FontFamily => Ok(Kind::Font),
-            FileType::Video => Err(
-                "the engine plays no video: it has nothing that draws one, and no decoder of \
-                 the MP4 and MOV files a video asset is made from",
+            FileType::Video => Ok(Kind::Video),
+            FileType::Mp4 => Err(
+                "it is an MP4 or MOV video, whose codecs are patented and which the engine has \
+                 no decoder of. Give a WebM of VP8 and Vorbis made from it, as with `ffmpeg -i \
+                 video.mp4 -c:v libvpx -b:v 2M -c:a libvorbis video.webm`",
             ),
             FileType::Page => Err("it is a web page and not an asset"),
             FileType::Unknown => Err("its type is not one this knows"),
@@ -260,7 +265,8 @@ impl fmt::Display for FileType {
             FileType::TexturePack => "list of a surface's images",
             FileType::Font => "font",
             FileType::FontFamily => "font family",
-            FileType::Video => "video",
+            FileType::Video => "WebM video",
+            FileType::Mp4 => "video",
             FileType::Page => "web page",
             FileType::Unknown => "file of an unknown type",
         })
@@ -344,8 +350,9 @@ mod tests {
                 b"{\"name\":\"A\",\"faces\":[{\"assetId\":\"rbxassetid://1\"}]}",
                 FileType::FontFamily,
             ),
-            (b"\0\0\0\x14ftypisom", FileType::Video),
-            (b"\0\0\0\x08wide\0\0\0\0mdat", FileType::Video),
+            (b"\x1a\x45\xdf\xa3\x9f", FileType::Video),
+            (b"\0\0\0\x14ftypisom", FileType::Mp4),
+            (b"\0\0\0\x08wide\0\0\0\0mdat", FileType::Mp4),
             (b"hello", FileType::Unknown),
             (b"", FileType::Unknown),
             (b"\xff", FileType::Unknown),
@@ -363,13 +370,14 @@ mod tests {
             (&[Mesh], Kind::Mesh),
             (&[Model], Kind::Model),
             (&[Font, FontFamily], Kind::Font),
+            (&[Video], Kind::Video),
         ] {
             for file_type in types {
                 assert_eq!(file_type.packed_as(), Ok(kind), "{file_type}");
                 assert!(file_type.extension().is_some());
             }
         }
-        for file_type in [Texture, Fbx, Gltf, TexturePack, Video, Page, Unknown] {
+        for file_type in [Texture, Fbx, Gltf, TexturePack, Mp4, Page, Unknown] {
             assert!(file_type.packed_as().is_err(), "{file_type}");
         }
     }

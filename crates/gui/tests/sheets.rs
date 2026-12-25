@@ -2,8 +2,13 @@
 
 mod support;
 
+use placewright_classdata::kept::{write_kept, MORE_ATTRIBUTES};
+use placewright_core::easing::EasingStyle;
+use placewright_core::tween::TweenInfo;
 use placewright_core::{InstanceId, Value};
-use placewright_gui::INSET;
+use placewright_gui::{
+    conditions, set_condition, set_transition, set_transitions, transitions, Step, EVERY, INSET,
+};
 use rbx_types::{Attributes, BinaryString, Color3, EnumItem, UDim, UDim2, Variant, Vector2};
 use support::{open, px, World};
 
@@ -257,4 +262,121 @@ fn a_view_of_a_property_is_styled_as_the_property_and_a_bad_rule_says_so() {
         s.w.put(screen, "TextLabel", &[("Text", Value::string("a"))]);
     assert_eq!(s.look(label, "Font"), Value::enum_item("Font", 26));
     assert_ne!(s.w.text(wrong, "SelectorError"), "");
+}
+
+fn tween(time: f64) -> TweenInfo {
+    TweenInfo {
+        time,
+        style: EasingStyle::Linear,
+        ..TweenInfo::default()
+    }
+}
+
+fn number(value: Value) -> f64 {
+    match value {
+        Value::Number(n) => n,
+        Value::Int(n) => n as f64,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_transition_changes_a_property_over_time() {
+    let mut s = Styled::new();
+    let (sheet, screen) = (s.sheet, s.w.screen);
+    let turned = |degrees: f64| [("Rotation", Variant::Float64(degrees))];
+    let rule = s.rule(sheet, "TextButton", &turned(10.0));
+    s.rule(sheet, "TextButton:Hover", &turned(50.0));
+    let every = Value::TweenInfo(tween(1.0));
+    set_transition(&mut s.w.model, rule, EVERY, every.clone()).unwrap();
+    assert_eq!(transitions(&s.w.model, rule), [(EVERY.into(), every)]);
+    let button = s.w.put(screen, "TextButton", &[("Size", px(50, 50))]);
+    // What a style says the first time is there at once.
+    assert_eq!(number(s.look(button, "Rotation")), 10.0);
+    let World { model, gui, .. } = &mut s.w;
+    gui.pointer_moved(model, [10.0, 10.0 + INSET], &open);
+    assert_eq!(number(s.look(button, "Rotation")), 10.0);
+    s.w.gui.glide(&mut s.w.model, 0.5);
+    assert_eq!(number(s.look(button, "Rotation")), 30.0);
+    // Going back starts from where it is.
+    let World { model, gui, .. } = &mut s.w;
+    gui.pointer_moved(model, [400.0, 400.0], &open);
+    assert_eq!(number(s.look(button, "Rotation")), 30.0);
+    s.w.gui.glide(&mut s.w.model, 0.5);
+    assert_eq!(number(s.look(button, "Rotation")), 20.0);
+    s.w.gui.glide(&mut s.w.model, 0.6);
+    assert_eq!(number(s.look(button, "Rotation")), 10.0);
+    // A property's own comes before the default, waits its delay, and none is at once.
+    let slow = TweenInfo {
+        delay: 1.0,
+        repeat_count: 5,
+        reverses: true,
+        ..tween(2.0)
+    };
+    set_transition(&mut s.w.model, rule, "Rotation", Value::TweenInfo(slow)).unwrap();
+    s.w.refresh();
+    s.says(rule, &turned(20.0));
+    s.w.refresh();
+    s.w.gui.glide(&mut s.w.model, 1.0);
+    assert_eq!(number(s.look(button, "Rotation")), 10.0);
+    s.w.gui.glide(&mut s.w.model, 1.0);
+    assert_eq!(number(s.look(button, "Rotation")), 15.0);
+    s.w.gui.glide(&mut s.w.model, 5.0);
+    assert_eq!(number(s.look(button, "Rotation")), 20.0);
+    set_transitions(&mut s.w.model, rule, &[]).unwrap();
+    s.w.refresh();
+    s.says(rule, &turned(0.0));
+    assert_eq!(number(s.look(button, "Rotation")), 0.0);
+}
+
+#[test]
+fn a_transition_may_be_a_token_and_reaches_what_a_style_makes() {
+    let mut s = Styled::new();
+    let (sheet, screen) = (s.sheet, s.w.screen);
+    let thick = |n: f64| [("Thickness", Variant::Float64(n))];
+    let rule = s.rule(sheet, "Frame::UIStroke", &thick(2.0));
+    // How a sheet with such a token comes out of a file.
+    let more = write_kept(&[("Quick".into(), Value::TweenInfo(tween(1.0)))]);
+    let model = &mut s.w.model;
+    model
+        .set_unchecked(sheet, MORE_ATTRIBUTES, Value::Bytes(more.into()))
+        .unwrap();
+    let token = Value::string("$Quick");
+    set_transition(model, rule, "Thickness", token).unwrap();
+    let frame = s.w.put(screen, "Frame", &[("Size", px(50, 50))]);
+    let thickness = |s: &mut Styled| {
+        s.w.refresh();
+        let layer = s.w.gui.layers()[0].index;
+        let steps = s.w.gui.steps(layer);
+        let looks = steps.iter().filter_map(|step| match step {
+            Step::Object(index) => s.w.gui.look(*index),
+            _ => None,
+        });
+        let own = looks.into_iter().find(|look| look.id == frame).unwrap();
+        own.parts.strokes[0].thickness
+    };
+    assert_eq!(thickness(&mut s), 2.0);
+    s.says(rule, &thick(6.0));
+    assert_eq!(thickness(&mut s), 2.0);
+    s.w.gui.glide(&mut s.w.model, 0.5);
+    assert_eq!(thickness(&mut s), 4.0);
+    s.w.gui.glide(&mut s.w.model, 0.6);
+    assert_eq!(thickness(&mut s), 6.0);
+}
+
+#[test]
+fn a_query_goes_by_the_conditions_a_file_holds() {
+    let mut s = Styled::new();
+    let (sheet, screen) = (s.sheet, s.w.screen);
+    s.rule(sheet, "Frame@Wide", &[("ZIndex", Variant::Float64(5.0))]);
+    let frame = s.w.put(screen, "Frame", &[("Size", px(300, 100))]);
+    let query =
+        s.w.put(frame, "StyleQuery", &[("Name", Value::string("Wide"))]);
+    set_condition(&mut s.w.model, query, "MinAspectRatio", Value::Number(2.0)).unwrap();
+    assert_eq!(s.look(frame, "ZIndex"), Value::Int(5));
+    set_condition(&mut s.w.model, query, "MaxAspectRatio", Value::Number(2.5)).unwrap();
+    assert_eq!(conditions(&s.w.model, query).len(), 2);
+    assert_eq!(s.look(frame, "ZIndex"), Value::Int(1));
+    set_condition(&mut s.w.model, query, "MaxAspectRatio", Value::Nil).unwrap();
+    assert_eq!(s.look(frame, "ZIndex"), Value::Int(5));
 }

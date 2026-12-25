@@ -26,8 +26,11 @@ placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-native = { path = "crates/native" }
 placewright-sound = { path = "crates/sound" }
+placewright-video = { path = "crates/video" }
 placewright-text = { path = "crates/text" }
 placewright-gui = { path = "crates/gui" }
+placewright-interact = { path = "crates/interact" }
+placewright-chat = { path = "crates/chat" }
 placewright-terrain = { path = "crates/terrain" }
 placewright-mesh = { path = "crates/mesh" }
 placewright-solid = { path = "crates/solid" }
@@ -116,6 +119,11 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = ["a
 # Windows only: wraps a native client's guest key with the system's data protection
 # (DPAPI) for the user, in one small module of `placewright-store`.
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+# The native player's text boxes. `arboard` is the system's clipboard for text, the one
+# `eframe` already brings; the `windows` crate, which `wgpu` already brings, asks for the
+# touch keyboard. MIT or Apache-2.0.
+arboard = { version = "3.7.0", default-features = false }
+windows = { version = "0.62.2", default-features = false, features = ["std", "UI_ViewManagement", "Win32_Foundation", "Win32_System_WinRT"] }
 # The packager reads and writes the project file with it: it keeps every comment and
 # every field it does not know when it writes one back. MIT or Apache-2.0.
 toml_edit = "0.25.22"

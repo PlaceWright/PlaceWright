@@ -3,8 +3,8 @@
 -- Backspace that drops it. The key left of 1 opens a panel with the tools that found no
 -- place in the row, where they can be searched and dragged from place to place. On a
 -- gamepad L1 and R1 go through the row and R2 uses the one in the hand; on a touch screen a
--- tap on the world does. It looks as Studio's does, by observation. Original work, written
--- against the engine's own script API.
+-- tap on the world does, and a button after the row opens the panel. It looks as Studio's
+-- does, by observation. Original work, written against the engine's own script API.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -34,6 +34,9 @@ local PANEL_TALL, PANEL_TOP = 320, 40
 local SEARCH = Vector2.new(190, 30)
 -- How far the mouse goes with a tool before it is dragged and not clicked.
 local DRAG = 5
+-- How long a finger rests on a tool in the panel, in seconds, before it drags it and does
+-- not scroll.
+local REST = 0.3
 
 local WHITE = Color3.new(1, 1, 1)
 local DARK, SOLID = Color3.fromRGB(31, 31, 31), Color3.fromRGB(49, 49, 49)
@@ -45,10 +48,12 @@ local row = {}
 local rest = {}
 -- The buttons of the row and of the panel.
 local slots, spare = {}, {}
-local gui, bar, panel, list, search, clear
+local gui, bar, panel, list, search, clear, more
 local open = false
 -- The slot the mouse went down on, where, and whether the tool goes with it by now.
 local pressed = nil
+-- The finger that came down last, while it is down, and where it did.
+local finger, touched = nil, nil
 local watched = {}
 local character = nil
 
@@ -84,7 +89,9 @@ end
 local function places()
 	local camera = workspace.CurrentCamera
 	local wide = if camera then camera.ViewportSize.X else 1280
-	return math.clamp(math.floor((wide + GAP) / PITCH), 1, #KEYS)
+	-- With room for the button that opens the panel.
+	local other = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then PITCH else 0
+	return math.clamp(math.floor((wide + GAP - other) / PITCH), 1, #KEYS)
 end
 
 local function isTouch()
@@ -167,7 +174,13 @@ local function makeSlot(name, parent, number)
 	end)
 	button.MouseButton1Down:Connect(function()
 		if open and slot.tool then
-			pressed = { slot = slot, tool = slot.tool, from = UserInputService:GetMouseLocation() }
+			pressed = {
+				slot = slot,
+				tool = slot.tool,
+				from = UserInputService:GetMouseLocation(),
+				finger = if isTouch() then finger else nil,
+				at = time(),
+			}
 		end
 	end)
 	button.Activated:Connect(function()
@@ -258,6 +271,16 @@ local function make()
 	for index = 1, #KEYS do
 		slots[index] = makeSlot(tostring(index), bar, tostring(index % 10))
 	end
+	more = words("TextButton", "More", bar, 24)
+	more.Text = "..."
+	more.Size = UDim2.fromOffset(SLOT, SLOT)
+	more.BackgroundColor3 = DARK
+	more.BackgroundTransparency = 0.5
+	more.AutoButtonColor = false
+	more.Selectable = false
+	more.Activated:Connect(function()
+		setOpen(not open)
+	end)
 	makePanel()
 	gui.Parent = playerGui
 end
@@ -303,6 +326,12 @@ function draw()
 			slot.button.Position = UDim2.fromOffset(shown * PITCH, 0)
 			shown += 1
 		end
+	end
+	-- Fingers have no key for the panel.
+	more.Visible = touch and (open or next(rest) ~= nil)
+	if more.Visible then
+		more.Position = UDim2.fromOffset(shown * PITCH, 0)
+		shown += 1
 	end
 	bar.Size = UDim2.fromOffset(shown * PITCH - GAP, SLOT)
 
@@ -443,29 +472,65 @@ local function drop(tool, at)
 	end
 end
 
+UserInputService.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		finger, touched = input, input.Position
+		if pressed and not pressed.finger and isTouch() then
+			pressed.finger = input
+		end
+	end
+end)
+
 UserInputService.InputChanged:Connect(function(input)
-	if not pressed or input.UserInputType ~= Enum.UserInputType.MouseMovement then
+	if not pressed then
 		return
 	end
-	local moved = UserInputService:GetMouseLocation() - pressed.from
+	local moved
+	if pressed.finger then
+		if input ~= pressed.finger then
+			return
+		end
+		moved = Vector2.new(input.Position.X - touched.X, input.Position.Y - touched.Y)
+	elseif input.UserInputType == Enum.UserInputType.MouseMovement then
+		moved = UserInputService:GetMouseLocation() - pressed.from
+	else
+		return
+	end
 	if not pressed.dragged and moved.Magnitude < DRAG then
 		return
 	end
 	local button = pressed.slot.button
+	if pressed.finger and not pressed.dragged and button.Parent == list and time() - pressed.at < REST then
+		-- It scrolls the panel.
+		pressed = nil
+		return
+	end
 	if not pressed.dragged then
 		pressed.dragged = true
 		pressed.home = button.Position
 		button.ZIndex = 10
+		list.ScrollingEnabled = false
 	end
 	button.Position = pressed.home + UDim2.fromOffset(moved.X, moved.Y)
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType ~= Enum.UserInputType.MouseButton1 or not pressed then
+	if input == finger then
+		finger = nil
+	end
+	if not pressed then
+		return
+	end
+	if pressed.finger then
+		if input ~= pressed.finger then
+			return
+		end
+	elseif input.UserInputType ~= Enum.UserInputType.MouseButton1 then
 		return
 	end
 	local was = pressed
 	if was.dragged then
+		list.ScrollingEnabled = true
 		was.slot.button.ZIndex = 1
 		was.slot.button.Position = was.home
 		drop(was.tool, input.Position)
@@ -537,6 +602,10 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 UserInputService.TouchTapInWorld:Connect(function(_, taken)
+	if open and not taken then
+		setOpen(false)
+		return
+	end
 	local held = heldTool()
 	if held and not taken and not held.ManualActivationOnly then
 		held:Activate()
@@ -574,7 +643,7 @@ for index = 1, 8 do
 	ContextActionService:BindActivate(Enum.UserInputType["Gamepad" .. index], Enum.KeyCode.ButtonR2)
 end
 
-UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(draw)
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
 if workspace.CurrentCamera then
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refresh)
 end

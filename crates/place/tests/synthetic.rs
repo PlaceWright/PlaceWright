@@ -3,7 +3,8 @@
 mod common;
 
 use common::{at, lines};
-use placewright_classdata::other_variant;
+use placewright_classdata::kept::{read_kept, MORE_ATTRIBUTES};
+use placewright_classdata::{attributes, other_variant};
 use placewright_core::{DataModel, Value};
 use placewright_place::{detect, load, load_with_report, Error, Format, SkipReason};
 use placewright_testkit::places::classes;
@@ -417,4 +418,27 @@ fn tags_load_from_both_formats() {
         assert_eq!(of, ["Lava", "Hot stuff"]);
         assert_eq!(model.tagged("Lava"), [part]);
     }
+}
+
+#[test]
+fn attributes_the_reader_has_no_type_for_are_kept_beside_the_others() {
+    // What Studio saves for `Quick`, TweenInfo.new(5), and `Plain`, true.
+    let bytes = "AgAAAAUAAABRdWljayQAAKBAAAAAAAAAAAADAAAAAQAAAAAFAAAAUGxhaW4DAQ==";
+    let place = format!(
+        r#"<roblox version="4"><Item class="ReplicatedStorage" referent="A"><Properties>
+        <string name="Name">ReplicatedStorage</string></Properties>
+        <Item class="StyleSheet" referent="B"><Properties><string name="Name">Sheet</string>
+        <BinaryString name="AttributesSerialize">{bytes}</BinaryString></Properties></Item>
+        </Item></roblox>"#
+    );
+    let model = load(place.as_bytes(), &classes()).unwrap();
+    let sheet = at(&model, "ReplicatedStorage.Sheet");
+    let plain = attributes(&model, sheet);
+    assert_eq!(plain, [("Plain".to_owned(), Value::Bool(true))]);
+    let Some(Value::Bytes(more)) = model.set_value(sheet, MORE_ATTRIBUTES).unwrap() else {
+        panic!("nothing is kept");
+    };
+    let more = read_kept(more).unwrap();
+    assert_eq!(&*more[0].0, "Quick");
+    assert!(matches!(more[0].1, Value::TweenInfo(info) if info.time == 5.0));
 }

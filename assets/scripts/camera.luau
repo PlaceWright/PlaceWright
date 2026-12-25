@@ -565,8 +565,28 @@ local function apart()
 	return first and second and (first - second).Magnitude
 end
 
+-- Whether a finger takes hold of something that is dragged, and so does not turn the
+-- camera.
+local function takesHold(input)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return false
+	end
+	local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000)
+	local at = hit and hit.Instance
+	while at and at ~= workspace do
+		local detector = at:FindFirstChildWhichIsA("ClickDetector")
+		if detector then
+			return detector:IsA("DragDetector") and detector.Enabled
+		end
+		at = at.Parent
+	end
+	return false
+end
+
 UserInputService.TouchStarted:Connect(function(input, processed)
-	if not processed then
+	if not processed and not takesHold(input) then
 		touches[input] = Vector2.new(input.Position.X, input.Position.Y)
 		pinched = apart()
 	end

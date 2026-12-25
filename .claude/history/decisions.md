@@ -477,6 +477,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a `Path2D` stores its points in a form of our own, as Roblox's is on no public page.
 - 2026-12-25: Proposed: a style rule in a rule goes on from it by a state, a query or `::` and else is for what is within; an object's own value counts before a style's only where it is not the class's default.
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
+- 2026-12-25: The points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` are stored as Studio was seen to save them, in place of a form of our own.
+- 2026-12-25: Proposed: a style transition leaves booleans and enum items to change at once, and what a style says of an object the first time is there at once.
 - 2026-12-25: Proposed: a script's web requests reach the public internet and not the server's own machine or network, unless `--http-allow-private` says so; secrets come from a TOML file named by `--secrets`.
 - 2026-12-25: Proposed: `--text-filter` names a web service of the developer's or a file of words; without one, every text is shown as it was written.
 - 2026-12-25: Proposed: notifications are drawn by a default script, `DefaultNotifications`, which takes them with a `GetCore` name of our own.
@@ -484,6 +486,13 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
 - 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
 - 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.
+- 2026-12-25: The clipboard, input methods and the on-screen keyboard are the host's to serve: the interface holds the state of typing, and a host reads `Gui::entry` and hands over edits. The native player uses `arboard` and `windows`, both in the build already.
+- 2026-12-25: Proposed: an edit from the host travels as a `Text` event of a character that is no text, to keep its place among the keys.
+- 2026-12-25: Proposed: line breaks pasted into a single-line text box become spaces, but for one at the end, which is dropped.
+- 2026-12-25: Proposed: what an input method was composing stays as text when its box is left or pressed in.
+- 2026-12-25: Proposed: `ShowNativeInput` changes nothing, since there is no keyboard but the system's.
+- 2026-12-25: Proposed: a game's videos are WebM files of VP8 and Vorbis, decoded with `vp8-decoder` (MIT or Apache-2.0, with BSD-3-Clause) and `lewton` on every client; MP4 and MOV are refused with how to convert them. VP9 and AV1 were passed over for the pool that asks fees for them, and WebCodecs for being a second path.
+- 2026-12-25: Proposed: a client is given a `VideoFrame`'s `Playing` and `TimePosition` once, with the frame, and no change of them; a video that ended starts over when it is played again.
 - 2026-12-25: Proposed: an `AdGui` shows its own `FallbackImage` and nothing else, as there is no service of ads.
 - 2026-12-25: Proposed: `settings()` is refused to a game's scripts, as Roblox does.
 - 2026-12-25: Proposed: the core menu has one Graphics quality row, Automatic and 1 to 10 with arrows, not kept for the next run.
@@ -492,3 +501,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: what a server's script asks of an effect goes to the clients there at the time, and a later one hears of none.
 - 2026-12-25: Proposed: a drag's or a sort's function that waits gives nothing, and a custom sort without a function goes by `LayoutOrder`.
 - 2026-12-25: A Linux client is in version 1, as the Windows one is, packaged beside it. Proposed: the Linux program has its pack attached, since `-linux` in its name makes it look for another pack than the Windows one's.
+- 2026-12-25: Clicks, prompts and drags are a crate of their own, `placewright-interact`, and the chat another, `placewright-chat`: the client works out what the player does and the server checks it, both through words beside the tree (`placewright_core::word`). Wire revision 12.
+- 2026-12-25: Proposed: a click on letting go over the same detector; one of a `DragDetector` only within 5 pixels; one player at a time to a detector; 10 studs and half a second of slack at the server; prompts chosen by the angle to the camera.
+- 2026-12-25: Proposed: the chat takes 7 messages in 15 seconds and 200 characters, escapes what is typed, asks the filter once for each message, colours names by a palette of our own, and mutes on the client of who mutes.
+- 2026-12-25: Proposed: a place that asks for the legacy chat gets the current one, as Roblox has taken the legacy one away.
+- 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.

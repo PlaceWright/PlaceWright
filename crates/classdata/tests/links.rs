@@ -458,3 +458,26 @@ fn a_mesh_part_tells_how_large_its_mesh_was_made() {
     model.set_unchecked(part, "Size", larger).unwrap();
     assert_eq!(vector(&model, part, "MeshSize"), [4.0, 5.0, 6.0]);
 }
+
+#[test]
+fn the_axes_of_a_drag_detector_are_its_orientation() {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let detector = model.create("DragDetector").unwrap();
+    let near = |model: &DataModel, name: &str, wanted: [f32; 3]| {
+        let Ok(Value::Vector3(found)) = model.get(detector, name) else {
+            panic!("{name}");
+        };
+        let off = [0, 1, 2].map(|i| (found[i] - wanted[i]).abs());
+        assert!(off.iter().all(|off| *off < 1e-3), "{name} is {found:?}");
+    };
+    // By default it moves along the vertical, or on the level.
+    near(&model, "Axis", [0.0, 1.0, 0.0]);
+    let along = Value::Vector3([0.0, 0.0, 2.0]);
+    model.set(detector, "Axis", along).unwrap();
+    near(&model, "Axis", [0.0, 0.0, 1.0]);
+    model
+        .set(detector, "Orientation", Value::Vector3([0.0; 3]))
+        .unwrap();
+    near(&model, "Axis", [1.0, 0.0, 0.0]);
+    near(&model, "SecondaryAxis", [0.0, 1.0, 0.0]);
+}

@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 placewright-client.workspace = true
 placewright-core.workspace = true
+placewright-gui.workspace = true
 placewright-login.workspace = true
 placewright-pack.workspace = true
 placewright-rig.workspace = true

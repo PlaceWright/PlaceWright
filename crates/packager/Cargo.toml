@@ -17,6 +17,7 @@ placewright-native.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-sound.workspace = true
+placewright-video.workspace = true
 placewright-mesh.workspace = true
 serde_json.workspace = true
 toml_edit.workspace = true
