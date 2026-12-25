@@ -107,6 +107,8 @@ pub(crate) struct Solver<'a> {
     pub pages: &'a mut Pages,
     /// The text box being typed in.
     pub focus: Option<usize>,
+    /// Its text with what an input method is composing in it, while one is.
+    pub composed: Option<Rc<str>>,
     /// Every node placed in this round.
     pub placed: Vec<usize>,
 }
@@ -125,7 +127,8 @@ impl Solver<'_> {
         let object = self.tree.object(index)?;
         let style = object.text.as_ref()?;
         let typing = self.focus == Some(index);
-        let placeholder = style.typing.is_some() && style.text.is_empty();
+        let composed = self.composed.clone().filter(|_| typing);
+        let placeholder = style.typing.is_some() && style.text.is_empty() && composed.is_none();
         let generation = self.fonts.generation();
         if let Some(words) = &node.words {
             if words.bounds == bounds
@@ -138,7 +141,7 @@ impl Solver<'_> {
         }
         let text = match &style.typing {
             Some(typing) if placeholder => &typing.placeholder,
-            _ => &style.text,
+            _ => composed.as_ref().unwrap_or(&style.text),
         };
         let limits = node.parts.text_limits;
         let scaled = style.scaled.then(|| {

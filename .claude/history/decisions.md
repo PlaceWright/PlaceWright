@@ -476,3 +476,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
 - 2026-12-25: The points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` are stored as Studio was seen to save them, in place of a form of our own.
 - 2026-12-25: Proposed: a style transition leaves booleans and enum items to change at once, and what a style says of an object the first time is there at once.
+- 2026-12-25: The clipboard, input methods and the on-screen keyboard are the host's to serve: the interface holds the state of typing, and a host reads `Gui::entry` and hands over edits. The native player uses `arboard` and `windows`, both in the build already.
+- 2026-12-25: Proposed: an edit from the host travels as a `Text` event of a character that is no text, to keep its place among the keys.
+- 2026-12-25: Proposed: line breaks pasted into a single-line text box become spaces, but for one at the end, which is dropped.
+- 2026-12-25: Proposed: what an input method was composing stays as text when its box is left or pressed in.
+- 2026-12-25: Proposed: `ShowNativeInput` changes nothing, since there is no keyboard but the system's.

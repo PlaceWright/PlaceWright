@@ -98,7 +98,11 @@ impl Gui {
         blocked: Blocked,
     ) -> Response {
         match phase {
-            TouchPhase::Began => self.touch_began(id, pixel, blocked),
+            TouchPhase::Began => {
+                let response = self.touch_began(id, pixel, blocked);
+                self.tell_left(model);
+                response
+            }
             TouchPhase::Moved => self.touch_moved(model, id, pixel, blocked),
             TouchPhase::Ended | TouchPhase::Cancelled => {
                 self.touch_ended(model, id, pixel, phase == TouchPhase::Ended, blocked)
@@ -116,6 +120,7 @@ impl Gui {
 
     fn touch_began(&mut self, id: u64, pixel: [f32; 2], blocked: Blocked) -> Response {
         let mut response = Response::default();
+        self.by_finger = true;
         let targets = self.under(pixel, blocked);
         let targets = self.past_tools(targets);
         for target in &targets {
@@ -383,6 +388,7 @@ impl Gui {
             if let Some(target) = target.copied() {
                 self.press_box(model, target, false, &mut response.fires);
                 self.end_select();
+                self.tapped();
             }
         }
         for old in &finger.over {

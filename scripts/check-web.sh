@@ -31,6 +31,9 @@ if [[ -z "$chrome" ]]; then
     exit 1
 fi
 
+# What the page makes of typing, over a client that only writes down what it is told.
+node scripts/typing-check.mjs crates/browser/page "$target/web-check" "$chrome"
+
 bash scripts/build-web.sh "$@"
 node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome"
 

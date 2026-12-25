@@ -406,7 +406,7 @@ impl Gui {
             fires.push(fire(target.id, "MouseMoved", Carries::Point(point)));
             fires.push(fire(target.id, "InputChanged", Carries::Input));
         }
-        self.select_to();
+        self.select_to(model);
         response.sunk |= self.reached_by(targets.clone(), Sink::All).1;
         let (reached, _) = self.reached(targets);
         self.light(&reached);
@@ -432,6 +432,7 @@ impl Gui {
         blocked: Blocked,
     ) -> Response {
         let mut response = Response::default();
+        self.by_finger = false;
         let Some(pixel) = self.input.pointer else {
             return response;
         };
@@ -442,6 +443,7 @@ impl Gui {
         }
         if button == MouseButton::Left && self.grab(model, &targets) {
             self.leave(false, &mut response.fires);
+            self.tell_left(model);
             self.input.sunk[nth] = true;
             response.sunk = true;
             return response;
@@ -473,6 +475,7 @@ impl Gui {
                 Some(target) => self.press_box(model, target, shift, &mut response.fires),
                 None => self.leave(false, &mut response.fires),
             }
+            self.tell_left(model);
         }
         if let Some((target, _)) = self.button(&reached) {
             self.input.pressed[nth] = Some(target.id);

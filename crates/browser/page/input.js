@@ -4,6 +4,8 @@
 
 // Nothing before the caret, so that there is always something for Backspace to delete.
 const EMPTY = "\u200b";
+// The keys that, with Control or Command, edit a box.
+const EDITS = new Set(["a", "y", "z", "backspace", "delete", "enter"]);
 // How long one turn of a gamepad's motors lasts, and when the next is asked for.
 const TURN_MS = 5000;
 const AGAIN_MS = 4000;
@@ -54,13 +56,31 @@ function tellDevices(client) {
 
 /** The keyboard, heard on the whole window. */
 function keys(client, box, devices, menu) {
+  // The keys that went down with Command held: a Mac does not tell when they come up.
+  const commanded = new Set();
   const key = (down) => (event) => {
+    // What an input method takes is its own. One let go of never is.
+    if (down && (event.isComposing || event.keyCode === 229)) return;
     if (menu.takes(event, down)) return;
     // While the player types on the screen the letters come from the box.
     if (box.takes(event)) return;
     if (event.code) devices.found("keyboard");
+    if (event.metaKey && down && event.key !== "Meta") commanded.add(event.code);
+    if (event.key === "Meta" && !down) {
+      for (const code of commanded) client.key(code, false);
+      commanded.clear();
+    }
+    const asks = event.ctrlKey || event.metaKey;
     // The browser keeps its own shortcuts: with Control or Meta held, and F5 and F12.
-    const own = event.ctrlKey || event.metaKey || event.code === "F5" || event.code === "F12";
+    let own = asks || event.code === "F5" || event.code === "F12";
+    if (box.isUp()) {
+      const name = event.key.toLowerCase();
+      if (down && asks && (name === "c" || name === "x")) box.ready();
+      // These would change the page's box, which is the client's to do to the game's.
+      if (asks && EDITS.has(name)) own = false;
+      // An accent waits for its letter.
+      if (name === "dead") own = true;
+    }
     // It goes in and out of fullscreen, which the game does not hear.
     if (event.code === "F11") return;
     // An on-screen keyboard names its keys and gives no code.
@@ -119,14 +139,33 @@ function fingers(canvas, client, box) {
   }
 }
 
-/** The box, unseen, that brings the on-screen keyboard up when a text box of the game is
- * tapped, and what is typed into it. */
+/** What the page's box is for each `TextInputType`, by number: its type, the keyboard it
+ * asks for, what the browser may fill in, and which letters begin as capitals. */
+const PLAIN = ["text", "text", "off", "none"];
+const KINDS = [
+  ["text", "text", "off", "sentences"],
+  PLAIN,
+  ["text", "numeric", "off", "none"],
+  ["text", "email", "off", "none"],
+  ["text", "tel", "off", "none"],
+  ["password", "text", "off", "none"],
+  PLAIN,
+  PLAIN,
+  ["text", "numeric", "one-time-code", "none"],
+  ["password", "text", "off", "none"],
+  PLAIN,
+  ["text", "text", "off", "characters"],
+];
+// What the return key says, by the number of the `ReturnKeyType`.
+const RETURNS = ["", "done", "go", "next", "search", "send"];
+
+/** The box, unseen, that has the focus while a text box of the game's is typed in. A
+ * browser gives such a box alone an on-screen keyboard, an input method and the events of
+ * the clipboard; what comes of them is handed to the client, which has the text. */
 function typingBox(canvas, client) {
   const input = document.createElement("input");
   input.id = "typing";
   input.type = "text";
-  input.autocomplete = "off";
-  input.autocapitalize = "none";
   input.spellcheck = false;
   input.setAttribute("aria-hidden", "true");
   input.tabIndex = -1;
@@ -134,6 +173,13 @@ function typingBox(canvas, client) {
   let seen = "";
   const empty = () => { input.value = EMPTY; seen = EMPTY; };
   const press = (code) => { client.key(code, true); client.key(code, false); };
+  // Whether the letters come from the box and not from the keys: a keyboard on the screen
+  // corrects and composes words as it goes, and names few of its keys.
+  let onScreen = false;
+  // Whether an input method composes, and whether the game took what it composed already.
+  let composing = false;
+  let dropped = false;
+  let session = 0;
   // What is typed is told as what changed: a keyboard that corrects a word takes back
   // what it typed of it and types it again.
   const changed = () => {
@@ -145,46 +191,139 @@ function typingBox(canvas, client) {
     client.text(now.slice(same).join(""));
     seen = input.value;
   };
+  input.addEventListener("compositionstart", () => { composing = true; });
   input.addEventListener("input", (event) => {
-    changed();
-    if (!event.isComposing) empty();
+    if (onScreen || !composing) {
+      changed();
+      if (!composing) empty();
+      return;
+    }
+    if (dropped) return;
+    // The box holds what is composed after what is always in it.
+    const text = event.data ?? "";
+    const from = Math.max(0, input.value.indexOf(text));
+    const place = (at) => Math.min(Math.max((at ?? input.value.length) - from, 0), text.length);
+    client.compose(text, place(input.selectionStart), place(input.selectionEnd));
   });
-  input.addEventListener("compositionend", empty);
+  input.addEventListener("compositionend", (event) => {
+    if (!onScreen && !dropped) client.commit(event.data ?? "");
+    composing = false;
+    empty();
+  });
+  // A browser lets a page at the clipboard without asking the player in these events.
+  const copying = (take) => (event) => {
+    const text = take();
+    // With nothing selected the clipboard keeps what it has.
+    if (text !== undefined) {
+      event.clipboardData.setData("text/plain", text);
+      event.preventDefault();
+    }
+    empty();
+  };
+  input.addEventListener("copy", copying(() => client.copied()));
+  input.addEventListener("cut", copying(() => client.cut()));
+  input.addEventListener("paste", (event) => {
+    client.paste(event.clipboardData.getData("text/plain"));
+    event.preventDefault();
+  });
   const isUp = () => document.activeElement === input;
+  let fittedTo = "";
+  // Makes the box like the game's.
+  const fit = ([kind, key, , editable]) => {
+    const now = `${kind} ${key} ${editable}`;
+    if (now === fittedTo) return;
+    fittedTo = now;
+    const [type, mode, fill, capitals] = KINDS[kind] ?? PLAIN;
+    input.type = type;
+    // One that only shows its text brings no keyboard up.
+    input.inputMode = editable ? mode : "none";
+    input.autocomplete = fill;
+    input.autocapitalize = capitals;
+    input.setAttribute("autocorrect", kind === 0 ? "on" : "off");
+    input.enterKeyHint = RETURNS[key] ?? "";
+  };
   // Where each finger came down, by its number, if on a text box.
   const down = new Map();
   let openedAt = 0;
   let covered = 0;
-  const open = () => {
+  const open = (like, byFinger) => {
+    // One that has the focus already brings no keyboard up again.
+    if (byFinger && isUp() && covered === 0) input.blur();
+    onScreen = byFinger;
+    dropped = false;
+    fit(like);
     empty();
     input.focus({ preventScroll: true });
     openedAt = performance.now();
   };
   const close = () => {
+    if (covered > 0) client.screen_keyboard(0, 0);
     covered = 0;
-    client.screen_keyboard(0, 0);
     canvas.focus({ preventScroll: true });
   };
+  // Puts the box where the game's caret is, which is where an input method lists what
+  // there is to choose from.
+  const follow = ([left, top, , height]) => {
+    if (onScreen || left === undefined) return;
+    const box = canvas.getBoundingClientRect();
+    const within = (at, most) => `${Math.min(Math.max(at, 0), Math.max(most - 1, 0))}px`;
+    input.style.left = within(box.left + left, window.innerWidth);
+    input.style.top = within(box.top + top, window.innerHeight - height);
+    input.style.height = `${height}px`;
+  };
+  const unfollow = () => { input.style.left = input.style.top = input.style.height = ""; };
   return {
+    isUp,
     /** Whether a key's event is the box's to turn into text. */
     takes(event) {
-      const own = event.key === "Backspace" || event.key === "Unidentified" || event.key === "Process";
-      return isUp() && !event.ctrlKey && !event.metaKey && (own || [...event.key].length === 1);
+      if (!isUp() || !onScreen || event.ctrlKey || event.metaKey) return false;
+      return event.key === "Backspace" || event.key === "Unidentified" || [...event.key].length === 1;
+    },
+    /** Readies the box for a key that copies or cuts: some browsers do neither where
+     * nothing is selected. */
+    ready() {
+      const text = client.copied();
+      if (text === undefined || composing) return;
+      input.value = seen = text;
+      input.select();
     },
     began(id, x, y) {
       if (client.text_box_at(x, y)) down.set(id, true);
     },
     // The keyboard comes up only when asked for while the tap is heard.
     ended(id, x, y) {
-      if (down.delete(id) && client.text_box_at(x, y)) open();
+      const like = down.delete(id) && client.text_box_at(x, y);
+      if (like) { unfollow(); open(like, true); }
     },
-    /** After a frame: whether the game still types, and what the keyboard covers. */
+    /** After a frame: whether the game still types, where its caret is, and what the
+     * keyboard covers. */
     settle() {
-      if (!isUp()) return;
-      // The game hears of the tap in the next frame.
-      if (!client.typing() && performance.now() - openedAt > 250) return close();
+      const own = client.text_box();
+      if (!own) {
+        // The game hears of a tap in the next frame.
+        if (isUp() && performance.now() - openedAt > 250) close();
+        return;
+      }
+      // A script, a click or a gamepad began it, or the canvas was clicked.
+      if (!isUp()) {
+        if (!document.hasFocus()) return;
+        const byTouch = window.matchMedia("(pointer: coarse)").matches;
+        if (byTouch) unfollow();
+        open(own, byTouch);
+      }
+      fit(own);
+      if (own[4] !== session) {
+        session = own[4];
+        if (composing && !onScreen) {
+          // The game has what was composed. A box that loses the focus ends it.
+          dropped = true;
+          input.blur();
+          open(own, false);
+        }
+      }
+      follow(own.slice(5));
       const view = window.visualViewport;
-      if (!view) return;
+      if (!view || !onScreen) return;
       const box = canvas.getBoundingClientRect();
       const top = view.offsetTop + view.height - box.top;
       const over = Math.max(0, box.height - top);

@@ -424,3 +424,9 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 456. Whether a style's transition changes a boolean or an enum at once, as the design has it, and whether the first thing a style says of an object is there at once.
 457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
 458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.
+459. What a single-line `TextBox` makes of the line breaks in what is pasted. The design makes each a space, and drops one at the end.
+460. Whether `Text` holds what an input method is composing before it is done, on a desktop and on a phone, and what becomes of it when the box is left or pressed in meanwhile.
+461. What `ShowNativeInput` changes on a phone and on a desktop.
+462. Whether `ReturnPressedFromOnScreenKeyboard` fires before `FocusLost`, whether it fires in a `MultiLine` box, and whether Return on a real keyboard fires it while the on-screen one is up.
+463. Whether `ClearTextOnFocus` clears a box whose `TextEditable` is off.
+464. Not against Studio but on real machines: composing Japanese, Chinese and Korean natively on Windows and Linux and in a browser on Windows, a Mac and phones, with the candidates at the caret; and the touch keyboard of Windows on a touch screen scaled past 100%, where the design takes the place it reports to be in the screen's scaled pixels.

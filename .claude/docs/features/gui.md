@@ -12,7 +12,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `ScreenGui`, `SurfaceGui`, `BillboardGui` | Built | |
 | `Frame`, `TextLabel`, `TextButton`, `ImageLabel`, `ImageButton` | Built | |
-| `TextBox` | Partial | A phone's keyboard in a browser; no input method editor on a desktop, a clipboard of its own |
+| `TextBox` | Built | With the system's [clipboard](../design/gui.md#the-clipboard), [input methods](../design/gui.md#input-methods) and [on-screen keyboard](../design/gui.md#the-on-screen-keyboard) |
 | `ScrollingFrame`, `CanvasGroup` | Built | |
 | `UIListLayout`, `UIGridLayout`, `UITableLayout`, `UIPageLayout` | Built | |
 | `UIPadding`, `UIScale`, `UICorner`, `UIFlexItem` | Built | |
@@ -100,7 +100,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `CursorPosition`, `SelectionStart` | Built | |
 | `CaptureFocus`, `ReleaseFocus`, `IsFocused` | Built | |
 | `Focused`, `FocusLost` | Built | |
-| `ShowNativeInput`, `ReturnPressedFromOnScreenKeyboard` | Not built | |
+| `ShowNativeInput` | Partial | [Changes nothing](../design/gui.md#the-on-screen-keyboard) |
+| `ReturnPressedFromOnScreenKeyboard` | Partial | No binding |
+| `TextInputType`, `ReturnKeyType` | Partial | In a browser; a password is drawn as it is. Not for a game's scripts |
 
 ## Images
 

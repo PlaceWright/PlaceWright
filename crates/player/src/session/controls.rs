@@ -1,6 +1,7 @@
 //! What works the game: the window's keys and mouse, the pointer as scripts ask for
 //! it, and recorded input.
 
+use placewright_gui::Edit;
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, MouseButton as Button};
@@ -27,6 +28,29 @@ impl Game {
             .is_some_and(|menu| menu.takes(&event, at, typing))
         {
             runtime.push_input(event);
+        }
+    }
+
+    /// Makes an edit of the text box that is typed in, in its turn among the keys. While
+    /// the core menu is open nothing is typed.
+    pub fn edit(&self, menu: &Option<Menu>, edit: Edit) {
+        let runtime = &self.client.runtime;
+        if menu.as_ref().is_some_and(Menu::is_open) || !runtime.is_typing() {
+            return;
+        }
+        let due = runtime.gui().hand(edit);
+        runtime.push_input(due);
+    }
+
+    /// After the scripts' frame: asks the system for what the text box that is typed in
+    /// needs, and tells the game of the on-screen keyboard.
+    pub fn serve_typing(&mut self, view: &View) {
+        let runtime = &self.client.runtime;
+        let entry = runtime.gui().entry();
+        let covers = self.typing.serve(entry, &view.window, view.display.scale());
+        if let Some(covers) = covers {
+            runtime.gui().screen_keyboard = covers.is_some();
+            runtime.push_input(InputEvent::ScreenKeyboard(covers));
         }
     }
 
@@ -150,6 +174,13 @@ impl Game {
     /// pixels.
     pub fn window_event(&mut self, event: &WindowEvent, menu: &mut Option<Menu>, display: Display) {
         match event {
+            WindowEvent::Ime(event) => {
+                if let Some(edit) = self.typing.heard(event) {
+                    self.edit(menu, edit);
+                }
+            }
+            WindowEvent::ModifiersChanged(now) => self.typing.modifiers(now.state()),
+            WindowEvent::KeyboardInput { event, .. } if self.typing.takes_key(event) => {}
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(key) = event.physical_key {
                     if let Some(control) = control_of(key) {
@@ -167,7 +198,10 @@ impl Game {
                     }
                 }
                 // What the key types, by the user's own layout.
-                let typed = event.text.as_deref().filter(|_| event.state.is_pressed());
+                let typed = event
+                    .text
+                    .as_deref()
+                    .filter(|_| event.state.is_pressed() && self.typing.types());
                 for letter in typed.unwrap_or_default().chars() {
                     self.hear(menu, InputEvent::Text(letter));
                 }

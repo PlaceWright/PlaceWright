@@ -56,6 +56,23 @@ impl View {
     }
 }
 
+impl View {
+    /// The pixel of the window that a point in front of the camera is seen at.
+    pub(crate) fn pixel(&self, point: [f32; 3]) -> Option<[f32; 2]> {
+        let camera = self.camera?;
+        let to = camera.cframe.point_to_object(point);
+        let depth = -to[2];
+        if depth <= 0.0 {
+            return None;
+        }
+        let step = self.studs_per_pixel(&camera, depth);
+        Some([
+            self.size[0] / 2.0 + to[0] / step[0],
+            self.size[1] / 2.0 - to[1] / step[1],
+        ])
+    }
+}
+
 /// Where a ray meets a layer in the world: the pixel of the layer, and how many times
 /// the ray's direction away it is.
 pub(crate) fn meet(

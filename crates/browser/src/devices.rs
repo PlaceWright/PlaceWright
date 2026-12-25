@@ -1,6 +1,5 @@
 //! The page's fingers, gamepads, sensors and on-screen keyboard as the engine's input,
-//! and what the page reads back of them: which motors to run and whether to keep the
-//! keyboard up.
+//! and what the page reads back of them: which motors to run.
 //!
 //! A browser has no events for a gamepad's buttons: the page reads each gamepad before
 //! each frame and hands it over whole, and what changed since is told here.
@@ -192,23 +191,10 @@ impl BrowserClient {
         let [width, _] = display.viewport(self.size);
         let [y, height] = display.to_game([y, height]);
         let place = (height > 0.0).then_some([0.0, y, width, height]);
+        if let Some(client) = &self.client {
+            client.runtime.gui().screen_keyboard = place.is_some();
+        }
         self.push(InputEvent::ScreenKeyboard(place));
-    }
-
-    /// Whether a finger that taps there begins to type, so the page brings the keyboard
-    /// up while it hears the tap: a browser allows it at no other time.
-    pub fn text_box_at(&self, x: f32, y: f32) -> bool {
-        let client = self.client.as_ref();
-        client.is_some_and(|client| {
-            let at = page_display().to_game([x, y]);
-            client.runtime.text_box_at(at)
-        })
-    }
-
-    /// Whether the player is typing in a text box, so the page keeps the keyboard up.
-    pub fn typing(&self) -> bool {
-        let client = self.client.as_ref();
-        client.is_some_and(|client| client.runtime.is_typing())
     }
 }
 
