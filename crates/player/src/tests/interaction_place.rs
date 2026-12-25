@@ -223,3 +223,41 @@ fn its_channel_has_a_tab_and_its_command_runs() {
     visit.frames(5);
     assert_eq!(*told.borrow(), ["Triggered"]);
 }
+
+#[test]
+fn its_scripts_do_what_its_signs_say() {
+    let mut visit = Visit::new();
+    let colour = |visit: &Visit, name: &str| {
+        let model = visit.pair.server.runtime().model().borrow();
+        let part = find(&model, &format!("Workspace.{name}")).unwrap();
+        model.get(part, "Color").unwrap()
+    };
+    visit.stand_at("Clicks.Click", 0.0);
+    let before = colour(&visit, "Clicks.Click");
+    visit.click(MouseButton::Left);
+    visit.frames(5);
+    assert_ne!(colour(&visit, "Clicks.Click"), before);
+    visit.stand_at("Talk.Speaker", 0.0);
+    visit.click(MouseButton::Left);
+    visit.frames(5);
+    let bubble = {
+        let model = visit.pair.client.runtime.model().borrow();
+        let all = model
+            .descendants(model.service("CoreGui").unwrap())
+            .unwrap();
+        let mut texts = all.into_iter().filter_map(|id| model.read(id).text("Text"));
+        texts.any(|text| text.contains("Hello from a part"))
+    };
+    assert!(bubble);
+    visit.stand_at("Prompts.Custom", 0.0);
+    let model = visit.pair.client.runtime.model().borrow();
+    let card = find(&model, "Players.Ada.PlayerGui.OwnCard.TextLabel").unwrap();
+    assert!(model.read(card).text("Text").unwrap().starts_with("[E]"));
+    for output in [&visit.pair.output, &visit.pair.server_output] {
+        let output = output.borrow();
+        let wrong = output
+            .iter()
+            .find(|(level, _)| *level == OutputLevel::Error);
+        assert_eq!(wrong, None);
+    }
+}

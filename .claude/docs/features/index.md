@@ -52,10 +52,10 @@ Most games use several of these.
 | Utility services | Built | `HttpService` with its requests, JSON and secrets, `ContentProvider`, `Debris`, `RunService`'s bound functions, and `SetCore` with its notifications and the menu's Reset | [services](services.md), [design](../design/web-services.md) |
 | Tools | Built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated`, grips, dropping and picking up, on both sides, and the tool bar with its panel | [players](players.md#tools) |
 | Teams and leaderboards | Built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats`, and the list of players on the screen | [players](players.md#teams) |
-| Click and prompt objects | Partial | `ClickDetector`, `ProximityPrompt` with its default card, and `DragDetector` with every style and response, by mouse, touch and gamepad, on the client and the server. The engine does it all; scripts cannot yet hear their signals or call their methods | [interaction](interaction.md) |
+| Click and prompt objects | Built | `ClickDetector`, `ProximityPrompt` with its default card, and `DragDetector` with every style and response, by mouse, touch and gamepad, on the client and the server | [interaction](interaction.md) |
 | Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
 | Particles and trails | Built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles` and `Explosion`. `Emit` and `Clear` called on a server reach its clients | [effects](effects.md) |
-| Chat | Partial | `TextChatService`: channels, commands, whispers and teams, the window with its tabs, bar and suggestions, bubbles, and every property of the configurations. Players type and read; scripts cannot yet send, hear or change a message, but for `Player.Chatted` | [chat](chat.md) |
+| Chat | Built | `TextChatService`: channels, commands, whispers and teams, the window with its tabs, bar and suggestions, bubbles, and every property of the configurations. Scripts send, hear, change and withhold messages, and the game's text filter reads them | [chat](chat.md) |
 | Teleports | Built | `TeleportService` between the places of a game: alone and in groups, to a chosen or a reserved server, with data, an interface on the way and a spawn; `GetJoinData`, `OnTeleport`. Players' own private servers, parties and other experiences are the platform's, and there are none | [teleports](../design/teleports.md) |
 
 ## Less common
@@ -84,6 +84,6 @@ Few games need these, and some stand on Roblox's own platform.
 |---|---|---|---|
 | Platform services | Not built | Badges, groups, friends, `SocialService`, `PolicyService`, `AnalyticsService`, `InsertService`, `AssetService` | |
 | Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
-| Viewports and video | Partial | `ViewportFrame` is built. `VideoFrame` plays WebM files; its two methods and its events have no binding. `EditableMesh` and `EditableImage` are with [parts](parts.md#editablemesh) | [gui](gui.md#viewportframe), [video](gui.md#videoframe) |
+| Viewports and video | Built | `ViewportFrame` is built. `VideoFrame` plays WebM files. `EditableMesh` and `EditableImage` are with [parts](parts.md#editablemesh) | [gui](gui.md#viewportframe), [video](gui.md#videoframe) |
 | Faces and inverse kinematics | Partial | A face moves with [animation](animation.md) where a script gave its poses. `IKControl` is not built | |
 | Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | |

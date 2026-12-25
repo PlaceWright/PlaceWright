@@ -1,6 +1,6 @@
 # The interaction place
 
-`fixtures/places/17-interaction/Interaction.rbxlx` is the Baseplate, made larger, with rows of stations before the spawn, each under a sign that says what to do with it, and a chat with tabs. What a station's script changes needs the signals that [have no binding yet](features/interaction.md); what the engine shows and moves does not.
+`fixtures/places/17-interaction/Interaction.rbxlx` is the Baseplate, made larger, with rows of stations before the spawn, each under a sign that says what to do with it, and a chat with tabs.
 
 ```
 placewright-player fixtures/places/17-interaction/Interaction.rbxlx

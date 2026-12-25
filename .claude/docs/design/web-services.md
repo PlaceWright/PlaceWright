@@ -46,7 +46,7 @@ Encryption keys are kept and read by nothing: a pack is not encrypted.
 
 ## Filtering
 
-`TextService:FilterStringAsync(text, fromUserId, context)` works on a server, for a sender who is in it. It asks the game's `TextFilter` how the text may be shown to everyone; a `TextFilterResult`'s `GetNonChatStringForUserAsync` and `GetChatForUserAsync` ask again for the one who will read it. If the filter fails, the call raises, and the script must not show the text.
+`TextService:FilterStringAsync(text, fromUserId, context)` works on a server, for a sender who is in it. It asks the game's `TextFilter` how the text may be shown to everyone; a `TextFilterResult`'s `GetNonChatStringForUserAsync` and `GetChatForUserAsync` ask again for the one who will read it. If the filter fails, the call raises, and the script must not show the text. [The chat](chat.md#a-messages-way) and the methods of the older `Chat` service ask the same filter.
 
 `--text-filter` names one of two:
 

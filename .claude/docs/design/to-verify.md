@@ -480,3 +480,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 514. What `StreamingIntegrityMode` `Default` does, and how far beyond what has come a character may be before the game pauses. The design pauses nothing for the first and leaves 16 studs.
 515. How a model with `LevelOfDetail` `StreamingMesh` or `SLIM` looks from afar. The design draws its 64 largest parts as bare shapes.
 516. How low on memory a client must be to stream out under `LowMemory`, and how much it gives up. The design starts under 512 MB free and takes a quarter off the radius at a time.
+517. What the errors say of the chat's methods called on the wrong side, `CanUserChatAsync` for a user who is not here, a callback set to what is no function, and a `TextChatMessage` written to. The last two the design refuses. Studio was seen to end while a callback was a number, so do not try that one there.
+518. In what order a client hears `SendingMessage`, `OnIncomingMessage` and the rest, and whether the words that explain a refused message fire `MessageReceived`. The design fires it.
+519. What `GetChatGroupsAsync` gives for players of one group. The design gives each a list of one id, the same for all.
+520. Whether `AddConstraintFunction` hands a function the motion when an earlier one failed, and whether a permission function that fails allows. The design goes on with the motion as it was, and does not allow.

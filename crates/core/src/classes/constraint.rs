@@ -288,6 +288,36 @@ pub fn placed(
     Some(holder_frame(model, attachment).inverse().times(&wanted))
 }
 
+/// The `Orientation` that has a `DragDetector`'s axis point along `value`, as a script sets
+/// `WorldAxis` or `WorldSecondaryAxis`, with the property's name.
+pub fn drag_turned(
+    model: &DataModel,
+    detector: InstanceId,
+    property: &str,
+    value: &Value,
+) -> Option<(&'static str, Value)> {
+    let Value::Vector3(axis) = value else {
+        return None;
+    };
+    if !matches!(property, "WorldAxis" | "WorldSecondaryAxis")
+        || model.is_a(detector, DRAG_DETECTOR) != Ok(true)
+    {
+        return None;
+    }
+    let turned = model
+        .read(detector)
+        .vector("Orientation")
+        .unwrap_or_default();
+    let from = drag_frame(model, detector).with_position([0.0; 3]);
+    let now = from.times(&CFrame::from_orientation(turned));
+    let to = match property {
+        "WorldAxis" => with_axes(&now, *axis, now.up_vector()),
+        _ => with_secondary(&now, *axis),
+    };
+    let own = from.inverse().times(&to).to_orientation();
+    Some(("Orientation", Value::Vector3(own)))
+}
+
 /// The frame turned so that its X axis is `axis` and its Y axis as near `secondary` as
 /// that leaves it.
 pub fn with_axes(frame: &CFrame, axis: [f32; 3], secondary: [f32; 3]) -> CFrame {

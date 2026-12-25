@@ -139,9 +139,10 @@ impl Client {
         let Some(videos) = self.videos.as_mut() else {
             return;
         };
+        let listener = self.runtime.listener();
         let turn = {
             let mut model = self.runtime.model().borrow_mut();
-            videos.run(&mut model, self.player, (self.clock)(), passed)
+            videos.run(&mut model, self.player, listener, (self.clock)(), passed)
         };
         if let Some(sounds) = self.sounds.as_mut() {
             sounds.hear_videos(turn.clips, turn.heard);

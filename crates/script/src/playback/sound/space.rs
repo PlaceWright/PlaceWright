@@ -49,7 +49,7 @@ pub(super) fn camera(of: &DataModel) -> Option<InstanceId> {
 
 /// Where every `Sound` is heard from: what `SetListener` was given, or else the properties
 /// of `SoundService`. None where it is to be an object and there is none.
-pub(super) fn listener(shared: &Shared, of: &DataModel) -> Option<CFrame> {
+pub(crate) fn listener(shared: &Shared, of: &DataModel) -> Option<CFrame> {
     const CFRAME: u32 = 1;
     const OBJECT_POSITION: u32 = 2;
     const OBJECT_CFRAME: u32 = 3;

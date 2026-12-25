@@ -379,6 +379,12 @@ fn left(quiet: f32, stays: f32) -> f32 {
     1.0 - ((quiet - stays) / FADES).clamp(0.0, 1.0)
 }
 
+/// Whether the window is open before a script or the player says: it is, but for on a small
+/// touch screen.
+pub fn starts_open(touch: bool, size: [f32; 2]) -> bool {
+    !touch || size[0].min(size[1]) > SMALL
+}
+
 impl Chat {
     /// The channel the player speaks in: the one chosen, or else the configuration's, or
     /// that of everyone.
@@ -469,8 +475,8 @@ impl Chat {
     }
 
     fn is_open(&self, model: &DataModel, seen: &Seen) -> bool {
-        let small = seen.touch && seen.size[0].min(seen.size[1]) <= SMALL;
-        Switches::of(model).active.get().unwrap_or(!small)
+        let set = Switches::of(model).active.get();
+        set.unwrap_or_else(|| starts_open(seen.touch, seen.size))
     }
 
     /// Does what the player's keys and presses are for.
@@ -665,12 +671,10 @@ impl Chat {
         let Some(window) = &mut self.window else {
             return;
         };
-        let service = tree::service(model);
-        let older = service.is_some_and(|service| {
+        let older = tree::is_older(model) && {
             let chat = model.service("Chat");
-            model.read(service).item("ChatVersion", 1) == 0
-                && chat.is_some_and(|chat| !model.read(chat).flag("LoadDefaultChat", true))
-        });
+            chat.is_some_and(|chat| !model.read(chat).flag("LoadDefaultChat", true))
+        };
         let allowed = !older && !Switches::of(model).off.get();
         let [list, bar, tabs] = [
             "ChatWindowConfiguration",

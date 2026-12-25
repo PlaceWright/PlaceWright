@@ -235,6 +235,12 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             Value::Vector2([0.0; 2]),
         )
         .add_default("TextBox", "CursorPosition", Value::Int(-1))
+        // A new place has the newer chat; the database gives the older.
+        .add_default(
+            "TextChatService",
+            "ChatVersion",
+            Value::enum_item("ChatVersion", 1),
+        )
         .add_default("TextBox", "SelectionStart", Value::Int(-1))
         .add_default(service, "MouseIconContent", Value::Content(None))
         .add_default(service, "ModalEnabled", Value::Bool(false))

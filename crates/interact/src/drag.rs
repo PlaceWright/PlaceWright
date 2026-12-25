@@ -51,6 +51,11 @@ impl Functions {
         self.constraints.borrow_mut().retain(|(n, ..)| *n != number);
     }
 
+    /// Whether the function of that number is still asked.
+    pub fn has_constraint(&self, number: u64) -> bool {
+        self.constraints.borrow().iter().any(|(n, ..)| *n == number)
+    }
+
     /// `DragDetector:SetDragStyleFunction`.
     pub fn set_style(&self, function: Option<Styled>) {
         *self.style.borrow_mut() = function;

@@ -112,7 +112,7 @@ A `VideoFrame` draws the picture `core::video::Pictures` has for it: see [video]
 | `0x23`, `Path2DControlPoint` | 48: the position, the left and the right tangent, each a `UDim2` as four numbers, `f32` scale and `i32` offset across, then down. A tangent not given is zeros |
 | `0x24`, `TweenInfo` | 21: `f32` time, `f32` delay, `i32` repeat count, `u32` easing style, `u32` easing direction, a byte for `Reverses` |
 
-An attribute may be of either type too. The file reader has no such types, so the loader puts attributes of them in a property of our own beside `Attributes`, `AttributesMore`, as a list.
+An attribute may be of either type too. The file reader has no such types, so the loader puts attributes of them in a property of our own beside `Attributes`, `AttributesMore`, as a list. `SetAttribute` and its kin read and write both as one.
 
 **Proposed:** a transition leaves a boolean and an enum to change at once, as there is nothing between two; a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
 

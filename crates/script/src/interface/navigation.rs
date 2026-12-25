@@ -582,7 +582,7 @@ pub(super) fn menu(shared: &Shared, open: bool) {
 }
 
 /// The size of the picture, in pixels.
-pub(super) fn screen(model: &DataModel) -> [f32; 2] {
+pub(crate) fn screen(model: &DataModel) -> [f32; 2] {
     let camera = crate::world::camera::current(model);
     let size = camera.and_then(|camera| model.read(camera).pair("ViewportSize"));
     size.unwrap_or_default()

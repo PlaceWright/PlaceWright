@@ -9,7 +9,7 @@ use placewright_gui::build::{colour, dress, face, pixels, place, put};
 use placewright_gui::Camera;
 
 use crate::shown::own_text;
-use crate::tree::{config, local_player, player_with, text, user_of};
+use crate::tree::{config, is_older, local_player, player_with, text, user_of};
 use crate::window::may_speak;
 
 /// How wide a bubble may be, and how tall all of one speaker's are.
@@ -84,6 +84,16 @@ fn height(model: &DataModel, over: InstanceId, adornee: InstanceId) -> f32 {
     }
 }
 
+/// Whether there are bubbles. A place of the older chat says so with
+/// `Chat.BubbleChatEnabled`.
+fn are_on(model: &DataModel, config: Option<InstanceId>) -> bool {
+    let older = is_older(model) && {
+        let chat = model.service("Chat");
+        !chat.is_some_and(|chat| model.read(chat).flag("BubbleChatEnabled", false))
+    };
+    !older && config.is_some_and(|config| model.read(config).flag("Enabled", true))
+}
+
 impl Bubbles {
     /// Shows a message in a bubble, over a part or a character or over the character of
     /// who said it. One that has a bubble has it changed.
@@ -95,7 +105,7 @@ impl Bubbles {
         again: bool,
     ) {
         let config = config(model, "BubbleChatConfiguration");
-        let on = config.is_some_and(|config| model.read(config).flag("Enabled", true));
+        let on = are_on(model, config);
         let speaker = over.or_else(|| {
             let source = model.read(message).instance("TextSource")?;
             let player = player_with(model, user_of(model, source))?;
@@ -135,7 +145,7 @@ impl Bubbles {
         let own = local_player(model).and_then(|own| model.read(own).instance("Character"));
         self.0.retain(|over, speaker| {
             let there = model.contains(*over) && model.contains(speaker.adornee);
-            let shown = there && config.is_some_and(|c| model.read(c).flag("Enabled", true));
+            let shown = there && are_on(model, config);
             if !shown || !speaker.frame(model, config, camera, passed, Some(*over) == own) {
                 let _ = model.destroy(speaker.layer);
                 return false;

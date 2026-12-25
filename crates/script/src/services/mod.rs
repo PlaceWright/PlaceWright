@@ -30,6 +30,7 @@ pub(crate) const METHODS: [&[ServiceMethod]; 4] = [
 pub(crate) const SIGNALS: (&str, &[&str]) = content::SIGNALS;
 
 pub(crate) use content::{fed, fetched, queue, take_wanted};
+pub(crate) use text::ask as ask_filter;
 
 /// What a game server's scripts may reach outside the game, handed to its runtime at
 /// startup. Each part is this server's own.
@@ -45,7 +46,7 @@ pub struct Outside {
 }
 
 /// What is to happen with the answer to a request.
-type Then<R> = Box<dyn FnOnce(&Rc<Shared>, &Lua, R)>;
+pub(crate) type Then<R> = Box<dyn FnOnce(&Rc<Shared>, &Lua, R)>;
 
 type WebResult = Result<WebAnswer, WebError>;
 

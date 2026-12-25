@@ -163,6 +163,12 @@ pub(crate) fn make_loose(
     Ok(id)
 }
 
+/// Takes instances the engine made outside the tree and has no more use for. Each is freed
+/// once no script holds it.
+pub(crate) fn loosen(shared: &Shared, made: Vec<InstanceId>) {
+    shared.loose.ids.borrow_mut().extend(made);
+}
+
 /// Frees the loose instances no script holds. Looks through them each time they have
 /// doubled. Called between steps, when no host function is making one.
 pub(crate) fn sweep(shared: &Shared) {

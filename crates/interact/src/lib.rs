@@ -68,8 +68,8 @@ pub fn set_world(model: &DataModel, world: Rc<dyn PartWorld>) {
     *stage(model).world.borrow_mut() = Some(world);
 }
 
-/// A ray as signals tell it.
-fn ray_value((origin, direction): ([f32; 3], [f32; 3])) -> Value {
+/// A ray as signals and scripts have it.
+pub fn ray_value((origin, direction): ([f32; 3], [f32; 3])) -> Value {
     let v = |[x, y, z]: [f32; 3]| rbx_types::Vector3::new(x, y, z);
     let ray = rbx_types::Ray::new(v(origin), v(direction));
     placewright_classdata::opaque(&rbx_types::Variant::Ray(ray))

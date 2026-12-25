@@ -30,36 +30,6 @@ fn part_of(model: &DataModel, layer: InstanceId) -> Option<Vector> {
     Some(frame.position)
 }
 
-fn camera(model: &DataModel) -> Option<CFrame> {
-    let camera = model.read(model.service("Workspace")?);
-    model
-        .read(camera.instance("CurrentCamera")?)
-        .cframe("CFrame")
-}
-
-/// Where the player hears from, by the properties of `SoundService`; none where it is to
-/// be an object and there is none.
-fn listener(model: &DataModel) -> Option<CFrame> {
-    let own = camera(model).unwrap_or(CFrame::IDENTITY);
-    let Some(service) = model.service("SoundService") else {
-        return Some(own);
-    };
-    let read = model.read(service);
-    let object = || {
-        let object = read.instance("ListenerObject")?;
-        model.read(object).cframe("CFrame")
-    };
-    match read.item("ListenerType", 0) {
-        1 => read.cframe("ListenerCFrame"),
-        2 => Some(CFrame {
-            position: object()?.position,
-            ..own
-        }),
-        3 => object(),
-        _ => Some(own),
-    }
-}
-
 /// The listener of one frame, and how it moves.
 pub(super) struct Ear {
     frame: Option<CFrame>,
@@ -74,14 +44,19 @@ pub(super) struct Ear {
 }
 
 impl Ear {
-    /// `was` is where the listener was a frame ago, and is set to where it is.
-    pub(super) fn of(model: &DataModel, was: &mut Option<Vector>, passed: f64) -> Ear {
+    /// `frame` is where the player hears from, if from anywhere. `was` is where that was a
+    /// frame ago, and is set to where it is.
+    pub(super) fn of(
+        model: &DataModel,
+        frame: Option<CFrame>,
+        was: &mut Option<Vector>,
+        passed: f64,
+    ) -> Ear {
         let read = model.service("SoundService").map(|id| model.read(id));
         let number = |name: &str, otherwise: f32| {
             let number = read.as_ref().map(|read| read.number(name, otherwise));
             number.unwrap_or(otherwise).max(0.0)
         };
-        let frame = listener(model);
         let mut ear = Ear {
             frame,
             velocity: [0.0; 3],

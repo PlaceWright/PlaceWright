@@ -297,7 +297,7 @@ fn family_table(
 // ----- Filtering -----
 
 /// Asks the game's filter, if it has one: without one a text is shown as it is.
-fn ask(
+pub(crate) fn ask(
     (shared, lua): (&Rc<Shared>, &Lua),
     request: FilterRequest,
     then: super::Then<Result<String, String>>,

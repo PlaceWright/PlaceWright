@@ -204,6 +204,12 @@ impl Runtime {
         crate::interface::core_gui::orientation(&self.shared)
     }
 
+    /// Where the player hears every `Sound` from: what `SoundService:SetListener` was given,
+    /// or what the service's properties say. None if that is an object and there is none.
+    pub fn listener(&self) -> Option<placewright_core::value::CFrame> {
+        crate::playback::sound::listener(&self.shared, &self.shared.model.borrow())
+    }
+
     /// Whether scripts want the top bar shown, which the host's own button is in:
     /// `StarterGui:SetCore("TopbarEnabled")`.
     pub fn has_top_bar(&self) -> bool {

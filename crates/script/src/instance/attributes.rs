@@ -1,7 +1,8 @@
 //! Attributes: the values of a script's own that an instance keeps by name.
 //!
 //! The tree holds an instance's attributes as one property, `Attributes`, the way a
-//! place file and the wire carry them. A script sees them through these methods and
+//! place file and the wire carry them, and those of the types `rbx_types` does not know
+//! as another, `AttributesMore`. A script sees them through these methods and
 //! their own signals, never as a property. An attribute changed by the other side
 //! arrives as a change of that property, and [`watch`] turns it into the signals.
 
@@ -10,7 +11,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_classdata::{convert, opaque};
+use placewright_classdata::kept::{read_kept, write_kept, MORE_ATTRIBUTES};
+use placewright_classdata::{convert, opaque, Record};
 use placewright_core::value::{FontStyle, UDim};
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
@@ -34,7 +36,54 @@ const NAME_LIMIT: usize = 100;
 /// The attributes, as last told, of each instance a script listens to.
 #[derive(Default)]
 pub(crate) struct AttributeState {
-    told: RefCell<HashMap<InstanceId, Attributes>>,
+    told: RefCell<HashMap<InstanceId, All>>,
+}
+
+/// The attributes of the types that are kept apart, by name.
+type More = Vec<(Rc<str>, Value)>;
+
+/// Every attribute of an instance.
+#[derive(Clone, Default)]
+struct All {
+    usual: Attributes,
+    more: More,
+}
+
+impl All {
+    fn of(model: &DataModel, id: InstanceId) -> All {
+        All {
+            usual: read(model, id).cloned().unwrap_or_default(),
+            more: read_more(model, id),
+        }
+    }
+
+    fn names(&self) -> impl Iterator<Item = &str> {
+        let usual = self.usual.iter().map(|(name, _)| name.as_str());
+        usual.chain(self.more.iter().map(|(name, _)| &**name))
+    }
+
+    fn is_as_in(&self, other: &All, name: &str) -> bool {
+        self.usual.get(name) == other.usual.get(name)
+            && one_of(&self.more, name) == one_of(&other.more, name)
+    }
+}
+
+fn read_more(model: &DataModel, id: InstanceId) -> More {
+    match model.set_value(id, MORE_ATTRIBUTES) {
+        Ok(Some(Value::Bytes(bytes))) => read_kept(bytes).unwrap_or_default(),
+        _ => More::new(),
+    }
+}
+
+fn one_of<'a>(more: &'a More, name: &str) -> Option<&'a Value> {
+    let found = more.iter().find(|(own, _)| **own == *name);
+    found.map(|(_, value)| value)
+}
+
+/// Whether an attribute of this value is kept apart from the others.
+fn is_apart(value: &Value) -> bool {
+    matches!(value, Value::TweenInfo(_))
+        || matches!(Record::of(value), Some(Record::Path2DControlPoint(_)))
 }
 
 fn read(model: &DataModel, id: InstanceId) -> Option<&Attributes> {
@@ -46,7 +95,10 @@ fn read(model: &DataModel, id: InstanceId) -> Option<&Attributes> {
 
 /// The value of an instance's attribute.
 pub(crate) fn value(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
-    read(model, id)?.get(name).map(to_value)
+    if let Some(value) = read(model, id).and_then(|all| all.get(name)) {
+        return Some(to_value(value));
+    }
+    one_of(&read_more(model, id), name).cloned()
 }
 
 /// The signal of one attribute. A script cannot make a signal of this name in another
@@ -68,26 +120,26 @@ pub(crate) fn watch(shared: &Rc<Shared>, id: InstanceId) {
         return;
     }
     let mut model = shared.model.borrow_mut();
-    told.insert(id, read(&model, id).cloned().unwrap_or_default());
+    told.insert(id, All::of(&model, id));
     let weak = Rc::downgrade(shared);
     let listener: Listener = Rc::new(move |_: &[Value]| {
         if let Some(shared) = weak.upgrade() {
             compare(&shared, id);
         }
     });
-    let _ = model.connect(id, Signal::property_changed(PROPERTY), listener);
+    for property in [PROPERTY, MORE_ATTRIBUTES] {
+        let _ = model.connect(id, Signal::property_changed(property), listener.clone());
+    }
 }
 
 /// Tells of each attribute that is not as it was last told, by name.
 fn compare(shared: &Shared, id: InstanceId) {
     let mut model = shared.model.borrow_mut();
-    let now = read(&model, id).cloned().unwrap_or_default();
+    let now = All::of(&model, id);
     let before = shared.attributes.told.borrow_mut().insert(id, now.clone());
     let before = before.unwrap_or_default();
-    let names = now.iter().chain(before.iter()).map(|(name, _)| name);
-    let mut changed: Vec<&String> = names
-        .filter(|name| now.get(name.as_str()) != before.get(name.as_str()))
-        .collect();
+    let names = now.names().chain(before.names());
+    let mut changed: Vec<&str> = names.filter(|name| !now.is_as_in(&before, name)).collect();
     changed.sort();
     changed.dedup();
     for name in changed {
@@ -177,12 +229,19 @@ fn to_value(variant: &Variant) -> Value {
     convert(variant, None, &|_| None)
 }
 
+/// A value to be set, by where it is kept.
+enum Kind {
+    Usual(Variant),
+    Apart(Value),
+}
+
 fn set(shared: &Shared, id: InstanceId, name: &str, value: &LuaValue) -> mlua::Result<()> {
     check_name(name)?;
     let value = match from_lua(value) {
         Ok(Value::Nil) => None,
+        Ok(given) if is_apart(&given) => Some(Kind::Apart(given)),
         given => match given.ok().as_ref().and_then(to_variant) {
-            Some(value) => Some(value),
+            Some(value) => Some(Kind::Usual(value)),
             None => {
                 return fail(format!(
                     "{} is not a supported attribute type",
@@ -192,19 +251,31 @@ fn set(shared: &Shared, id: InstanceId, name: &str, value: &LuaValue) -> mlua::R
         },
     };
     let mut model = shared.model.borrow_mut();
-    let mut attributes = read(&model, id).cloned().unwrap_or_default();
-    if attributes.get(name) == value.as_ref() {
+    let before = All::of(&model, id);
+    let mut now = before.clone();
+    now.usual.remove(name);
+    now.more.retain(|(own, _)| **own != *name);
+    match value {
+        Some(Kind::Usual(value)) => {
+            now.usual.insert(name.to_owned(), value);
+        }
+        Some(Kind::Apart(value)) => now.more.push((name.into(), value)),
+        None => {}
+    }
+    if now.is_as_in(&before, name) {
         return Ok(());
     }
-    match value {
-        Some(value) => attributes.insert(name.to_owned(), value),
-        None => attributes.remove(name),
-    };
     if let Some(told) = shared.attributes.told.borrow_mut().get_mut(&id) {
-        *told = attributes.clone();
+        *told = now.clone();
     }
-    let value = opaque(&Variant::Attributes(attributes));
-    or_fail(model.set_unchecked_quietly(id, PROPERTY, value))?;
+    if now.usual != before.usual {
+        let value = opaque(&Variant::Attributes(now.usual));
+        or_fail(model.set_unchecked_quietly(id, PROPERTY, value))?;
+    }
+    if one_of(&now.more, name) != one_of(&before.more, name) {
+        let value = Value::Bytes(write_kept(&now.more).into());
+        or_fail(model.set_unchecked_quietly(id, MORE_ATTRIBUTES, value))?;
+    }
     tell(&mut model, id, name);
     Ok(())
 }
@@ -228,14 +299,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "GetAttributes",
         guard(lua, "GetAttributes", move |lua, args| {
             let id = args.this()?;
-            let all: Vec<(String, Value)> = read(&s.model.borrow(), id)
-                .into_iter()
-                .flat_map(Attributes::iter)
-                .map(|(name, value)| (name.clone(), to_value(value)))
-                .collect();
+            let all = All::of(&s.model.borrow(), id);
+            let usual = all.usual.iter();
+            let usual = usual.map(|(name, value)| (name.as_str().into(), to_value(value)));
+            let all: More = usual.chain(all.more.clone()).collect();
             let table = lua.create_table()?;
             for (name, value) in &all {
-                table.raw_set(name.as_str(), s.to_lua(lua, value)?)?;
+                table.raw_set(&**name, s.to_lua(lua, value)?)?;
             }
             Ok(table)
         })?,

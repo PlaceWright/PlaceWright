@@ -81,6 +81,10 @@ pub fn fire_click(
         _ => "MouseClick",
     };
     model.fire_named(detector, signal, &[player_value(player)]);
+    if signal == "MouseClick" {
+        // Its older name, which is a signal of its own.
+        model.fire_named(detector, "mouseClick", &[player_value(player)]);
+    }
 }
 
 // ----- Drags -----

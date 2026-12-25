@@ -666,3 +666,156 @@ fn a_finger_drags_and_a_held_key_chooses_the_other_way() {
     let at = scene.at(scene.server());
     assert!(at[0].abs() > 1.0 && (at[1] - 8.0).abs() < 0.1, "{at:?}");
 }
+
+/// Runs a script on a side with the part's detector or prompt as `it`.
+fn script(runtime: &placewright_script::Runtime, class: &str, source: &str) {
+    let it = format!("local it = workspace.Lever.{class}\n{source}");
+    runtime.run_source("test", &it);
+}
+
+#[test]
+fn a_script_hears_clicks_and_hovers_on_both_sides() {
+    let mut scene = Scene::new("ClickDetector", &[]);
+    let hears =
+        "for _, name in {'MouseClick', 'RightMouseClick', 'MouseHoverEnter', 'MouseHoverLeave'} do
+            it[name]:Connect(function(player) print(name, player) end)
+        end
+        it.mouseClick:Connect(function(player) print('older', player) end)";
+    script(scene.pair.server.runtime(), "ClickDetector", hears);
+    script(&scene.pair.client.runtime, "ClickDetector", hears);
+    scene.move_to(MIDDLE);
+    scene.push(&[DOWN]);
+    scene.push(&[UP]);
+    scene.move_to(AWAY);
+    scene.frames(3);
+    let words = ["Mouse", "Right", "older"];
+    for printed in [scene.pair.printed(), scene.pair.server_printed()] {
+        let mut told = lines_of(&printed, &words);
+        told[1..3].sort();
+        let expected = [
+            "MouseHoverEnter Ada",
+            "MouseClick Ada",
+            "older Ada",
+            "MouseHoverLeave Ada",
+        ];
+        assert_eq!(told, expected, "{printed:?}");
+    }
+}
+
+#[test]
+fn a_script_hears_a_prompt_and_its_service_and_holds_it() {
+    let mut scene = Scene::new("ProximityPrompt", &[("MaxActivationDistance", 20.0.into())]);
+    let hears = "local service = game:GetService('ProximityPromptService')
+        for _, name in {'Triggered', 'TriggerEnded', 'PromptShown', 'PromptHidden',
+            'PromptButtonHoldBegan', 'PromptButtonHoldEnded', 'IndicatorShown', 'IndicatorHidden'} do
+            it[name]:Connect(function(given) print('prompt', name, given) end)
+            local of = if name:find('^Trigger') then 'Prompt' .. name else name
+            service[of]:Connect(function(prompt, given) print('service', of, prompt == it, given) end)
+        end";
+    script(scene.pair.server.runtime(), "ProximityPrompt", hears);
+    script(
+        &scene.pair.client.runtime,
+        "ProximityPrompt",
+        &format!("{hears} it.Enabled = false task.wait(0.1) it.Enabled = true task.wait(0.1) it:InputHoldBegin() task.wait(0.1) it:InputHoldEnd()"),
+    );
+    scene.frames(40);
+    let server = lines_of(&scene.pair.server_printed(), &["prompt", "service"]);
+    let heard = [
+        "prompt Triggered Ada",
+        "service PromptTriggered true Ada",
+        "prompt TriggerEnded Ada",
+        "service PromptTriggerEnded true Ada",
+    ];
+    assert_eq!(server, heard);
+    let client = lines_of(&scene.pair.printed(), &["prompt", "service"]);
+    assert!(client.ends_with(&heard.map(str::to_owned)), "{client:?}");
+    assert!(client.contains(&"prompt PromptHidden nil".to_owned()));
+    let shown = client.iter().find(|l| l.starts_with("service PromptShown"));
+    assert!(shown.unwrap().starts_with("service PromptShown true Enum."));
+}
+
+#[test]
+fn a_script_bends_a_drag_and_lets_go_of_its_hold_on_it() {
+    let mut scene = Scene::new("DragDetector", &[response(0), style(0)]);
+    let line = "it.Orientation = Vector3.zero
+        local held = it:AddConstraintFunction(1, function(frame)
+            return CFrame.new(math.round(frame.X / 5) * 5, frame.Y, frame.Z)
+        end)
+        it.DragStart:Connect(function(player, ray, view, hit, part, vr, switched)
+            print('start', player, typeof(ray), typeof(view), typeof(hit), part, vr, switched)
+        end)
+        it.DragContinue:Once(function(player, ray, view, vr, switched)
+            print('on', player, typeof(ray), typeof(view), vr, switched)
+        end)
+        it.DragEnd:Connect(function(player)
+            print('end', player, held.Connected)
+            held:Disconnect()
+            print('held', held.Connected)
+        end)
+        print('frame', it:GetReferenceFrame() == workspace.Lever:GetPivot())
+        it:RestartDrag()";
+    script(scene.pair.server.runtime(), "DragDetector", line);
+    script(&scene.pair.client.runtime, "DragDetector", line);
+    let across = |scene: &mut Scene| {
+        scene.move_to(MIDDLE);
+        scene.push(&[DOWN]);
+        scene.move_to(beside([0.0, 4.0]));
+        scene.move_to(beside([4.0, 4.0]));
+        scene.frames(3);
+        let at = scene.at(scene.server());
+        scene.push(&[UP]);
+        scene.frames(3);
+        at
+    };
+    // By fives.
+    near(across(&mut scene), [5.0, 6.0, -8.0], 0.01);
+    let words = ["start", "on", "end", "held", "frame"];
+    let expected = [
+        "frame true",
+        "start Ada Ray CFrame CFrame Lever nil false",
+        "on Ada Ray CFrame nil false",
+        "end Ada true",
+        "held false",
+    ];
+    for printed in [scene.pair.printed(), scene.pair.server_printed()] {
+        assert_eq!(lines_of(&printed, &words), expected, "{printed:?}");
+    }
+}
+
+#[test]
+fn a_script_says_where_a_scripted_drag_goes_and_who_may() {
+    let permission = Value::enum_item("DragDetectorPermissionPolicy", 2);
+    let mut scene = Scene::new(
+        "DragDetector",
+        &[response(0), style(7), ("PermissionPolicy", permission)],
+    );
+    let says = "it:SetPermissionPolicyFunction(function(player, part)
+            print('asked', player, part)
+            return _G.may
+        end)
+        it:SetDragStyleFunction(function(ray)
+            return if _G.stay then nil else CFrame.new(ray.Origin.X, 9, -8)
+        end)";
+    script(scene.pair.server.runtime(), "DragDetector", says);
+    script(&scene.pair.client.runtime, "DragDetector", says);
+    let drag = |scene: &mut Scene| {
+        scene.move_to(MIDDLE);
+        scene.push(&[DOWN]);
+        scene.move_to(beside([1.0, 0.0]));
+        scene.frames(2);
+        scene.push(&[UP]);
+        scene.frames(2);
+        scene.at(scene.server())
+    };
+    near(drag(&mut scene), [0.0, 6.0, -8.0], 0.0);
+    for (globals, to) in [("_G.may = 1 _G.stay = true", 6.0), ("_G.stay = false", 9.0)] {
+        script(scene.pair.server.runtime(), "DragDetector", globals);
+        script(&scene.pair.client.runtime, "DragDetector", globals);
+        near(drag(&mut scene), [0.0, to, -8.0], 0.01);
+    }
+    let printed = scene.pair.printed();
+    assert!(
+        printed.contains(&"asked Ada Lever".to_owned()),
+        "{printed:?}"
+    );
+}

@@ -2,16 +2,14 @@
 
 Part of the [feature index](index.md). How they work is in the [design](../design/interaction.md); [the interaction place](../interaction-place.md) has a station for each. They work alike with one player and with many, on the native client and in the browser. Each signal fires on the player's own client and on the server.
 
-**No binding** means the engine does it and Luau cannot yet reach it: the signal or method is not a member to a script.
-
 ## `ClickDetector`
 
 | Member | Status | Note |
 |---|---|---|
 | `MaxActivationDistance` | Built | From the character to the nearest point of the part; 0 turns it off |
 | `CursorIcon`, `CursorIconContent` | Built | A hand of our own drawing when empty |
-| `MouseClick`, `RightMouseClick`, `mouseClick` | Partial | No binding. By mouse, by a tap, and by a gamepad's right trigger or A at the middle of the window |
-| `MouseHoverEnter`, `MouseHoverLeave` | Partial | No binding |
+| `MouseClick`, `RightMouseClick`, `mouseClick` | Built | By mouse, by a tap, and by a gamepad's right trigger or A at the middle of the window |
+| `MouseHoverEnter`, `MouseHoverLeave` | Built | |
 | In a part, a model or a folder | Built | The nearest one above the part pressed answers |
 
 ## `ProximityPrompt`
@@ -28,16 +26,16 @@ Part of the [feature index](index.md). How they work is in the [design](../desig
 | `Exclusivity` | Built | `OnePerButton`, `OneGlobally`, `AlwaysShow` |
 | `Style` | Built | With `Custom` nothing is drawn, and the signals say when to |
 | `Enabled` | Built | |
-| `InputHoldBegin`, `InputHoldEnd` | Partial | No binding |
-| `Triggered`, `TriggerEnded`, `PromptButtonHoldBegan`, `PromptButtonHoldEnded` | Partial | No binding |
-| `PromptShown`, `PromptHidden`, `IndicatorShown`, `IndicatorHidden` | Partial | No binding. On the client alone, as documented |
+| `InputHoldBegin`, `InputHoldEnd` | Built | |
+| `Triggered`, `TriggerEnded`, `PromptButtonHoldBegan`, `PromptButtonHoldEnded` | Built | |
+| `PromptShown`, `PromptHidden`, `IndicatorShown`, `IndicatorHidden` | Built | On the client alone, as documented |
 
 ## `ProximityPromptService`
 
 | Member | Status | Note |
 |---|---|---|
 | `Enabled`, `MaxPromptsVisible`, `MaxIndicatorsVisible` | Built | |
-| `PromptTriggered`, `PromptTriggerEnded`, `PromptButtonHoldBegan`, `PromptButtonHoldEnded`, `PromptShown`, `PromptHidden`, `IndicatorShown`, `IndicatorHidden` | Partial | No binding |
+| `PromptTriggered`, `PromptTriggerEnded`, `PromptButtonHoldBegan`, `PromptButtonHoldEnded`, `PromptShown`, `PromptHidden`, `IndicatorShown`, `IndicatorHidden` | Built | |
 
 ## `DragDetector`
 
@@ -48,7 +46,7 @@ It is a `ClickDetector`, with all of the above: a press that moves nothing is a 
 | `DragStyle` | Built | Every item. `Scriptable` moves nothing until a function is given |
 | `ResponseStyle` | Built | `Geometric`, `Physical` and `Custom` |
 | `Axis`, `SecondaryAxis`, `Orientation`, `ReferenceInstance` | Built | |
-| `WorldAxis`, `WorldSecondaryAxis` | Partial | Not worked out for a script that reads or sets them |
+| `WorldAxis`, `WorldSecondaryAxis` | Built | Setting one turns `Orientation` |
 | `MinDragTranslation`, `MaxDragTranslation`, `MinDragAngle`, `MaxDragAngle` | Built | A least above the most is no limit |
 | `MaxForce`, `MaxTorque`, `Responsiveness`, `ApplyAtCenterOfMass` | Built | Of the physical response |
 | `TrackballRadialPullFactor`, `TrackballRollFactor` | Built | |
@@ -58,6 +56,6 @@ It is a `ClickDetector`, with all of the above: a press that moves nothing is a 
 | `RunLocally` | Built | The server is told nothing |
 | `PermissionPolicy` | Built | |
 | `Enabled`, `ActivatedCursorIcon`, `ActivatedCursorIconContent` | Built | |
-| `AddConstraintFunction`, `SetDragStyleFunction`, `SetPermissionPolicyFunction`, `GetReferenceFrame`, `RestartDrag` | Partial | No binding |
-| `DragStart`, `DragContinue`, `DragEnd` | Partial | No binding |
+| `AddConstraintFunction`, `SetDragStyleFunction`, `SetPermissionPolicyFunction`, `GetReferenceFrame`, `RestartDrag` | Built | |
+| `DragStart`, `DragContinue`, `DragEnd` | Built | The frame of a headset's hand is nil |
 | Touch and gamepads | Built | A finger drags; a gamepad holds its button with the pointer at the middle of the window |

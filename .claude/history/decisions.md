@@ -508,3 +508,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.
 - 2026-12-25: Instances stream, by the public guide and what Studio was seen to do: a client's copy of what goes out is kept aside and comes back as the same instance. Wire revision 13.
 - 2026-12-25: Proposed: streaming's numbers (256 instances a turn, 32 studs of slack going out, 16 before pausing, 10 seconds before letting go, 512 MB free), that `StreamingIntegrityMode` `Default` pauses nothing, and that a model shown from afar is up to 64 bare shapes.
+- 2026-12-25: Scripts reach clicks, prompts, drags, the chat and videos: the binding is in `crates/script`, which now depends on `placewright-interact` and `placewright-chat`. A place that names no `ChatVersion` has the newer chat.
+- 2026-12-25: Proposed: a `TextChatMessage` takes no writes from a script, everyone is in one chat group, `Chat.BubbleChatEnabled` counts only with `LegacyChatService`, and `SetBubbleChatSettings` sets the `BubbleChatConfiguration`.

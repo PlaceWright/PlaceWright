@@ -1,6 +1,6 @@
 # Chat
 
-Part of the [headless core design](../core-design.md): `placewright-chat`, from what a player types to what every player sees. It knows no script and no socket. A callback a script gave is a closure in `Hooks`, called with nothing borrowed. Members are listed in [the feature's file](../features/chat.md).
+Part of the [headless core design](../core-design.md): `placewright-chat`, from what a player types to what every player sees. It knows no script and no socket. A callback a script gave is a closure in `Hooks`, called with nothing borrowed. `crates/script/src/chat` is the binding, and `legacy.rs` in it the older `Chat` service. Members are listed in [the feature's file](../features/chat.md).
 
 | File | Holds |
 |---|---|
@@ -20,7 +20,7 @@ Part of the [headless core design](../core-design.md): `placewright-chat`, from 
 4. For each player in the channel it asks `ShouldDeliverCallback`, and says the message to those it may go to. The sender's copy takes the place of the first by its id.
 5. Each client runs `TextChannel.OnIncomingMessage` or the service's, merges the properties they give, fires `MessageReceived`, and draws the line and the bubble.
 
-A mute is the player's own: their client shows nothing of who is muted. A message stays in the tree's keeping until `take_done` tells its host that the chat is done with it.
+A mute is the player's own: their client shows nothing of who is muted. A message stays in the tree's keeping until `take_done` tells its host that the chat is done with it; the runtime then frees it once no script holds it. `SendAsync` waits, and looks at the start of each step whether `Status` is still `Sending`.
 
 ## What is drawn
 
@@ -28,7 +28,7 @@ The window is instances in the client's `CoreGui`, laid out and drawn as [the in
 
 A bubble stands 1.5 studs over the head, 300 pixels wide at most, over the last, and goes after `BubbleDuration`. Past `MinimizeDistance` a stack is one bubble with dots.
 
-**Proposed:** those numbers; a flood limit of 7 messages in 15 seconds; 200 characters; colours of names by the player's id, from a palette of our own, or by team; text shown as it was typed, with no rich text, unless a callback gives some; whispers headed "To" and "From"; Backspace in an empty bar, or `/t` again, goes back to everyone; the words that greet a player; and this chat for a place that asks for the legacy one.
+**Proposed:** those numbers; a flood limit of 7 messages in 15 seconds; 200 characters; colours of names by the player's id, from a palette of our own, or by team; text shown as it was typed, with no rich text, unless a callback gives some; whispers headed "To" and "From"; Backspace in an empty bar, or `/t` again, goes back to everyone; the words that greet a player; this chat for a place that asks for the legacy one; a message that no script may write to; the words of the errors; and one chat group for everyone.
 
 ## Not built
 

@@ -61,6 +61,7 @@ pub(crate) struct Shared {
     pub(crate) handles: crate::interface::handles::HandleState,
     /// What scripts say of dragging, of the order of layouts and of styles.
     pub(crate) drags: crate::interface::drags::DragState,
+    pub(crate) chat: crate::chat::ChatState,
     pub(crate) layouts: crate::interface::layouts::LayoutState,
     pub(crate) styles: crate::interface::styles::StyleState,
     /// What is selected in the interface.

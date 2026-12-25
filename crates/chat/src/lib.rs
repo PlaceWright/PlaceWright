@@ -24,10 +24,11 @@ use std::rc::Rc;
 use placewright_core::word::CHAT;
 use placewright_core::{DataModel, InstanceId};
 
-pub use client::{display_bubble, display_system_message, send, speak};
+pub use client::{display_bubble, display_system_message, send, speak, system};
 pub use server::{add_user, serve, set_direct_requester, step};
 pub use shown::derive_message_properties;
-pub use window::{Asks, Chat, Seen};
+pub use tree::plain;
+pub use window::{starts_open, Asks, Chat, Seen};
 
 /// The kinds of [`Word`](placewright_core::word::Word) said between the sides: first
 /// what a client says, then what a server does.
