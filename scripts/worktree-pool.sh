@@ -18,17 +18,30 @@ POOL="$ROOT/.claude/worktrees"
 path_of() { echo "$POOL/pool-$1"; }
 mark_of() { echo "$POOL/.taken-$1"; }
 
+# Whether worktree k is there and is its own checkout, on its own branch's folder.
+own() {
+    local dir top
+    dir="$(path_of "$1")"
+    [[ -e "$dir/.git" ]] || return 1
+    top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 1
+    [[ "$(cd "$top" && pwd)" == "$(cd "$dir" && pwd)" && "$(cd "$top" && pwd)" != "$ROOT" ]]
+}
+
 each() {
     local dir
     for dir in "$POOL"/pool-*/; do
         [[ -d "$dir" ]] || continue
         dir="${dir%/}"
-        echo "${dir##*/pool-}"
+        # Only pool-<number>, and only a worktree of its own: never a plain folder, from
+        # which git would act on the checkout above it.
+        [[ "${dir##*/pool-}" =~ ^[0-9]+$ ]] || continue
+        own "${dir##*/pool-}" && echo "${dir##*/pool-}"
     done
 }
 
 # Puts a free worktree on main as it is now. Nothing of a task is left in a free one.
 to_main() {
+    own "$1" || { echo "worktree-pool: pool-$1 is not a worktree of its own" >&2; exit 1; }
     git -C "$(path_of "$1")" checkout -q -B "pool-$1" main
     git -C "$(path_of "$1")" reset -q --hard main
     git -C "$(path_of "$1")" clean -q -fd
@@ -82,7 +95,7 @@ give)
     k="${2:?give which? a number, as in pool-<k>}"
     k="${k##*pool-}"
     dir="$(path_of "$k")"
-    [[ -d "$dir" ]] || { echo "worktree-pool: there is no pool-$k" >&2; exit 1; }
+    own "$k" || { echo "worktree-pool: there is no pool-$k" >&2; exit 1; }
     if [[ -n "$(git -C "$dir" status --porcelain)" ]]; then
         echo "worktree-pool: pool-$k has changes that are not committed" >&2
         exit 1

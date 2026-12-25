@@ -3,11 +3,15 @@
 # Luau is C++; for wasm32-unknown-unknown it is compiled with the WASI SDK against the
 # WASI preview 1 C runtime, with WebAssembly exceptions. See .claude/docs/spikes.md.
 #
-# Set WASI_SDK_PATH, or keep the SDK in tools/. Returns 1 if there is none.
+# Set WASI_SDK_PATH, or keep the SDK in tools/. A worktree with no tools/ of its own uses
+# the main checkout's. Returns 1 if there is none.
 
 _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The main checkout: where the folder of git's own that every worktree shares is.
+_main="$(cd "$_root" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+_main="${_main%/.git}"
 if [[ -z "${WASI_SDK_PATH:-}" ]]; then
-    for _dir in "$_root"/tools/wasi-sdk-*; do
+    for _dir in "$_main"/tools/wasi-sdk-* "$_root"/tools/wasi-sdk-*; do
         [[ -d "$_dir" ]] && WASI_SDK_PATH="$_dir"
     done
 fi
@@ -34,4 +38,4 @@ export CFLAGS_wasm32_unknown_unknown="--target=wasm32-wasip1"
 # would get these flags too. Set LUAU_CXXFLAGS from this for wasm builds only.
 export WASM_LUAU_CXXFLAGS="--target=wasm32-wasip1 -fexceptions -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false"
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-Lnative=$_lib/eh -Lnative=$_lib -lstatic=c++abi -lstatic=unwind -lstatic=wasi-emulated-process-clocks -lstatic=c"
-unset _root _dir _ext _lib
+unset _root _main _dir _ext _lib
