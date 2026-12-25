@@ -9,6 +9,7 @@
 //!
 //! How names are handled is described in [`names`].
 
+pub mod api;
 mod attributes;
 mod bricks;
 mod convert;

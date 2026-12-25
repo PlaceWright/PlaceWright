@@ -1,0 +1,1338 @@
+class Accessory saved AvatarAppearance
+class AccessoryDescription saved AvatarAppearance
+class AccountService - RobloxScript
+class Accoutrement saved AvatarAppearance
+class AchievementService - RobloxScript
+class ActivityHistoryEventService - RobloxScript
+class Actor saved Basic
+class AdGui saved UI
+class AdPlacement saved Monetization
+class AdPortal saved Monetization
+class AdService - Monetization
+class AdvancedDragger saved -
+class AirController saved Basic
+class AlignOrientation saved Physics
+class AlignPosition saved Physics
+class AnalyticsService - Basic
+class AngularVelocity saved Physics
+class AnimatedImageService - RobloxScript
+class Animation saved Animation
+class AnimationBinding - RobloxScript
+class AnimationClip saved Animation
+class AnimationClipProvider - Animation
+class AnimationConstraint saved Physics,Animation
+class AnimationController saved Animation
+class AnimationFromVideoCreatorService saved -
+class AnimationFromVideoCreatorStudioService - RobloxScript
+class AnimationGraphDefinition saved Animation
+class AnimationImportData - RobloxScript
+class AnimationNode - Animation
+class AnimationNodeDefinition saved Animation
+class AnimationPlayer saved -
+class AnimationRigData saved Animation
+class AnimationStreamTrack - RobloxScript
+class AnimationTrack saved Animation
+class AnimationValueNodeDefinition saved Animation
+class AnimationValueOutputDefinition saved Animation
+class Animator saved Animation
+class Annotation - -
+class AnnotationsService - RobloxScript
+class AppAgeSignalsService - RobloxScript
+class AppHandle - InternalTest
+class AppLifecycleObserverService - RobloxScript
+class AppRatingPromptService - RobloxScript
+class AppStorageService - RobloxScript
+class AppUpdateService - RobloxScript
+class ArcHandles saved Basic,UI,Input
+class AssetCounterService - RobloxEngine
+class AssetDeliveryProxy - -
+class AssetImportService - RobloxScript
+class AssetImportSession - RobloxScript
+class AssetManagerService - RobloxScript
+class AssetPatchSettings - -
+class AssetQualityService - RobloxScript
+class AssetService saved -
+class AssetSoundEffect saved LegacySound,RobloxScript
+class Atmosphere saved Environment
+class AtmosphereSensor saved Basic
+class Attachment saved Basic
+class AudioAnalyzer saved Audio
+class AudioChannelMixer saved Audio
+class AudioChannelSplitter saved Audio
+class AudioChorus saved Audio
+class AudioCompressor saved Audio
+class AudioDeviceInput saved Audio,Input
+class AudioDeviceOutput saved Audio
+class AudioDistortion saved Audio
+class AudioEcho saved Audio
+class AudioEmitter saved Audio
+class AudioEqualizer saved Audio
+class AudioFader saved Audio
+class AudioFilter saved Audio
+class AudioFlanger saved Audio
+class AudioFocusService - RobloxScript
+class AudioGate saved Audio
+class AudioLimiter saved Audio
+class AudioListener saved Audio
+class AudioPages - AssetRead
+class AudioPitchShifter saved Audio
+class AudioPlayer saved Audio
+class AudioRecorder saved Audio
+class AudioReverb saved Audio
+class AudioSearchParams - AssetRead
+class AudioSpeechToText saved Audio
+class AudioStreamReader saved Audio
+class AudioStreamWriter saved Audio
+class AudioTextToSpeech saved Audio
+class AudioTremolo saved Audio
+class AudioWindSynthesizer saved Audio
+class AuroraScriptObject - RobloxEngine .
+class AuroraScriptService saved Basic .
+class AuroraService - RobloxScript .
+class AuthService - Players,Social
+class AvatarAbilityRules saved RobloxScript
+class AvatarAccessoryRules saved AvatarAppearance
+class AvatarAnimationRules saved AvatarAppearance
+class AvatarBodyRules saved AvatarAppearance
+class AvatarChatService - RobloxScript
+class AvatarClothingRules saved AvatarAppearance
+class AvatarCollisionRules saved AvatarAppearance
+class AvatarCreationService - -
+class AvatarEditorService - -
+class AvatarEffectDescription saved AvatarAppearance
+class AvatarImportService - RobloxScript
+class AvatarRules saved AvatarAppearance
+class AvatarSettings saved RobloxScript
+class BackendReplicatedStorage - RobloxEngine
+class BackendServerScriptService - RobloxEngine
+class BackendServerStorage - RobloxEngine
+class Backpack saved Players
+class BackpackItem saved -
+class BadgeService - AssetManagement
+class BallSocketConstraint saved Physics
+class BanHistoryPages - Consequences
+class BaseCoreGuiConfiguration - -
+class BaseImportData - RobloxScript
+class BasePart saved -
+class BasePlayerGui saved UI
+class BaseRemoteEvent saved RemoteEvent
+class BaseScript saved -
+class BaseWrap saved AvatarAppearance
+class Beam saved Basic
+class BevelMesh saved Basic
+class BillboardGui saved UI
+class BinaryStringValue saved -
+class BindableEvent saved -
+class BindableFunction saved -
+class BlockMesh saved Basic
+class BloomEffect saved Environment
+class BlurEffect saved Environment
+class BodyAngularVelocity saved Physics Use `AngularVelocity` instead.
+class BodyColors saved AvatarAppearance
+class BodyForce saved Physics Use `VectorForce` instead.
+class BodyGyro saved Physics Use `AlignOrientation` instead.
+class BodyMover saved Physics .
+class BodyPartDescription saved AvatarAppearance
+class BodyPosition saved Physics Use `AlignPosition` instead.
+class BodyThrust saved Physics Use `VectorForce` instead.
+class BodyVelocity saved Physics Use `LinearVelocity` instead.
+class Bone saved Basic,Animation
+class BoolValue saved -
+class BoxHandleAdornment saved Basic,UI
+class BranchService saved Plugin
+class Breakpoint - RobloxScript
+class BrickColorValue saved -
+class BrowserService - -
+class BubbleChatConfiguration saved Chat
+class BubbleChatMessageProperties saved Chat
+class BugReporterService - RobloxScript
+class BuoyancySensor saved Basic
+class CFrameValue saved -
+class CSGDictionaryService saved RobloxEngine
+class CacheableContentProvider - AssetManagement
+class CallingService - RobloxScript
+class CalloutService - RobloxScript
+class Camera saved Basic
+class CanvasGroup saved UI
+class Capture - Capture
+class CaptureService - Capture
+class CapturesPages - Capture
+class CapturesViewConfiguration - UI,Capture
+class CatalogPages - AssetRead
+class ChangeHistoryService - -
+class ChangeHistoryStreamingService - RobloxScript
+class ChannelSelectorSoundEffect saved LegacySound,RobloxScript
+class ChannelTabsConfiguration saved Chat
+class CharacterAppearance saved AvatarAppearance
+class CharacterMesh saved AvatarAppearance
+class Chat saved Chat
+class ChatInputBarConfiguration saved Chat
+class ChatWindowConfiguration saved Chat
+class ChatWindowMessageProperties - Chat
+class ChorusSoundEffect saved LegacySound
+class ClickDetector saved Input
+class ClientReplicator - Network
+class ClientStorageService - RobloxScript
+class ClimbController saved Basic
+class Clothing saved AvatarAppearance
+class CloudCRUDService - RobloxEngine
+class CloudClientService - RobloxScript
+class CloudExecutionService - RobloxEngine
+class CloudLocalizationTable - Basic,RobloxEngine
+class Clouds saved Environment
+class ClusterPacketCache - Network
+class Collaborator - RobloxScript
+class CollaboratorsService - RobloxScript
+class CollectionService saved Basic
+class Color3Value saved -
+class ColorCorrectionEffect saved Environment
+class ColorGradingEffect saved Environment
+class CommerceService - Monetization
+class CompositeValueCurve saved Basic
+class CompressorSoundEffect saved LegacySound
+class ComputeFunctionEditingService - RobloxEngine
+class ComputeFunctionService - RobloxScript
+class ConeHandleAdornment saved Basic,UI
+class ConfigService - -
+class ConfigSnapshot - Basic
+class Configuration saved -
+class ConfigureServerService saved -
+class ConnectivityService - RobloxScript
+class Constraint saved Physics
+class ContentProvider - AssetManagement
+class ContextActionService saved Input
+class ControlState saved -
+class Controller saved -
+class ControllerBase saved -
+class ControllerManager saved AvatarBehavior
+class ControllerPartSensor saved Basic
+class ControllerSensor saved Basic
+class ControllerService - Basic
+class CookiesService saved Network
+class CoreGui - Plugin,UI
+class CoreGuiConfiguration - UI
+class CorePackages - RobloxScript
+class CoreScript - RobloxScript
+class CoreScriptDebuggingManagerHelper - RobloxScript
+class CoreScriptSyncService - RobloxScript
+class CornerWedgePart saved Basic
+class CreationDBService - RobloxEngine
+class CreatorStoreService - -
+class CrossDMCommandService - RobloxScript
+class CrossDMScriptChangeListener - RobloxScript
+class CurveAnimation saved Animation
+class CustomEvent saved -
+class CustomEventReceiver saved -
+class CustomFaceControls saved RobloxScript,Animation
+class CustomLog - InternalTest
+class CustomSoundEffect saved LegacySound,RobloxScript
+class CylinderHandleAdornment saved Basic,UI
+class CylinderMesh saved Basic
+class CylindricalConstraint saved Physics
+class DataModel saved -
+class DataModelChangeLogService - RobloxEngine
+class DataModelDiff saved PluginOrOpenCloud
+class DataModelMesh saved -
+class DataModelSession saved -
+class DataStore - DataStore
+class DataStoreGetOptions - DataStore
+class DataStoreIncrementOptions - DataStore
+class DataStoreInfo - DataStore
+class DataStoreKey - DataStore
+class DataStoreKeyInfo - DataStore
+class DataStoreKeyPages - DataStore
+class DataStoreListingPages - DataStore
+class DataStoreObjectVersionInfo - DataStore
+class DataStoreOptions - DataStore
+class DataStorePages - DataStore
+class DataStoreService saved DataStore
+class DataStoreSetOptions - DataStore
+class DataStoreVersionPages - DataStore
+class Debris saved Basic
+class DebuggablePluginWatcher - RobloxScript
+class DebuggerBreakpoint saved LocalUser
+class DebuggerConnection - RobloxScript
+class DebuggerConnectionManager - RobloxScript
+class DebuggerLuaResponse - RobloxScript
+class DebuggerManager - LocalUser
+class DebuggerUIService - RobloxScript
+class DebuggerVariable - RobloxScript
+class DebuggerWatch saved LocalUser
+class Decal saved Basic
+class DeferredAssetManagerService - RobloxScript
+class DepthOfFieldEffect saved Environment
+class DesignFoundationsService - RobloxScript
+class DeviceDisplayService - RobloxScript
+class DeviceIdService - RobloxScript
+class Dialog saved UI
+class DialogChoice saved UI
+class DigitsRigDescription saved Animation
+class DisplayWakeLock - RobloxScript
+class DistortionSoundEffect saved LegacySound
+class DockWidgetPluginGui - UI,Plugin
+class DoubleConstrainedValue saved -
+class DraftsService - Plugin
+class DragDetector saved Physics,Input
+class Dragger saved Physics
+class DraggerService - Plugin
+class DynamicRotate saved Physics
+class EchoSoundEffect saved LegacySound
+class EditableImage - DynamicGeneration
+class EditableMesh - DynamicGeneration
+class EditableService - RobloxEngine
+class EditorSourceService - RobloxEngine
+class EncodingService - -
+class EqualizerSoundEffect saved LegacySound
+class EulerRotationCurve saved Basic
+class EventIngestService - RobloxScript
+class ExampleV2Service - RobloxScript
+class ExecutedRemoteCommand - RobloxScript
+class ExperienceAuthService - RobloxScript
+class ExperienceInviteOptions - Social
+class ExperienceNotificationService saved Players,Social
+class ExperienceService - RobloxScript
+class ExperienceStateCaptureService - RobloxScript
+class ExperienceStateRecordingService - RobloxEngine
+class ExplorerFilter - RobloxScript
+class ExplorerFilterAutocompleter - RobloxScript
+class ExplorerServiceVisibilityService - RobloxScript
+class Explosion saved AvatarBehavior
+class ExternalIdentityService - RobloxScript
+class FaceAnimatorService - RobloxScript
+class FaceControls saved Animation
+class FaceInstance saved Basic
+class FacialAgeEstimationService - RobloxScript
+class FacialAnimationRecordingService - RobloxScript
+class FacialAnimationStreamingServiceStats - RobloxScript
+class FacialAnimationStreamingServiceV2 - RobloxScript
+class FacialAnimationStreamingSubsessionStats - RobloxScript
+class FacsImportData - RobloxScript
+class Feature saved Physics
+class FeatureMatchingService - -
+class FeatureMatchingSession - InternalTest
+class FeatureMatchingTable saved -
+class FeatureRestrictionManager - -
+class FeatureSearchParams - InternalTest
+class File - AssetRead
+class FileManagerService - RobloxScript
+class FileMesh saved Basic
+class FilePickerService - RobloxScript
+class FileSyncReplicationService - RobloxEngine
+class Fire saved Basic
+class Flag saved Basic,Input
+class FlagStand saved Basic
+class FlagStandService saved Basic
+class FlangeSoundEffect saved LegacySound
+class FloatCurve saved Basic
+class FloorWire saved Basic,UI
+class FluidForceSensor saved Basic
+class FlyweightService saved RobloxEngine
+class Folder saved -
+class FollowRotationBoneBehavior saved InternalTest
+class FollowTwistBoneBehavior saved InternalTest
+class ForceField saved AvatarBehavior
+class FormFactorPart saved -
+class Frame saved UI
+class FriendPages - Social
+class FriendService - -
+class FriendsCallingInstance - RobloxScript
+class FriendsCallingParticipant - RobloxScript
+class FriendsCallingService - RobloxScript
+class FunctionalTest saved -
+class GameDownloaderService - RobloxScript
+class GamePassService saved Monetization
+class GamepadService - Input
+class GeneratedFolder saved Basic
+class GenerationService - DynamicGeneration
+class GenericChallengeService - -
+class Geometry - Physics
+class GeometryService - CSG
+class GetTextBoundsParams - UI
+class GlobalDataStore - DataStore
+class Glue saved Physics Use `WeldConstraint` instead.
+class GongService - RobloxScript
+class GroundController saved Basic
+class GroupImportData - RobloxScript
+class GroupService - Groups
+class GuiBase saved UI
+class GuiBase2d saved UI
+class GuiBase3d saved UI
+class GuiButton saved UI
+class GuiLabel saved UI
+class GuiMain saved UI
+class GuiObject saved UI
+class GuiService - UI
+class GuidRegistryService saved -
+class HSRDataContentProvider - AssetManagement
+class HandleAdornment saved Basic,UI
+class Handles saved Basic,UI,Input
+class HandlesBase saved Basic,UI
+class HapticEffect saved Input
+class HapticService - Input
+class HarmonyService - RobloxEngine
+class Hat saved AvatarAppearance
+class HeapProfilerService - -
+class HeatmapQueryService - RobloxScript
+class HeatmapService - RobloxScript
+class HeightmapImporterService - -
+class HiddenPlayerService - RobloxEngine
+class HiddenSurfaceRemovalAsset saved -
+class Highlight saved Basic
+class HingeConstraint saved Physics
+class Hint saved UI
+class Hole saved Physics
+class Hopper saved Input
+class HopperBin saved Input
+class HttpRbxApiService - Network
+class HttpRequest saved RobloxScript
+class HttpService saved -
+class Humanoid saved -
+class HumanoidController saved Basic
+class HumanoidDescription saved AvatarAppearance
+class HumanoidRigDescription saved Animation
+class IKControl saved Animation
+class ILegacyStudioBridge saved -
+class IXPService - RobloxScript
+class ImageButton saved UI
+class ImageHandleAdornment saved Basic,UI
+class ImageLabel saved UI
+class ImageScreenCaptureService - RobloxEngine
+class ImportSession - RobloxScript
+class IncrementalPatchBuilder - -
+class InputAction saved Input
+class InputActionLabel saved UI
+class InputBinding saved Input
+class InputContext saved Input
+class InputDebugService - RobloxScript
+class InputObject - Input
+class InputReplayService - InternalTest
+class InsertService saved -
+class Instance saved -
+class InstanceAdornment saved Basic,UI
+class InstanceExtensionsService - -
+class InstanceFileSyncService - Plugin
+class InstanceRegistryService - -
+class IntConstrainedValue saved -
+class IntValue saved -
+class IntegrityService - Consequences
+class IntentService - RobloxScript
+class InternalMessagingService - RobloxEngine
+class InternalMessagingServiceVerifier - RobloxEngine
+class InternalSyncItem saved RobloxScript
+class InternalSyncService - RobloxScript
+class IntersectOperation saved Basic,CSG
+class InventoryPages - AssetRead
+class JointImportData - RobloxScript
+class JointInstance saved Physics
+class JointsService - Physics
+class KeyboardService - Input
+class Keyframe saved Animation
+class KeyframeMarker saved Animation
+class KeyframeSequence saved Animation
+class KeyframeSequenceProvider - Animation
+class LanguageService - RobloxScript
+class LayerCollector saved UI
+class LegacyStudioBridge - RobloxEngine
+class Light saved Basic
+class Lighting saved Environment
+class LineForce saved Physics
+class LineHandleAdornment saved Basic,UI
+class LinearVelocity saved Physics
+class LinkedInstanceService - -
+class LinkingService - RobloxScript
+class LiveScriptingService - RobloxEngine
+class LiveSyncService - RobloxScript
+class LoadedFile - RobloxScript
+class LoadedFileService - RobloxScript
+class LocalDebuggerConnection - RobloxScript
+class LocalScript saved -
+class LocalStorageService - RobloxScript
+class LocalizationService saved Basic
+class LocalizationTable saved Basic
+class LodDataEntity - RobloxEngine
+class LodDataService saved RobloxEngine
+class LogReporterService - RobloxScript
+class LogService - Logging
+class Logger - Logging
+class LoginService saved -
+class LuaSourceContainer saved -
+class LuaWebService saved Network
+class LuauExpression saved RobloxScript
+class LuauExpressionService - RobloxScript
+class LuauScriptAnalyzerService - RobloxEngine
+class MLModelDeliveryService - RobloxEngine
+class MLService - Basic
+class MLSession - Basic
+class MakeupDescription saved AvatarAppearance
+class ManualGlue saved Physics Use `WeldConstraint` instead.
+class ManualSurfaceJointInstance saved Physics Use `WeldConstraint` instead.
+class ManualWeld saved Physics Use `WeldConstraint` instead.
+class MarkerCurve saved Animation
+class MarketplaceService - -
+class MatchmakingService - Basic
+class MaterialGenerationService - RobloxScript
+class MaterialImportData - RobloxScript
+class MaterialService saved Material
+class MaterialVariant saved Material
+class MemStorageConnection - -
+class MemStorageService - -
+class MemoryStoreDistributedCounter - DataStore
+class MemoryStoreHashMap - DataStore
+class MemoryStoreHashMapPages - DataStore
+class MemoryStoreQueue - DataStore
+class MemoryStoreService saved DataStore
+class MemoryStoreSortedMap - DataStore
+class MeshContentProvider - AssetManagement
+class MeshImportData - RobloxScript
+class MeshPart saved Basic
+class Message saved UI
+class MessageBusConnection - RobloxScript
+class MessageBusService - RobloxScript
+class MessagingService - ServerCommunication
+class MetaBreakpoint saved RobloxScript
+class MetaBreakpointContext saved RobloxScript
+class MetaBreakpointManager saved RobloxScript
+class MicroProfilerService - -
+class Model saved -
+class ModelInfoService - RobloxScript
+class ModerationService - Consequences
+class ModuleScript saved -
+class MomentsService - Capture
+class Motor saved Physics
+class Motor6D saved Physics
+class MotorFeature saved Physics
+class Mouse saved Input
+class MouseService - Input
+class MultipleDocumentInterfaceInstance - Plugin
+class NavigationGenerator saved InternalTest
+class NavigationLink saved InternalTest
+class NavigationMeshConfiguration saved InternalTest
+class NavigationModifier saved InternalTest
+class NavigationPathFollower - InternalTest
+class NavigationService - InternalTest
+class NegateOperation saved Basic,CSG
+class NetworkClient - Plugin,Network
+class NetworkMarker saved Network
+class NetworkPeer saved -
+class NetworkReplicator - Network
+class NetworkServer - RobloxEngine,Network
+class NoCollisionConstraint saved Physics
+class Noise - RobloxScript
+class NonReplicatedCSGDictionaryService saved RobloxEngine
+class NotificationService - Players
+class NumberPose saved Animation
+class NumberValue saved -
+class Object - -
+class ObjectValue saved -
+class OmniRecommendationsService - RobloxScript
+class OpenCloudApiV1 - Network Use `HttpService` instead.
+class OpenCloudService saved Network Use `HttpService` instead.
+class OperationGraph saved -
+class OrderedDataStore - DataStore
+class OutfitPages - AssetRead
+class OutputLink - RobloxScript
+class PVAdornment saved UI
+class PVInstance saved -
+class PackageLink saved AssetRead
+class PackageService - -
+class PackageUIService - RobloxScript
+class Packages saved -
+class Pages - -
+class Pants saved AvatarAppearance
+class ParabolaAdornment saved RobloxScript,UI
+class Part saved Basic
+class PartAdornment saved Basic,UI
+class PartOperation saved Basic,CSG
+class PartOperationAsset saved -
+class ParticipantHandle - InternalTest
+class ParticleEmitter saved Basic
+class ParticleEmitter2D saved Basic
+class PartyEmulatorService - RobloxScript
+class PatchBundlerFileWatch - -
+class PatchMapping - -
+class Path - Basic
+class Path2D saved UI
+class Path3D saved -
+class PathfindingLink saved Basic
+class PathfindingModifier saved Basic
+class PathfindingService - Basic
+class PausedState - RobloxScript
+class PausedStateBreakpoint - RobloxScript
+class PausedStateException - RobloxScript
+class PerformanceControlService - RobloxScript
+class PermissionsService saved -
+class PhysicsActivitySensor saved Basic
+class PhysicsService saved Physics
+class PickedFile - RobloxScript
+class PinShortcutService - RobloxScript
+class PitchShiftSoundEffect saved LegacySound
+class PlaceAssetIdsService - RobloxEngine
+class PlaceSettings - PluginOrOpenCloud
+class PlaceStatsService - RobloxEngine
+class PlacesService - -
+class Plane saved Physics Use `PlaneConstraint` instead.
+class PlaneConstraint saved Physics
+class Platform saved Basic,AvatarBehavior
+class PlatformCloudStorageService - RobloxScript
+class PlatformFriendsService - RobloxScript
+class PlatformLibraries - RobloxScript
+class Player - WritePlayer,Players
+class PlayerData - -
+class PlayerDataService saved -
+class PlayerEmulatorService saved RobloxScript
+class PlayerGui - UI
+class PlayerHydrationService - RobloxEngine
+class PlayerListConfiguration - UI
+class PlayerMouse saved Input
+class PlayerRole saved Chat
+class PlayerScripts - Players
+class PlayerViewService - SensitiveInput
+class Players saved Players
+class Plugin saved Plugin
+class PluginAction - Plugin
+class PluginCapabilities saved Plugin
+class PluginConnection - Plugin
+class PluginConnectionService - Plugin
+class PluginDebugService - Plugin
+class PluginDragEvent - Plugin
+class PluginGui - UI,Plugin
+class PluginGuiService - Plugin
+class PluginManagementService - -
+class PluginManager saved Plugin
+class PluginManagerInterface - Plugin
+class PluginMenu - Plugin
+class PluginMouse saved Input,Plugin
+class PluginPolicyService - RobloxScript
+class PluginService - Assistant
+class PluginToolbar saved Plugin
+class PluginToolbarButton saved Plugin
+class PointLight saved Basic
+class PointsService - Basic
+class PolicyService - Basic
+class PopLatencyService - -
+class Pose saved Animation
+class PoseBase saved Animation
+class PostEffect saved Environment
+class Preloaded saved -
+class PrismaticConstraint saved Physics
+class ProceduralBehaviorSchedulerService - RobloxScript
+class ProceduralModel saved Basic
+class ProcessInstancePhysicsService saved -
+class ProjectService saved RobloxScript
+class ProximityPrompt saved UI,Input
+class ProximityPromptService saved Input
+class PublishService - -
+class PyramidHandleAdornment saved Basic,UI
+class QWidgetPluginGui - UI,Plugin
+class QueueMessage - DataStore
+class QueueService - DataStore
+class RTAnimationTracker - RobloxScript
+class RayValue saved -
+class RbxAnalyticsService - RobloxScript
+class RealtimeMedia saved InternalTest
+class RecommendationPages - Basic
+class RecommendationService - Basic
+class ReflectionMetadata saved -
+class ReflectionMetadataCallbacks saved -
+class ReflectionMetadataClass saved -
+class ReflectionMetadataClasses saved -
+class ReflectionMetadataEnum saved -
+class ReflectionMetadataEnumItem saved -
+class ReflectionMetadataEnums saved -
+class ReflectionMetadataEvents saved -
+class ReflectionMetadataFunctions saved -
+class ReflectionMetadataItem saved -
+class ReflectionMetadataMember saved -
+class ReflectionMetadataProperties saved -
+class ReflectionMetadataYieldFunctions saved -
+class ReflectionService - -
+class RelativeGui - RobloxScript,UI
+class RemoteCommandService - -
+class RemoteCursorService - RobloxEngine
+class RemoteDebuggerServer - -
+class RemoteEvent saved RemoteEvent
+class RemoteFunction saved RemoteEvent
+class RenderingTest saved Basic
+class ReplicatedFirst saved -
+class ReplicatedStorage saved -
+class RequestOrchestratorService - RobloxScript
+class ReverbSoundEffect saved LegacySound
+class RibbonNotificationService - RobloxScript
+class RigidConstraint saved Physics
+class RobloxPluginGuiService - RobloxScript
+class RobloxReplicatedStorage - RobloxScript
+class RobloxSerializableInstance saved RobloxScript
+class RobloxServerStorage - RobloxScript
+class RocketPropulsion saved Physics Use `LineForce` instead.
+class RodConstraint saved Physics
+class RolloutValidation saved RobloxEngine
+class RolloutValidationService saved RobloxEngine
+class RomarkService - RobloxScript
+class RootImportData - RobloxScript
+class RopeConstraint saved Physics
+class Rotate saved Physics Use `HingeConstraint` instead.
+class RotateP saved Physics Use `HingeConstraint` instead.
+class RotateV saved Physics Use `HingeConstraint` instead.
+class RotationCurve saved Basic
+class RtMessagingService - RobloxScript
+class RunService - Basic
+class RunningAverageItemDouble saved -
+class RunningAverageItemInt saved -
+class RunningAverageTimeIntervalItem saved -
+class RuntimeContentService - RobloxEngine
+class RuntimeScriptService - RobloxScript
+class SafetyService - RobloxScript
+class SceneAnalysisService - -
+class SceneSnapshot - RobloxScript
+class ScreenGui saved UI
+class ScreenshotCapture - Capture
+class ScreenshotHud - UI
+class Script saved -
+class ScriptBuilder - -
+class ScriptChangeService - RobloxScript
+class ScriptCloneWatcher - RobloxScript
+class ScriptCloneWatcherHelper - RobloxScript
+class ScriptCommitService - RobloxEngine
+class ScriptContext - -
+class ScriptDebugger saved LocalUser
+class ScriptDebuggerService - Plugin
+class ScriptDiagnosticsService - RobloxScript
+class ScriptDocument - Plugin
+class ScriptEditorService - Plugin
+class ScriptProfilerService - -
+class ScriptRegistrationService - RobloxScript
+class ScriptRuntime - RobloxScript
+class ScriptScannerService - RobloxEngine
+class ScriptService saved -
+class ScrollingFrame saved UI
+class Seat saved Basic,AvatarBehavior
+class Selection saved Basic
+class SelectionBox saved Basic,UI
+class SelectionHighlightManager - -
+class SelectionLasso saved UI
+class SelectionPartLasso saved Basic,UI
+class SelectionPointLasso saved Basic,UI
+class SelectionSphere saved Basic,UI
+class SelfViewConfiguration - UI
+class SensorBase saved -
+class SerializationService saved -
+class ServerReplicator - Network
+class ServerScriptService saved Basic
+class ServerStorage saved Basic
+class ServiceProvider saved -
+class ServiceVisibilityService saved -
+class SessionCheckService - Basic
+class SessionService - RobloxScript
+class SessionStorage - RobloxScript
+class SharedTableRegistry - ScriptGlobals
+class Shirt saved AvatarAppearance
+class ShirtGraphic saved AvatarAppearance
+class SkateboardController saved Basic
+class SkateboardPlatform saved Basic
+class Skin saved AvatarAppearance
+class Sky saved Environment
+class SlidingBallConstraint saved Physics
+class SlimAnimationDataEntity - RobloxEngine
+class SlimAnimationReplicationService - RobloxEngine
+class SlimContentProvider - AssetManagement
+class SlimDebugSettings - RobloxScript
+class SlimReplicationService - RobloxEngine
+class SlimService - RobloxEngine
+class Smoke saved Basic
+class SmoothVoxelsUpgraderService - RobloxScript
+class Snap saved Physics Use `WeldConstraint` instead.
+class SocialService - Social
+class SolidModelContentProvider - AssetManagement
+class Sound saved LegacySound
+class SoundEffect saved LegacySound
+class SoundGroup saved LegacySound
+class SoundService saved Audio
+class SoundShimService - RobloxScript
+class Sparkles saved Basic
+class SpawnLocation saved Basic,Players
+class SpawnerService saved Basic
+class SpecialMesh saved Basic
+class SphereHandleAdornment saved Basic,UI
+class SpotLight saved Basic
+class SpringConstraint saved Physics
+class StackFrame - RobloxScript
+class StandalonePluginScripts saved Plugin
+class StandardPages - Basic
+class StandardQueue - DataStore
+class StartPageService - RobloxScript
+class StarterCharacterScripts saved Players
+class StarterGear saved Players
+class StarterGui saved UI
+class StarterPack saved Players
+class StarterPlayer saved Players
+class StarterPlayerScripts saved Players
+class StartupMessageService - -
+class StateMachineDefinition - RobloxScript
+class StateMachineTransitionDefinition saved Animation
+class Stats - -
+class StatsItem saved -
+class Status - AvatarBehavior
+class StopWatchReporter - -
+class StringValue saved -
+class StudioActionOverride - RobloxScript
+class StudioAssetService - RobloxScript
+class StudioAttachment - RobloxScript
+class StudioCallout - RobloxScript
+class StudioCameraService - RobloxScript
+class StudioCaptureService - Plugin
+class StudioData saved RobloxScript
+class StudioDeviceEmulatorService - RobloxScript
+class StudioDeviceSimulatorService - Plugin
+class StudioObjectBase - RobloxScript
+class StudioPublishService - RobloxScript
+class StudioScreenshotCapture - Plugin
+class StudioScriptDebugEventListener - RobloxScript
+class StudioSdkService - RobloxScript
+class StudioService - Plugin
+class StudioTestService - -
+class StudioTheme - -
+class StudioUserService - RobloxScript
+class StudioWidget - RobloxScript
+class StudioWidgetsService - RobloxScript
+class StyleBase saved UI
+class StyleDerive saved UI
+class StyleLink saved UI
+class StyleQuery saved UI
+class StyleRule saved UI
+class StyleSheet saved UI
+class StylingService - -
+class SunRaysEffect saved Environment
+class SurfaceAppearance saved Basic
+class SurfaceGui saved UI
+class SurfaceGuiBase saved UI
+class SurfaceLight saved Basic
+class SurfaceSelection saved Basic,UI
+class SwimController saved Basic
+class SyncScriptBuilder - -
+class SystemThemeService - RobloxScript
+class Team saved Players
+class TeamCreateData - Plugin
+class TeamCreatePublishService - RobloxEngine
+class TeamCreateService - Plugin
+class Teams saved Players
+class TelemetryService - RobloxScript
+class TeleportAsyncResult saved Teleport
+class TeleportOptions saved Teleport
+class TeleportService saved Teleport
+class TemporaryCageMeshProvider - RobloxEngine
+class TemporaryScriptService - RobloxEngine
+class Terrain saved Environment
+class TerrainDetail saved Environment
+class TerrainIterateOperation - Environment
+class TerrainModifyOperation - Environment
+class TerrainReadOperation - Environment
+class TerrainRegion saved Environment
+class TerrainWriteOperation - Environment
+class TestCase - -
+class TestCoordinatorService - InternalTest
+class TestDiscovery - InternalTest
+class TestExecutionContext - -
+class TestFailure - -
+class TestResult - -
+class TestRunRequest - InternalTest
+class TestRunResult - -
+class TestService saved -
+class TestSuite - -
+class TextBox saved UI
+class TextBoxService - -
+class TextButton saved UI
+class TextChannel saved Chat
+class TextChannelWindow saved UI,Chat
+class TextChatCommand saved Chat
+class TextChatConfigurations - Chat
+class TextChatMessage - Chat
+class TextChatMessageProperties saved Chat
+class TextChatService saved Chat
+class TextDocument saved -
+class TextFilterResult - UI
+class TextFilterTranslatedResult - UI
+class TextGenerator saved Basic
+class TextLabel saved UI
+class TextService - UI
+class TextSource - Chat
+class Texture saved Basic
+class TextureGenerationPartGroup - RobloxScript
+class TextureGenerationService - RobloxScript
+class TextureGenerationUnwrappingRequest - RobloxScript
+class ThirdPartyUserService - RobloxScript
+class ThreadState - RobloxScript
+class TimerService saved Basic
+class ToastNotificationService - RobloxScript
+class Tool saved Input
+class Torque saved Physics
+class TorsionSpringConstraint saved Physics
+class TotalCountTimeIntervalItem saved -
+class TouchInputService saved Input
+class TouchTransmitter - Physics
+class TraceRouteService - Basic
+class TracerService - RobloxScript
+class TrackerLodController - RobloxScript
+class TrackerStreamAnimation - RobloxScript
+class Trail saved Basic
+class Translator - Basic
+class TremoloSoundEffect saved LegacySound
+class TriangleMeshPart saved Basic
+class TrussPart saved Basic
+class TutorialService - RobloxScript
+class Tween saved Basic
+class TweenBase saved -
+class TweenService saved Basic
+class UGCAvatarService saved RobloxScript
+class UGCValidationService - -
+class UIAspectRatioConstraint saved UI
+class UIBase saved UI
+class UIBlur saved UI
+class UIComponent saved UI
+class UIConstraint saved UI
+class UICorner saved UI
+class UIDragDetector saved UI
+class UIDragDetectorService - -
+class UIFlexItem saved UI
+class UIGradient saved UI
+class UIGridLayout saved UI
+class UIGridStyleLayout saved UI
+class UILayout saved UI
+class UIListLayout saved UI
+class UIPadding saved UI
+class UIPageLayout saved UI
+class UIScale saved UI
+class UIShadow saved UI
+class UISizeConstraint saved UI
+class UIStroke saved UI
+class UITableLayout saved UI
+class UITextSizeConstraint saved UI
+class UnionOperation saved Basic,CSG
+class UniqueIdLookupService - -
+class UniversalConstraint saved Physics
+class UnreliableRemoteEvent saved RemoteEvent
+class UnvalidatedAssetService saved RobloxScript
+class UserInputService - Input
+class UserService - Basic
+class UserStorageService - RobloxScript
+class VRService saved Input
+class VRStatusService - -
+class ValueBase saved -
+class ValueCurve saved Basic
+class Vector3Curve saved Basic
+class Vector3Value saved -
+class VectorForce saved Physics
+class VehicleController saved Basic
+class VehicleSeat saved Basic,AvatarBehavior
+class VelocityMotor saved Physics
+class VersionControlService - LocalUser
+class VideoCapture - Capture
+class VideoCaptureService saved -
+class VideoDeviceInput - RobloxScript
+class VideoDisplay saved UI
+class VideoFrame saved Audio,UI
+class VideoPlayer saved Audio,UI
+class VideoSampler - UI
+class VideoScreenCaptureService saved Capture
+class VideoService saved UI
+class ViewportCamera saved Basic
+class ViewportFrame saved UI
+class VirtualFileSystem - Plugin
+class VirtualInput - -
+class VirtualInputManager saved -
+class VirtualUser - -
+class VisibilityCheckDispatcher - -
+class Visit - Basic
+class VisualizationMode saved -
+class VisualizationModeCategory saved -
+class VisualizationModeService - -
+class VoiceChatInternal saved Audio
+class VoiceChatService saved Audio,Chat
+class VoxelBuffer - RobloxScript
+class WebSocketClient - RobloxScript
+class WebSocketService - RobloxScript
+class WebStreamClient - Network
+class WebViewService - RobloxScript
+class WedgePart saved Basic
+class Weld saved Physics
+class WeldConstraint saved Physics
+class WindowProtocolService - RobloxScript
+class Wire saved Basic
+class WireframeHandleAdornment saved Basic,UI
+class Workspace saved -
+class WorkspaceAnnotation - -
+class WorldModel saved Basic
+class WorldRoot saved -
+class WrapContentProvider - RobloxEngine,AssetManagement
+class WrapDeformer saved AvatarAppearance
+class WrapLayer saved AvatarAppearance
+class WrapTarget saved AvatarAppearance
+class WrapTextureTransfer saved AvatarAppearance
+content AdGui.FallbackImage Image
+unsaved AdGui.FallbackImage
+content AdGui.FallbackImageContent Image
+content AdPlacement.RewardImageContent Image
+parallel AirController.BalanceMaxTorque
+parallel AirController.BalanceSpeed
+parallel AirController.MaintainAngularMomentum
+parallel AirController.MaintainLinearMomentum
+parallel AirController.MoveMaxForce
+parallel AirController.TurnMaxTorque
+parallel AirController.TurnSpeedFactor
+content Animation.AnimationContent Animation
+content Animation.AnimationId Animation
+unsaved Animation.AnimationId
+content AnimationPlayer.AnimationContent Animation
+content AudioPlayer.Asset Audio
+unsaved AudioPlayer.Asset
+content AudioPlayer.AudioContent Audio
+content BackpackItem.TextureContent Image
+content BackpackItem.TextureId Image
+unsaved BackpackItem.TextureId
+content BaseWrap.CageMeshContent Mesh
+content BaseWrap.CageMeshId Mesh
+unsaved BaseWrap.CageMeshId
+content BaseWrap.HSRAssetId Mesh
+unsaved BaseWrap.HSRAssetId
+content BaseWrap.HSRContent Mesh
+content BaseWrap.TemporaryCageMeshContent Mesh
+content BaseWrap.TemporaryCageMeshId Mesh
+unsaved BaseWrap.TemporaryCageMeshId
+content Beam.Texture Image
+unsaved Beam.Texture
+content Beam.TextureContent Image
+content CharacterMesh.BaseTextureContent Image
+unsaved CharacterMesh.BaseTextureId
+content CharacterMesh.MeshContent Mesh
+unsaved CharacterMesh.MeshId
+content CharacterMesh.OverlayTextureContent Image
+unsaved CharacterMesh.OverlayTextureId
+content ClickDetector.CursorIcon Image
+unsaved ClickDetector.CursorIcon
+content ClickDetector.CursorIconContent Image
+parallel ClimbController.AccelerationTime
+parallel ClimbController.BalanceMaxTorque
+parallel ClimbController.BalanceSpeed
+parallel ClimbController.MoveMaxForce
+content Clothing.Outfit1 Image
+content Clothing.Outfit1Content Image
+content Clothing.Outfit2 Image
+content Clothing.Outfit2Content Image
+content ColorCorrectionEffect.ColorLutContent Image
+parallel ControllerBase.BalanceRigidityEnabled
+parallel ControllerBase.MoveSpeedFactor
+parallel ControllerManager.ActiveController
+parallel ControllerManager.BaseMoveSpeed
+parallel ControllerManager.BaseTurnSpeed
+parallel ControllerManager.ClimbSensor
+parallel ControllerManager.FacingDirection
+parallel ControllerManager.GroundSensor
+parallel ControllerManager.MovingDirection
+parallel ControllerManager.RootPart
+parallel ControllerManager.UpDirection
+content Decal.ColorMap Image
+content Decal.ColorMapContent Image
+content Decal.EmissiveMaskContent Image
+content Decal.LocalizedTextureContent Image
+content Decal.MetalnessMap Image
+unsaved Decal.MetalnessMap
+content Decal.MetalnessMapContent Image
+content Decal.NormalMap Image
+unsaved Decal.NormalMap
+content Decal.NormalMapContent Image
+content Decal.RoughnessMap Image
+unsaved Decal.RoughnessMap
+content Decal.RoughnessMapContent Image
+content Decal.Texture Image
+unsaved Decal.Texture
+content Decal.TextureContent Image
+unsaved Decal.TexturePack
+content DragDetector.ActivatedCursorIcon Image
+unsaved DragDetector.ActivatedCursorIcon
+content DragDetector.ActivatedCursorIconContent Image
+content FileMesh.MeshContent Mesh
+content FileMesh.MeshId Mesh
+unsaved FileMesh.MeshId
+content FileMesh.TextureContent Image
+content FileMesh.TextureId Image
+unsaved FileMesh.TextureId
+content FloorWire.Texture Image
+content Folder.ExplorerIconContent Image
+parallel GroundController.AccelerationLean
+parallel GroundController.AccelerationTime
+parallel GroundController.BalanceMaxTorque
+parallel GroundController.BalanceSpeed
+parallel GroundController.DecelerationTime
+parallel GroundController.Friction
+parallel GroundController.FrictionWeight
+parallel GroundController.GroundOffset
+parallel GroundController.StandForce
+parallel GroundController.StandSpeed
+parallel GroundController.TurnSpeedFactor
+content ImageButton.HoverImage Image
+unsaved ImageButton.HoverImage
+content ImageButton.HoverImageContent Image
+content ImageButton.Image Image
+unsaved ImageButton.Image
+content ImageButton.ImageContent Image
+content ImageButton.LocalizedImageContent Image
+content ImageButton.PressedImage Image
+unsaved ImageButton.PressedImage
+content ImageButton.PressedImageContent Image
+content ImageHandleAdornment.Image Image
+unsaved ImageHandleAdornment.Image
+content ImageHandleAdornment.ImageContent Image
+content ImageLabel.Image Image
+unsaved ImageLabel.Image
+content ImageLabel.ImageContent Image
+content ImageLabel.LocalizedImageContent Image
+content InputActionLabel.ResolvedImageContent Image
+content InputBinding.DisplayImage Image
+content MaterialVariant.ColorMap Image
+unsaved MaterialVariant.ColorMap
+content MaterialVariant.ColorMapContent Image
+content MaterialVariant.EmissiveMaskContent Image
+content MaterialVariant.MetalnessMap Image
+unsaved MaterialVariant.MetalnessMap
+content MaterialVariant.MetalnessMapContent Image
+content MaterialVariant.NormalMap Image
+unsaved MaterialVariant.NormalMap
+content MaterialVariant.NormalMapContent Image
+content MaterialVariant.RoughnessMap Image
+unsaved MaterialVariant.RoughnessMap
+content MaterialVariant.RoughnessMapContent Image
+unsaved MaterialVariant.TexturePack
+content MeshPart.MeshContent Mesh
+content MeshPart.MeshID Mesh
+content MeshPart.MeshId Mesh
+unsaved MeshPart.MeshId
+content MeshPart.TextureContent Image
+content MeshPart.TextureID Image
+unsaved MeshPart.TextureID
+content Model.ExplorerIconContent Image
+content Mouse.Icon Image
+unsaved Mouse.Icon
+content Mouse.IconContent Image
+content PackageLink.PackageContent Model
+content PackageLink.PackageContentSerialize Model
+content PackageLink.PackageIdSerialize Model
+unsaved PackageLink.PackageIdSerialize
+content Pants.PantsTemplate Image
+unsaved Pants.PantsTemplate
+content Pants.PantsTemplateContent Image
+unsaved PartOperation.AssetId
+content ParticleEmitter.DetailContent Image
+content ParticleEmitter.Texture Image
+unsaved ParticleEmitter.Texture
+content ParticleEmitter.TextureContent Image
+content ParticleEmitter.WarpContent Image
+content ParticleEmitter2D.DetailContent Image
+content ParticleEmitter2D.TextureContent Image
+content ParticleEmitter2D.WarpContent Image
+content PluginToolbarButton.Icon Image
+content PluginToolbarButton.IconContent Image
+content ScreenshotHud.CameraButtonIcon Image
+unsaved ScreenshotHud.CameraButtonIcon
+content ScreenshotHud.CameraButtonIconContent Image
+content ScrollingFrame.BottomImage Image
+unsaved ScrollingFrame.BottomImage
+content ScrollingFrame.BottomImageContent Image
+content ScrollingFrame.MidImage Image
+unsaved ScrollingFrame.MidImage
+content ScrollingFrame.MidImageContent Image
+content ScrollingFrame.TopImage Image
+unsaved ScrollingFrame.TopImage
+content ScrollingFrame.TopImageContent Image
+content Shirt.ShirtTemplate Image
+unsaved Shirt.ShirtTemplate
+content Shirt.ShirtTemplateContent Image
+content ShirtGraphic.Graphic Image
+unsaved ShirtGraphic.Graphic
+content ShirtGraphic.TextureContent Image
+content Sky.MoonTextureContent Image
+content Sky.MoonTextureId Image
+unsaved Sky.MoonTextureId
+content Sky.SkyboxBackContent Image
+content Sky.SkyboxBk Image
+unsaved Sky.SkyboxBk
+content Sky.SkyboxDn Image
+unsaved Sky.SkyboxDn
+content Sky.SkyboxDownContent Image
+content Sky.SkyboxFrontContent Image
+content Sky.SkyboxFt Image
+unsaved Sky.SkyboxFt
+content Sky.SkyboxLeftContent Image
+content Sky.SkyboxLf Image
+unsaved Sky.SkyboxLf
+content Sky.SkyboxRightContent Image
+content Sky.SkyboxRt Image
+unsaved Sky.SkyboxRt
+content Sky.SkyboxUp Image
+unsaved Sky.SkyboxUp
+content Sky.SkyboxUpContent Image
+content Sky.SunTextureContent Image
+content Sky.SunTextureId Image
+unsaved Sky.SunTextureId
+content Sound.AudioContent Audio
+content Sound.SoundId Audio
+unsaved Sound.SoundId
+content SurfaceAppearance.ColorMap Image
+unsaved SurfaceAppearance.ColorMap
+content SurfaceAppearance.ColorMapContent Image
+content SurfaceAppearance.EmissiveMaskContent Image
+content SurfaceAppearance.MetalnessMap Image
+unsaved SurfaceAppearance.MetalnessMap
+content SurfaceAppearance.MetalnessMapContent Image
+content SurfaceAppearance.NormalMap Image
+unsaved SurfaceAppearance.NormalMap
+content SurfaceAppearance.NormalMapContent Image
+content SurfaceAppearance.RoughnessMap Image
+unsaved SurfaceAppearance.RoughnessMap
+content SurfaceAppearance.RoughnessMapContent Image
+unsaved SurfaceAppearance.TexturePack
+parallel SwimController.AccelerationTime
+parallel SwimController.PitchMaxTorque
+parallel SwimController.PitchSpeedFactor
+parallel SwimController.RollMaxTorque
+parallel SwimController.RollSpeedFactor
+content TerrainDetail.ColorMap Image
+unsaved TerrainDetail.ColorMap
+content TerrainDetail.ColorMapContent Image
+content TerrainDetail.EmissiveMaskContent Image
+content TerrainDetail.MetalnessMap Image
+unsaved TerrainDetail.MetalnessMap
+content TerrainDetail.MetalnessMapContent Image
+content TerrainDetail.NormalMap Image
+unsaved TerrainDetail.NormalMap
+content TerrainDetail.NormalMapContent Image
+content TerrainDetail.RoughnessMap Image
+unsaved TerrainDetail.RoughnessMap
+content TerrainDetail.RoughnessMapContent Image
+unsaved TerrainDetail.TexturePack
+content TextDocument.TextContent TextDocument
+content Trail.Texture Image
+unsaved Trail.Texture
+content Trail.TextureContent Image
+content UIDragDetector.ActivatedCursorIcon Image
+unsaved UIDragDetector.ActivatedCursorIcon
+content UIDragDetector.ActivatedCursorIconContent Image
+content UIDragDetector.CursorIcon Image
+unsaved UIDragDetector.CursorIcon
+content UIDragDetector.CursorIconContent Image
+content UserInputService.MouseIcon Image
+unsaved UserInputService.MouseIcon
+content UserInputService.MouseIconContent Image
+content VideoFrame.Video Video
+unsaved VideoFrame.Video
+content VideoFrame.VideoContent Video
+content VideoPlayer.VideoContent Video
+content VideoSampler.VideoContent Video
+parallel WorldRoot.PhysicsStepTime
+content WrapLayer.NonUniformScaleContent Image
+content WrapLayer.ReferenceMeshContent Mesh
+content WrapLayer.ReferenceMeshId Mesh
+unsaved WrapLayer.ReferenceMeshId
+content WrapLayer.RotateUniformScaleContent Image
+content WrapLayer.TemporaryReferenceId Mesh
+unsaved WrapLayer.TemporaryReferenceId
+content WrapLayer.TemporaryReferenceMeshContent Mesh
+content WrapLayer.UniformScaleContent Image
+content WrapTextureTransfer.ReferenceCageMeshContent Mesh
+silent Debris.MaxItems
+silent GuiObject.BackgroundColor
+silent TextBox.TextColor
+silent TextButton.TextColor
+silent TextLabel.TextColor
+silent BasePart.LocalSimulationTouched
+silent BasePart.OutfitChanged
+silent Debris.addItem
+silent InsertService.ApproveAssetId
+silent InsertService.ApproveAssetVersionId
+silent Instance.Remove
+silent Player.SetUnder13
+needs GuiService.CoreGuiNavigationEnabled read RobloxScript,UI,Input
+needs VoiceChatInternal.VoiceChatState read RobloxScript,Audio
+needs Debris.MaxItems write Unassigned
+needs VoiceChatInternal.GetAudioProcessingSettings use RobloxScript,Audio
+needs VoiceChatInternal.GetMicDevices use RobloxScript,Audio
+needs VoiceChatInternal.GetParticipants use RobloxScript,Audio
+needs VoiceChatInternal.GetVoiceChatApiVersion use RobloxScript,Audio
+needs VoiceChatInternal.GetVoiceChatAvailable use RobloxScript,Audio
+needs VoiceChatInternal.IsPublishPaused use RobloxScript,Audio
+needs VoiceChatInternal.IsSubscribePaused use RobloxScript,Audio
+needs VoiceChatInternal.JoinByGroupId use RobloxScript,Audio
+needs VoiceChatInternal.JoinByGroupIdToken use RobloxScript,Audio
+needs VoiceChatInternal.Leave use RobloxScript,Audio
+needs VoiceChatInternal.PublishPause use RobloxScript,Audio
+needs VoiceChatInternal.SetMicDevice use RobloxScript,Audio
+needs VoiceChatInternal.SubscribePause use RobloxScript,Audio
+needs VoiceChatInternal.SubscribePauseAll use RobloxScript,Audio
+needs VoiceChatInternal.IsVoiceEnabledForUserIdAsync use RobloxScript,Audio
+needs VoiceChatInternal.StateChanged use RobloxScript,Audio
+list AnnotationsService.GetAnnotationThreads Annotation
+list Attachment.GetConstraints Constraint
+list AudioAnalyzer.GetConnectedWires Wire
+list AudioChannelMixer.GetConnectedWires Wire
+list AudioChannelSplitter.GetConnectedWires Wire
+list AudioChorus.GetConnectedWires Wire
+list AudioCompressor.GetConnectedWires Wire
+list AudioDeviceInput.GetConnectedWires Wire
+list AudioDeviceOutput.GetConnectedWires Wire
+list AudioDistortion.GetConnectedWires Wire
+list AudioEcho.GetConnectedWires Wire
+list AudioEmitter.GetConnectedWires Wire
+list AudioEmitter.GetInteractingListeners AudioListener
+list AudioEqualizer.GetConnectedWires Wire
+list AudioFader.GetConnectedWires Wire
+list AudioFilter.GetConnectedWires Wire
+list AudioFlanger.GetConnectedWires Wire
+list AudioGate.GetConnectedWires Wire
+list AudioLimiter.GetConnectedWires Wire
+list AudioListener.GetConnectedWires Wire
+list AudioListener.GetInteractingEmitters AudioEmitter
+list AudioPitchShifter.GetConnectedWires Wire
+list AudioPlayer.GetConnectedWires Wire
+list AudioRecorder.GetConnectedWires Wire
+list AudioReverb.GetConnectedWires Wire
+list AudioSpeechToText.GetConnectedWires Wire
+list AudioStreamReader.GetConnectedWires Wire
+list AudioStreamWriter.GetConnectedWires Wire
+list AudioTextToSpeech.GetConnectedWires Wire
+list AudioTremolo.GetConnectedWires Wire
+list AudioWindSynthesizer.GetConnectedWires Wire
+list AuroraScriptService.getBehaviors AuroraScript
+list AuroraScriptService.getBehaviorsForInstance AuroraScript
+list BasePart.GetConnectedParts BasePart
+list BasePart.GetTouchingParts BasePart
+list CollaboratorsService.GetCollaboratorsList Collaborator
+list CompositeValueCurve.GetComponentCurves FloatCurve
+list ContextActionService.GetInputContexts InputContext
+property DataModel.ItemChanged
+list InputAction.GetInputBindings InputBinding
+list InputAction.GetPreferredBindingList InputBinding
+list InputContext.GetInputActions InputAction
+list Keyframe.GetMarkers KeyframeMarker
+list Keyframe.GetPoses Pose
+list KeyframeSequence.GetKeyframes Keyframe
+list Model.GetPersistentPlayers Player
+list Players.GetPlayers Player
+list Players.getPlayers Player
+list Players.players Player
+list RealtimeMedia.GetConnectedWires Wire
+property ScriptChangeService.ScriptChanged
+list ScriptEditorService.GetScriptDocuments ScriptDocument
+list SocialService.GetPlayersByPartyId Player
+list StyleBase.GetStyleRules StyleRule
+list StyleSheet.GetDerives StyleSheet
+list StylingService.GetStyleSheetDerivesChain StyleSheet
+list Team.GetPlayers Player
+list Teams.GetTeams Team
+list UserInputService.GetGamepadState InputObject
+list UserInputService.GetKeysPressed InputObject
+list UserInputService.GetMouseButtonsPressed InputObject
+list VideoDisplay.GetConnectedWires Wire
+list VideoPlayer.GetConnectedWires Wire
+first DataModel getGameTime,SetPlaceId,SetUniverseId,GetObjects,GetObjectsAllOrNone,GetObjectsList
+last DataModel GameAvatarType,R15CollisionType,RunService,lighting,Workspace,workspace,SetFastFlagForTesting,SetFastIntForTesting,SetFastStringForTesting,GetObjectsAsync,InsertObjectsAndJoinIfLegacyAsync,SavePlace,HttpGetAsync,HttpPostAsync
+last Humanoid CacheDefaults
+last InsertService loadAsset,LoadPackageAssetAsync
+last PackageLink PermissionLevel,Status
