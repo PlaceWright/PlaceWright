@@ -983,7 +983,7 @@ fn report(findings: &[Finding]) -> String {
     }
     out.push_str(
         "If the code really is startup, or is no tier check at all, add it to an allow-list \
-         in crates/player/tests/tier_guard.rs with the reason.",
+         in crates/dev/tests/tier_guard.rs with the reason.",
     );
     out
 }
