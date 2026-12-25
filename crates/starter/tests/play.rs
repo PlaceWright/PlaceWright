@@ -245,7 +245,7 @@ fn the_camera_follows_at_its_distance_and_looks_at_the_character() {
 fn the_wheel_zooms_between_the_limits_and_all_the_way_in_is_first_person() {
     let world = World::new();
     world.frames(60);
-    assert_eq!(local_modifier(&world, "Head"), Value::Nil);
+    assert_eq!(local_modifier(&world, "Head"), Value::Number(0.0));
 
     // One notch towards the character is a fifth nearer; it closes smoothly.
     world.push(InputEvent::MouseWheel(1.0));

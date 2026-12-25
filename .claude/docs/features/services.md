@@ -72,7 +72,7 @@ Every member. What it knows is [the table of the script API](../design/values-an
 | `SetCore("SendNotification")` | Built | Up to three cards at the bottom right, with a title, a text, an icon, buttons and a callback, drawn by the default script `DefaultNotifications` |
 | `SetCore("TopbarEnabled")` | Built | Takes away the core menu's button, the list of players, the tool bar and the health bar. Escape still opens the menu |
 | `SetCore("ResetButtonCallback")` | Built | The core menu's **Reset**: false takes it away, and a `BindableEvent` is fired in its place |
-| `CoreGuiConfiguration.PlayerListConfiguration`: `Enabled`, `Open` | Built | `Enabled` is of `BaseCoreGuiConfiguration`. Takes the list of players away, and opens and closes it. `Open` follows Tab and the cross |
+| `CoreGuiConfiguration.PlayerListConfiguration`: `Enabled`, `Open` | Built | `Enabled` is of `BaseCoreGuiConfiguration`. Takes the list of players away, and opens and closes it. `Open` follows Tab, the button and the cross |
 | `CoreGuiConfiguration`: `CapturesViewConfiguration`, `SelfViewConfiguration` | Built | Kept. What they would show is not here |
 | `ChatActive`, `ChatMakeSystemMessage` | Built | Open and close the [chat](chat.md), and write a line in it |
 | `ChatWindowSize`, `ChatWindowPosition`, `PointsNotificationsActive`, `BadgesNotificationsActive`, `AvatarContextMenuEnabled`, `DevConsoleVisible` | Built | Kept and given back. What they would show is not here |

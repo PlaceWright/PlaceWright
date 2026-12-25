@@ -4,7 +4,7 @@ mod support;
 
 use placewright_core::input::Devices;
 use placewright_core::InstanceId;
-use placewright_script::{ExitReason, InputEvent, Key, User};
+use placewright_script::{ExitReason, InputEvent, Key, MouseButton, User};
 use support::World;
 
 /// `stat(player, name, value, class)` gives a player a stat, and `lines()` prints the list
@@ -239,6 +239,48 @@ fn teams_head_their_players_with_their_colour() {
     assert_eq!(lines(&world), moved);
     eval(&world, "Teams:ClearAllChildren()");
     assert_eq!(lines(&world).len(), 5, "no team is left to head any");
+}
+
+#[test]
+fn the_button_in_the_top_bar_opens_a_list_that_was_closed() {
+    let world = World::new();
+    world.frames(12);
+    assert!(shows(&world));
+    let at = world.eval(
+        "local b = game.Players.LocalPlayer.PlayerGui.DefaultPlayerListButton.Button
+         local inset = game:GetService('GuiService'):GetGuiInset()
+         print(b.AbsolutePosition.X + b.AbsoluteSize.X / 2 + inset.X)
+         print(b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2 + inset.Y)",
+    );
+    let position = [at[0].parse().unwrap(), at[1].parse().unwrap()];
+    let click = || {
+        world.push(InputEvent::MouseMove {
+            position,
+            delta: [0.0; 2],
+        });
+        world.push(InputEvent::MouseButtonDown(MouseButton::Left));
+        world.frames(1);
+        world.push(InputEvent::MouseButtonUp(MouseButton::Left));
+        shows(&world)
+    };
+    // It is within the top bar.
+    assert!(position[1] < 58.0, "{position:?}");
+    assert!(!click());
+    assert!(click());
+    // Closed by Tab, it is opened by the button all the same.
+    world.key(Key::Tab, true);
+    world.frames(1);
+    world.key(Key::Tab, false);
+    assert!(!shows(&world));
+    assert!(click());
+    // A place that takes the list away takes the button too.
+    world.eval(
+        "game:GetService('StarterGui'):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)",
+    );
+    world.frames(2);
+    let on =
+        world.eval("print(game.Players.LocalPlayer.PlayerGui.DefaultPlayerListButton.Enabled)");
+    assert_eq!(on, ["false"]);
 }
 
 #[test]
