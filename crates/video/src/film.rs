@@ -29,8 +29,8 @@ struct Frame {
 
 #[derive(Debug)]
 struct Sound {
-    /// The three packets a Vorbis sound begins with.
-    heads: [Range<usize>; 3],
+    /// The first and the third of the packets a Vorbis sound begins with.
+    heads: [Range<usize>; 2],
     packets: Vec<Packet>,
 }
 
@@ -51,9 +51,10 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
-/// Where the three packets a Vorbis track begins with are in what heads it: a count, how
-/// large the first two are, each a run of bytes of 255 and one below, and the packets.
-fn heads(all: &[u8], private: Range<usize>) -> Option<[Range<usize>; 3]> {
+/// Where the first and the third of the three packets a Vorbis track begins with are in
+/// what heads it: a count, how large the first two are, each a run of bytes of 255 and one
+/// below, and the packets.
+fn heads(all: &[u8], private: Range<usize>) -> Option<[Range<usize>; 2]> {
     let bytes = &all[private.clone()];
     if *bytes.first()? != 2 {
         return None;
@@ -72,8 +73,8 @@ fn heads(all: &[u8], private: Range<usize>) -> Option<[Range<usize>; 3]> {
     };
     let (first, second) = (size()?, size()?);
     let first = private.start + at..private.start + at + first;
-    let second = first.end..first.end + second;
-    (second.end <= private.end).then(|| [first, second.clone(), second.end..private.end])
+    let third = first.end + second;
+    (third <= private.end).then_some([first, third..private.end])
 }
 
 impl Film {

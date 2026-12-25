@@ -2,9 +2,7 @@
 //! video's do.
 
 use lewton::audio::{read_audio_packet_generic, PreviousWindowRight};
-use lewton::header::{
-    read_header_comment, read_header_ident, read_header_setup, IdentHeader, SetupHeader,
-};
+use lewton::header::{read_header_ident, read_header_setup, IdentHeader, SetupHeader};
 use lewton::samples::InterleavedSamples;
 
 use crate::ogg::order;
@@ -29,12 +27,13 @@ impl std::fmt::Debug for Vorbis {
 }
 
 impl Vorbis {
-    /// Starts with the three packets that head such a sound: what it is, what it says of
-    /// itself and how it is packed.
-    pub fn new([ident, comment, setup]: [&[u8]; 3]) -> Result<Vorbis, String> {
+    /// Starts with the first and the third of the packets that head such a sound: what it
+    /// is and how it is packed. The second is only words about it, which `lewton` would
+    /// make room for by whatever count a damaged one gives.
+    pub fn new([ident, setup]: [&[u8]; 2]) -> Result<Vorbis, String> {
         let failed = |error| format!("its sound is no Vorbis, or it is damaged: {error}");
         let ident = read_header_ident(ident).map_err(failed)?;
-        read_header_comment(comment).map_err(failed)?;
+
         if ident.audio_channels == 0 || ident.audio_sample_rate == 0 {
             return Err("its sound has no channels or no rate".to_owned());
         }
