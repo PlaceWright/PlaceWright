@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::material::{find_variant, override_of};
+use placewright_core::value::vector::cross;
 use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_render::{
     AlphaMode, Block, Color, Face, Finish, Fit, Lay, Maps, Material, Model, Placing, Shape, Skin,
@@ -243,15 +244,9 @@ pub(crate) fn pins(model: &DataModel, id: InstanceId, part: &Block, out: &mut Ve
         let axis = face.index() % 3;
         let normal = face.normal();
         // A cylinder is round about its X, which here is the way the face points.
-        let columns = [normal, face.u_axis(), {
-            let (n, u) = (normal, face.u_axis());
-            [
-                n[1] * u[2] - n[2] * u[1],
-                n[2] * u[0] - n[0] * u[2],
-                n[0] * u[1] - n[1] * u[0],
-            ]
-        }]
-        .map(|way| part.transform.direction_to_world(way));
+        let across = face.u_axis();
+        let columns = [normal, across, cross(normal, across)]
+            .map(|way| part.transform.direction_to_world(way));
         for ([wide, out_by], paint) in pieces {
             let middle = part.size[axis] / 2.0 + out_by / 2.0;
             out.push(Block {

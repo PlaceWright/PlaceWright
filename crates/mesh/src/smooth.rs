@@ -2,18 +2,10 @@
 
 use std::collections::HashMap;
 
-use crate::read::unit;
+use crate::math::{cross, dot, sub, unit};
 use crate::{Mesh, Vertex};
 
 type Vector = [f32; 3];
-
-fn dot(a: Vector, b: Vector) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn sub(a: Vector, b: Vector) -> Vector {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
 
 /// A face at a corner: the way it faces, how wide its own corner is there, and its colour.
 type Meets = (Vector, f32, [u8; 4]);
@@ -31,12 +23,7 @@ impl Mesh {
         let least = degrees.clamp(0.0, 180.0).to_radians().cos() - 1e-4;
         let flat = |triangle: &[u32; 3]| {
             let [a, b, c] = triangle.map(|n| self.vertices[n as usize].position);
-            let (u, v) = (sub(b, a), sub(c, a));
-            unit([
-                u[1] * v[2] - u[2] * v[1],
-                u[2] * v[0] - u[0] * v[2],
-                u[0] * v[1] - u[1] * v[0],
-            ])
+            unit(cross(sub(b, a), sub(c, a)))
         };
         let normals: Vec<Vector> = self.triangles.iter().map(flat).collect();
         // Each point's faces, and how wide a corner each has there: a face cut in two

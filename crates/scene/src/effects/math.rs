@@ -18,6 +18,12 @@ pub fn turned(a: Vector, about: Vector, angle: f32) -> Vector {
     [0, 1, 2].map(|i| a[i] * cos + across[i] * sin + about[i] * kept)
 }
 
+/// 0 below `from`, 1 above `to`, and a smooth rise between.
+pub fn smooth(from: f32, to: f32, at: f32) -> f32 {
+    let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Numbers in no order anyone sees, the same ones each time from the same start.
 #[derive(Clone, Debug)]
 pub struct Random(u32);

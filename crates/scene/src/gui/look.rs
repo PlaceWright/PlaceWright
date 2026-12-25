@@ -55,15 +55,6 @@ pub(super) fn own_clip(look: &Look) -> [f32; 4] {
     }
 }
 
-pub(super) fn narrowed(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[0].max(b[0]),
-        a[1].max(b[1]),
-        a[2].min(b[2]),
-        a[3].min(b[3]),
-    ]
-}
-
 /// A gradient over an object's box, turned with it: along it by its rotation, or round its
 /// middle.
 pub(super) fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {

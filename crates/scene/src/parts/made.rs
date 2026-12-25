@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use placewright_core::value::vector::{cross, dot, length, sub};
 use placewright_mesh::{Mesh, Vertex};
 use placewright_render::{shape_mesh, Shape};
 
@@ -75,24 +76,8 @@ pub(crate) fn mesh(name: &str) -> Option<Mesh> {
 #[derive(Default)]
 struct Faces(Mesh);
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
 fn unit(a: [f32; 3]) -> [f32; 3] {
-    let long = dot(a, a).sqrt().max(f32::MIN_POSITIVE);
+    let long = length(a).max(f32::MIN_POSITIVE);
     a.map(|n| n / long)
 }
 

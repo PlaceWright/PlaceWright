@@ -2,7 +2,8 @@
 
 use placewright_core::{video, InstanceId};
 use placewright_gui::{
-    turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke, ThumbImage,
+    overlap, turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke,
+    ThumbImage,
 };
 use placewright_render::{
     GuiCast, GuiGradient, GuiGroup, GuiJoin, GuiPaint, GuiQuad, GuiShadow, GuiShape, GuiShapes,
@@ -11,8 +12,8 @@ use placewright_text::{Fonts, GlyphKey, RectKind, StrokeJoin};
 
 use super::atlas::Atlas;
 use super::look::{
-    alpha, corners, dimmed, edges_of, gradient_over, narrowed, own_clip, shade, shorter, shown,
-    slices, thickness, Preset,
+    alpha, corners, dimmed, edges_of, gradient_over, own_clip, shade, shorter, shown, slices,
+    thickness, Preset,
 };
 use crate::pictures::images::ImageFeed;
 use crate::viewports::{name_of, Shown};
@@ -164,7 +165,7 @@ impl<'a> Brush<'a> {
                 around[3].max(quad.centre[1] + reach[1]),
             ]
         });
-        let seen = narrowed(around, clip);
+        let seen = overlap(around, clip);
         let bounds = [
             seen[0].floor(),
             seen[1].floor(),
@@ -624,7 +625,7 @@ impl<'a> Brush<'a> {
             ..*lie
         };
         if look.object.kind == Kind::Box && lie.rotation % 360.0 == 0.0 {
-            lie.clip = narrowed(lie.clip, edges);
+            lie.clip = overlap(lie.clip, edges);
         }
         let [x, y, ..] = look.words_box;
         let at = if lie.rotation % 360.0 == 0.0 {

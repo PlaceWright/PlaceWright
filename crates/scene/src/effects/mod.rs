@@ -12,7 +12,7 @@
 mod curve;
 mod emitter;
 pub mod images;
-mod math;
+pub(crate) mod math;
 mod read;
 mod ribbon;
 

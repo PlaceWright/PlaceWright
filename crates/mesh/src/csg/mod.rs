@@ -25,6 +25,7 @@ use laid::{Laid, Relaid};
 use seams::Seams;
 use tree::{Lies, Tree};
 
+use crate::math::{cross, dot, sub};
 use crate::{Mesh, Vertex};
 
 type Point = [f64; 3];
@@ -35,22 +36,6 @@ const ON: f64 = 1e-5;
 
 /// The most faces a solid may have. One that would have more is given up.
 const MOST_FACES: usize = 60_000;
-
-fn sub(a: Point, b: Point) -> Point {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: Point, b: Point) -> Point {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 
 /// The points in front of it have a `dot` with `normal` above `off`.
 #[derive(Clone, Copy, Debug)]

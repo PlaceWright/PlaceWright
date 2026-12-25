@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use super::cage::{Known, Outside};
 use super::plain::{is_plain, Plain};
 use super::{bone_in_limb, limb_bone, Garment, Limb, Vector};
-use crate::edit::near::{apart, sub};
+use crate::edit::near::apart;
+use crate::math::sub;
 use crate::{Bone, Frame, Mesh};
 
 /// Up to four bones and each one's share.

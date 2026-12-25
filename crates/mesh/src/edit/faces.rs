@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::near::{apart, cross, sub};
+use super::near::apart;
 use super::{EditMesh, Face, Id, Kind, Outcome, MOST_EDITED_TRIANGLES};
+use crate::math::{cross, sub};
 
 /// The kinds a corner has one of each of.
 const ATTRIBUTES: [Kind; 3] = [Kind::Normal, Kind::Color, Kind::Uv];
@@ -453,7 +454,7 @@ impl EditMesh {
             }
             sums
         });
-        crate::read::unit(worked.get(&normal).copied().unwrap_or_default())
+        crate::math::unit(worked.get(&normal).copied().unwrap_or_default())
     }
 }
 

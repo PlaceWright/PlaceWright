@@ -119,7 +119,7 @@ impl EditMesh {
         let color = self.colors.get(ids[Kind::Color as usize]);
         Vertex {
             position: self.at(ids[Kind::Vertex as usize]),
-            normal: crate::read::unit(given.unwrap_or_else(|| self.worked_out(normal))),
+            normal: crate::math::unit(given.unwrap_or_else(|| self.worked_out(normal))),
             uv: self
                 .uvs
                 .get(ids[Kind::Uv as usize])

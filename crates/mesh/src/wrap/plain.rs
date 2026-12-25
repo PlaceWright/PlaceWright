@@ -10,8 +10,8 @@
 use super::cage::Known;
 use super::near::Near;
 use super::Vector;
-use crate::edit::near::{apart, dot, mixed, sub};
-use crate::read::unit;
+use crate::edit::near::{apart, mixed};
+use crate::math::{dot, sub, unit};
 use crate::{Mesh, Vertex};
 
 /// Where the image coordinates of a plain cage begin.
