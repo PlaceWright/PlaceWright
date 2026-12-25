@@ -51,6 +51,24 @@ pub fn numbered(folder: &Path) -> Vec<(u64, PathBuf)> {
     files
 }
 
+/// The files of a folder and of those in it, each by its path from there with `/` between
+/// its parts. A folder that is not there holds none.
+pub fn under(folder: &Path) -> Vec<(String, PathBuf)> {
+    let mut files = Vec::new();
+    for path in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = path.file_name().to_string_lossy().into_owned();
+        let path = path.path();
+        if path.is_dir() {
+            let inner = under(&path).into_iter();
+            files.extend(inner.map(|(inner, path)| (format!("{name}/{inner}"), path)));
+        } else {
+            files.push((name, path));
+        }
+    }
+    files.sort();
+    files
+}
+
 /// Writes a new file, readable by its owner alone on Unix, and waits for it to be on
 /// the disk. A file that is there already is left alone, and is the error
 /// [`ErrorKind::AlreadyExists`].

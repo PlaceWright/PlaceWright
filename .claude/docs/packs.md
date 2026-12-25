@@ -71,6 +71,7 @@ end <hash>
 - `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
 - `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
 - `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
+- A reference to a thumbnail, `rbxthumb://`, is found whatever its size: under its own alias, `rbxthumb://type=T&id=N`, else as the image of the asset it is of, the game's icon, or our figure for a person (`Index::resolve`).
 - `end`: the SHA-256 of every byte before its line. An index cut short or changed is refused.
 - The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 3) than this copy of the game reads (up to 2). Get the current version of the game and try again`.
 
@@ -96,12 +97,13 @@ The packager attaches the pack, and a developer who wants their own name on the 
 
 | Kind | Holds | Client pack | Server pack |
 |---|---|---|---|
-| `image` | A PNG, or a JPEG as the game was given it: written again as a PNG it would only grow. Each is decoded as it is loaded, a JPEG by `zune-jpeg` | Yes | No |
-| `font` | A font file, TrueType or OpenType, whole; see [text](design/text.md#fonts-in-the-pack) | Yes | No |
+| `image` | A PNG, or a JPEG as the game was given it: written again as a PNG it would only grow. The packager makes a PNG of any other type. Each is decoded as it is loaded, a JPEG by `zune-jpeg` | Yes | No |
+| `font` | A font file, TrueType or OpenType, whole, or [the faces of a game's own family](design/text.md#fonts-of-a-games-own); see [text](design/text.md#fonts-in-the-pack) | Yes | No |
 | `mesh` | A [mesh file](design/meshes.md) as the game was given it; a server's parts [collide as it](design/physics.md#meshes) | Yes | Yes |
 | `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or the instances of a [game's own animation](design/rig-and-animation.md#a-games-own-animations) as the frames of a `place` | Yes | Yes |
+| `model` | A [game's own model](design/game-models.md), as the frames of a `place` | No | Yes |
 | `client-script` | A client script's source; not used, as scripts travel inside their place | Yes | Yes |
 | `server-script` | A server script's source; not used | No | Yes |
 | `place` | A [baked place](packager.md#baking): the whole tree as its game server holds it, scripts as bytecode | No | Yes |
@@ -225,7 +227,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 200 assets in 200 pieces, 23,804,896 bytes:
+The engine's own pack with the Baseplate's view is 243 assets in 240 pieces, 23,877,592 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -240,6 +242,7 @@ The engine's own pack with the Baseplate's view is 200 assets in 200 pieces, 23,
 | The 56 fonts | 15,767 to 302,907 each, 5,382,117 in all (11,314,100 decoded) |
 | The rig | 1,397 (5,293 decoded) |
 | The 36 clips | 24,971 (143,161 decoded); treading water is 7,955 of it |
+| The figure for a person | 11,904 |
 | The death sound | 28,268 |
 | The Baseplate's view | 3,015 (8,266 decoded) |
 

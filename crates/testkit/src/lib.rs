@@ -14,6 +14,7 @@
 
 pub mod animations;
 pub mod clothes;
+pub mod files;
 pub mod links;
 pub mod meshes;
 pub mod places;

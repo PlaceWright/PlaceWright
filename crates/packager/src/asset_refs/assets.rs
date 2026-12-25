@@ -2,22 +2,30 @@
 //!
 //! The files are kept in one folder beside the project file, `assets` unless
 //! `assets.folder` says otherwise, each named for its asset's id: `123456.png`,
-//! `123456.ogg`, `123456`. The folder is the whole record: the same folder builds the
-//! same game on any machine. A file's type is read from its contents, not its name.
+//! `123456.ogg`, `123456`. A reference that names no id has its file in a folder there
+//! named for its scheme, as `rbxasset/textures/Star.png`: see
+//! [`placewright_pack::ids::file_of`]. The folder is the whole record: the same folder
+//! builds the same game on any machine. A file's type is read from its contents, not its
+//! name.
+//!
+//! What a file itself names, as a model names its images, is of the project's assets too.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::SystemTime;
 
+use placewright_core::ClassDb;
+use placewright_pack::ids::{self as content_ids, Thumbnail};
 pub use placewright_pack::FileType;
-use placewright_pack::{ids as content_ids, Kind, PackBuilder};
-use placewright_place::{AnimationError, Needed};
+use placewright_pack::{Kind, PackBuilder};
+use placewright_place::{ModelFile, StandsFor};
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::project::Project;
-use crate::report::{MadeId, PlaceReport, Use};
+use crate::report::{self, MadeId, PlaceReport, Use};
 
 /// What is added to the name of a file another has taken the place of. Such a file is
 /// no longer read.
@@ -26,24 +34,25 @@ pub const REPLACED: &str = "replaced";
 /// The kinds of asset a file of a type can be; empty when that is not known.
 fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
     match file_type {
-        FileType::Png | FileType::Jpeg | FileType::Gif | FileType::Bmp | FileType::Webp => {
-            &[AssetKind::Image]
-        }
+        FileType::Png
+        | FileType::Jpeg
+        | FileType::Gif
+        | FileType::Bmp
+        | FileType::Tga
+        | FileType::Webp
+        | FileType::Texture => &[AssetKind::Image, AssetKind::Clothing],
         FileType::Wav | FileType::Ogg | FileType::Mp3 | FileType::Flac => &[AssetKind::Sound],
-        FileType::Mesh | FileType::Fbx => &[AssetKind::Mesh],
-        FileType::Model => &[
-            AssetKind::Model,
-            AssetKind::Module,
-            AssetKind::Animation,
-            AssetKind::Union,
-        ],
-        FileType::Font => &[AssetKind::Font],
+        FileType::Mesh => &[AssetKind::Mesh],
+        FileType::Fbx | FileType::Gltf => &[AssetKind::Mesh, AssetKind::Model],
+        // What one can be used as is told from what it holds.
+        FileType::Model => &[],
+        FileType::Font | FileType::FontFamily => &[AssetKind::Font],
         FileType::Video => &[AssetKind::Video],
         FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
     }
 }
 
-/// A file in the assets folder that is named for an asset's id.
+/// A file in the assets folder that is named for an asset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssetFile {
     pub path: PathBuf,
@@ -52,66 +61,127 @@ pub struct AssetFile {
     /// The kind of pack asset it becomes, or why it becomes none: the engine does not
     /// read its type, or the file is damaged.
     pub packed: Result<Kind, String>,
-    /// The assets the file itself names: the animations of an animation graph.
-    pub names: Vec<String>,
-    /// The assets that the unions the file holds are made of.
-    pub needed: Needed,
+    /// The assets the file itself names: those of a model's parts and scripts, those its
+    /// unions are made of, the font files of a font family.
+    pub uses: Vec<Use>,
+    /// Where a script of a model makes an id that cannot be told.
+    pub made: Vec<MadeId>,
+    /// The numbers in a model's scripts not taken for ids.
+    pub refused: Vec<String>,
+    /// What a model file is beside a model.
+    pub model: AsModel,
+}
+
+/// What a model file can be used as beside a model.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AsModel {
+    /// An animation is at its top, and there is no model round it.
+    is_animation: bool,
+    /// There is an animation somewhere in it.
+    has_animation: bool,
+    /// The image its decal or its clothing shows, which stands for it where an image is
+    /// wanted.
+    image: Option<String>,
+    /// The animation its `Animation` plays, which stands for it where one is wanted.
+    animation: Option<String>,
 }
 
 impl AssetFile {
     fn read(path: &Path) -> Result<AssetFile, String> {
         let bytes = read_bytes(path)?;
         let file_type = FileType::of(&bytes);
-        let packed = file_type
-            .packed_as()
-            .map_err(str::to_owned)
-            .and_then(|kind| reads_as(kind, &bytes).map(|names| (kind, names)));
-        let (packed, names) = match packed {
-            Ok((kind, names)) => (Ok(kind), names),
-            Err(why) => (Err(why), Vec::new()),
-        };
-        Ok(AssetFile {
+        let mut file = AssetFile {
             path: path.to_owned(),
             file_type,
             size: bytes.len() as u64,
-            packed,
-            names,
-            needed: match file_type {
-                FileType::Model => placewright_place::needed_by_unions(&bytes),
-                _ => Needed::default(),
-            },
-        })
+            packed: file_type.packed_as().map_err(str::to_owned),
+            uses: Vec::new(),
+            made: Vec::new(),
+            refused: Vec::new(),
+            model: AsModel::default(),
+        };
+        if let Ok(kind) = file.packed {
+            if let Err(why) = file.look_in(kind, &bytes) {
+                file.packed = Err(format!("the file cannot be read: {why}"));
+            }
+        }
+        Ok(file)
+    }
+
+    /// What the file is called where it uses another: its reference, or its name.
+    fn called(&self) -> String {
+        match id_of_file(&self.path) {
+            Some(id) => references::reference_to(id),
+            None => self.name(),
+        }
+    }
+
+    /// Reads the file as the kind of asset it is packed as, and notes what it names.
+    fn look_in(&mut self, kind: Kind, bytes: &[u8]) -> Result<(), String> {
+        if self.file_type == FileType::Model {
+            return self.look_in_model(bytes);
+        }
+        let (_, bytes) = placewright_place::supply(bytes)?;
+        match kind {
+            Kind::Sound => placewright_sound::read(&bytes).map(drop),
+            Kind::Mesh => placewright_mesh::read(&bytes)
+                .map(drop)
+                .map_err(|why| why.to_string()),
+            Kind::Image => placewright_pack::image::decode(&bytes).map(drop),
+            _ if self.file_type == FileType::FontFamily => {
+                let at = format!("the font family {}", self.called());
+                let faces = placewright_place::family_faces(&read_bytes(&self.path)?)?;
+                let named = faces.into_iter().map(|face| face.file);
+                self.uses = named
+                    .filter(|reference| references::is_reference(reference))
+                    .map(|reference| Use::at(reference, at.clone(), Some(AssetKind::Font)))
+                    .collect();
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn look_in_model(&mut self, bytes: &[u8]) -> Result<(), String> {
+        thread_local! {
+            static CLASSES: Rc<ClassDb> = Rc::new(placewright_classdata::class_db());
+        }
+        let model = CLASSES.with(|classes| ModelFile::open(bytes, classes));
+        let model = model.map_err(|why| why.to_string())?;
+        let text = |found| match found {
+            StandsFor::Image(of) | StandsFor::Animation(of) => of.to_string(),
+        };
+        self.model = AsModel {
+            is_animation: model.is_animation(),
+            has_animation: model.has_animation(),
+            image: model.stands_for(true).map(text),
+            animation: model.stands_for(false).map(text),
+        };
+        let called = format!("the model {}", self.called());
+        let within = report::uses_of_model(&model, &called);
+        (self.uses, self.made, self.refused) = within;
+        let needed = placewright_place::needed_by_unions(bytes);
+        for (names, kind) in [
+            (needed.parts, AssetKind::Union),
+            (needed.meshes, AssetKind::Mesh),
+        ] {
+            for name in names {
+                let same = |used: &Use| used.reference == name && used.kind == Some(kind);
+                if !self.uses.iter().any(same) {
+                    self.uses.push(Use::at(name, called.clone(), Some(kind)));
+                }
+            }
+        }
+        if self.model.is_animation {
+            self.packed = Ok(Kind::Animation);
+        }
+        Ok(())
     }
 
     /// The file's name.
     pub fn name(&self) -> String {
         file_name(&self.path)
     }
-}
-
-/// The assets a file names, if its bytes read as the kind of asset its type is, or why
-/// they do not.
-fn reads_as(kind: Kind, bytes: &[u8]) -> Result<Vec<String>, String> {
-    let none = Vec::new;
-    let read = match kind {
-        Kind::Sound => placewright_sound::read(bytes).map(|_| none()),
-        Kind::Mesh => placewright_mesh::read(bytes)
-            .map(|_| none())
-            .map_err(|why| why.to_string()),
-        Kind::Animation => match placewright_place::read_animation_names(bytes) {
-            Ok(names) => Ok(names),
-            Err(AnimationError::NoAnimation) => {
-                return Err(
-                    "of what a model file may hold, the engine loads an animation \
-                            alone by asset id, and this holds none"
-                        .to_owned(),
-                )
-            }
-            Err(why) => Err(why.to_string()),
-        },
-        _ => placewright_pack::image::decode(bytes).map(|_| none()),
-    };
-    read.map_err(|why| format!("the file cannot be read: {why}"))
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -145,6 +215,11 @@ impl Seen {
     pub fn forget(&mut self, id: u64) {
         self.0.retain(|path, _| id_of_file(path) != Some(id));
     }
+
+    /// Has a file read again.
+    pub fn forget_file(&mut self, file: &Path) {
+        self.0.remove(file);
+    }
 }
 
 /// What the assets folder holds.
@@ -152,7 +227,10 @@ impl Seen {
 pub struct Files {
     /// The files for each asset id. More than one is a mistake to put right.
     pub by_id: BTreeMap<u64, Vec<AssetFile>>,
-    /// The names of files that are not named for an id, and so are not used.
+    /// The files for each reference that names no id, by [`file_key`], each with the
+    /// reference its place in the folder gives it.
+    pub by_name: BTreeMap<String, Vec<(String, AssetFile)>>,
+    /// The names of files that are named for no asset, and so are not used.
     pub unnamed: Vec<String>,
 }
 
@@ -180,25 +258,91 @@ impl Files {
                 paths.push((path, meta.len(), meta.modified().ok()));
             }
         }
+        for named in content_ids::NAMED_FOLDERS {
+            files_under(&folder.join(named), &mut paths).map_err(failed)?;
+        }
         paths.sort();
         for (path, size, time) in paths {
-            let Some(id) = id_of_file(&path) else {
-                let name = file_name(&path);
-                let set_aside = path.extension().is_some_and(|e| e == REPLACED);
-                if !set_aside && !name.starts_with('.') {
+            let name = within(folder, &path);
+            let id = id_of_file(&path).filter(|_| !name.contains('/'));
+            let set_aside = path.extension().is_some_and(|e| e == REPLACED);
+            let reference = content_ids::reference_of(&name).filter(|_| !set_aside);
+            if id.is_none() && reference.is_none() {
+                if !set_aside && !file_name(&path).starts_with('.') {
                     files.unnamed.push(name);
                 }
                 continue;
-            };
+            }
             let file = match seen.0.get(&path) {
                 Some((s, t, file)) if *s == size && *t == time && t.is_some() => file.clone(),
                 _ => AssetFile::read(&path)?,
             };
             seen.0.insert(path, (size, time, file.clone()));
-            files.by_id.entry(id).or_default().push(file);
+            if let Some(id) = id {
+                files.by_id.entry(id).or_default().push(file);
+            } else if let Some(reference) = reference {
+                if let Some(key) = file_key(&reference) {
+                    let all = files.by_name.entry(key).or_default();
+                    all.push((reference, file));
+                }
+            }
         }
         Ok(files)
     }
+
+    /// Every file that is named for an asset.
+    fn all(&self) -> impl Iterator<Item = &AssetFile> {
+        let named = self.by_name.values().flatten().map(|(_, file)| file);
+        self.by_id.values().flatten().chain(named)
+    }
+
+    /// The bytes of the file for the asset a reference names, if there is one.
+    pub fn bytes_of(&self, reference: &str) -> Option<Vec<u8>> {
+        let id = references::asset_id(reference)?;
+        std::fs::read(&self.by_id.get(&id)?.first()?.path).ok()
+    }
+
+    /// Where the scripts of the folder's models make ids that cannot be told.
+    pub fn made(&self) -> Vec<MadeId> {
+        self.all().flat_map(|file| file.made.clone()).collect()
+    }
+
+    /// The numbers in the scripts of the folder's models not taken for ids.
+    pub fn refused(&self) -> Vec<String> {
+        self.all().flat_map(|file| file.refused.clone()).collect()
+    }
+}
+
+/// What two references that one file stands for have in common. `None` for a reference no
+/// file can be named for but by an id.
+fn file_key(reference: &str) -> Option<String> {
+    Some(content_ids::file_of(reference)?.to_lowercase())
+}
+
+/// A file's path in a folder, with `/` between its parts.
+fn within(folder: &Path, path: &Path) -> String {
+    let inner = path.strip_prefix(folder).unwrap_or(path);
+    let parts: Vec<_> = inner.iter().map(|part| part.to_string_lossy()).collect();
+    parts.join("/")
+}
+
+type Found = Vec<(PathBuf, u64, Option<SystemTime>)>;
+
+/// The files of a folder and of those in it. One that is not there has none.
+fn files_under(folder: &Path, found: &mut Found) -> std::io::Result<()> {
+    if !folder.is_dir() {
+        return Ok(());
+    }
+    for item in std::fs::read_dir(folder)? {
+        let path = item?.path();
+        let meta = std::fs::metadata(&path)?;
+        if meta.is_dir() {
+            files_under(&path, found)?;
+        } else {
+            found.push((path, meta.len(), meta.modified().ok()));
+        }
+    }
+    Ok(())
 }
 
 /// Puts an asset's bytes in the folder, named for its id and its type, whole or not at
@@ -210,21 +354,34 @@ pub fn store(
     bytes: &[u8],
     extension: Option<&str>,
 ) -> Result<PathBuf, String> {
+    let same = |old: &Path| id_of_file(old) == Some(id);
+    put(folder, &id.to_string(), bytes, extension, &same)
+}
+
+/// Puts bytes in a folder as `stem` and the extension of their type. Every file there
+/// that is for the `same` asset is set aside.
+fn put(
+    folder: &Path,
+    stem: &str,
+    bytes: &[u8],
+    extension: Option<&str>,
+    same: &dyn Fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
     let failed =
         |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
     std::fs::create_dir_all(folder).map_err(|error| failed(folder, error))?;
     let name = match FileType::of(bytes).extension().or(extension) {
-        Some(extension) => format!("{id}.{extension}"),
-        None => id.to_string(),
+        Some(extension) => format!("{stem}.{extension}"),
+        None => stem.to_owned(),
     };
     let path = folder.join(name);
-    let part = folder.join(format!(".{id}.part"));
+    let part = folder.join(format!(".{stem}.part"));
     std::fs::write(&part, bytes).map_err(|error| failed(&part, error))?;
     let had: Vec<PathBuf> = std::fs::read_dir(folder)
         .map_err(|error| failed(folder, error))?
         .flatten()
         .map(|item| item.path())
-        .filter(|old| id_of_file(old) == Some(id) && old.is_file())
+        .filter(|old| same(old) && old.is_file())
         .collect();
     for old in had {
         if old == path && std::fs::read(&old).is_ok_and(|old| old == bytes) {
@@ -279,6 +436,30 @@ pub fn attach(folder: &Path, id: u64, file: &Path) -> Result<PathBuf, String> {
     )
 }
 
+/// Copies a file the developer chose into the folder as the one that stands for a
+/// reference that names no id.
+pub fn attach_named(folder: &Path, reference: &str, file: &Path) -> Result<PathBuf, String> {
+    let Some(place) = content_ids::file_of(reference) else {
+        return Err(format!("no file can be named for {reference}"));
+    };
+    let bytes =
+        std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    if bytes.is_empty() {
+        return Err(format!("{} is empty", file.display()));
+    }
+    let path = folder.join(&place);
+    let (Some(parent), Some(stem)) = (path.parent(), path.file_name()) else {
+        return Err(format!("no file can be named for {reference}"));
+    };
+    let extension = file.extension().and_then(|extension| extension.to_str());
+    let same = |old: &Path| {
+        let set_aside = old.extension().is_some_and(|e| e == REPLACED);
+        let of = content_ids::reference_of(&within(folder, old));
+        !set_aside && of.and_then(|of| file_key(&of)) == file_key(reference)
+    };
+    put(parent, &stem.to_string_lossy(), &bytes, extension, &same)
+}
+
 /// What an asset is known by.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
@@ -320,8 +501,9 @@ pub enum Status {
     Missing,
     /// The project has no file for it, and says it is not an asset: it was only possible.
     Skipped,
-    /// It names no asset id, so no file can stand for it.
-    NoFile(&'static str),
+    /// It names no asset id and there is no file for it: what file would stand for it, or
+    /// why none can.
+    NoFile(String),
 }
 
 /// One asset the project's places name, or one it has a file for.
@@ -354,6 +536,12 @@ impl Asset {
         let Status::Supplied(file) = &self.status else {
             return None;
         };
+        if file.file_type == FileType::Model && file.packed.is_ok() {
+            return self
+                .of_model(&file.model)
+                .map(|made| made.map(|made| made.kind()))
+                .transpose();
+        }
         let can_be = kinds_of(file.file_type);
         if !can_be.is_empty()
             && !self.kinds.is_empty()
@@ -365,10 +553,59 @@ impl Asset {
                 file.file_type
             )));
         }
-        if file.file_type == FileType::Model && self.kinds.contains(&AssetKind::Union) {
-            return None;
-        }
         Some(file.packed.clone())
+    }
+
+    /// What a model file goes into the pack as, by what the asset is used as and what the
+    /// file holds. `None` for one only unions are made of.
+    fn of_model<'a>(&self, holds: &'a AsModel) -> Result<Option<Made<'a>>, String> {
+        let used = |kind| self.kinds.contains(&kind);
+        let untold = self.kinds.is_empty();
+        let as_image = untold || used(AssetKind::Image) || used(AssetKind::Clothing);
+        let as_animation = untold || used(AssetKind::Animation);
+        let animation = as_animation && holds.has_animation;
+        let made = Made {
+            // One that is an animation and nothing round it is no model unless it is
+            // asked for as one.
+            model: used(AssetKind::Model)
+                || used(AssetKind::Module)
+                || (untold && !holds.is_animation),
+            animation,
+            image: holds.image.as_deref().filter(|_| as_image),
+            plays: holds
+                .animation
+                .as_deref()
+                .filter(|_| as_animation && !animation),
+        };
+        if made.model || made.animation || made.image.is_some() || made.plays.is_some() {
+            return Ok(Some(made));
+        }
+        if used(AssetKind::Union) {
+            return Ok(None);
+        }
+        let holds = if used(AssetKind::Animation) {
+            ", which holds no animation"
+        } else if as_image {
+            ", which holds no decal and no clothing"
+        } else {
+            ""
+        };
+        let hint = match self.picture_of() {
+            Some(place) => format!(". For a picture of it, give {place}.png in the assets folder"),
+            None => String::new(),
+        };
+        Err(format!(
+            "it is used as {}, and the file is a model file{holds}{hint}",
+            self.kinds_text()
+        ))
+    }
+
+    /// The file that would stand for a thumbnail of the asset, if one is used.
+    fn picture_of(&self) -> Option<String> {
+        let of = |used: &Use| {
+            Thumbnail::read(&used.reference).and_then(|_| content_ids::file_of(&used.reference))
+        };
+        self.uses.iter().find_map(of)
     }
 
     /// What it is, in words: `image`, or `image or mesh` where its uses differ.
@@ -393,6 +630,29 @@ impl Asset {
             (true, uses) => format!("added by hand; used by {uses}"),
             (false, "") => "no place names it".to_owned(),
             (false, uses) => format!("used by {uses}"),
+        }
+    }
+}
+
+/// What a model file goes into a pack as: any of these together.
+struct Made<'a> {
+    model: bool,
+    animation: bool,
+    /// The image that stands for it.
+    image: Option<&'a str>,
+    /// The animation that stands for it.
+    plays: Option<&'a str>,
+}
+
+impl Made<'_> {
+    /// The kind to tell the developer of.
+    fn kind(&self) -> Kind {
+        if self.model {
+            Kind::Model
+        } else if self.animation || self.plays.is_some() {
+            Kind::Animation
+        } else {
+            Kind::Image
         }
     }
 }
@@ -424,6 +684,28 @@ impl fmt::Display for Asset {
     }
 }
 
+/// What the asset a reference names is kept under in the list. A thumbnail of an asset is
+/// that asset, unless it has a file of its own.
+fn key_of(reference: &str, files: &Files) -> Key {
+    if let Some(id) = references::asset_id(reference) {
+        return Key::Id(id);
+    }
+    let Some(thumbnail) = Thumbnail::read(reference) else {
+        // One file stands for every way of writing it, so it is listed once.
+        let had = file_key(reference).and_then(|key| files.by_name.get(&key)?.first());
+        let written = had.map_or(reference.trim(), |(written, _)| written.as_str());
+        return Key::Other(written.to_owned());
+    };
+    let own = thumbnail.reference();
+    let has_file = file_key(&own).is_some_and(|key| files.by_name.contains_key(&key));
+    match thumbnail.of {
+        "Asset" if !has_file && ids::check(&thumbnail.id.to_string(), Sure::Meant).is_ok() => {
+            Key::Id(thumbnail.id)
+        }
+        _ => Key::Other(own),
+    }
+}
+
 /// Every asset the places name, every one the project adds and every file the folder
 /// holds, each once: those by id in the ids' order, then the others.
 pub fn list<'u>(
@@ -432,49 +714,28 @@ pub fn list<'u>(
     files: &Files,
 ) -> Vec<Asset> {
     let mut found: BTreeMap<Key, Vec<Use>> = BTreeMap::new();
-    for used in uses {
-        let key = match references::asset_id(&used.reference) {
-            Some(id) => Key::Id(id),
-            None => Key::Other(used.reference.trim().to_owned()),
-        };
-        found.entry(key).or_default().push(used.clone());
-    }
-    for (id, file) in files
-        .by_id
-        .iter()
-        .flat_map(|(id, all)| Some((id, all.first()?)))
-    {
-        let named = [
-            (&file.names, "the animation graph", AssetKind::Animation),
-            (&file.needed.parts, "the union", AssetKind::Union),
-            (&file.needed.meshes, "the union", AssetKind::Mesh),
-        ];
-        for (names, what, kind) in named {
-            for name in names {
-                let Some(named) = references::asset_id(name) else {
-                    continue;
-                };
-                found.entry(Key::Id(named)).or_default().push(Use {
-                    reference: name.clone(),
-                    at: format!("{what} {}", references::reference_to(*id)),
-                    line: None,
-                    via: None,
-                    kind: Some(kind),
-                    possible: false,
-                    place: None,
-                });
-            }
+    let mut note = |used: &Use| {
+        let mut used = used.clone();
+        if used.kind.is_none() && Thumbnail::read(&used.reference).is_some() {
+            used.kind = Some(AssetKind::Image);
         }
-    }
+        let key = key_of(&used.reference, files);
+        found.entry(key).or_default().push(used);
+    };
+    uses.into_iter().for_each(&mut note);
+    files.all().flat_map(|file| &file.uses).for_each(&mut note);
     for &id in files.by_id.keys().chain(&project.extra_ids) {
         found.entry(Key::Id(id)).or_default();
+    }
+    for (reference, _) in files.by_name.values().filter_map(|all| all.first()) {
+        found.entry(Key::Other(reference.clone())).or_default();
     }
     found
         .into_iter()
         .map(|(key, uses)| {
             let id = key.id();
             let mut asset = Asset {
-                status: status(&key, files),
+                status: status(&key, project, files),
                 kinds: uses.iter().filter_map(|used| used.kind).collect(),
                 added: id.is_some_and(|id| project.extra_ids.contains(&id)),
                 key,
@@ -489,26 +750,46 @@ pub fn list<'u>(
         .collect()
 }
 
-fn status(key: &Key, files: &Files) -> Status {
-    match (references::resolve(&key.to_string()), key) {
-        (Resolution::Replaced(id), _) => Status::Ours(id),
-        (Resolution::NotNeeded(why), _) => Status::SetAside(why),
-        (Resolution::Unresolved, Key::Other(reference)) => {
-            let lower = reference.to_ascii_lowercase();
-            Status::NoFile(if lower.starts_with("rbxasset://") {
-                "it is a file Studio ships, which no original of the engine's stands for"
-            } else if lower.starts_with("rbxthumb://") {
-                "it is a thumbnail, which is made on request and has no file"
-            } else {
-                "it names no asset id, so no file can be named for it"
-            })
+fn status(key: &Key, project: &Project, files: &Files) -> Status {
+    let of_files = |all: Vec<&AssetFile>| match all.as_slice() {
+        [] => None,
+        [file] => Some(Status::Supplied((*file).clone())),
+        several => Some(Status::Clash(several.iter().map(|f| f.name()).collect())),
+    };
+    let reference = match key {
+        Key::Id(id) => {
+            return match references::resolve(&key.to_string()) {
+                Resolution::Replaced(id) => Status::Ours(id),
+                Resolution::NotNeeded(why) => Status::SetAside(why),
+                Resolution::Unresolved => {
+                    let all = files.by_id.get(id).into_iter().flatten().collect();
+                    of_files(all).unwrap_or(Status::Missing)
+                }
+            }
         }
-        (Resolution::Unresolved, Key::Id(id)) => match files.by_id.get(id).map(Vec::as_slice) {
-            None | Some([]) => Status::Missing,
-            Some([file]) => Status::Supplied(file.clone()),
-            Some(several) => Status::Clash(several.iter().map(AssetFile::name).collect()),
-        },
+        Key::Other(reference) => reference,
+    };
+    // The developer's own file goes before what the engine has.
+    let own = file_key(reference).and_then(|key| files.by_name.get(&key));
+    let own = own.map(|all| all.iter().map(|(_, file)| file).collect());
+    if let Some(status) = own.and_then(of_files) {
+        return status;
     }
+    match references::resolve(reference) {
+        Resolution::Replaced(id) => return Status::Ours(id),
+        Resolution::NotNeeded(why) => return Status::SetAside(why),
+        Resolution::Unresolved => {}
+    }
+    let thumbnail = Thumbnail::read(reference);
+    if thumbnail.is_some_and(|t| t.of == "GameIcon") && project.icon_path().is_some() {
+        return Status::SetAside("the game's icon, which the project gives");
+    }
+    Status::NoFile(match content_ids::file_of(reference) {
+        Some(place) => {
+            format!("it names no asset id. Give a file for it, {place}, in the assets folder")
+        }
+        None => "it names no asset id, so no file can be named for it".to_owned(),
+    })
 }
 
 /// A project's assets: what its places name, by their reports in the project's order,
@@ -583,42 +864,120 @@ fn of_each<T>(
 
 /// Adds every supplied file the engine can use to the packs, under each way the places
 /// write its reference, and has each default stand for every way it is written. An
-/// asset with several files stops the build.
-pub fn pack(builder: &mut PackBuilder, assets: &[Asset]) -> Result<(), String> {
+/// asset with several files stops the build. Returns the unions of models left as their
+/// boxes, with why.
+pub fn pack(
+    builder: &mut PackBuilder,
+    assets: &[Asset],
+    files: &Files,
+) -> Result<Vec<String>, String> {
+    let mut boxes = Vec::new();
+    // The model files that another asset stands for, with which: that one may come later.
+    let mut stand_ins: Vec<(&Asset, &str)> = Vec::new();
+    let mut held: BTreeMap<&Key, String> = BTreeMap::new();
     for asset in assets {
-        let ours = match &asset.status {
-            Status::Clash(names) => {
+        let (file, kind) = match (&asset.status, asset.packed()) {
+            (Status::Clash(names), _) => {
                 return Err(format!(
                     "the assets folder has several files for {}: {}. Keep one",
                     asset.key,
                     names.join(", ")
                 ))
             }
-            Status::Ours(ours) => (*ours).to_owned(),
-            Status::Supplied(file) => {
-                let (Some(id), Some(Ok(kind))) = (asset.id(), asset.packed()) else {
-                    continue;
-                };
-                let mut bytes = read_bytes(&file.path)?;
-                if kind == Kind::Animation {
-                    bytes = placewright_place::pack_animation(&bytes)
-                        .map_err(|why| format!("{}: {why}", file.path.display()))?;
-                }
-                let ours = content_ids::asset(id);
-                builder.add(&ours, kind, bytes);
-                builder.alias(&asset.key.to_string(), &ours);
-                ours
+            (Status::Ours(ours), _) => {
+                held.insert(&asset.key, (*ours).to_owned());
+                name_as_used(builder, asset, ours);
+                continue;
             }
+            (Status::Supplied(file), Some(Ok(kind))) => (file, kind),
             _ => continue,
         };
-        for used in &asset.uses {
-            // A pack's index is lines: a reference with space round it cannot be in one.
-            if used.reference.trim() == used.reference {
-                builder.alias(&used.reference, &ours);
-            }
+        let failed = |why: String| format!("{}: {why}", file.path.display());
+        let bytes = read_bytes(&file.path)?;
+        let ours = match asset.id() {
+            Some(id) => content_ids::asset(id),
+            None => content_ids::named(&asset.key.to_string()),
+        };
+        if file.file_type != FileType::Model {
+            let (_, bytes) = placewright_place::supply(&bytes).map_err(failed)?;
+            builder.add(&ours, kind, bytes.into_owned());
+            name_as_used(builder, asset, &ours);
+            held.insert(&asset.key, ours);
+            continue;
+        }
+        let Some(made) = asset.of_model(&file.model)? else {
+            continue;
+        };
+        if let (true, Some(id)) = (made.model, asset.id()) {
+            let model = pack_model(builder, &asset.key, &bytes, files, &mut boxes);
+            builder.add(&content_ids::model(id), Kind::Model, model.map_err(failed)?);
+        }
+        if made.animation {
+            let animation = placewright_place::pack_animation(&bytes);
+            let animation = animation.map_err(|why| failed(why.to_string()))?;
+            builder.add(&ours, Kind::Animation, animation);
+            name_as_used(builder, asset, &ours);
+            held.insert(&asset.key, ours);
+        } else if let Some(of) = made.image.or(made.plays) {
+            stand_ins.push((asset, of));
         }
     }
-    Ok(())
+    for (asset, of) in &stand_ins {
+        let mut key = key_of(of, files);
+        // One may name another that is a model file too, and two may name each other.
+        for _ in 0..stand_ins.len() {
+            match stand_ins.iter().find(|(asset, _)| asset.key == key) {
+                Some((_, next)) => key = key_of(next, files),
+                None => break,
+            }
+        }
+        let Some(ours) = held.get(&key) else {
+            continue;
+        };
+        name_as_used(builder, asset, ours);
+        // A thumbnail of it is looked for under the id of its own.
+        if let Some(id) = asset.id() {
+            builder.alias(&content_ids::asset(id), ours);
+        }
+    }
+    Ok(boxes)
+}
+
+/// A model as a pack holds it: its unions made into meshes, which go in beside it, and its
+/// scripts compiled.
+fn pack_model(
+    builder: &mut PackBuilder,
+    asset: &Key,
+    bytes: &[u8],
+    files: &Files,
+    boxes: &mut Vec<String>,
+) -> Result<Vec<u8>, String> {
+    let classes = Rc::new(placewright_classdata::class_db());
+    let mut model = ModelFile::open(bytes, &classes).map_err(|why| why.to_string())?;
+    let unions = model.make_unions(&|reference| files.bytes_of(reference));
+    for (id, mesh) in unions.meshes {
+        builder.add(&id, Kind::Mesh, mesh);
+    }
+    let holder = model.model.full_name(model.holder).unwrap_or_default() + ".";
+    boxes.extend(unions.boxes.into_iter().map(|(name, why)| {
+        let name = name.strip_prefix(&holder).unwrap_or(&name);
+        format!("model {asset}: {name} is drawn and collides as its box: {why}")
+    }));
+    crate::build::compile_scripts(&mut model.model)?;
+    model.write()
+}
+
+/// Has a pack's asset found by every way the places write its reference.
+fn name_as_used(builder: &mut PackBuilder, asset: &Asset, ours: &str) {
+    builder.alias(&asset.key.to_string(), ours);
+    for used in &asset.uses {
+        // A pack's index is lines: a reference with space round it cannot be in one.
+        let fits =
+            used.reference.trim() == used.reference && !used.reference.contains(char::is_control);
+        if fits {
+            builder.alias(&used.reference, ours);
+        }
+    }
 }
 
 /// What the developer must know of the assets after a build: one line for each that is

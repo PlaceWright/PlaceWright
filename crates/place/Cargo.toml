@@ -21,9 +21,14 @@ rbx_dom_weak.workspace = true
 rbx_binary.workspace = true
 rbx_xml.workspace = true
 rbx_reflection_database.workspace = true
+image.workspace = true
+claxon.workspace = true
+serde_json.workspace = true
+skrifa.workspace = true
 
 [dev-dependencies]
 placewright-testkit.workspace = true
+placewright-sound.workspace = true
 
 [lints]
 workspace = true

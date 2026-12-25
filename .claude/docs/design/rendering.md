@@ -227,6 +227,8 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 | `rbxassetid://6412503613` | The up face of `Sky` | The same, for the up face |
 | `rbxassetid://6444884785` | The down face of `Sky` | The same, for the down face |
 | `rbxassetid://6196665106` | `Sky.SunTextureContent` | `sun()`: 256 pixels square, a white disc with a soft edge on black |
+| `rbxasset://textures/sky/sky512_*.tex`, `rbxasset://sky/sun.jpg`, `rbxasset://sky/moon.jpg` | An older `Sky` | The same images as the faces, the sun and the moon here |
+| `rbxthumb://` of a person | The interface | `person()`: a grey figure on a disc |
 | `rbxassetid://6444320592` | `Sky.MoonTextureContent` | `moon()`: 256 pixels square, a pale blue-grey disc with darker patches on black |
 
 ## The player
@@ -240,7 +242,7 @@ A frame runs each time the window's events have all been taken, and showing its 
 - `--server-script` runs a file on the game server once the place's own scripts have started, before the player joins.
 - `--animation` reads an [animation made in Studio](rig-and-animation.md#a-games-own-animations) and has the client play it wherever an animation with that id is loaded, as the command's flag of the same name does.
 - A folder named `animations` beside the place file replaces the default animations, each by the name its [bundled clip](rig-and-animation.md#bundled-content) has (`idle`, `walk` and so on), an [animation made in Studio](rig-and-animation.md#a-games-own-animations) saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip. The default animation script sets each track's priority itself (idle `Idle`, walk `Movement`, jump and fall `Action`), so a replacement layers as the bundled clip does whatever priority it was saved with. It is for running a place from a file during development; an exported game names its replacements in its project file.
-- A folder named `assets` beside the place file gives the place its own images, meshes and sounds: each file named for an asset id, as a [project's assets folder](../packager.md) is, that is a PNG or JPEG image, a mesh or a WAV sound. The player puts them in the pack it makes in memory, so a fixture place plays from its file with no build.
+- A folder named `assets` beside the place file gives the place its own assets: each file named for an asset id, as a [project's assets folder](../packager.md) is, of any type the packager takes, made into what a pack holds in the same way. The player puts them in the pack it makes in memory, so a fixture place plays from its file with no build.
 - `--frames` closes the window after N frames of the game, counted once the loading screen has gone, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window; with `--hidden`, a run that ends at a fault writes the [fault screen](loading-screen.md#faults) there. `--loading-screenshot` writes the loading screen as it last looked once it goes. Recorded input is delivered from when the loading screen has gone.
 - `--input` delivers [recorded input](#recorded-input).
 - `--host` also takes in friends on the local network: the player [runs a coordinator for them](roles.md#taking-in-friends) and prints `join code <code>` on standard output, and the window's title shows the code. `--host-address` is the address friends reach it at. `--join` takes a friend's [join code](http-api.md#join-codes) as well as a coordinator's address.

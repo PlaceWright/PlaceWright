@@ -1656,7 +1656,13 @@ pub fn loaded_by(tree: &Tree<'_>, call: ExprId) -> Option<Option<AssetKind>> {
         _ => return None,
     };
     Some(match name {
-        "LoadAsset" | "LoadAssetAsync" => Some(AssetKind::Model),
+        "LoadAsset" | "LoadAssetAsync" | "GetObjects" | "GetObjectsAsync" => Some(AssetKind::Model),
+        "GetKeyframeSequence"
+        | "GetKeyframeSequenceAsync"
+        | "GetKeyframeSequenceById"
+        | "GetAnimationClip"
+        | "GetAnimationClipAsync"
+        | "GetAnimationClipById" => Some(AssetKind::Animation),
         "fromAssetId" => None,
         "fromId" => Some(AssetKind::Font),
         _ => return None,

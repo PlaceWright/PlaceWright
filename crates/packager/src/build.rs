@@ -10,7 +10,6 @@ use placewright_core::{DataModel, Value};
 use placewright_pack::{Hash, Index, Kind, Pack, Place, Side, Sides};
 
 use crate::asset_refs::assets::{self, Asset, Files, Seen};
-use crate::asset_refs::references;
 use crate::project::{PlaceEntry, Project};
 use crate::report::{self, PlaceReport};
 use crate::shipping::icon;
@@ -43,7 +42,7 @@ pub struct Built {
     pub places: Vec<PlaceReport>,
     /// The assets the places name and the files the project has for them.
     pub assets: Vec<Asset>,
-    /// The unions left as their boxes: each one's place and full name, and why.
+    /// The unions left as their boxes: each one's place or model and full name, and why.
     pub boxes: Vec<String>,
     /// The game's icon as the packs hold it, a PNG, if the project gives one.
     pub icon: Option<Vec<u8>>,
@@ -94,11 +93,8 @@ pub fn build(
         ));
         let (mut model, report) = report::inspect(&path)?;
         say(&format!("baking place {}", entry.id));
-        let unions = placewright_place::make_unions(&mut model, &|reference| {
-            let id = references::asset_id(reference)?;
-            let file = files.by_id.get(&id)?.first()?;
-            std::fs::read(&file.path).ok()
-        });
+        let unions =
+            placewright_place::make_unions(&mut model, &|reference| files.bytes_of(reference));
         for (id, mesh) in unions.meshes {
             builder.add(&id, Kind::Mesh, mesh);
         }
@@ -115,8 +111,8 @@ pub fn build(
     }
 
     say("the project's own assets");
-    let (assets, _) = assets::of_project(project, &places, &mut seen)?;
-    assets::pack(&mut builder, &assets)?;
+    let (assets, files) = assets::of_project(project, &places, &mut seen)?;
+    boxes.extend(assets::pack(&mut builder, &assets, &files)?);
     placewright_native::sounds::list(&mut builder);
 
     content::set_start(&mut builder, project.start_place().id);

@@ -1,10 +1,12 @@
 //! The simulation one side of a game runs inside each step: physics, and the
 //! characters that side moves. A game server and a client each have their own.
 //! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
-//! on a character between the two, and [`animations`] brings each the game's own.
+//! on a character between the two. [`animations`] brings each the game's own, and [`models`]
+//! brings a server the models it asks for by asset id.
 
 pub mod animations;
 mod meshes;
+pub mod models;
 pub mod pace;
 pub mod sounds;
 pub mod tracks;

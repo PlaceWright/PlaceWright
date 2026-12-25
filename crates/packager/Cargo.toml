@@ -18,6 +18,7 @@ placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-sound.workspace = true
 placewright-mesh.workspace = true
+serde_json.workspace = true
 toml_edit.workspace = true
 placewright-http1.workspace = true
 placewright-http.workspace = true

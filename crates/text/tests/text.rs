@@ -244,6 +244,60 @@ fn text_waits_for_its_font_by_estimate_and_names_it_once() {
 }
 
 #[test]
+fn a_games_own_font_family_is_drawn_with_its_nearest_face() {
+    let mut fonts = Fonts::new();
+    let file = |name: &str| read(&format!("placewright://fonts/{name}"));
+    let face = |weight, italic| Face::new("rbxassetid://9", weight, italic);
+    let (plain, bold, slanted) = (face(400, false), face(800, false), face(400, true));
+    let waiting = fonts.layout(&Request::new("Hello", &plain, 20.0));
+    assert!(waiting.pending && waiting.glyphs.is_empty());
+    assert_eq!(fonts.take_wanted(), ["rbxassetid://9".into()]);
+    let family = "placewright-font-family 1\nface 400 normal rbxassetid://10\n\
+                  face 700 normal rbxassetid://11\n";
+    fonts
+        .supply("rbxassetid://9", Rc::from(family.as_bytes()))
+        .unwrap();
+
+    // Each face's file is asked for as text first needs it.
+    assert!(fonts.layout(&Request::new("Hello", &plain, 20.0)).pending);
+    assert_eq!(fonts.take_wanted(), ["rbxassetid://10".into()]);
+    fonts
+        .supply("rbxassetid://10", file("Nobile-Regular.ttf"))
+        .unwrap();
+    let regular = fonts.layout(&Request::new("Hello", &plain, 20.0));
+    assert_eq!((regular.pending, regular.glyphs.len()), (false, 5));
+    // It is the file the engine draws Ubuntu with, so its words are as wide.
+    let ubuntu = Face::from_name("Ubuntu");
+    let ours = layout(&mut fonts, &Request::new("Hello", &ubuntu, 20.0));
+    assert!((regular.size[0] / ours.size[0] - 1.0).abs() < 0.2);
+    assert!(!fonts.layout(&Request::new("Hello", &slanted, 20.0)).pending);
+    assert!(fonts.layout(&Request::new("Hello", &bold, 20.0)).pending);
+    assert_eq!(fonts.take_wanted(), ["rbxassetid://11".into()]);
+    // A face that cannot be had is drawn as an unknown family is.
+    fonts.refuse("rbxassetid://11");
+    let stood_in = layout(&mut fonts, &Request::new("Hello", &bold, 20.0));
+    assert_eq!((stood_in.pending, stood_in.glyphs.len()), (false, 5));
+
+    // A font file by itself is a family of one face, and a family may not come.
+    for (id, bytes) in [
+        ("rbxassetid://12", Some(file("Bangers.ttf"))),
+        ("rbxassetid://13", None),
+        ("rbxassetid://14", Some(Rc::from(&b"nothing"[..]))),
+    ] {
+        let face = Face::new(id, 400, false);
+        assert!(fonts.layout(&Request::new("Hello", &face, 20.0)).pending);
+        assert_eq!(fonts.take_wanted(), [id.into()]);
+        match bytes {
+            Some(bytes) => assert_eq!(fonts.supply(id, bytes).is_ok(), id.ends_with('2')),
+            None => fonts.refuse(id),
+        }
+        let text = layout(&mut fonts, &Request::new("Hello", &face, 20.0));
+        assert_eq!((text.pending, text.glyphs.len()), (false, 5), "{id}");
+        assert!(fonts.raster(&text.glyphs[0].key).height > 5);
+    }
+}
+
+#[test]
 fn a_font_that_cannot_be_had_is_stood_in_for() {
     let mut fonts = Fonts::new();
     let mono = Face::from_name("RobotoMono");

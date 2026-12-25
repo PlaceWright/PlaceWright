@@ -11,22 +11,67 @@ pub enum FileType {
     Jpeg,
     Gif,
     Bmp,
+    Tga,
     Webp,
+    /// A texture as a graphics card takes it, KTX or DDS.
+    Texture,
     Wav,
     Ogg,
     Mp3,
     Flac,
     Mesh,
     Fbx,
+    /// A glTF scene, as text or binary.
+    Gltf,
     /// A model file, binary or XML: a model, a module or an animation.
     Model,
     /// The list of a surface appearance's images, which its other properties name too.
     TexturePack,
     Font,
+    /// The list of a font family's faces, each naming the asset that is its font file.
+    FontFamily,
     Video,
     /// A web page, which is never an asset.
     Page,
     Unknown,
+}
+
+/// Whether a file is a Truevision TGA image. The format has no mark at its start: a newer
+/// file has one at its end, and an older one is known by a head in which every field can be.
+fn is_tga(bytes: &[u8]) -> bool {
+    if bytes.len() > 18 && bytes.ends_with(b"TRUEVISION-XFILE.\0") {
+        return true;
+    }
+    let [id_length, map_type, image_type, _, _, map_low, map_high, map_bits, _, _, _, _, w0, w1, h0, h1, bits, flags, rest @ ..] =
+        bytes
+    else {
+        return false;
+    };
+    let size = |low: &u8, high: &u8| usize::from(u16::from_le_bytes([*low, *high]));
+    let pixels = size(w0, w1) * size(h0, h1);
+    let map = size(map_low, map_high) * usize::from(*map_bits).div_ceil(8);
+    let fits = match image_type {
+        1 | 9 => *map_type == 1 && *bits == 8 && [15, 16, 24, 32].contains(map_bits),
+        2 | 10 => *map_type <= 1 && [15, 16, 24, 32].contains(bits),
+        3 | 11 => *map_type == 0 && [8, 16].contains(bits),
+        _ => false,
+    };
+    let head = usize::from(*id_length) + map;
+    let stored = pixels * usize::from(*bits).div_ceil(8);
+    // Two of the flags are always clear, and what is not packed has all its pixels.
+    fits && pixels > 0
+        && flags & 0xc0 == 0
+        && rest.len() > head
+        && (*image_type > 8 || rest.len() >= head + stored)
+}
+
+/// Whether a text is the list of a font family's faces.
+fn is_font_family(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    text.starts_with('{') && text.contains("\"faces\"") && text.contains("\"assetId\"")
 }
 
 /// What follows the ID3v2 tags at the start of a sound file.
@@ -51,6 +96,12 @@ fn is_mp3_frame(bytes: &[u8]) -> bool {
             && third & 0xf0 != 0xf0
             && third & 0x0c != 0x0c
             && fourth & 0x03 != 0x02)
+}
+
+/// Whether the start of a text holds a word.
+fn has_word(bytes: &[u8], word: &[u8]) -> bool {
+    let start = &bytes[..bytes.len().min(1 << 20)];
+    start.windows(word.len()).any(|at| at == word)
 }
 
 impl FileType {
@@ -81,17 +132,26 @@ impl FileType {
             FileType::Ogg
         } else if starts(b"fLaC") {
             FileType::Flac
-        } else if starts(b"<roblox>") {
+        } else if text("<roblox>") {
             FileType::TexturePack
-        } else if starts(b"<roblox") {
+        } else if text("<roblox") || (text("<?xml") && has_word(bytes, b"<roblox ")) {
             FileType::Model
         } else if starts(b"version ") && bytes.get(8).is_some_and(u8::is_ascii_digit) {
             FileType::Mesh
         } else if starts(b"Kaydara FBX") {
             FileType::Fbx
-        } else if starts(b"\0\x01\0\0") || starts(b"OTTO") {
+        } else if starts(b"glTF")
+            || (text("{") && has_word(bytes, b"\"asset\"") && has_word(bytes, b"\"meshes\""))
+        {
+            FileType::Gltf
+        } else if starts(b"\xabKTX ") || starts(b"DDS ") {
+            FileType::Texture
+        } else if starts(b"\0\x01\0\0\0") || starts(b"OTTO") || starts(b"true\0") {
             FileType::Font
-        } else if starts(b"\x1a\x45\xdf\xa3") || holds(4, b"ftyp") {
+        } else if starts(b"\x1a\x45\xdf\xa3")
+            || holds(4, b"ftyp")
+            || (holds(4, b"moov") || holds(4, b"mdat") || holds(4, b"wide"))
+        {
             FileType::Video
         } else if text("<!doctype html") || text("<html") {
             FileType::Page
@@ -107,6 +167,10 @@ impl FileType {
             FileType::Mp3
         } else if starts(b"BM") && holds(6, &[0; 4]) {
             FileType::Bmp
+        } else if is_font_family(bytes) {
+            FileType::FontFamily
+        } else if is_tga(bytes) {
+            FileType::Tga
         } else {
             FileType::Unknown
         }
@@ -119,43 +183,56 @@ impl FileType {
             FileType::Jpeg => "jpg",
             FileType::Gif => "gif",
             FileType::Bmp => "bmp",
+            FileType::Tga => "tga",
             FileType::Webp => "webp",
+            FileType::Texture => "ktx",
             FileType::Wav => "wav",
             FileType::Ogg => "ogg",
             FileType::Mp3 => "mp3",
             FileType::Flac => "flac",
             FileType::Mesh => "mesh",
             FileType::Fbx => "fbx",
+            FileType::Gltf => "glb",
             FileType::Model => "rbxm",
             FileType::TexturePack => "xml",
             FileType::Font => "ttf",
+            FileType::FontFamily => "json",
             FileType::Video => "webm",
             FileType::Page => "html",
             FileType::Unknown => return None,
         })
     }
 
-    /// The kind of pack asset the engine reads a file of this type as, or why it reads
-    /// none.
+    /// The kind of pack asset a file of this type is made into, or why it is made into
+    /// none. `placewright_place::supply` makes it. A model file may be an animation too.
     pub fn packed_as(self) -> Result<Kind, &'static str> {
         match self {
-            FileType::Png | FileType::Jpeg => Ok(Kind::Image),
-            FileType::Wav | FileType::Ogg | FileType::Mp3 => Ok(Kind::Sound),
-            FileType::Gif | FileType::Bmp | FileType::Webp => {
-                Err("the engine draws PNG and JPEG images alone. Save it as a PNG to use it")
-            }
-            FileType::Flac => {
-                Err("the engine plays WAV, Ogg and MP3 sounds alone. Save it as one to use it")
-            }
+            FileType::Png
+            | FileType::Jpeg
+            | FileType::Gif
+            | FileType::Bmp
+            | FileType::Tga
+            | FileType::Webp => Ok(Kind::Image),
+            FileType::Wav | FileType::Ogg | FileType::Mp3 | FileType::Flac => Ok(Kind::Sound),
+            FileType::Texture => Err(
+                "it is packed for one kind of graphics card, which no image asset is. Give the \
+                 PNG, JPEG, BMP or TGA it was made from",
+            ),
             FileType::Mesh => Ok(Kind::Mesh),
-            FileType::Fbx => Err("the engine reads mesh files, not models as they are made"),
-            // Of what one may hold, the engine reads an animation.
-            FileType::Model => Ok(Kind::Animation),
+            FileType::Fbx | FileType::Gltf => Err(
+                "it is a model as it was made. An asset's id stands for what was imported from \
+                 it, a mesh or a model file with ids of its own: download that, or save it from \
+                 Studio",
+            ),
+            FileType::Model => Ok(Kind::Model),
             FileType::TexturePack => {
                 Err("it only lists the images of a surface, which the place names one by one")
             }
-            FileType::Font => Err("the engine draws text in its own fonts alone"),
-            FileType::Video => Err("the engine plays no video"),
+            FileType::Font | FileType::FontFamily => Ok(Kind::Font),
+            FileType::Video => Err(
+                "the engine plays no video: it has nothing that draws one, and no decoder of \
+                 the MP4 and MOV files a video asset is made from",
+            ),
             FileType::Page => Err("it is a web page and not an asset"),
             FileType::Unknown => Err("its type is not one this knows"),
         }
@@ -169,16 +246,20 @@ impl fmt::Display for FileType {
             FileType::Jpeg => "JPEG image",
             FileType::Gif => "GIF image",
             FileType::Bmp => "BMP image",
+            FileType::Tga => "TGA image",
             FileType::Webp => "WebP image",
+            FileType::Texture => "texture for a graphics card",
             FileType::Wav => "WAV sound",
             FileType::Ogg => "Ogg sound",
             FileType::Mp3 => "MP3 sound",
             FileType::Flac => "FLAC sound",
             FileType::Mesh => "mesh",
             FileType::Fbx => "FBX model",
+            FileType::Gltf => "glTF model",
             FileType::Model => "model file",
             FileType::TexturePack => "list of a surface's images",
             FileType::Font => "font",
+            FileType::FontFamily => "font family",
             FileType::Video => "video",
             FileType::Page => "web page",
             FileType::Unknown => "file of an unknown type",
@@ -223,7 +304,48 @@ mod tests {
             (b"version 2.00\n", FileType::Mesh),
             (b"<roblox>\n<", FileType::TexturePack),
             (b"<roblox!\x89\xff", FileType::Model),
+            (b"\xef\xbb\xbf\n<roblox version=\"4\">", FileType::Model),
+            (b"<?xml version=\"1.0\"?>\n<roblox ", FileType::Model),
             (b"\n<!DOCTYPE html><p>", FileType::Page),
+            (b"GIF89a", FileType::Gif),
+            (b"BM\x46\0\0\0\0\0\0\0", FileType::Bmp),
+            // TGA: grey, packed colour, and one known only by its end.
+            (
+                b"\0\0\x03\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x08\0\x7f",
+                FileType::Tga,
+            ),
+            (
+                b"\0\0\x0a\0\0\0\0\0\0\0\0\0\x02\0\x02\0\x20\x08\x83\x01\x02\x03\x04",
+                FileType::Tga,
+            ),
+            (
+                b"\0\0\x63..................TRUEVISION-XFILE.\0",
+                FileType::Tga,
+            ),
+            // Too few pixels, and a depth none has.
+            (
+                b"\0\0\x03\0\0\0\0\0\0\0\0\0\x09\0\x09\0\x08\0\x7f",
+                FileType::Unknown,
+            ),
+            (
+                b"\0\0\x02\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x07\0\x7f",
+                FileType::Unknown,
+            ),
+            (b"\xabKTX 20\xbb\r\n\x1a\n", FileType::Texture),
+            (b"DDS |\0\0\0", FileType::Texture),
+            (b"glTF\x02\0\0\0", FileType::Gltf),
+            (
+                b"{\"asset\":{\"version\":\"2.0\"},\"meshes\":[]}",
+                FileType::Gltf,
+            ),
+            (b"\0\x01\0\0\0\x0c", FileType::Font),
+            (b"OTTO\0", FileType::Font),
+            (
+                b"{\"name\":\"A\",\"faces\":[{\"assetId\":\"rbxassetid://1\"}]}",
+                FileType::FontFamily,
+            ),
+            (b"\0\0\0\x14ftypisom", FileType::Video),
+            (b"\0\0\0\x08wide\0\0\0\0mdat", FileType::Video),
             (b"hello", FileType::Unknown),
             (b"", FileType::Unknown),
             (b"\xff", FileType::Unknown),
@@ -233,11 +355,22 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_of_every_type_but_flac_is_played() {
-        for file_type in [FileType::Wav, FileType::Ogg, FileType::Mp3] {
-            assert_eq!(file_type.packed_as(), Ok(Kind::Sound));
+    fn every_type_an_asset_can_be_has_a_kind_or_says_why_not() {
+        use FileType::*;
+        for (types, kind) in [
+            (&[Png, Jpeg, Gif, Bmp, Tga, Webp][..], Kind::Image),
+            (&[Wav, Ogg, Mp3, Flac], Kind::Sound),
+            (&[Mesh], Kind::Mesh),
+            (&[Model], Kind::Model),
+            (&[Font, FontFamily], Kind::Font),
+        ] {
+            for file_type in types {
+                assert_eq!(file_type.packed_as(), Ok(kind), "{file_type}");
+                assert!(file_type.extension().is_some());
+            }
         }
-        let why = FileType::Flac.packed_as().unwrap_err();
-        assert!(why.contains("WAV, Ogg and MP3"), "{why}");
+        for file_type in [Texture, Fbx, Gltf, TexturePack, Video, Page, Unknown] {
+            assert!(file_type.packed_as().is_err(), "{file_type}");
+        }
     }
 }

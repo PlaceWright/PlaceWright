@@ -28,7 +28,7 @@ pub trait Dialogs {
     /// The game's icon, a PNG.
     fn pick_icon(&mut self) -> Option<PathBuf>;
     /// The file for an asset.
-    fn pick_asset(&mut self, id: u64) -> Option<PathBuf>;
+    fn pick_asset(&mut self, asset: &str) -> Option<PathBuf>;
     /// The folder of prebuilt runtimes.
     fn pick_runtimes(&mut self) -> Option<PathBuf>;
     /// Where the outputs go.
@@ -178,7 +178,10 @@ const SHOWN: usize = 100;
 
 fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Assets");
-    style::muted(ui, "The images, sounds and meshes your game uses.");
+    style::muted(
+        ui,
+        "The images, sounds, meshes, animations, models and fonts your game uses.",
+    );
     style::space_group(ui);
     let counts = wizard.assets().counts();
     ui.horizontal(|ui| {
@@ -192,9 +195,9 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         style::muted(
             ui,
             &format!(
-                "{} of them {} of a type the game does not use yet.",
+                "{} of them cannot be used: {} below says why.",
                 counts.not_used,
-                plural(counts.not_used, "is", "are")
+                plural(counts.not_used, "its row", "each row")
             ),
         );
     }
@@ -513,7 +516,7 @@ fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             style::muted(
                 ui,
                 &format!(
-                    "Not named for an asset's id, so not used: {}.",
+                    "Not named for an asset, so not used: {}.",
                     unnamed.join(", ")
                 ),
             );
@@ -563,21 +566,30 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
         }
         let possible = if asset.is_possible() { "possible " } else { "" };
         ui.label(format!("{possible}{}", asset.kinds_text()));
-        let Some(id) = asset.id() else {
+        // One with no id has a file only where one can be named for it.
+        let named = placewright_pack::ids::file_of(&asset.key.to_string());
+        if asset.id().is_none() && named.is_none() {
             return;
-        };
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if style::ghost_button(ui, "Attach a file...").clicked() {
                 if wizard.saved_path().is_none() {
                     save_project(wizard, dialogs);
                 }
                 if wizard.saved_path().is_some() {
-                    if let Some(file) = dialogs.pick_asset(id) {
+                    let key = asset.key.to_string();
+                    if let Some(file) = dialogs.pick_asset(&key) {
                         // A refusal is shown by the notice it sets.
-                        let _ = wizard.attach_asset(id, &file);
+                        let _ = match asset.id() {
+                            Some(id) => wizard.attach_asset(id, &file),
+                            None => wizard.attach_named(&key, &file),
+                        };
                     }
                 }
             }
+            let Some(id) = asset.id() else {
+                return;
+            };
             let fetched = matches!(fetch, Some(Fetch::Cached | Fetch::Downloaded));
             if fetched
                 && !wizard.assets().is_fetching()

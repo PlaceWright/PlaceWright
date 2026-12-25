@@ -396,3 +396,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 428. How long `LoadCharacterAsync` yields. The design goes on in the next step.
 429. Whether a mood animation loops at `Core` priority, and which moment of it a face with `StaticFacialAnimation` shows. The design takes the first.
 430. Whether a character sits down when its root part or a held tool touches a seat. The design counts the root part and not the tool.
+431. The JSON of a font family's asset. The design reads `faces`, each with `weight`, `style` and `assetId`, and draws an id that is a font file as a family of one face.
+432. Which picture of a moving GIF an image asset shows. The design takes the first.
+433. What an image shows whose id is a model with several decals. The design takes the first in the file's order.
+434. Whether `rbxasset://` and `rbxgameasset://` are matched without regard to case. The design matches a file of the assets folder so.

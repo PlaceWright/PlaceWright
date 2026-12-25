@@ -1,6 +1,8 @@
 //! Images in a pack are PNG or JPEG, both already compressed. What the engine makes is
 //! PNG: lossless, with alpha. A JPEG a game is given is kept as it is, as it would only
-//! grow, and lose nothing it still has, by being written again as a PNG.
+//! grow, and lose nothing it still has, by being written again as a PNG. An image of
+//! another type a game is given is made a PNG before it is packed, by
+//! `placewright_place::supply`, so a client decodes these two alone.
 
 use std::io::Cursor;
 

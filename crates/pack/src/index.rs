@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use crate::hash::Hash;
+use crate::ids::Thumbnail;
 
 /// The newest index this build reads. An index of a later version is refused with
 /// [`IndexError::Newer`].
@@ -34,16 +35,22 @@ const MAGIC: &str = "placewright-pack";
 /// What an asset is, which decides the sides that carry it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
-    /// A PNG or JPEG image. Client only.
+    /// A PNG or JPEG image; one of another type is made a PNG as it is packed. Client
+    /// only.
     Image,
     /// A mesh file, of any version the mesh crate reads. Client only.
     Mesh,
-    /// A sound: a WAV file. Client only.
+    /// A sound: a WAV, Ogg or MP3 file. Client only.
     Sound,
     /// How long each sound is, which a server is told in its place. Server only.
     SoundLengths,
-    /// A font file, TrueType or OpenType. Client only.
+    /// A font file, TrueType or OpenType, or the list of a font family's faces. Client
+    /// only.
     Font,
+    /// A model of the game's own, by its asset id: its instances, scripts and all. Server
+    /// only, as only a server loads one, and what it puts in the tree crosses as any
+    /// instance does.
+    Model,
     /// A rig in the rig format. Both sides: the server builds characters from it.
     Rig,
     /// A clip in the clip format. Both sides: either may play one.
@@ -62,12 +69,13 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Animation,
         Kind::ClientScript,
         Kind::Font,
         Kind::Image,
         Kind::Mesh,
+        Kind::Model,
         Kind::Place,
         Kind::PlaceView,
         Kind::Rig,
@@ -84,6 +92,7 @@ impl Kind {
             Kind::Sound => "sound",
             Kind::SoundLengths => "sound-lengths",
             Kind::Font => "font",
+            Kind::Model => "model",
             Kind::Rig => "rig",
             Kind::Animation => "animation",
             Kind::ClientScript => "client-script",
@@ -102,7 +111,7 @@ impl Kind {
     pub fn sides(self) -> Sides {
         match self {
             Kind::Image | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
-            Kind::ServerScript | Kind::Place | Kind::SoundLengths => Sides::SERVER,
+            Kind::ServerScript | Kind::Place | Kind::Model | Kind::SoundLengths => Sides::SERVER,
             // A server draws no mesh; its parts collide as theirs.
             Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
         }
@@ -377,8 +386,21 @@ impl Index {
         self.places.iter().find(|place| place.start)
     }
 
-    /// The asset a content id or a reference names, with the id it is held under.
+    /// The asset a content id or a reference names, with the id it is held under. A
+    /// thumbnail, `rbxthumb://`, is one the pack has a picture for, whatever its size: its
+    /// own, the image it is of, the game's icon, or our figure for a person.
     pub fn resolve<'a>(&'a self, id: &'a str) -> Option<(&'a str, &'a Asset)> {
+        self.named(id).or_else(|| {
+            let thumbnail = Thumbnail::read(id)?;
+            self.named(&thumbnail.reference()).or_else(|| {
+                let of = thumbnail.stands_for()?;
+                self.named(&of)
+                    .filter(|(_, asset)| asset.kind == Kind::Image)
+            })
+        })
+    }
+
+    fn named(&self, id: &str) -> Option<(&str, &Asset)> {
         let id = self.aliases.get(id).map_or(id, String::as_str);
         self.assets
             .get_key_value(id)

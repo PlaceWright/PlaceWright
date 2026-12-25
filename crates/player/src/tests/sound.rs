@@ -13,12 +13,19 @@ const TUNE: &str = "placewright://assets/7";
 /// The client's sounds from a pack that holds the engine's and the tune, heard by
 /// `recording`.
 pub(super) fn sounds(recording: &Recording) -> Sounds {
+    let tune = Clip::mono(100, vec![0.5; 200]).to_wav();
+    sounds_with(recording, &[(TUNE.to_owned(), tune)])
+}
+
+/// The client's sounds from a pack that holds the engine's and those given.
+pub(super) fn sounds_with(recording: &Recording, ours: &[(String, Vec<u8>)]) -> Sounds {
     let mut pack = PackBuilder::new();
     for (id, wav) in CHARACTER_SOUNDS {
         pack.add(id, Kind::Sound, wav.to_vec());
     }
-    let tune = Clip::mono(100, vec![0.5; 200]).to_wav();
-    pack.add(TUNE, Kind::Sound, tune);
+    for (id, bytes) in ours {
+        pack.add(id, Kind::Sound, bytes.clone());
+    }
     let pack = pack
         .build(placewright_roles::BUILD_ID, Sides::CLIENT)
         .unwrap();

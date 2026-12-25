@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_place::{Format, SkipReason};
+use placewright_place::{Format, ModelFile, SkipReason};
 
+use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::place_ids::Evidence;
 use crate::scripts;
@@ -74,6 +75,21 @@ pub struct Use {
     pub possible: bool,
     /// The id of the place it is in, for a project of several.
     pub place: Option<u64>,
+}
+
+impl Use {
+    /// A sure use at one place, that no script makes.
+    pub(crate) fn at(reference: String, at: String, kind: Option<AssetKind>) -> Use {
+        Use {
+            reference,
+            at,
+            line: None,
+            via: None,
+            kind,
+            possible: false,
+            place: None,
+        }
+    }
 }
 
 impl fmt::Display for Use {
@@ -176,7 +192,8 @@ fn describe(
         .map(|&id| (model.full_name(id).unwrap_or_default(), class_of(id)))
         .collect();
     let (scan, place_ids) = scripts::scan(model);
-    let (uses, made, refused) = find_uses(model, scan);
+    let (uses, made, refused) =
+        find_uses(model, scan, &|id| model.full_name(id).unwrap_or_default());
     PlaceReport {
         file: path.to_owned(),
         format,
@@ -224,10 +241,58 @@ fn not_carried(model: &DataModel) -> Vec<String> {
     found
 }
 
+/// What a model file names, as [`find_uses`] finds it in a place. `called` is what the
+/// file is, which starts where each use is.
+pub(crate) fn uses_of_model(
+    file: &ModelFile,
+    called: &str,
+) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
+    let model = &file.model;
+    let holder = model.full_name(file.holder).unwrap_or_default() + ".";
+    let (scan, _) = scripts::scan(model);
+    find_uses(model, scan, &|id| {
+        let name = model.full_name(id).unwrap_or_default();
+        format!("{called}: {}", name.strip_prefix(&holder).unwrap_or(&name))
+    })
+}
+
+/// The ids a property holds by their numbers, with what they are: an accessory's in a
+/// `HumanoidDescription`, one or several with commas between.
+fn ids_in(class: Option<&str>, property: &str, value: &Value) -> Vec<(u64, AssetKind)> {
+    let all = |text: &str, kind| {
+        let ids = text
+            .split(',')
+            .filter_map(|id| ids::check(id, Sure::Meant).ok());
+        ids.map(|id| (id, kind)).collect()
+    };
+    match (property, value) {
+        ("AccessoryBlob", Value::String(text)) => {
+            let blob: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+            let entries = blob.as_array().into_iter().flatten();
+            let ids = entries.filter_map(|entry| entry["AssetId"].as_u64());
+            ids.map(|id| (id, AssetKind::Model)).collect()
+        }
+        ("EmoteList", Value::String(text)) => {
+            let emotes: Vec<(String, Vec<u64>)> = serde_json::from_str(text).unwrap_or_default();
+            let ids = emotes.into_iter().flat_map(|(_, ids)| ids);
+            ids.map(|id| (id, AssetKind::Animation)).collect()
+        }
+        _ => match (references::id_kind_of(class, property), value) {
+            (Some(kind), Value::Int(id)) => all(&id.to_string(), kind),
+            (Some(kind), Value::Number(id)) => all(&id.to_string(), kind),
+            (Some(kind), Value::String(text)) => all(text, kind),
+            _ => Vec::new(),
+        },
+    }
+}
+
 /// Every use of an asset in a tree's properties and scripts, in tree order; where a
 /// script makes a reference's id as it runs; and the numbers not taken for ids.
-fn find_uses(model: &DataModel, scan: scripts::Scan) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
-    let full_name = |id| model.full_name(id).unwrap_or_default();
+fn find_uses(
+    model: &DataModel,
+    scan: scripts::Scan,
+    full_name: &dyn Fn(InstanceId) -> String,
+) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
     let place = |spot: &scripts::Spot| match &spot.field {
         Some(field) => format!("{}.{field}", full_name(spot.object)),
         None => full_name(spot.object),
@@ -238,25 +303,27 @@ fn find_uses(model: &DataModel, scan: scripts::Scan) -> (Vec<Use>, Vec<MadeId>, 
     let mut in_scripts = scan.found.into_iter().peekable();
     let mut uses = Vec::new();
     for id in model.descendants(model.root()).unwrap_or_default() {
+        let from = uses.len();
         let class = model.class_name(id).ok();
         let class = class.as_deref();
         let is_script = scripts::is_script(model, id);
         for (property, value) in model.properties(id).into_iter().flatten() {
+            for (id_in, kind) in ids_in(class, property, value) {
+                let at = format!("{}.{property}", full_name(id));
+                uses.push(Use::at(references::reference_to(id_in), at, Some(kind)));
+            }
             let text: &str = match value {
                 Value::String(text) | Value::Content(Some(text)) => text,
                 Value::Font(font) => &font.family,
                 _ => continue,
             };
-            if references::is_reference(text) && !(is_script && property == "Source") {
-                uses.push(Use {
-                    reference: text.to_owned(),
-                    at: format!("{}.{property}", full_name(id)),
-                    line: None,
-                    via: None,
-                    kind: references::kind_of(class, property),
-                    possible: false,
-                    place: None,
-                });
+            if references::is_reference(text)
+                && !(is_script && property == "Source")
+                && !references::is_unused(property)
+            {
+                let at = format!("{}.{property}", full_name(id));
+                let kind = references::kind_of(class, property);
+                uses.push(Use::at(text.to_owned(), at, kind));
             }
         }
         let needed = placewright_place::needed_by_union(model, id);
@@ -264,32 +331,32 @@ fn find_uses(model: &DataModel, scan: scripts::Scan) -> (Vec<Use>, Vec<MadeId>, 
             (needed.parts, AssetKind::Union),
             (needed.meshes, AssetKind::Mesh),
         ] {
-            uses.extend(names.into_iter().map(|reference| Use {
-                reference,
-                at: format!("the parts of {}", full_name(id)),
-                line: None,
-                via: None,
-                kind: Some(kind),
-                possible: false,
-                place: None,
+            uses.extend(names.into_iter().map(|reference| {
+                let at = format!("the parts of {}", full_name(id));
+                Use::at(reference, at, Some(kind))
             }));
         }
         while let Some((_, reference)) = in_graphs.next_if(|(node, _)| *node == id) {
             if references::is_reference(&reference) {
-                uses.push(Use {
-                    reference: reference.to_string(),
-                    at: format!("{}.AnimationId", full_name(id)),
-                    line: None,
-                    via: None,
-                    kind: Some(AssetKind::Animation),
-                    possible: false,
-                    place: None,
-                });
+                let at = format!("{}.AnimationId", full_name(id));
+                uses.push(Use::at(
+                    reference.to_string(),
+                    at,
+                    Some(AssetKind::Animation),
+                ));
             }
         }
         while let Some(found) = in_scripts.next_if(|found| found.spot.object == id) {
+            // The animation of a graph is kept in an attribute, which is looked at too.
+            let at = place(&found.spot);
+            let told = |used: &Use| {
+                (&used.at, &used.reference, used.line) == (&at, &found.reference, found.spot.line)
+            };
+            if found.spot.line.is_none() && uses[from..].iter().any(told) {
+                continue;
+            }
             uses.push(Use {
-                at: place(&found.spot),
+                at,
                 reference: found.reference,
                 line: found.spot.line,
                 via: found.via,

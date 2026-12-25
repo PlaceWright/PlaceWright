@@ -5,18 +5,31 @@ use std::rc::Rc;
 
 use skrifa::Font;
 
-use crate::families::{self, Choice, File, FONT_FILES};
+use crate::families::{self, Choice, File, FontRef, FONT_FILES};
 use crate::raster::{self, GlyphImage, GlyphKey};
 use crate::shape::Cut;
 
 /// The fonts a game has been given, and what is worked out from them.
 #[derive(Default)]
 pub struct Fonts {
-    files: HashMap<File, State>,
-    wanted: Vec<File>,
+    files: HashMap<FontRef, State>,
+    /// The game's own families, by the address text names each by.
+    game: HashMap<Rc<str>, GameFamily>,
+    /// The font files those name, by [`FontRef::Game`].
+    game_files: Vec<Rc<str>>,
+    wanted: Vec<Rc<str>>,
     generation: u64,
     cuts: Vec<Cut>,
-    by_choice: HashMap<(File, u16, u16), usize>,
+    by_choice: HashMap<(FontRef, u16, u16), usize>,
+}
+
+/// A font family of the game's own, by asset id.
+enum GameFamily {
+    Asked,
+    /// Its faces: the weight, whether it is italic, and the font file.
+    Faces(Vec<(u16, bool, u32)>),
+    /// Never to come: text in it is drawn in the font an unknown family is.
+    Refused,
 }
 
 enum State {
@@ -35,12 +48,31 @@ impl Fonts {
     /// Takes a font file's bytes, by the content id [`Fonts::take_wanted`] named it by.
     /// Text laid out before it came is to be laid out again.
     pub fn supply(&mut self, content_id: &str, bytes: Rc<[u8]>) -> Result<(), String> {
-        let file = File::of_id(content_id)
-            .ok_or_else(|| format!("{content_id} is not a font the engine knows"))?;
+        let is_family = self.game.contains_key(content_id);
+        if let Some(faces) = is_family.then(|| families::game_family(&bytes)).flatten() {
+            let faces = faces
+                .into_iter()
+                .map(|face| (face.weight, face.italic, self.game_file(&face.file)))
+                .collect();
+            self.game
+                .insert(content_id.into(), GameFamily::Faces(faces));
+            self.changed();
+            return Ok(());
+        }
+        let file = match self.file_of(content_id) {
+            Some(file) => file,
+            // A font file given as a family is its one face.
+            None if is_family => FontRef::Game(self.game_file(content_id)),
+            None => return Err(format!("{content_id} is not a font the engine knows")),
+        };
         let Some(font) = Font::new(bytes.to_vec(), 0).filter(|font| font.num_glyphs() > 0) else {
             self.refuse(content_id);
             return Err(format!("{content_id} is not a font file"));
         };
+        if let (true, FontRef::Game(file)) = (is_family, file) {
+            let one = vec![(400, false, file)];
+            self.game.insert(content_id.into(), GameFamily::Faces(one));
+        }
         self.files.insert(file, State::Held(font));
         self.changed();
         Ok(())
@@ -48,10 +80,34 @@ impl Fonts {
 
     /// Notes that a font cannot be had: text in it is drawn with another held font.
     pub fn refuse(&mut self, content_id: &str) {
-        if let Some(file) = File::of_id(content_id) {
+        let mut known = false;
+        if let Some(family) = self.game.get_mut(content_id) {
+            *family = GameFamily::Refused;
+            known = true;
+        }
+        if let Some(file) = self.file_of(content_id) {
             self.files.insert(file, State::Refused);
+            known = true;
+        }
+        if known {
             self.changed();
         }
+    }
+
+    fn file_of(&self, content_id: &str) -> Option<FontRef> {
+        let game = || self.game_files.iter().position(|id| **id == *content_id);
+        File::of_id(content_id)
+            .map(FontRef::Ours)
+            .or_else(|| Some(FontRef::Game(game()? as u32)))
+    }
+
+    /// The game's own font file of a reference, noted if it is new.
+    fn game_file(&mut self, reference: &str) -> u32 {
+        let known = self.game_files.iter().position(|id| **id == *reference);
+        known.unwrap_or_else(|| {
+            self.game_files.push(reference.into());
+            self.game_files.len() - 1
+        }) as u32
     }
 
     fn changed(&mut self) {
@@ -63,10 +119,7 @@ impl Fonts {
     /// The content ids of the font files that text laid out so far needed and that have
     /// not been supplied, each told once.
     pub fn take_wanted(&mut self) -> Vec<Rc<str>> {
-        self.wanted
-            .drain(..)
-            .map(|file| Rc::from(file.info().id))
-            .collect()
+        std::mem::take(&mut self.wanted)
     }
 
     /// Rises with each font supplied or refused. A layout made at another generation is
@@ -113,11 +166,46 @@ impl Fonts {
         Some(self.cuts.len() - 1)
     }
 
-    fn want(&mut self, file: File) {
+    fn want(&mut self, file: FontRef) {
         self.files.entry(file).or_insert_with(|| {
-            self.wanted.push(file);
+            self.wanted.push(match file {
+                FontRef::Ours(file) => Rc::from(file.info().id),
+                FontRef::Game(file) => Rc::clone(&self.game_files[file as usize]),
+            });
             State::Asked
         });
+    }
+
+    /// What draws a face of one of the game's own families, the nearest it has: `None`
+    /// where the family, or the file, cannot be had, and an inner `None` while it is on
+    /// its way.
+    fn of_game(&mut self, family: &str, weight: u16, italic: bool) -> Option<Option<Choice>> {
+        let Some(known) = self.game.get(family) else {
+            self.game.insert(family.into(), GameFamily::Asked);
+            self.wanted.push(family.into());
+            return Some(None);
+        };
+        let faces = match known {
+            GameFamily::Asked => return Some(None),
+            GameFamily::Refused => return None,
+            GameFamily::Faces(faces) => faces,
+        };
+        let has_style = faces.iter().any(|face| face.1 == italic);
+        let (_, is_italic, file) = *faces
+            .iter()
+            .filter(|face| !has_style || face.1 == italic)
+            .min_by_key(|face| face.0.abs_diff(weight))?;
+        let choice = Choice {
+            file: FontRef::Game(file),
+            // Where the file has a weight axis, it is asked for the weight itself.
+            weight,
+            width: 100,
+            slant: italic && !is_italic,
+            line: None,
+        };
+        self.want(choice.file);
+        let refused = matches!(self.files.get(&choice.file), Some(State::Refused));
+        (!refused).then_some(Some(choice))
     }
 
     /// The cut that draws a face, and the choice it was made for. None while its file is
@@ -129,6 +217,13 @@ impl Fonts {
         italic: bool,
     ) -> (Choice, Option<usize>) {
         let choice = families::choose(family, weight, italic);
+        if families::is_asset(family) {
+            match self.of_game(family, weight, italic) {
+                Some(None) => return (choice, None),
+                Some(Some(choice)) => return (choice, self.cut(&choice)),
+                None => {}
+            }
+        }
         self.want(choice.file);
         if matches!(self.files.get(&choice.file), Some(State::Refused)) {
             let other = self.held().next();
@@ -144,20 +239,20 @@ impl Fonts {
         (choice, self.cut(&choice))
     }
 
-    /// The files held: the ones with the most scripts first.
-    fn held(&self) -> impl Iterator<Item = File> + '_ {
+    /// The engine's files held: the ones with the most scripts first.
+    fn held(&self) -> impl Iterator<Item = FontRef> + '_ {
         let rest = File::ALL.iter().filter(|file| !SPARE.contains(file));
         SPARE
             .iter()
             .chain(rest)
-            .copied()
+            .map(|file| FontRef::Ours(*file))
             .filter(|file| matches!(self.files.get(file), Some(State::Held(_))))
     }
 
     /// A held font with a character the text's own font lacks. When none has it, the
     /// file that is likely to is wanted.
     pub(crate) fn stand_in(&mut self, character: char, choice: &Choice) -> Option<(Choice, usize)> {
-        let held: Vec<File> = self.held().filter(|file| *file != choice.file).collect();
+        let held: Vec<FontRef> = self.held().filter(|file| *file != choice.file).collect();
         for file in held {
             let other = Choice {
                 file,
@@ -171,9 +266,11 @@ impl Fonts {
             }
         }
         match character {
-            '\u{900}'..='\u{97f}' => self.want(File::Kalam),
+            '\u{900}'..='\u{97f}' => self.want(FontRef::Ours(File::Kalam)),
             '\0'..='\u{2bff}' | '\u{fb00}'..='\u{fb4f}' => {
-                SPARE.iter().for_each(|file| self.want(*file));
+                SPARE
+                    .iter()
+                    .for_each(|file| self.want(FontRef::Ours(*file)));
             }
             _ => {}
         }

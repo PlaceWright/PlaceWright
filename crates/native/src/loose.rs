@@ -2,13 +2,17 @@
 //! files are named for the asset ids the place asks for, taken as the packager would take
 //! them.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::value::asset::{asset_id, references_to};
 use placewright_core::{ClassDb, DataModel};
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
-use placewright_place::{load_with_report, make_unions, may_hold_unions, Report, Unions};
+use placewright_place::{
+    load_with_report, make_unions, may_hold_unions, pack_animation, supply, ModelFile, Report,
+    StandsFor, Unions,
+};
 
 use crate::{files, sounds};
 
@@ -17,33 +21,90 @@ pub fn folder(place: impl AsRef<Path>) -> PathBuf {
     place.as_ref().with_file_name("assets")
 }
 
-/// Adds every file of an assets folder that the engine can use, under the ways a
-/// place writes its id: a file named for an asset id that is a PNG or JPEG image, a
-/// mesh, a WAV sound or a model file with an animation in it. Any other is left out, as
-/// the packager would leave it, and so is one of a kind `wanted` does not name.
+/// Adds every file of an assets folder that the engine can use, under the ways a place
+/// writes its reference, made into what a pack holds as the packager makes it. A model
+/// file goes in as a model, as an animation if it holds one, and as the image or the
+/// animation it names in place of being one. A file the engine cannot use is left out, and
+/// so is one of a kind `wanted` does not name.
 pub fn add(
     builder: &mut PackBuilder,
     folder: &Path,
     wanted: impl Fn(Kind) -> bool,
 ) -> Result<(), String> {
+    let mut classes = None;
+    // The assets that others stand for, and those that are in the pack as they are.
+    let mut stand_ins = HashMap::new();
+    let mut held = HashSet::new();
     for (id, path) in files::numbered(folder) {
-        let mut bytes = files::read(&path)?;
-        let Ok(kind) = FileType::of(&bytes).packed_as() else {
-            continue;
-        };
-        if !wanted(kind) {
-            continue;
-        }
-        if kind == Kind::Animation {
-            bytes = match placewright_place::pack_animation(&bytes) {
-                Ok(animation) => animation,
-                Err(_) => continue,
-            };
-        }
+        let bytes = files::read(&path)?;
         let ours = ids::asset(id);
-        builder.add(&ours, kind, bytes);
-        for reference in references_to(id) {
-            builder.alias(&reference, &ours);
+        if FileType::of(&bytes) == FileType::Model {
+            let classes = classes.get_or_insert_with(|| Rc::new(placewright_classdata::class_db()));
+            let Ok(mut file) = ModelFile::open(&bytes, classes) else {
+                continue;
+            };
+            if wanted(Kind::Animation) && file.has_animation() {
+                if let Ok(animation) = pack_animation(&bytes) {
+                    builder.add(&ours, Kind::Animation, animation);
+                    held.insert(id);
+                }
+            }
+            if !held.contains(&id) {
+                let named = file.stands_for(true).or_else(|| file.stands_for(false));
+                let of = named.and_then(|named| match named {
+                    StandsFor::Image(of) | StandsFor::Animation(of) => asset_id(&of),
+                });
+                stand_ins.extend(of.map(|of| (id, of)));
+            }
+            if wanted(Kind::Model) && !file.is_animation() {
+                let unions = file.make_unions(&|reference| asset(folder, reference));
+                add_unions(builder, &unions);
+                if let Ok(model) = file.write() {
+                    builder.add(&ids::model(id), Kind::Model, model);
+                }
+            }
+            continue;
+        }
+        if let Ok((kind, made)) = supply(&bytes) {
+            if wanted(kind) {
+                builder.add(&ours, kind, made.into_owned());
+                held.insert(id);
+            }
+        }
+    }
+    for id in &held {
+        for reference in references_to(*id) {
+            builder.alias(&reference, &ids::asset(*id));
+        }
+    }
+    for (&id, &first) in &stand_ins {
+        let mut of = first;
+        // One may name another that names a third, and two may name each other.
+        for _ in 0..stand_ins.len() {
+            of = stand_ins.get(&of).copied().unwrap_or(of);
+        }
+        if held.contains(&of) {
+            let ours = ids::asset(of);
+            builder.alias(&ids::asset(id), &ours);
+            for reference in references_to(id) {
+                builder.alias(&reference, &ours);
+            }
+        }
+    }
+    for scheme in ids::NAMED_FOLDERS {
+        for (name, path) in files::under(&folder.join(scheme)) {
+            let Some(reference) = ids::reference_of(&format!("{scheme}/{name}")) else {
+                continue;
+            };
+            let bytes = files::read(&path)?;
+            match supply(&bytes) {
+                Ok((kind, made)) if kind != Kind::Model && wanted(kind) => {
+                    let ours = ids::named(&reference);
+                    builder.add(&ours, kind, made.into_owned());
+                    builder.alias(&reference, &ours);
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -91,8 +152,8 @@ pub fn add_place(
 }
 
 /// What a host that draws nothing reads of the assets beside a place file while it runs:
-/// the meshes parts collide as, those of its unions among them, the animations, and how long
-/// the sounds are.
+/// the meshes parts collide as, those of its unions among them, the animations, the models,
+/// and how long the sounds are.
 pub struct Beside {
     files: MemoryFetch,
     build: String,
@@ -104,7 +165,10 @@ pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<B
     builder.store_plain();
     add_unions(&mut builder, unions);
     add(&mut builder, &folder(place), |kind| {
-        matches!(kind, Kind::Mesh | Kind::Animation | Kind::Sound)
+        matches!(
+            kind,
+            Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound
+        )
     })?;
     sounds::list(&mut builder);
     let pack = builder
@@ -138,6 +202,18 @@ mod tests {
         <Properties><string name="Name">Head</string></Properties>
         </Item></Item></Item></roblox>"#;
 
+    /// One white pixel.
+    const BMP: &[u8] = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\
+        \x01\0\x18\0\0\0\0\0\x04\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xff\xff\xff\0";
+
+    fn decal(of: u64) -> String {
+        format!(
+            "<roblox version=\"4\"><Item class=\"Decal\" referent=\"A\"><Properties>\
+             <Content name=\"Texture\"><url>rbxassetid://{of}</url></Content>\
+             </Properties></Item></roblox>"
+        )
+    }
+
     #[test]
     fn a_place_played_alone_takes_the_assets_folder_beside_it() {
         let place = std::env::temp_dir()
@@ -151,6 +227,12 @@ mod tests {
         std::fs::write(folder.join("45.rbxmx"), RAISE).unwrap();
         std::fs::write(folder.join("44.mesh"), b"version 1.00\n0\n").unwrap();
         std::fs::write(folder.join("notes.png"), &png).unwrap();
+        std::fs::write(folder.join("46.bmp"), BMP).unwrap();
+        // A decal names another's image, and one that names itself is of no use.
+        std::fs::write(folder.join("47.rbxmx"), decal(42)).unwrap();
+        std::fs::write(folder.join("48.rbxmx"), decal(48)).unwrap();
+        std::fs::create_dir_all(folder.join("rbxasset/textures")).unwrap();
+        std::fs::write(folder.join("rbxasset/textures/Star.png"), &png).unwrap();
         let all = |wanted: fn(Kind) -> bool| {
             let mut builder = PackBuilder::new();
             add(&mut builder, &folder, wanted).unwrap();
@@ -165,6 +247,14 @@ mod tests {
         assert!(every.resolve("rbxassetid://43").is_none());
         assert!(every.resolve("rbxassetid://44").is_some());
         assert!(every.resolve("rbxassetid://45").is_some());
+        assert!(every.resolve("rbxassetid://46").is_some());
+        assert_eq!(
+            every.resolve("rbxassetid://47"),
+            every.resolve("rbxassetid://42")
+        );
+        assert!(every.resolve(&ids::model(47)).is_some());
+        assert!(every.resolve("rbxassetid://48").is_none());
+        assert!(every.resolve("rbxasset://textures/Star.png").is_some());
         assert!(meshes.resolve("rbxassetid://44").is_some());
         assert!(meshes.resolve("rbxassetid://42").is_none());
         // No folder is no assets, and no fault.

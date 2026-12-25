@@ -1,0 +1,6 @@
+[game]
+name = "Sound"
+
+[[places]]
+id = 1
+file = "Sound.rbxlx"
