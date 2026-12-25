@@ -117,15 +117,6 @@ fn player_scripts_of(
     }
 }
 
-/// Copies the children of `StarterCharacterScripts` into a character. Returns how
-/// many were copied.
-pub fn copy_character_scripts(
-    model: &mut DataModel,
-    character: InstanceId,
-) -> Result<usize, Error> {
-    character_scripts_of(model, character, Which::All)
-}
-
 fn character_scripts_of(
     model: &mut DataModel,
     character: InstanceId,

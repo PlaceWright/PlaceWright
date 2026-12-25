@@ -135,16 +135,6 @@ fn assert_same(what: &str, left: &[String], right: &[String]) {
 }
 
 #[test]
-fn the_fixture_loads() {
-    let (model, report) = fixture();
-    assert_eq!(report.format, Format::Xml);
-    assert_eq!(lines(&model, false).len(), 84);
-    assert_eq!(model.children(model.root()).unwrap().len(), 55);
-    assert_eq!(model.descendants(model.root()).unwrap().len(), 84);
-    assert!(!model.has_pending());
-}
-
-#[test]
 fn what_is_skipped() {
     let (_, xml) = fixture();
     let skipped = |report: &Report| -> Vec<(String, String)> {
@@ -163,7 +153,9 @@ fn what_is_skipped() {
 
 #[test]
 fn the_tree_is_the_documented_one() {
-    let (xml, _) = fixture();
+    let (xml, report) = fixture();
+    assert_eq!(report.format, Format::Xml);
+    assert!(!xml.has_pending());
     let expected = expected_lines();
     assert_eq!(expected.len(), 84);
     // Children keep file order, so the XML tree is the document's order exactly.

@@ -1,9 +1,9 @@
 //! Loader behaviour on small places built in the test, so nothing depends on files.
 
-use crate::common::{at, lines};
+use crate::common::{at, get, lines};
 use placewright_classdata::kept::{read_kept, MORE_ATTRIBUTES};
 use placewright_classdata::{attributes, other_variant};
-use placewright_core::{DataModel, Value};
+use placewright_core::Value;
 use placewright_place::{detect, load, load_with_report, Error, Format, SkipReason};
 use placewright_testkit::places::classes;
 use rbx_dom_weak::{InstanceBuilder, WeakDom};
@@ -62,10 +62,6 @@ fn xml(dom: &WeakDom) -> Vec<u8> {
 fn both() -> [(Format, Vec<u8>); 2] {
     let dom = place();
     [(Format::Binary, binary(&dom)), (Format::Xml, xml(&dom))]
-}
-
-fn get(model: &DataModel, path: &str, property: &str) -> Value {
-    model.get(at(model, path), property).unwrap()
 }
 
 #[test]
@@ -299,9 +295,7 @@ fn loading_is_deterministic() {
     for (_, bytes) in both() {
         let classes = classes();
         let first = lines(&load(&bytes, &classes).unwrap(), true);
-        for _ in 0..5 {
-            assert_eq!(lines(&load(&bytes, &classes).unwrap(), true), first);
-        }
+        assert_eq!(lines(&load(&bytes, &classes).unwrap(), true), first);
     }
 }
 

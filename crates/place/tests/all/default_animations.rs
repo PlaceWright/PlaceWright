@@ -12,9 +12,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, Value};
+use placewright_core::Value;
 use placewright_place::read_animation_file;
 use placewright_rig::{bundled, joints, Animator, TrackEvent};
+use placewright_testkit::tree;
 
 const STEP: f64 = 1.0 / 60.0;
 
@@ -38,13 +39,6 @@ const FILES: [&str; 18] = [
     "laugh",
     "dance1",
 ];
-
-fn cframe(model: &DataModel, id: placewright_core::InstanceId, name: &str) -> CFrame {
-    match model.get(id, name) {
-        Ok(Value::CFrame(cframe)) => cframe,
-        other => panic!("{name} is {other:?}"),
-    }
-}
 
 fn near(a: &CFrame, b: &CFrame) -> bool {
     let rows = a.rotation.iter().flatten().zip(b.rotation.iter().flatten());
@@ -106,7 +100,7 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
         return (said, failures);
     }
 
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let character = rig.build(&mut model).unwrap();
     model.set_parent(character, Some(workspace)).unwrap();
@@ -161,10 +155,10 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
             &mut posed,
         );
         joints::assemble(&mut model);
-        let base = cframe(&model, root, "CFrame");
+        let base = tree::frame(&model, root, "CFrame");
         for joint in joints::joints_under(&model, character) {
-            let held = cframe(&model, joint.part1, "CFrame");
-            let from = cframe(&model, joint.part0, "CFrame");
+            let held = tree::frame(&model, joint.part1, "CFrame");
+            let from = tree::frame(&model, joint.part0, "CFrame");
             let wanted = from
                 .times(&joint.c0)
                 .times(&joint.transform)

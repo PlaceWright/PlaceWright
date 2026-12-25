@@ -10,7 +10,7 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Value};
 use placewright_physics::{BodyId, PhysicsWorld};
-use placewright_testkit::places;
+use placewright_testkit::tree;
 use placewright_testkit::world::{self, anchored, Simulation};
 
 /// A world with one character in it.
@@ -44,7 +44,7 @@ impl World {
     }
 
     pub fn with(at: [f32; 3], settings: &CharacterSettings, floor: [f32; 3]) -> World {
-        let mut model = DataModel::new(places::classes());
+        let mut model = tree::model();
         let centre = CFrame::from_position([0.0, -floor[1] / 2.0, 0.0]);
         anchored(&mut model, "Part", "Floor", centre, floor);
         let character = build_character(&mut model, settings, CFrame::from_position(at)).unwrap();

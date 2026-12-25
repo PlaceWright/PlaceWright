@@ -1,6 +1,6 @@
 //! What a file says of a part under another name, or in its saved collision shape.
 
-use crate::common::at;
+use crate::common::get;
 use placewright_core::{DataModel, Value};
 use placewright_place::{load, Format};
 use placewright_testkit::places::{self, classes};
@@ -14,10 +14,6 @@ const FIDELITY: &str = "CollisionFidelity";
 fn loaded(of: Vec<InstanceBuilder>) -> DataModel {
     let workspace = InstanceBuilder::new("Workspace").with_children(of);
     load(&binary(vec![workspace]), &classes()).unwrap()
-}
-
-fn get(model: &DataModel, path: &str, property: &str) -> Value {
-    model.get(at(model, path), property).unwrap()
 }
 
 #[test]

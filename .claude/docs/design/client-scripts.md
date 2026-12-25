@@ -22,7 +22,7 @@ An enabled client script runs when it is under the local player's `PlayerScripts
 2. Each child of `StarterPlayerScripts` is copied into the player's `PlayerScripts`.
 3. Each child of `StarterCharacterScripts` is copied into the player's character, if it has one, and into every later one: `attach` listens to the player's `CharacterAdded` and to the change of its `Character`.
 
-A copy is the whole subtree, and a reference inside it to an instance inside it points at the copy. A child is left out if the target already holds one of its name and class, so copying twice adds nothing. `copy_player_settings`, `copy_player_scripts` and `copy_character_scripts` do each part alone, as plain functions of the tree.
+A copy is the whole subtree, and a reference inside it to an instance inside it points at the copy. A child is left out if the target already holds one of its name and class, so copying twice adds nothing. `copy_player_settings` and `copy_player_scripts` do their part alone, as plain functions of the tree.
 
 Whoever decides the tree calls `attach`: a game server, for each player that joins. A client holds a copy of the server's tree, and what `attach` made there arrives with the rest. It calls `attach_defaults(model, player)` instead, which does steps 2 and 3 for the [default scripts](#the-default-scripts) alone, the one thing a server does not send.
 

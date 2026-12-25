@@ -12,7 +12,6 @@ placewright-core.workspace = true
 
 [dev-dependencies]
 placewright-testkit = { workspace = true, features = ["world"] }
-placewright-classdata.workspace = true
 placewright-gui.workspace = true
 placewright-script.workspace = true
 placewright-simulation.workspace = true

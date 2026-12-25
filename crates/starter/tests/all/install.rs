@@ -75,7 +75,7 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
 
 #[test]
 fn a_place_with_no_starter_player_gets_the_containers_too() {
-    let mut model = DataModel::new(std::rc::Rc::new(placewright_classdata::class_db()));
+    let mut model = placewright_testkit::tree::model();
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
     assert_eq!(installed.scripts.len(), 12);
     let character_scripts = starter_container(&model, "StarterCharacterScripts");

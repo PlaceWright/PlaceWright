@@ -2,6 +2,7 @@
 
 use placewright_classdata::other_variant;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_testkit::tree;
 
 /// A value as text. Unlike `==` on values, this looks inside `Other`, and it names an
 /// instance by its path, so it can compare values from two trees.
@@ -90,4 +91,9 @@ pub fn at(model: &DataModel, path: &str) -> InstanceId {
             .unwrap()
             .unwrap_or_else(|| panic!("no `{name}` in `{path}`"))
     })
+}
+
+/// A property of the instance at a path.
+pub fn get(model: &DataModel, path: &str, property: &str) -> Value {
+    tree::get(model, at(model, path), property)
 }

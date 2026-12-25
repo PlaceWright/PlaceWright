@@ -9,7 +9,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_script::{InputEvent, Key, Outcome, User};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
-use placewright_testkit::places;
+use placewright_testkit::tree;
 use placewright_testkit::world::{self, floor, spawn_location};
 use placewright_testkit::STEP;
 
@@ -30,7 +30,7 @@ impl Deref for World {
 /// A place like the Baseplate: a floor with its top at Y = 0, a spawn location at
 /// the origin, a camera, and the Baseplate's `StarterPlayer` numbers.
 pub fn place() -> DataModel {
-    let mut model = DataModel::new(places::classes());
+    let mut model = tree::model();
     floor(&mut model, "Floor");
     spawn_location(&mut model, "SpawnLocation", [0.0, 0.5, 0.0]);
     let workspace = model.create_service("Workspace").unwrap();

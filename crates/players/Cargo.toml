@@ -15,7 +15,6 @@ serde_json.workspace = true
 [dev-dependencies]
 placewright-testkit = { workspace = true, features = ["world"] }
 placewright-classdata.workspace = true
-placewright-character.workspace = true
 placewright-pack.workspace = true
 placewright-physics.workspace = true
 placewright-place.workspace = true

@@ -104,12 +104,6 @@ impl Material {
             .map(|row| Material(row.0))
     }
 
-    /// Whether the material is laid as cubes: its surface is at its voxels' faces,
-    /// however full they are. Studio's ray casts find brick and wood planks so.
-    pub fn is_cubic(self) -> bool {
-        self.shape() == Shape::Cubic
-    }
-
     /// How the surface of ground made of this material is laid, as Studio's ray casts
     /// find it. A slot of a place's own is grass: ask of its base instead.
     pub fn shape(self) -> Shape {

@@ -1,7 +1,6 @@
 //! A `MeshPart` collides as the mesh its pack holds, by its `CollisionFidelity`.
 
 use crate::support::run;
-use placewright_core::DataModel;
 use placewright_pack::Side;
 use placewright_simulation::MeshFeed;
 use placewright_testkit::meshes::troughs;
@@ -12,7 +11,7 @@ fn a_mesh_part_collides_as_its_mesh_by_its_fidelity() {
     // The server's pack holds it too.
     let mut feed = MeshFeed::new(troughs(Side::Server));
 
-    let mut model = DataModel::new(std::rc::Rc::new(placewright_classdata::class_db()));
+    let mut model = placewright_testkit::tree::model();
     floor(&mut model, "Floor");
     for (n, fidelity) in [0, 1, 2, 3].into_iter().enumerate() {
         use placewright_core::value::CFrame;

@@ -13,7 +13,8 @@ use placewright_replication::terrain::{
 use placewright_replication::{ClientView, Mirror, NetId, Replicator, ToClient};
 use placewright_terrain::far::FAR_BYTE;
 use placewright_terrain::{Grid, Material, Voxel, CHUNK, CHUNK_STUDS};
-use placewright_testkit::places::{self, classes};
+use placewright_testkit::places;
+use placewright_testkit::tree;
 use placewright_transport::{decode, encode};
 
 /// The terrain place, as a server holds it, with streaming turned off so that every
@@ -29,7 +30,7 @@ fn fixture() -> DataModel {
 
 /// A tree with a `Workspace` and a `Terrain` holding a grid, which does not stream.
 fn generated(grid: &Grid) -> DataModel {
-    let mut model = DataModel::new(classes());
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     model
         .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
@@ -117,7 +118,7 @@ impl Server {
         self.clients.push(Client {
             view: ClientView::new(),
             mirror,
-            model: DataModel::new(classes()),
+            model: tree::model(),
         });
         self.clients.len() - 1
     }

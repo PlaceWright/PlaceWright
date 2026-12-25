@@ -9,8 +9,9 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::PhysicsWorld;
 use placewright_script::User;
+use placewright_testkit::tree;
 use placewright_testkit::world::{self, floor, Simulation};
-use placewright_testkit::{places, STEP};
+use placewright_testkit::STEP;
 
 /// The Baseplate's `Players.RespawnTime`, in steps.
 pub const RESPAWN_STEPS: usize = 180;
@@ -40,7 +41,7 @@ pub fn spawn_location(model: &mut DataModel, name: &str, at: [f32; 3]) -> Instan
 /// The Baseplate's floor, 2048 studs wide with its top at Y = 0, and its settings:
 /// a respawn time of 3 seconds and a jump by height. No spawn location.
 pub fn bare_place() -> DataModel {
-    let mut model = DataModel::new(places::classes());
+    let mut model = tree::model();
     floor(&mut model, "Baseplate");
     let players = model.create_service("Players").unwrap();
     model

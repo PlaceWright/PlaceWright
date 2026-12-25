@@ -2,7 +2,6 @@
 //! marked as Studio's is what Studio's client had of the same tree.
 
 use std::collections::BTreeSet;
-use std::rc::Rc;
 
 use placewright_core::streaming::{
     PersistentPlayers, ReplicationFoci, StreamRequest, StreamRequests,
@@ -13,6 +12,7 @@ use placewright_replication::{
     Applied, Area, Change, ClientView, Mirror, Replicator, ToClient, ToServer, INSTANCES_PER_TURN,
     STREAM_OUT_SLACK,
 };
+use placewright_testkit::tree;
 use placewright_transport::{decode, encode};
 
 const TARGET: f32 = 1024.0;
@@ -31,10 +31,6 @@ struct World {
     made: usize,
 }
 
-fn new_model() -> DataModel {
-    DataModel::new(Rc::new(placewright_classdata::class_db()))
-}
-
 fn item(model: &mut DataModel, id: InstanceId, property: &str, item: &str) {
     let class = property;
     let number = model.class_db().enum_item(class, item).unwrap().value;
@@ -47,7 +43,7 @@ impl World {
     /// A place that streams, and a player whose focus is a part far from everything until
     /// it is [put](Self::go).
     fn new() -> World {
-        let mut server = new_model();
+        let mut server = tree::model();
         let workspace = server.create_service("Workspace").unwrap();
         for (name, value) in [
             ("StreamingEnabled", Value::Bool(true)),
@@ -78,7 +74,7 @@ impl World {
             replicator,
             view,
             mirror,
-            client: new_model(),
+            client: tree::model(),
             player,
             focus,
             now: 0.0,
@@ -92,10 +88,7 @@ impl World {
     }
 
     fn add(&mut self, class: &str, name: &str, parent: InstanceId) -> InstanceId {
-        let id = self.server.create_unchecked(class).unwrap();
-        self.server.set(id, "Name", Value::string(name)).unwrap();
-        self.server.set_parent(id, Some(parent)).unwrap();
-        id
+        tree::named(&mut self.server, class, name, parent)
     }
 
     fn part(&mut self, name: &str, x: f32, parent: InstanceId) -> InstanceId {

@@ -1,8 +1,9 @@
 //! A world whose scripts and physics run together, with a floor whose top is at Y = 0.
 
-use std::rc::Rc;
-
-use placewright_core::DataModel;
+use placewright_character::{build_character, CharacterSettings};
+use placewright_core::value::CFrame;
+use placewright_core::Value;
+use placewright_testkit::tree;
 use placewright_testkit::world::{floor, World};
 
 /// What every script here starts with: `part` makes a part under `Workspace`, and
@@ -38,7 +39,7 @@ end
 "#;
 
 pub fn playing() -> World {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     floor(&mut model, "Floor");
     let world = World::over(model);
     placewright_simulation::attach(&world.runtime, |_, _| true);
@@ -56,7 +57,29 @@ pub fn run(world: &World, source: &str, steps: usize) {
 /// Runs a script in a world of its own for `steps` steps, and fails unless it got to
 /// print `done`.
 pub fn passes(source: &str, steps: usize) {
-    let world = playing();
-    run(&world, source, steps);
+    passes_in(&playing(), source, steps);
+}
+
+/// As [`passes`], in a world that is there already.
+pub fn passes_in(world: &World, source: &str, steps: usize) {
+    run(world, source, steps);
     assert_eq!(world.printed(), ["done"]);
+}
+
+/// A world where the default character has landed at the middle of the floor. A script
+/// finds it as `workspace.Walker`.
+pub fn walking() -> World {
+    let world = playing();
+    {
+        let mut model = world.model.borrow_mut();
+        let workspace = model.service("Workspace").unwrap();
+        let at = CFrame::from_position([0.0, 4.0, 0.0]);
+        let character = build_character(&mut model, &CharacterSettings::default(), at).unwrap();
+        let name = Value::string("Walker");
+        model.set(character.model, "Name", name).unwrap();
+        model.set_parent(character.model, Some(workspace)).unwrap();
+    }
+    world.steps(60);
+    world.no_errors();
+    world
 }

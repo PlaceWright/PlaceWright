@@ -1,35 +1,11 @@
 //! A character met by what pushes parts: velocities, conveyors, touches and movers.
 
-use crate::support::{playing, run};
-use placewright_character::{build_character, CharacterSettings};
-use placewright_core::value::CFrame;
-use placewright_testkit::world::World;
-
-/// A world where the default character has landed at the middle of the floor. A script
-/// finds it as `workspace.Walker`.
-fn walking() -> World {
-    let world = playing();
-    {
-        let mut model = world.model.borrow_mut();
-        let workspace = model.service("Workspace").unwrap();
-        let settings = CharacterSettings::default();
-        let at = CFrame::from_position([0.0, 4.0, 0.0]);
-        let character = build_character(&mut model, &settings, at).unwrap();
-        let name = placewright_core::Value::string("Walker");
-        model.set(character.model, "Name", name).unwrap();
-        model.set_parent(character.model, Some(workspace)).unwrap();
-    }
-    world.steps(60);
-    world.no_errors();
-    world
-}
+use crate::support::{passes_in, walking};
 
 fn passes(source: &str, steps: usize) {
-    let world = walking();
     let start = "local root = workspace.Walker.HumanoidRootPart\n\
                  local humanoid = workspace.Walker.Humanoid\n";
-    run(&world, &format!("{start}{source}"), steps);
-    assert_eq!(world.printed(), ["done"]);
+    passes_in(&walking(), &format!("{start}{source}"), steps);
 }
 
 #[test]

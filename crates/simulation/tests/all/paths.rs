@@ -1,9 +1,6 @@
 //! Ways through a world, as `PathfindingService` finds them for scripts.
 
-use std::rc::Rc;
-
-use crate::support::{playing, run};
-use placewright_core::DataModel;
+use crate::support::{self, playing};
 use placewright_testkit::world::World;
 
 /// What the scripts here start with: `find` computes a path with the given parameters, and
@@ -44,8 +41,7 @@ end
 "#;
 
 fn passes_in(world: &World, source: &str, steps: usize) {
-    run(world, &format!("{FINDING}{source}"), steps);
-    assert_eq!(world.printed(), ["done"]);
+    support::passes_in(world, &format!("{FINDING}{source}"), steps);
 }
 
 fn passes(source: &str, steps: usize) {
@@ -318,7 +314,7 @@ fn arguments_that_are_wrong_are_refused_and_older_members_answer() {
 
 #[test]
 fn terrain_is_walked_and_its_water_swum_unless_it_costs_too_much() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = placewright_testkit::tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let terrain = model.create_unchecked("Terrain").unwrap();
     model.set_parent(terrain, Some(workspace)).unwrap();

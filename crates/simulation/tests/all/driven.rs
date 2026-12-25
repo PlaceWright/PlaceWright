@@ -1,10 +1,7 @@
 //! A character whose `Humanoid` leaves its states and its forces to a script and a
 //! `ControllerManager`.
 
-use crate::support::{playing, run};
-use placewright_character::{build_character, CharacterSettings};
-use placewright_core::value::CFrame;
-use placewright_core::Value;
+use crate::support::{passes_in, walking};
 
 /// The character and what drives it: a manager that is given what the `Humanoid` is
 /// asked for before each step, and `jump`.
@@ -41,20 +38,7 @@ end
 "#;
 
 fn passes(source: &str, steps: usize) {
-    let world = playing();
-    {
-        let mut model = world.model.borrow_mut();
-        let workspace = model.service("Workspace").unwrap();
-        let at = CFrame::from_position([0.0, 4.0, 0.0]);
-        let character = build_character(&mut model, &CharacterSettings::default(), at).unwrap();
-        model
-            .set(character.model, "Name", Value::string("Walker"))
-            .unwrap();
-        model.set_parent(character.model, Some(workspace)).unwrap();
-    }
-    world.steps(60);
-    run(&world, &format!("{DRIVE}{source}"), steps);
-    assert_eq!(world.printed(), ["done"]);
+    passes_in(&walking(), &format!("{DRIVE}{source}"), steps);
 }
 
 #[test]
