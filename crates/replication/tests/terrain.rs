@@ -588,6 +588,27 @@ fn a_joiner_to_a_streaming_place_gets_only_the_chunks_near_it() {
     assert!(streamed * 3 < whole, "{streamed} of {whole}");
 }
 
+/// A client may ask for any place whose numbers are finite, however far away.
+#[test]
+fn a_place_asked_for_beyond_any_chunk_has_none_and_the_rest_streams_on() {
+    let land = hills(4);
+    let mut model = generated(&land);
+    stream(&mut model, "Opportunistic");
+    let mut server = Server::new(model);
+    let focus = [0.0, 5.0, 0.0];
+    let (index, _) = server.join_at(focus);
+    for (number, far) in [[f32::MAX; 3], [f32::MIN; 3], [1e12, 0.0, -1e12]]
+        .into_iter()
+        .enumerate()
+    {
+        let view = &mut server.clients[index].view;
+        view.stream_around_for_client(far, number as u32);
+    }
+    drain(&mut server, index);
+    let held = chunk_set(&server.client_grid(index));
+    assert_eq!(held, near(&land, &[focus], TARGET));
+}
+
 /// What a client draws of a chunk: its own voxels, or the chunk's gist.
 fn draws(server: &Server, index: usize, chunk: [i32; 3]) -> &'static str {
     let model = &server.clients[index].model;
