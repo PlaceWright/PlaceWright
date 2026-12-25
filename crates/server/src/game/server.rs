@@ -63,6 +63,9 @@ pub struct Door {
     /// The coordinator seats no more; a server that is told none takes all who hold a
     /// ticket.
     pub max_players: Option<usize>,
+    /// Whether the game has the engine's list of players, whose script is then among the
+    /// default ones.
+    pub player_list: bool,
     /// The server's `JobId`, and its `PrivateServerId`, which is empty for a server open
     /// to all.
     pub job: String,
@@ -162,7 +165,11 @@ impl GameServer {
         // The default scripts are in the place's starter containers, where a
         // developer finds them. They never run here and are never sent: each client
         // has its own copy.
-        defaults::install(&mut model, Wanted::ALL).map_err(|error| error.to_string())?;
+        let wanted = Wanted {
+            player_list: door.player_list,
+            ..Wanted::ALL
+        };
+        defaults::install(&mut model, wanted).map_err(|error| error.to_string())?;
         let mut replicator = Replicator::attach(&mut model);
         replicator.set_skip(defaults::is_default);
         replicator.set_other_coder(placewright_classdata::wire::encode_other);

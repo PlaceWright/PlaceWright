@@ -424,6 +424,11 @@ pub(crate) fn turn(s: &Shared, on: bool) {
     Switches::of(&s.model.borrow()).off.set(!on);
 }
 
+/// The game's developer left the chat out.
+pub(crate) fn leave_out(s: &Shared) {
+    Switches::of(&s.model.borrow()).left_out.set(true);
+}
+
 /// `SetCore("ChatActive")`.
 pub(crate) fn open(s: &Shared, open: bool) {
     Switches::of(&s.model.borrow()).active.set(Some(open));
@@ -433,7 +438,11 @@ pub(crate) fn open(s: &Shared, open: bool) {
 pub(crate) fn is_open(s: &Shared) -> bool {
     let model = s.model.borrow();
     let is_touch = s.devices.preferred() == 2;
-    let set = Switches::of(&model).active.get();
+    let switches = Switches::of(&model);
+    if switches.left_out.get() {
+        return false;
+    }
+    let set = switches.active.get();
     set.unwrap_or_else(|| chat::starts_open(is_touch, crate::interface::navigation::screen(&model)))
 }
 

@@ -17,7 +17,7 @@ use placewright_chat::Chat;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_interact::Interact;
-use placewright_pack::Fetches;
+use placewright_pack::{Fetches, GameOptions};
 use placewright_replication::{
     Change, Interpolator, Mirror, Movement, NetId, ToServer, TrackReport,
 };
@@ -141,6 +141,8 @@ pub struct Client {
     chat: Chat,
     /// How much of the top bar the chat's button takes.
     chat_bar: f32,
+    /// Whether the game has the engine's list of players.
+    player_list: bool,
     looks: looks::Looks,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
@@ -245,9 +247,22 @@ impl Client {
             interact: Interact::default(),
             chat: Chat::default(),
             chat_bar: 0.0,
+            player_list: true,
             looks: looks::Looks::default(),
             locale: String::new(),
         })
+    }
+
+    /// Leaves out what the game's developer chose the game not to have of the engine's own
+    /// interface. The host does it before the client joins.
+    pub fn set_options(&mut self, options: &GameOptions) {
+        if !options.chat {
+            self.runtime.leave_out_chat();
+        }
+        if !options.player_list {
+            self.runtime.leave_out_player_list();
+        }
+        self.player_list = options.player_list;
     }
 
     /// Says what the machine's language and country are set to, as the system names them,
@@ -365,7 +380,8 @@ impl Client {
     /// player's characters, and starts the player's client scripts. The
     /// server must have said which player is the client's. Everything else the
     /// starter containers give a player was copied by the server, and arrived.
-    pub fn start_scripts(&mut self, wanted: Wanted) -> Result<(), String> {
+    pub fn start_scripts(&mut self, mut wanted: Wanted) -> Result<(), String> {
+        wanted.player_list &= self.player_list;
         let fail = |error: &dyn std::fmt::Display| format!("cannot start the client: {error}");
         let player = self
             .player

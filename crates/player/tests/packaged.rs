@@ -173,6 +173,74 @@ fn a_packaged_game_of_two_places_teleports_its_player_between_them() {
     assert_eq!(checks, travel::CHECKS, "{said}");
 }
 
+/// Says what a player sees of the engine's own interface, once a script has asked for all.
+const INTERFACE: &str = r#"
+local StarterGui = game:GetService("StarterGui")
+local gui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+task.wait(0.5)
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+StarterGui:SetCore("ChatActive", true)
+task.wait(0.5)
+print("client bar", game:GetService("GuiService").TopbarInset.Min.X,
+    "list", gui:FindFirstChild("DefaultPlayerListButton") ~= nil,
+    "chat", StarterGui:GetCore("ChatActive"))
+"#;
+
+/// Says whether a server has the script that lists the players.
+const LISTS: &str = r#"
+local scripts = game:GetService("StarterPlayer").StarterPlayerScripts
+print("server list", scripts:FindFirstChild("DefaultPlayerList") ~= nil)
+"#;
+
+#[test]
+fn a_packaged_game_has_no_chat_and_no_player_list_if_its_project_says_so() {
+    let dir = folder("left-out");
+    std::fs::write(dir.join("interface.luau"), INTERFACE).unwrap();
+    std::fs::write(dir.join("lists.luau"), LISTS).unwrap();
+    let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
+    let file = place.to_string_lossy().replace('\\', "/");
+    let written = dir.join("placewright.toml");
+    std::fs::write(
+        &written,
+        format!("[game]\nname = \"Bare\"\n\n[[places]]\nid = 4\nfile = \"{file}\"\n"),
+    )
+    .unwrap();
+    let mut project = placewright_packager::read(&written).unwrap();
+    // The button of the core menu takes 64 pixels of the bar, and the chat's 52 more.
+    for (has, told) in [
+        (
+            true,
+            ["client bar 116 list true chat true", "server list true"],
+        ),
+        (
+            false,
+            ["client bar 64 list false chat false", "server list false"],
+        ),
+    ] {
+        project.options.chat = has;
+        project.options.player_list = has;
+        let built = placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {})
+            .unwrap();
+        let out = dir.join(format!("out-{has}"));
+        outputs::write(&project, &built, &runtimes(&dir), &out).unwrap();
+        let exe = out.join(outputs::STANDALONE_FOLDER).join("Bare.exe");
+        allow(&exe);
+        let mut command = Command::new(&exe);
+        command
+            .arg("--server-script")
+            .arg(dir.join("lists.luau"))
+            .arg("--script")
+            .arg(dir.join("interface.luau"));
+        let said = run(command, 150, &dir.join(format!("save-{has}")));
+        let mut lines: Vec<&str> = said
+            .lines()
+            .filter(|line| line.starts_with("client bar") || line.starts_with("server list"))
+            .collect();
+        lines.sort_unstable();
+        assert_eq!(lines, told, "{said}");
+    }
+}
+
 /// Appends a made-up certificate table to a Windows exe and points its headers'
 /// security directory at it, as signing does: on an 8-byte boundary after
 /// everything in the file.

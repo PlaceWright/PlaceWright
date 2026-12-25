@@ -257,6 +257,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             fly: options.fly,
             hidden: options.hidden,
             fullscreen,
+            options: game_options,
             unpaced: options.unpaced,
             size: options.size,
             scale: options.scale,

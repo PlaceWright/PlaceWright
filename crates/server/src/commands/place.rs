@@ -322,6 +322,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let door = Door {
         gate,
         max_players: options.max_players.or(known.and_then(|(_, most)| *most)),
+        player_list: places.player_list,
         notices: Box::new(
             move |notice: &ServerNotice| match control::notice_line(notice) {
                 Some(line) if launched => println!("{line}"),

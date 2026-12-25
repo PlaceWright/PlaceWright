@@ -324,6 +324,16 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     harness.run();
     let chosen = harness.state().0.project().options;
     assert!(chosen.hide_core_menu && !chosen.fullscreen);
+    // The game has a chat and a list of players until each is turned off.
+    assert!(chosen.chat && chosen.player_list);
+    labelled(&harness, Role::CheckBox, "Chat").click();
+    harness.run();
+    let chosen = harness.state().0.project().options;
+    assert!(!chosen.chat && chosen.player_list);
+    labelled(&harness, Role::CheckBox, "Player list").click();
+    harness.run();
+    let chosen = harness.state().0.project().options;
+    assert!(!chosen.chat && !chosen.player_list);
     assert!(harness.state().0.project().avatar.choose);
     labelled(&harness, Role::CheckBox, "Players choose their look").click();
     harness.run();

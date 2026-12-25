@@ -398,7 +398,7 @@ pub async fn start(
         return Err(JsError::new("the greeting script failed"));
     }
     let window = menu::PageWindow::new(options, joining);
-    window.tell(&client.runtime);
+    window.tell(&mut client);
     let (scene, images) = match (joining, pack.as_deref()) {
         (true, Some(pack)) => {
             let loader = scene::loader(pack).report_to(client.fetches());
@@ -736,7 +736,7 @@ impl BrowserClient {
             .join_from(departure)
             .map_err(|error| JsError::new(&error))?;
         self.window.menu_open = false;
-        self.window.tell(&client.runtime);
+        self.window.tell(&mut client);
         let loader = pack.map(|pack| scene::loader(pack).report_to(client.fetches()));
         self.client = Some(client);
         self.world = WorldView::new(loader.map(ImageFeed::new));

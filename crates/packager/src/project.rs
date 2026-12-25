@@ -319,7 +319,12 @@ const ASSET_FIELDS: [(&str, bool); 4] = [
     ("extra-ids", true),
     ("skipped-ids", true),
 ];
-const OPTION_FIELDS: [(&str, bool); 2] = [("hide-core-menu", true), ("fullscreen", true)];
+const OPTION_FIELDS: [(&str, bool); 4] = [
+    ("hide-core-menu", true),
+    ("fullscreen", true),
+    ("chat", true),
+    ("player-list", true),
+];
 const AVATAR_FIELDS: [(&str, bool); 10] = [
     ("choose", true),
     ("everyone", true),
@@ -615,11 +620,13 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
     let mut options = GameOptions::default();
     if let Some(table) = checker.table(root, "options", false)? {
         checker.note_fields(table, "options.", &OPTION_FIELDS, &mut notes);
-        if let Some(hide) = checker.boolean(table, "options", "hide-core-menu")? {
-            options.hide_core_menu = hide;
-        }
-        if let Some(fullscreen) = checker.boolean(table, "options", "fullscreen")? {
-            options.fullscreen = fullscreen;
+        for (field, on) in [
+            ("hide-core-menu", &mut options.hide_core_menu),
+            ("fullscreen", &mut options.fullscreen),
+            ("chat", &mut options.chat),
+            ("player-list", &mut options.player_list),
+        ] {
+            *on = checker.boolean(table, "options", field)?.unwrap_or(*on);
         }
     }
 
@@ -1000,15 +1007,14 @@ impl Project {
         if root.contains_key("options") || o != d {
             let table = root.entry("options").or_insert_with(toml_edit::table);
             if let Some(table) = table.as_table_like_mut() {
-                let hide = o.hide_core_menu;
-                put(
-                    table,
-                    "hide-core-menu",
-                    hide == d.hide_core_menu,
-                    hide.into(),
-                );
-                let full = o.fullscreen;
-                put(table, "fullscreen", full == d.fullscreen, full.into());
+                for (field, on, default) in [
+                    ("hide-core-menu", o.hide_core_menu, d.hide_core_menu),
+                    ("fullscreen", o.fullscreen, d.fullscreen),
+                    ("chat", o.chat, d.chat),
+                    ("player-list", o.player_list, d.player_list),
+                ] {
+                    put(table, field, on == default, on.into());
+                }
             }
         }
         let (a, d) = (&self.avatar, Avatar::default());

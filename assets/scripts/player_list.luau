@@ -3,6 +3,7 @@
 -- the place has teams. Tab shows it and takes it away, and so does its cross. It looks as
 -- Studio's does, by observation. Original work, written against the engine's own script API.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
@@ -48,6 +49,8 @@ local gui, back, head, list
 -- The button in the top bar that opens and closes the list, and how wide it is.
 local bar, button
 local BUTTON = 44
+-- How far the button is from the edge of the screen where nothing is before it.
+local FIRST = 12
 -- Whether something shown may have changed, and how many labels this frame may still make.
 local dirty = true
 local budget = 0
@@ -574,8 +577,6 @@ local function makeButton()
 	button.AutoButtonColor = false
 	button.Selectable = false
 	button.AnchorPoint = Vector2.new(0, 0.5)
-	-- These insets begin after the host's own buttons, wherever they end.
-	button.Position = UDim2.new(0, 0, 0.5, 0)
 	button.Size = UDim2.fromOffset(BUTTON, BUTTON)
 	button.BackgroundColor3 = BACK
 	button.BackgroundTransparency = 0.08
@@ -603,6 +604,14 @@ local function makeButton()
 	end
 	button.Parent = bar
 	bar.Parent = playerGui
+end
+
+-- The bar's insets begin after the host's own buttons, wherever they end.
+local function placeButton()
+	local x = if GuiService.TopbarInset.Min.X > 0 then 0 else FIRST
+	if button.Position.X.Offset ~= x or button.Position.Y.Scale ~= 0.5 then
+		button.Position = UDim2.new(0, x, 0.5, 0)
+	end
 end
 
 -- A place may take the list off the screen.
@@ -654,6 +663,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if bar.Enabled ~= on then
 		bar.Enabled = on
 	end
+	placeButton()
 	if gui and gui.Enabled ~= show then
 		gui.Enabled = show
 	end

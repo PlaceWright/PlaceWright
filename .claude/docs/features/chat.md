@@ -46,7 +46,7 @@ Part of the [feature index](index.md). How it works is in the [design](../design
 | `TextChannelWindow` | Built | A window of the place's own for one channel |
 | Suggestions | Built | Of commands and of players. None of emoji |
 | The button in the top bar | Built | With a mark for what is not read |
-| `SetCoreGuiEnabled` with `Chat`, `SetCore("ChatActive")` | Built | |
+| `SetCoreGuiEnabled` with `Chat`, `SetCore("ChatActive")` | Built | Neither does anything in [a game without a chat](../design/chat.md#a-game-without-a-chat) |
 | `SetCore("ChatMakeSystemMessage")` | Built | A line in `RBXSystem` with the colour, font and size given |
 
 ## `Chat` and `Player`
