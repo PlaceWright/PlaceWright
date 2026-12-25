@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use placewright_core::value::NumberSequenceKeypoint;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_gui::build::{colour, dress, face, pixels, place, put};
+use placewright_gui::build::{colour, dress, face, palette, pixels, place, put, round};
 
 use crate::prompt::{GAMEPAD, TOUCH};
 
@@ -60,10 +60,6 @@ fn name_of(model: &DataModel, code: u32) -> String {
     item.map_or(String::new(), |item| item.name.to_string())
 }
 
-fn enumerated(name: &str, value: u32) -> Value {
-    Value::enum_item(name, value)
-}
-
 /// A layer that faces the player at what a prompt is in.
 fn layer(model: &mut DataModel, prompt: InstanceId, size: [f32; 2]) -> Option<InstanceId> {
     let core = model.create_service("CoreGui").ok()?;
@@ -94,23 +90,20 @@ impl Look {
             ("AnchorPoint", Value::Vector2([0.5; 2])),
             ("Position", place([0.5; 2], [0.0; 2])),
             ("Size", place([0.0; 2], [TALL, TALL])),
-            ("AutomaticSize", enumerated("AutomaticSize", 1)),
-            ("BackgroundColor3", colour([18, 18, 21])),
+            ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
+            ("BackgroundColor3", colour(palette::DARK)),
             ("BackgroundTransparency", Value::Number(0.2)),
             line.clone(),
         ];
         let card = put(model, Some(top), "Frame", "Card", &card)?;
-        put(
-            model,
-            Some(card),
-            "UICorner",
-            "Corner",
-            &[("CornerRadius", pixels(8.0))],
-        )?;
+        round(model, card, 8.0)?;
         let row = [
-            ("FillDirection", enumerated("FillDirection", 0)),
-            ("VerticalAlignment", enumerated("VerticalAlignment", 0)),
-            ("SortOrder", enumerated("SortOrder", 2)),
+            ("FillDirection", Value::enum_item("FillDirection", 0)),
+            (
+                "VerticalAlignment",
+                Value::enum_item("VerticalAlignment", 0),
+            ),
+            ("SortOrder", Value::enum_item("SortOrder", 2)),
             ("Padding", pixels(12.0)),
         ];
         put(model, Some(card), "UIListLayout", "Row", &row)?;
@@ -136,48 +129,45 @@ impl Look {
             ("Visible", Value::Bool(false)),
         ];
         let ring = put(model, Some(seat), "Frame", "Hold", &ring)?;
-        put(
-            model,
-            Some(ring),
-            "UICorner",
-            "Corner",
-            &[("CornerRadius", pixels(KEY))],
-        )?;
+        round(model, ring, KEY)?;
         let stroke = [("Color", white.clone()), ("Thickness", Value::Number(3.0))];
         let stroke = put(model, Some(ring), "UIStroke", "Ring", &stroke)?;
         let sweep = [
-            ("Type", enumerated("GradientType", 2)),
+            ("Type", Value::enum_item("GradientType", 2)),
             ("Rotation", Value::Number(-90.0)),
         ];
         let sweep = put(model, Some(stroke), "UIGradient", "Sweep", &sweep)?;
         let key = picture(model, seat, prompt, kind, &white)?;
 
         let words = [
-            ("AutomaticSize", enumerated("AutomaticSize", 1)),
+            ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
             ("Size", place([0.0, 1.0], [0.0; 2])),
             ("LayoutOrder", Value::Int(1)),
             clear.clone(),
         ];
         let words = put(model, Some(card), "Frame", "Words", &words)?;
         let column = [
-            ("VerticalAlignment", enumerated("VerticalAlignment", 0)),
-            ("SortOrder", enumerated("SortOrder", 2)),
+            (
+                "VerticalAlignment",
+                Value::enum_item("VerticalAlignment", 0),
+            ),
+            ("SortOrder", Value::enum_item("SortOrder", 2)),
         ];
         put(model, Some(words), "UIListLayout", "Column", &column)?;
         let mut label = |name: &str, size: i64, order: i64, tone: [u8; 3]| {
             let label = [
-                ("AutomaticSize", enumerated("AutomaticSize", 1)),
+                ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
                 ("Size", place([0.0; 2], [0.0, size as f32 + 4.0])),
                 ("FontFace", face(500)),
                 ("TextSize", Value::Int(size)),
                 ("TextColor3", colour(tone)),
-                ("TextXAlignment", enumerated("TextXAlignment", 0)),
+                ("TextXAlignment", Value::enum_item("TextXAlignment", 0)),
                 ("LayoutOrder", Value::Int(order)),
                 clear.clone(),
             ];
             put(model, Some(words), "TextLabel", name, &label)
         };
-        let object = label("ObjectText", 14, 0, [178; 3])?;
+        let object = label("ObjectText", 14, 0, palette::FAINT)?;
         let action = label("ActionText", 19, 1, [255; 3])?;
 
         // Over all of it, and outside the row.
@@ -221,15 +211,9 @@ impl Look {
             ("BorderSizePixel", Value::Int(0)),
         ];
         let dot = put(model, Some(top), "Frame", "Dot", &dot)?;
-        put(
-            model,
-            Some(dot),
-            "UICorner",
-            "Corner",
-            &[("CornerRadius", pixels(6.0))],
-        )?;
+        round(model, dot, 6.0)?;
         let edge = [
-            ("Color", colour([18, 18, 21])),
+            ("Color", colour(palette::DARK)),
             ("Thickness", Value::Number(2.0)),
         ];
         put(model, Some(dot), "UIStroke", "Edge", &edge)?;
@@ -333,7 +317,7 @@ fn picture(
     let line = [
         ("Color", white.clone()),
         ("Thickness", Value::Number(1.5)),
-        ("ApplyStrokeMode", enumerated("ApplyStrokeMode", 1)),
+        ("ApplyStrokeMode", Value::enum_item("ApplyStrokeMode", 1)),
     ];
     match kind {
         GAMEPAD => {
@@ -346,7 +330,7 @@ fn picture(
             put(model, Some(seat), "ImageLabel", "Key", &with(&image))
         }
         TOUCH => {
-            let round = |model: &mut DataModel, name, size: f32, filled: bool| {
+            let disc = |model: &mut DataModel, name, size: f32, filled: bool| {
                 let clear = if filled { 0.0 } else { 1.0 };
                 let mut properties = with(&[
                     ("Size", place([0.0; 2], [size; 2])),
@@ -354,24 +338,18 @@ fn picture(
                 ]);
                 properties.push(("BackgroundTransparency", Value::Number(clear)));
                 let made = put(model, Some(seat), "Frame", name, &properties)?;
-                put(
-                    model,
-                    Some(made),
-                    "UICorner",
-                    "Corner",
-                    &[("CornerRadius", pixels(size))],
-                )?;
+                round(model, made, size)?;
                 Some(made)
             };
-            let ring = round(model, "Ring", 30.0, false)?;
+            let ring = disc(model, "Ring", 30.0, false)?;
             put(model, Some(ring), "UIStroke", "Line", &line)?;
-            round(model, "Key", 14.0, true)
+            disc(model, "Key", 14.0, true)
         }
         _ => {
             let code = model.read(prompt).item("KeyboardKeyCode", 0);
             let words = Value::string(cap(model, code));
             let key = with(&[
-                ("AutomaticSize", enumerated("AutomaticSize", 1)),
+                ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
                 ("Size", place([0.0; 2], [30.0; 2])),
                 ("Text", words),
                 ("TextColor3", white.clone()),
@@ -379,13 +357,7 @@ fn picture(
                 ("FontFace", face(700)),
             ]);
             let key = put(model, Some(seat), "TextLabel", "Key", &key)?;
-            put(
-                model,
-                Some(key),
-                "UICorner",
-                "Corner",
-                &[("CornerRadius", pixels(6.0))],
-            )?;
+            round(model, key, 6.0)?;
             let edge = [("PaddingLeft", pixels(6.0)), ("PaddingRight", pixels(6.0))];
             put(model, Some(key), "UIPadding", "Edge", &edge)?;
             put(model, Some(key), "UIStroke", "Line", &line)?;

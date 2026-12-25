@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use placewright_core::players::{self, player_of};
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::touch::{Solid, Touchers};
@@ -37,8 +38,7 @@ pub fn teams(model: &DataModel) -> Vec<InstanceId> {
 
 /// The players on a team, in the order they joined.
 pub fn players_on(model: &DataModel, team: InstanceId) -> Vec<InstanceId> {
-    let children = model.service("Players").map(|all| model.children(all));
-    let mut players = children.and_then(Result::ok).unwrap_or_default();
+    let mut players = players::all(model);
     players.retain(|player| team_of(model, *player) == Some(team));
     players
 }
@@ -89,9 +89,7 @@ impl Teams {
     /// `PlayerRemoved` and `PlayerAdded` fire on the teams. A copy of another side's
     /// tree is told all three, so there only the signals are left to do.
     pub(crate) fn refresh(&mut self, model: &mut DataModel, follows: bool) {
-        let children = model.service("Players").map(|all| model.children(all));
-        let mut players = children.and_then(Result::ok).unwrap_or_default();
-        players.retain(|player| model.is_a(*player, PLAYER) == Ok(true));
+        let players = players::all(model);
         for player in &players {
             let last = self.known.get(player).cloned();
             let mut now = side(model, *player);
@@ -202,13 +200,4 @@ pub(crate) fn touch_spawns(model: &mut DataModel, touchers: &Touchers) {
             }
         }
     }
-}
-
-/// The player whose character that is.
-pub fn player_of(model: &DataModel, character: InstanceId) -> Option<InstanceId> {
-    let players = model.children(model.service("Players")?).ok()?;
-    players.into_iter().find(|player| {
-        model.is_a(*player, PLAYER) == Ok(true)
-            && model.read(*player).instance("Character") == Some(character)
-    })
 }

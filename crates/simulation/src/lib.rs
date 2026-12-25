@@ -133,20 +133,3 @@ fn keep_viewport_cameras(model: &mut DataModel) {
         }
     }
 }
-
-/// The `Player` whose `Character` is that instance, if any.
-pub fn player_of(model: &DataModel, character: InstanceId) -> Option<InstanceId> {
-    let players = model.service("Players")?;
-    let all = model.children(players).ok()?;
-    all.into_iter().find(|player| {
-        model.class_name(*player).ok().as_deref() == Some("Player")
-            && model.read(*player).instance("Character") == Some(character)
-    })
-}
-
-/// `Players.LocalPlayer`, if the tree has one.
-pub fn local_player(model: &DataModel) -> Option<InstanceId> {
-    model
-        .read(model.service("Players")?)
-        .instance("LocalPlayer")
-}

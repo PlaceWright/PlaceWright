@@ -149,7 +149,7 @@ fn hair(model: &mut DataModel, accessory: InstanceId, piece: &Piece) -> Result<(
     let handle = model.create("MeshPart")?;
     let color = piece.color.map(|n| f32::from(n) / 255.0);
     for (name, value) in [
-        ("Name", Value::string(crate::tools::HANDLE)),
+        ("Name", Value::string(placewright_core::players::HANDLE)),
         ("Size", Value::Vector3(size)),
         ("Color", Value::Color3(color)),
         ("CanCollide", Value::Bool(false)),

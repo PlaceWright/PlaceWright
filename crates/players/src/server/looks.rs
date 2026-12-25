@@ -1,5 +1,6 @@
 //! How the players' characters look, for the host and for scripts.
 
+use placewright_core::players;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use super::{character_of, own_rig, tree, Error, Server};
@@ -187,12 +188,8 @@ impl Server {
 
     /// The description that the character of a user who is here wears.
     fn worn_by_user(&self, model: &DataModel, user: i64) -> Option<InstanceId> {
-        let players = model.service("Players")?;
-        let mut players = model.children(players).ok()?.into_iter();
-        let player = players.find(|player| {
-            let read = model.read(*player);
-            read.is("Player") && read.whole("UserId", 0) == user
-        })?;
+        let mut players = players::all(model).into_iter();
+        let player = players.find(|player| model.read(*player).whole("UserId", 0) == user)?;
         let humanoid = appearance::humanoid_of(model, character_of(model, player)?)?;
         description::applied(model, humanoid)
     }

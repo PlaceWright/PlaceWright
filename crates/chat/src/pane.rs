@@ -185,10 +185,6 @@ const LABEL: [(&str, Value); 4] = [
     ("BorderSizePixel", Value::Int(0)),
 ];
 
-fn item(name: &str, value: u32) -> Value {
-    Value::enum_item(name, value)
-}
-
 /// Copies the gradient that is in one instance into another, in place of what is there.
 fn gradient(model: &mut DataModel, from: Option<InstanceId>, to: InstanceId) -> bool {
     if let Ok(Some(old)) = model.find_first_child_of_class(to, "UIGradient") {
@@ -208,15 +204,21 @@ impl Pane {
             ("BorderSizePixel", Value::Int(0)),
             ("Size", place([1.0; 2], [0.0; 2])),
             ("CanvasSize", place([0.0; 2], [0.0; 2])),
-            ("AutomaticCanvasSize", item("AutomaticSize", 2)),
-            ("ScrollingDirection", item("ScrollingDirection", 2)),
+            ("AutomaticCanvasSize", Value::enum_item("AutomaticSize", 2)),
+            (
+                "ScrollingDirection",
+                Value::enum_item("ScrollingDirection", 2),
+            ),
             ("ScrollBarThickness", Value::Int(4)),
             ("Selectable", Value::Bool(false)),
         ];
         let list = put(model, Some(parent), "ScrollingFrame", "Messages", &list)?;
         let column = [
-            ("SortOrder", item("SortOrder", 2)),
-            ("VerticalAlignment", item("VerticalAlignment", 2)),
+            ("SortOrder", Value::enum_item("SortOrder", 2)),
+            (
+                "VerticalAlignment",
+                Value::enum_item("VerticalAlignment", 2),
+            ),
             ("Padding", pixels(4.0)),
         ];
         put(model, Some(list), "UIListLayout", "Column", &column)?;
@@ -264,9 +266,9 @@ impl Pane {
                 };
                 let place = [
                     ("Size", place([1.0, 0.0], [0.0; 2])),
-                    ("AutomaticSize", item("AutomaticSize", 2)),
-                    ("TextXAlignment", item("TextXAlignment", 0)),
-                    ("TextYAlignment", item("TextYAlignment", 0)),
+                    ("AutomaticSize", Value::enum_item("AutomaticSize", 2)),
+                    ("TextXAlignment", Value::enum_item("TextXAlignment", 0)),
+                    ("TextYAlignment", Value::enum_item("TextYAlignment", 0)),
                 ];
                 dress(model, label, &place);
                 let _ = model.set_parent(label, Some(self.list));
@@ -300,8 +302,8 @@ impl Pane {
                 let words = format!("{prefix}{}", unseen(&says));
                 let whole = [
                     ("Size", place([1.0; 2], [0.0; 2])),
-                    ("TextXAlignment", item("TextXAlignment", 0)),
-                    ("TextYAlignment", item("TextYAlignment", 0)),
+                    ("TextXAlignment", Value::enum_item("TextXAlignment", 0)),
+                    ("TextYAlignment", Value::enum_item("TextYAlignment", 0)),
                     ("Text", Value::string(words)),
                 ];
                 dress(model, over, &whole);
@@ -411,7 +413,7 @@ impl Bar {
             line,
             ("ClearTextOnFocus", Value::Bool(false)),
             ("TextWrapped", Value::Bool(true)),
-            ("TextXAlignment", item("TextXAlignment", 0)),
+            ("TextXAlignment", Value::enum_item("TextXAlignment", 0)),
             ("Text", Value::string("")),
         ];
         let entry = put(model, Some(frame), "TextBox", "Entry", &entry)?;
@@ -443,7 +445,7 @@ impl Bar {
         let name = [
             ("Text", Value::string(whom)),
             ("Visible", Value::Bool(!whom.is_empty())),
-            ("AutomaticSize", item("AutomaticSize", 1)),
+            ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
             ("Size", place([0.0, 1.0], [0.0; 2])),
             ("Position", place([0.0; 2], [EDGE, 0.0])),
         ];

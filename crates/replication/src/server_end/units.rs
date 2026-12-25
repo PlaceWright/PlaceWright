@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use placewright_core::mechanism::mechanisms;
+use placewright_core::players;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId};
 
@@ -278,11 +279,7 @@ impl Units {
     /// Finds which models are players' characters, and gives those that came to be one or
     /// no longer are.
     fn find_characters(&mut self, model: &DataModel) {
-        let players = model
-            .service("Players")
-            .and_then(|players| model.children(players).ok())
-            .unwrap_or_default();
-        let now: HashMap<InstanceId, InstanceId> = players
+        let now: HashMap<InstanceId, InstanceId> = players::all(model)
             .into_iter()
             .filter_map(|player| Some((model.read(player).instance("Character")?, player)))
             .collect();

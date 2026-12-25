@@ -8,17 +8,14 @@
 use std::collections::BTreeMap;
 
 use placewright_core::humanoid::{self, HumanoidState};
+use placewright_core::players::{handle_of, local_player, player_of};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
-use crate::teams::player_of;
 use crate::touch::{Solid, Touchers};
 
 /// The class of what can be held.
 pub const CLASS: &str = "Tool";
-
-/// The name of the part of a tool that is held.
-pub const HANDLE: &str = "Handle";
 
 /// The name of the weld that holds it.
 pub const GRIP: &str = "RightGrip";
@@ -54,12 +51,6 @@ fn tools_in(model: &DataModel, holder: InstanceId) -> Vec<InstanceId> {
     let mut tools = model.children(holder).unwrap_or_default();
     tools.retain(|tool| model.is_a(*tool, CLASS) == Ok(true));
     tools
-}
-
-/// The part of a tool that is held.
-fn handle_of(model: &DataModel, tool: InstanceId) -> Option<InstanceId> {
-    let handle = model.find_first_child(tool, HANDLE).ok()??;
-    (model.is_a(handle, "BasePart") == Ok(true)).then_some(handle)
 }
 
 /// The hand of a character, and where in it a tool is held.
@@ -169,8 +160,7 @@ impl Tools {
             let weld = weld_grip(model, holder, newest).ok().flatten();
             self.held.insert(holder, Held { tool: newest, weld });
             let mouse = self.mouse.filter(|_| {
-                let players = model.service("Players");
-                let local = players.and_then(|id| model.read(id).instance("LocalPlayer"));
+                let local = local_player(model);
                 local.is_some() && player_of(model, holder) == local
             });
             let args: Vec<Value> = mouse

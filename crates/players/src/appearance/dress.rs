@@ -421,7 +421,7 @@ fn lay(model: &mut DataModel, layer: InstanceId, by: &Worn) -> Result<(), Error>
 /// Moves, turns and sizes a rigid accessory as its description says, by the attachments of
 /// its handle.
 fn adjust(model: &mut DataModel, accessory: InstanceId, by: &Worn) -> Result<(), Error> {
-    let Some(handle) = accessories::handle_of(model, accessory) else {
+    let Some(handle) = placewright_core::players::handle_of(model, accessory) else {
         return Ok(());
     };
     if by.scale != [1.0; 3] {

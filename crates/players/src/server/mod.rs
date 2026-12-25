@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use placewright_core::humanoid::CLASS as HUMANOID;
+use placewright_core::players::local_player;
 use placewright_core::world::PartWorld;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::Rig;
@@ -459,8 +460,7 @@ impl Server {
     /// Notes for the server what this side did to its own character that is the
     /// server's to do: how it drives, and that it died here.
     fn watch_own(&mut self, model: &DataModel) {
-        let player = model.service("Players");
-        let player = player.and_then(|players| model.read(players).instance("LocalPlayer"));
+        let player = local_player(model);
         let character = player.and_then(|player| character_of(model, player));
         let humanoid = character.and_then(|c| model.find_first_child_of_class(c, HUMANOID).ok()?);
         let Some(humanoid) = humanoid else {
