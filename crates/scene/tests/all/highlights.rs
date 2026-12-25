@@ -8,6 +8,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Block, Color, Highlight, MOST_HIGHLIGHTS};
 use placewright_scene::blocks_and_highlights;
 use placewright_testkit::places::{self, find};
+use placewright_testkit::tree;
 
 struct Tree {
     model: DataModel,
@@ -17,7 +18,7 @@ struct Tree {
 
 impl Tree {
     fn new() -> Tree {
-        let mut model = DataModel::new(places::classes());
+        let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         Tree {
             model,
@@ -27,9 +28,7 @@ impl Tree {
     }
 
     fn child(&mut self, class: &str, parent: InstanceId) -> InstanceId {
-        let id = self.model.create(class).unwrap();
-        self.model.set_parent(id, Some(parent)).unwrap();
-        id
+        tree::child(&mut self.model, class, parent)
     }
 
     /// A part known by where it stands: the first at 0, the next at 1, and so on.

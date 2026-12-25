@@ -15,6 +15,7 @@ use placewright_render::{
 };
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
+use placewright_testkit::tree::{self, child};
 
 const PICTURE: &str = "rbxassetid://7";
 
@@ -37,14 +38,11 @@ fn px(x: i32, y: i32) -> Value {
 impl World {
     /// With an image of 40 by 20 pixels to come.
     fn new() -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = tree::model();
         let players = model.create_service("Players").unwrap();
-        let player = model.create_unchecked("Player").unwrap();
-        model.set_parent(player, Some(players)).unwrap();
-        let own = model.create_unchecked("PlayerGui").unwrap();
-        model.set_parent(own, Some(player)).unwrap();
-        let screen = model.create("ScreenGui").unwrap();
-        model.set_parent(screen, Some(own)).unwrap();
+        let player = child(&mut model, "Player", players);
+        let own = child(&mut model, "PlayerGui", player);
+        let screen = child(&mut model, "ScreenGui", own);
         let mut gui = Gui::default();
         gui.attach(&mut model, player);
 

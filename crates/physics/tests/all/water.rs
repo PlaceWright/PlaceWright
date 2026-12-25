@@ -10,8 +10,9 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, Physics, PhysicsWorld};
 use placewright_terrain::{Live, Material, Voxel};
 use placewright_testkit::places::{terrain_place, terrain_rays};
+use placewright_testkit::tree::position;
 
-const DT: f64 = 1.0 / 60.0;
+use crate::support::DT;
 
 fn live(model: &DataModel, terrain: InstanceId) -> Rc<RefCell<Live>> {
     model.attached::<RefCell<Live>>(terrain).unwrap()
@@ -45,13 +46,6 @@ fn block(model: &mut DataModel, at: [f32; 3], material: &str) -> InstanceId {
         .unwrap();
     model.set_parent(block, Some(workspace)).unwrap();
     block
-}
-
-fn position(model: &DataModel, part: InstanceId) -> [f32; 3] {
-    match model.get(part, "CFrame") {
-        Ok(Value::CFrame(cframe)) => cframe.position,
-        other => panic!("no CFrame: {other:?}"),
-    }
 }
 
 /// Each row of Studio's record over water: x, z, the ground and the water's height.

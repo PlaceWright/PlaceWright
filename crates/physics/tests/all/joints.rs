@@ -1,10 +1,9 @@
 //! A part a `Motor6D` holds to another moves as one body with it.
 
-use std::rc::Rc;
-
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::tree;
 
 fn part(model: &mut DataModel, parent: InstanceId, height: f32) -> InstanceId {
     let part = model.create("Part").unwrap();
@@ -16,7 +15,7 @@ fn part(model: &mut DataModel, parent: InstanceId, height: f32) -> InstanceId {
 
 #[test]
 fn a_part_a_motor_holds_moves_as_one_body_with_the_first() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let root = part(&mut model, workspace, 100.0);
     let held = part(&mut model, workspace, 103.0);
@@ -60,7 +59,7 @@ fn a_part_a_motor_holds_moves_as_one_body_with_the_first() {
 /// put them once physics has run.
 #[test]
 fn a_weld_holds_where_scaling_its_model_put_it() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let whole = model.create("Model").unwrap();
     model.set_parent(whole, Some(workspace)).unwrap();

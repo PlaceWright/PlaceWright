@@ -5,16 +5,10 @@
 //! It reads the fixture `fixtures/places/02-parts/Parts.rbxlx`.
 
 use placewright_core::part::PartShape;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{InstanceId, Value};
 use placewright_physics::Physics;
 use placewright_testkit::places;
-
-fn cframe(model: &DataModel, id: InstanceId) -> placewright_core::value::CFrame {
-    match model.get(id, "CFrame").unwrap() {
-        Value::CFrame(cframe) => cframe,
-        other => panic!("CFrame is {other:?}"),
-    }
-}
+use placewright_testkit::tree::cframe;
 
 #[test]
 fn the_saved_parts_keep_their_shapes_and_their_places() {

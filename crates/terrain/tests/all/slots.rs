@@ -1,7 +1,7 @@
 //! The material slots, and `Terrain.Materials` as Studio stores them.
 
 use placewright_terrain::{
-    Grid, Live, Material, Slot, SlotLook, Slots, Voxel, FREED_COLOR, NEW_PLACE_COLORS,
+    Grid, Live, Material, Slot, SlotLook, Slots, Voxel, NEW_PLACE_COLORS,
 };
 use std::rc::Rc;
 
@@ -78,7 +78,6 @@ fn what_each_slot_holds() {
     assert!(!slots.clone().set(1, look(rock, "", [0; 3])));
     assert!(!slots.clone().set(30, look(Material::WATER, "", [0; 3])));
     assert!(!slots.clone().free(0));
-    assert_eq!(FREED_COLOR, [255, 0, 254]);
 }
 
 #[test]

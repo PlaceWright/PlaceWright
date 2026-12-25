@@ -1,20 +1,13 @@
 //! The `Lighting` service and what it holds, read into frame data.
 
-use std::rc::Rc;
-
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_scene::{lighting, post};
+use placewright_testkit::tree::{self, child};
 
-fn tree() -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+fn place() -> (DataModel, InstanceId) {
+    let mut model = tree::model();
     let service = model.create_service("Lighting").unwrap();
     (model, service)
-}
-
-fn held(model: &mut DataModel, class: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create(class).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
 }
 
 fn number(model: &mut DataModel, id: InstanceId, name: &str, value: f64) {
@@ -23,7 +16,7 @@ fn number(model: &mut DataModel, id: InstanceId, name: &str, value: f64) {
 
 #[test]
 fn the_older_fog_is_read_as_the_place_has_it() {
-    let (mut model, service) = tree();
+    let (mut model, service) = place();
     number(&mut model, service, "FogStart", 10.0);
     number(&mut model, service, "FogEnd", 90.0);
     let fog = lighting(&model).fog.unwrap();
@@ -33,8 +26,8 @@ fn the_older_fog_is_read_as_the_place_has_it() {
 
 #[test]
 fn every_member_of_an_atmosphere_is_read() {
-    let (mut model, service) = tree();
-    let air = held(&mut model, "Atmosphere", service);
+    let (mut model, service) = place();
+    let air = child(&mut model, "Atmosphere", service);
     let members = [
         ("Density", 0.5),
         ("Offset", 0.75),
@@ -58,8 +51,8 @@ fn every_member_of_an_atmosphere_is_read() {
 
 #[test]
 fn a_sky_turns_by_its_orientation() {
-    let (mut model, service) = tree();
-    let sky = held(&mut model, "Sky", service);
+    let (mut model, service) = place();
+    let sky = child(&mut model, "Sky", service);
     let still = lighting(&model).sky.unwrap().turn;
     assert_eq!(still, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
     let quarter = Value::Vector3([0.0, 90.0, 0.0]);
@@ -70,7 +63,7 @@ fn a_sky_turns_by_its_orientation() {
 
 #[test]
 fn shadows_are_as_soft_as_voxels_where_the_style_says_so() {
-    let (mut model, service) = tree();
+    let (mut model, service) = place();
     let quality = |model: &mut DataModel, on: bool| {
         let on = Value::Bool(on);
         model.set(service, "PrioritizeLightingQuality", on).unwrap();
@@ -83,7 +76,7 @@ fn shadows_are_as_soft_as_voxels_where_the_style_says_so() {
     assert!(!lighting(&model).voxel_shadows);
 
     // A place from before there were styles has a technology alone.
-    let (mut old, service) = tree();
+    let (mut old, service) = place();
     let technology = |number: u32| Value::enum_item("Technology", number);
     old.set_unchecked(service, "Technology", technology(3))
         .unwrap();
@@ -95,9 +88,9 @@ fn shadows_are_as_soft_as_voxels_where_the_style_says_so() {
 
 #[test]
 fn the_grading_put_there_last_is_the_one_that_counts() {
-    let (mut model, service) = tree();
+    let (mut model, service) = place();
     let grade = |model: &mut DataModel, preset: u32| {
-        let effect = held(model, "ColorGradingEffect", service);
+        let effect = child(model, "ColorGradingEffect", service);
         let preset = Value::enum_item("TonemapperPreset", preset);
         model.set(effect, "TonemapperPreset", preset).unwrap();
         effect

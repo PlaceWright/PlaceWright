@@ -12,6 +12,7 @@ use placewright_scene::terrain::{image_id, CHUNKS_PER_READ};
 use placewright_scene::TerrainCache;
 use placewright_terrain::far::{gist, message};
 use placewright_terrain::{Grid, Live, Material, Mesher, Voxel};
+use placewright_testkit::tree::{self, child, named};
 
 /// A stored grid of one chunk at the origin: its bottom layer of voxels grass, the
 /// layer over it `second`, and the rest air.
@@ -40,10 +41,9 @@ fn side(terrain: &placewright_render::Terrain, material: usize) -> String {
 }
 
 fn model(smooth_grid: Vec<u8>) -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
-    let terrain = model.create_unchecked("Terrain").unwrap();
-    model.set_parent(terrain, Some(workspace)).unwrap();
+    let terrain = child(&mut model, "Terrain", workspace);
     model
         .set(terrain, "SmoothGrid", Value::Bytes(smooth_grid.into()))
         .unwrap();
@@ -120,7 +120,7 @@ fn a_grid_that_does_not_read_is_warned_of_and_draws_nothing() {
     assert!(cache.take_warning().unwrap().contains("terrain"));
     assert!(cache.take_warning().is_none());
     // No terrain at all.
-    let mut empty = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut empty = tree::model();
     empty.create_service("Workspace").unwrap();
     assert!(cache.read(&empty).is_none());
 }
@@ -462,13 +462,6 @@ fn new_bytes_for_the_grid_replace_only_the_chunks_that_differ() {
     assert!(again > 0 && again < whole / 2, "{again} of {whole}");
 }
 
-fn instance(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create_unchecked(class).unwrap();
-    model.set(id, "Name", Value::string(name)).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
-}
-
 fn enum_value(model: &DataModel, enum_name: &str, item: &str) -> Value {
     let found = model
         .class_db()
@@ -498,7 +491,7 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
         .unwrap();
     // A variant of rock with a top of its own, and grass overridden by another.
     let service = model.create_service("MaterialService").unwrap();
-    let mossy = instance(&mut model, "MaterialVariant", "Mossy", service);
+    let mossy = named(&mut model, "MaterialVariant", "Mossy", service);
     let rock_item = enum_value(&model, "Material", "Rock");
     model.set(mossy, "BaseMaterial", rock_item).unwrap();
     model
@@ -511,7 +504,7 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     model
         .set(mossy, "StudsPerTile", Value::Number(8.0))
         .unwrap();
-    let top = instance(&mut model, "TerrainDetail", "Top", mossy);
+    let top = named(&mut model, "TerrainDetail", "Top", mossy);
     let face = enum_value(&model, "TerrainFace", "Top");
     model.set(top, "Face", face).unwrap();
     model
@@ -521,7 +514,7 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
             Value::Content(Some("rbxassetid://2".into())),
         )
         .unwrap();
-    let lush = instance(&mut model, "MaterialVariant", "Lush", service);
+    let lush = named(&mut model, "MaterialVariant", "Lush", service);
     let grass_item = enum_value(&model, "Material", "Grass");
     model.set(lush, "BaseMaterial", grass_item).unwrap();
     model
@@ -567,7 +560,7 @@ fn every_map_of_a_variant_and_of_its_details_is_read_by_face() {
     use placewright_render::TerrainTiling;
     let (mut model, _) = model(grid(1));
     let service = model.create_service("MaterialService").unwrap();
-    let lush = instance(&mut model, "MaterialVariant", "Lush", service);
+    let lush = named(&mut model, "MaterialVariant", "Lush", service);
     let grass = enum_value(&model, "Material", "Grass");
     model.set(lush, "BaseMaterial", grass).unwrap();
     model
@@ -603,7 +596,7 @@ fn every_map_of_a_variant_and_of_its_details_is_read_by_face() {
         .set(lush, "EmissiveTint", Value::Color3([1.0, 0.5, 0.0]))
         .unwrap();
     // The bottom has a normal map of its own and nothing else.
-    let under = instance(&mut model, "TerrainDetail", "Under", lush);
+    let under = named(&mut model, "TerrainDetail", "Under", lush);
     let face = enum_value(&model, "TerrainFace", "Bottom");
     model.set(under, "Face", face).unwrap();
     fill(&mut model, under, &MAPS[1..2], "under");

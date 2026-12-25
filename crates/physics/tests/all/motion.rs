@@ -1,14 +1,12 @@
 //! How loose parts lose speed and come off what they strike, one rule at a time. The
 //! numbers are Studio's, read from the record that `studio_record.rs` plays.
 
-use std::rc::Rc;
-
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::tree;
 
-/// One scheduler step.
-const DT: f64 = 1.0 / 60.0;
+use crate::support::{steps, DT};
 
 const BALL: u32 = 0;
 const CYLINDER: u32 = 2;
@@ -22,7 +20,7 @@ struct World {
 impl World {
     /// A floor 100 studs square with its top at y = 0.
     fn new() -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         let mut world = World {
             model,
@@ -50,16 +48,12 @@ impl World {
     }
 
     fn vector(&self, part: InstanceId, name: &str) -> [f32; 3] {
-        match self.model.get(part, name).unwrap() {
-            Value::Vector3(vector) => vector,
-            other => panic!("{name} is {other:?}"),
-        }
+        tree::vector(&self.model, part, name)
     }
 
     fn run(&mut self, seconds: f64) {
-        for _ in 0..(seconds / DT).round() as usize {
-            self.physics.step(&mut self.model, DT);
-        }
+        let count = (seconds / DT).round() as usize;
+        steps(&mut self.physics, &mut self.model, count);
     }
 }
 

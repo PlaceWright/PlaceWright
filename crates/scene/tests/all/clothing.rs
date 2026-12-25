@@ -1,29 +1,21 @@
 //! Shirts, trousers and body meshes on the limbs of characters.
 
-use std::rc::Rc;
-
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Block, Face, Tiling};
 use placewright_scene::blocks;
+use placewright_testkit::tree::{self, child, named};
 
 /// A character with parts of these names and sizes, side by side, and its model.
 fn character(parts: &[(&str, [f32; 3])]) -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let body = child(&mut model, "Model", workspace);
     child(&mut model, "Humanoid", body);
     for (name, size) in parts {
-        let part = child(&mut model, "Part", body);
-        model.set(part, "Name", Value::string(*name)).unwrap();
+        let part = named(&mut model, "Part", name, body);
         model.set(part, "Size", Value::Vector3(*size)).unwrap();
     }
     (model, body)
-}
-
-fn child(model: &mut DataModel, class: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create(class).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
 }
 
 fn wear(model: &mut DataModel, body: InstanceId, class: &str, property: &str, image: &str) {

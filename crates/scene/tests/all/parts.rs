@@ -1,11 +1,10 @@
 //! What covers a part and what shape it is drawn as, read from small trees.
 
-use std::rc::Rc;
-
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{AlphaMode, Block, Color, Face, Fidelity, Fit, Lay, Shade, Shape};
 use placewright_scene::blocks;
+use placewright_testkit::tree;
 
 struct Tree {
     model: DataModel,
@@ -14,15 +13,13 @@ struct Tree {
 
 impl Tree {
     fn new() -> Tree {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         Tree { model, workspace }
     }
 
     fn add(&mut self, class: &str, parent: InstanceId) -> InstanceId {
-        let id = self.model.create(class).unwrap();
-        self.model.set_parent(id, Some(parent)).unwrap();
-        id
+        tree::child(&mut self.model, class, parent)
     }
 
     fn part(&mut self, class: &str, size: [f32; 3]) -> InstanceId {

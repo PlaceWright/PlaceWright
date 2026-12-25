@@ -4,21 +4,18 @@
 use std::rc::Rc;
 
 use placewright_core::value::CFrame;
-use placewright_core::{ClassDb, DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, CapsuleDesc, Physics, PhysicsWorld, RapierWorld};
+use placewright_testkit::places::classes;
+use placewright_testkit::tree::position;
 
-/// One scheduler step.
-const DT: f64 = 1.0 / 60.0;
+use crate::support::steps;
 
 /// The capsule the tests drop: 2 studs across and 5 tall.
 const RADIUS: f32 = 1.0;
 const HEIGHT: f32 = 5.0;
 
 const CAPSULE: BodyId = BodyId::Free(1);
-
-fn classes() -> Rc<ClassDb> {
-    Rc::new(placewright_classdata::class_db())
-}
 
 /// A tree with a `Workspace` and nothing in it.
 fn empty() -> (DataModel, InstanceId) {
@@ -59,19 +56,6 @@ fn baseplate() -> (DataModel, InstanceId, InstanceId) {
         true,
     );
     (model, workspace, plate)
-}
-
-fn position(model: &DataModel, id: InstanceId) -> [f32; 3] {
-    match model.get(id, "CFrame").unwrap() {
-        Value::CFrame(cframe) => cframe.position,
-        other => panic!("CFrame is {other:?}"),
-    }
-}
-
-fn steps(physics: &mut Physics, model: &mut DataModel, count: usize) {
-    for _ in 0..count {
-        physics.step(model, DT);
-    }
 }
 
 fn capsule_at(physics: &mut Physics, position: [f32; 3]) {

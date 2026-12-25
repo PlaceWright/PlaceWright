@@ -1,7 +1,6 @@
 //! Blocks and the camera, read from small trees built by hand.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -10,17 +9,12 @@ use placewright_scene::{
     blocks, camera, death_vignette, face_of, finish_named, lighting, sun_direction,
     FORCE_FIELD_SIZE,
 };
+use placewright_testkit::tree::{self, child};
 
 fn model() -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     (model, workspace)
-}
-
-fn child(model: &mut DataModel, class: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create(class).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
 }
 
 fn face(model: &DataModel, name: &str) -> Value {

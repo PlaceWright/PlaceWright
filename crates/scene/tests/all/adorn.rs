@@ -8,10 +8,11 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_render::{Adorn, AdornDepth, Camera};
 use placewright_scene::Adornments;
+use placewright_testkit::tree::{self, child};
 use placewright_text::Fonts;
 
 fn model() -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let part = child(&mut model, "Part", workspace);
     let at = CFrame::from_position([10.0, 0.0, 0.0]);
@@ -19,12 +20,6 @@ fn model() -> (DataModel, InstanceId) {
     let size = Value::Vector3([4.0, 2.0, 6.0]);
     model.set(part, "Size", size).unwrap();
     (model, part)
-}
-
-fn child(model: &mut DataModel, class: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create(class).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
 }
 
 /// An adornment on a part, inside it.

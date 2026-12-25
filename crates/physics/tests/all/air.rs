@@ -1,12 +1,12 @@
 //! What air does to parts, where `Workspace.FluidForces` turns it on.
 
-use std::rc::Rc;
-
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::tree;
 
-const DT: f64 = 1.0 / 60.0;
+use crate::support::{steps, DT};
+
 const BALL: u32 = 0;
 
 struct World {
@@ -17,7 +17,7 @@ struct World {
 
 impl World {
     fn new(forces: bool) -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         let forces = Value::enum_item("FluidForces", u32::from(forces));
         model
@@ -48,9 +48,8 @@ impl World {
     }
 
     fn run(&mut self, seconds: f64) {
-        for _ in 0..(seconds / DT).round() as usize {
-            self.physics.step(&mut self.model, DT);
-        }
+        let count = (seconds / DT).round() as usize;
+        steps(&mut self.physics, &mut self.model, count);
     }
 }
 

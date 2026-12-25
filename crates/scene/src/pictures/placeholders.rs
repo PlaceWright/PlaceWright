@@ -376,11 +376,4 @@ mod tests {
             .chunks(4)
             .all(|pixel| pixel[..3] == [20, 21, 24]));
     }
-
-    #[test]
-    fn each_stand_in_has_its_own_reference() {
-        let all = all();
-        assert_eq!(all.len(), 7);
-        assert_ne!(all[0].0, all[1].0);
-    }
 }

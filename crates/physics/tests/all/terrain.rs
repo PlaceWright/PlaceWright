@@ -13,7 +13,7 @@ use placewright_physics::{BodyId, Physics, PhysicsWorld, TERRAIN_CHUNKS_PER_SYNC
 use placewright_terrain::{Live, Material, SlotLook, Slots, Voxel, FIRST_CUSTOM};
 use placewright_testkit::places::{terrain_place, terrain_rays, TerrainRay};
 
-const DT: f64 = 1.0 / 60.0;
+use crate::support::DT;
 
 /// The physics of the place, synced and stepped once so that queries see it.
 fn physics_of(model: &mut DataModel) -> Physics {

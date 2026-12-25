@@ -21,7 +21,6 @@ rbx_types.workspace = true
 
 [dev-dependencies]
 placewright-testkit.workspace = true
-placewright-place.workspace = true
 
 [lints]
 workspace = true

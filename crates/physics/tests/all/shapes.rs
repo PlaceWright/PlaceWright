@@ -2,16 +2,16 @@
 //! fall, roll, slide and stack. The sizes and masses are the ones Studio's ray casts
 //! and `GetMass` give for the same parts.
 
-use std::rc::Rc;
-
+use placewright_core::value::vector::length;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, Physics, PhysicsWorld};
+use placewright_testkit::tree::{self, cframe, vector};
 
-const DT: f64 = 1.0 / 60.0;
+use crate::support::steps;
 
 fn baseplate() -> (DataModel, InstanceId) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     part(
         &mut model,
@@ -46,30 +46,6 @@ fn part(
     model.set(part, "Anchored", Value::Bool(anchored)).unwrap();
     model.set_parent(part, Some(parent)).unwrap();
     part
-}
-
-fn cframe(model: &DataModel, id: InstanceId) -> CFrame {
-    match model.get(id, "CFrame").unwrap() {
-        Value::CFrame(cframe) => cframe,
-        other => panic!("CFrame is {other:?}"),
-    }
-}
-
-fn vector(model: &DataModel, id: InstanceId, name: &str) -> [f32; 3] {
-    match model.get(id, name).unwrap() {
-        Value::Vector3(v) => v,
-        other => panic!("{name} is {other:?}"),
-    }
-}
-
-fn length(v: [f32; 3]) -> f32 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-fn steps(physics: &mut Physics, model: &mut DataModel, count: usize) {
-    for _ in 0..count {
-        physics.step(model, DT);
-    }
 }
 
 /// Where a ray straight down from high above `(x, z)` meets the part, if it does.

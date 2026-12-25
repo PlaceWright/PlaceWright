@@ -10,5 +10,6 @@ mod physics;
 mod shapes;
 mod studio;
 mod studio_record;
+mod support;
 mod terrain;
 mod water;

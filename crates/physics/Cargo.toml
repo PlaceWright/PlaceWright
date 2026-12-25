@@ -20,7 +20,6 @@ rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }
 [dev-dependencies]
 placewright-testkit.workspace = true
 placewright-classdata.workspace = true
-placewright-place.workspace = true
 
 [lints]
 workspace = true
