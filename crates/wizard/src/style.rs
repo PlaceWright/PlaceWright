@@ -87,6 +87,39 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
+/// Two cards side by side, each half the page wide. The second is made as tall as the
+/// first, so the one that holds more goes first.
+pub fn card_pair(ui: &mut Ui, first: impl FnOnce(&mut Ui), second: impl FnOnce(&mut Ui)) {
+    ui.columns(2, |halves| {
+        let height = card(&mut halves[0], |ui| {
+            first(ui);
+            ui.min_rect().height()
+        });
+        card(&mut halves[1], |ui| {
+            ui.set_min_height(height);
+            second(ui);
+        });
+    });
+}
+
+/// One setting on one line: its name, `name_width` wide so the settings of a card line
+/// up, then what `add` draws, given the name to label it by. `help` shows while the
+/// pointer is over the name.
+pub fn setting(
+    ui: &mut Ui,
+    name: &str,
+    name_width: f32,
+    help: &str,
+    add: impl FnOnce(&mut Ui, &Response),
+) {
+    ui.horizontal(|ui| {
+        let left = ui.cursor().left();
+        let label = ui.label(name).on_hover_text(help);
+        ui.add_space((left + name_width - ui.cursor().left()).max(0.0));
+        add(ui, &label);
+    });
+}
+
 /// The button that goes on: one a page.
 pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     ui.add_enabled_ui(enabled, |ui| ui.primary_button(text))

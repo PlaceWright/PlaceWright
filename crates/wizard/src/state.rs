@@ -44,22 +44,19 @@ pub enum Step {
     Places,
     /// The assets the places name, and the files for them.
     Assets,
-    /// How the game's window is: its core menu, and whether it starts fullscreen.
-    Options,
     /// What to build, and how the game is hosted.
     Outputs,
-    /// The game's name, icon and where saves go.
+    /// The game's name, icon and version, its window and core menu, and where saves go.
     Game,
     /// The build, its log and the packager's report.
     Build,
 }
 
 impl Step {
-    pub const ALL: [Step; 7] = [
+    pub const ALL: [Step; 6] = [
         Step::Start,
         Step::Places,
         Step::Assets,
-        Step::Options,
         Step::Outputs,
         Step::Game,
         Step::Build,
@@ -71,7 +68,6 @@ impl Step {
             Step::Start => "Project",
             Step::Places => "Places",
             Step::Assets => "Assets",
-            Step::Options => "Options",
             Step::Outputs => "Outputs",
             Step::Game => "Game",
             Step::Build => "Build",

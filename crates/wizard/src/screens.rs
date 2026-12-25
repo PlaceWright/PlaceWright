@@ -120,7 +120,6 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             Step::Start => start(ui, wizard, dialogs),
             Step::Places => places::show(ui, wizard, dialogs),
             Step::Assets => assets(ui, wizard, dialogs),
-            Step::Options => options(ui, wizard),
             Step::Outputs => outputs(ui, wizard),
             Step::Game => game(ui, wizard, dialogs),
             Step::Build => build(ui, wizard, dialogs),
@@ -635,39 +634,6 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
     }
 }
 
-fn options(ui: &mut Ui, wizard: &mut Wizard) {
-    style::page_title(ui, "Options");
-    style::muted(
-        ui,
-        "How your players see the game, in the single-player game, the Windows client and the \
-         browser client.",
-    );
-    style::space_section(ui);
-    let mut options = wizard.project().options;
-    style::card(ui, |ui| {
-        style::card_title(ui, "Core menu");
-        ui.checkbox(&mut options.hide_core_menu, "Hide Core Menu");
-        style::muted(
-            ui,
-            "The core menu opens from the button at the top left of the game, or with Escape. \
-             It has Resume, Leave and a switch for fullscreen. Hide it if your game has a menu \
-             of its own: the button goes, and Escape is your game's.",
-        );
-    });
-    style::space_group(ui);
-    style::card(ui, |ui| {
-        style::card_title(ui, "Window");
-        ui.checkbox(&mut options.fullscreen, "Fullscreen default");
-        style::muted(
-            ui,
-            "The game starts filling the screen; otherwise it starts in a window. F11 goes \
-             from one to the other, with the core menu or without it. In a browser the page \
-             fills the screen at the player's first click, tap or key.",
-        );
-    });
-    wizard.set_options(options);
-}
-
 fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
     style::page_title(ui, "Outputs");
     style::muted(
@@ -800,87 +766,118 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
     }
 }
 
+/// The whole step fits the window as it opens, with no scrolling: each setting is one
+/// line, and what it means is in its hover text.
 fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Game");
-    style::muted(ui, "The game's name names the files built.");
-    style::space_section(ui);
-    style::card(ui, |ui| {
-        let label = style::card_title(ui, "Name");
-        let mut name = wizard.project().name.clone();
-        let field = ui.add(
-            egui::TextEdit::singleline(&mut name)
-                .hint_text("My Game")
-                .desired_width(320.0),
-        );
-        let field = field.labelled_by(label.id);
-        if field.changed() {
-            wizard.set_name(&name);
-        }
-    });
+    style::muted(ui, "Point at a setting to read more about it.");
     style::space_group(ui);
-    style::card(ui, |ui| {
-        style::card_title(ui, "Icon");
-        style::muted(
-            ui,
-            "A square PNG, as 256 by 256 pixels; a larger one is made 256. It is the \
-             icon of the game's exe and of its window.",
-        );
-        style::space_group(ui);
-        let icon = wizard.project().icon.clone();
-        match &icon {
-            Some(path) => ui.label(path.display().to_string()),
-            None => style::muted(ui, "No icon: the exe has the system's own."),
-        };
-        ui.horizontal(|ui| {
-            if style::secondary_button(ui, "Choose icon...", true).clicked() {
-                if let Some(path) = dialogs.pick_icon() {
-                    // A refusal is shown by the notice it sets.
-                    let _ = wizard.set_icon(Some(&path));
-                }
-            }
-            if icon.is_some() && style::ghost_button(ui, "Remove icon").clicked() {
-                let _ = wizard.set_icon(None);
-            }
-        });
-    });
-    style::space_group(ui);
-    style::card(ui, |ui| {
-        let label = style::card_title(ui, "Version");
-        let mut version = wizard.project().version.clone().unwrap_or_default();
-        let field = ui
-            .add(
-                egui::TextEdit::singleline(&mut version)
-                    .hint_text(placewright_packager::project::DEFAULT_VERSION)
-                    .desired_width(160.0),
-            )
-            .labelled_by(label.id);
-        if field.changed() {
-            wizard.set_version(&version);
-        }
-        style::muted(
-            ui,
-            "One to four numbers separated by dots, as 1.2.3. The exe's properties show \
-             it, and the game's name.",
-        );
-    });
+    let mut options = wizard.project().options;
+    style::card_pair(
+        ui,
+        |ui| details(ui, wizard, dialogs),
+        |ui| {
+            style::card_title(ui, "Window");
+            ui.checkbox(&mut options.fullscreen, "Fullscreen default")
+                .on_hover_text(
+                    "The game starts filling the screen; otherwise it starts in a window. F11 \
+                     goes from one to the other, with the core menu or without it. In a browser \
+                     the page fills the screen at the player's first click, tap or key.",
+                );
+            ui.checkbox(&mut options.hide_core_menu, "Hide Core Menu")
+                .on_hover_text(
+                    "The core menu opens from the button at the top left of the game, or with \
+                     Escape. It has Resume, Leave and a switch for fullscreen. Hide it if your \
+                     game has a menu of its own: the button goes, and Escape is your game's.",
+                );
+        },
+    );
+    wizard.set_options(options);
     style::space_group(ui);
     style::card(ui, |ui| {
         style::card_title(ui, "Saves");
-        ui.label("Where the single-player game and the client keep a player's saves");
         player_saves(ui, wizard);
-        style::space_group(ui);
-        let label = ui.label("The hosted server's save folder, from the server's folder");
-        let mut saves = wizard.project().saves.clone().unwrap_or_default();
-        let field = ui
-            .add(
-                egui::TextEdit::singleline(&mut saves)
-                    .hint_text(placewright_packager::project::DEFAULT_SAVES)
-                    .desired_width(320.0),
-            )
-            .labelled_by(label.id);
-        if field.changed() {
-            wizard.set_saves(&saves);
+        let help = "Where the hosted game's server keeps its saved data: a folder, from the \
+                    server's own folder.";
+        style::setting(ui, "Server saves", SAVES_NAMES, help, |ui, label| {
+            let mut saves = wizard.project().saves.clone().unwrap_or_default();
+            let field = egui::TextEdit::singleline(&mut saves)
+                .hint_text(placewright_packager::project::DEFAULT_SAVES)
+                .desired_width(FOLDER_WIDTH);
+            if ui
+                .add(field)
+                .labelled_by(label.id)
+                .on_hover_text(help)
+                .changed()
+            {
+                wizard.set_saves(&saves);
+            }
+        });
+    });
+}
+
+/// How wide the names of the settings are in the Details card, and in the Saves card.
+const DETAILS_NAMES: f32 = 64.0;
+const SAVES_NAMES: f32 = 96.0;
+/// How wide a field for a folder is.
+const FOLDER_WIDTH: f32 = 320.0;
+
+/// The game's name, version and icon.
+fn details(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
+    style::card_title(ui, "Details");
+    let help = "The game's name. The files built are named for it.";
+    style::setting(ui, "Name", DETAILS_NAMES, help, |ui, label| {
+        let mut name = wizard.project().name.clone();
+        let field = egui::TextEdit::singleline(&mut name)
+            .hint_text("My Game")
+            .desired_width(f32::INFINITY);
+        if ui
+            .add(field)
+            .labelled_by(label.id)
+            .on_hover_text(help)
+            .changed()
+        {
+            wizard.set_name(&name);
         }
+    });
+    let help = "One to four numbers separated by dots, as 1.2.3. The exe's properties show it, \
+                and the game's name.";
+    style::setting(ui, "Version", DETAILS_NAMES, help, |ui, label| {
+        let mut version = wizard.project().version.clone().unwrap_or_default();
+        let field = egui::TextEdit::singleline(&mut version)
+            .hint_text(placewright_packager::project::DEFAULT_VERSION)
+            .desired_width(f32::INFINITY);
+        if ui
+            .add(field)
+            .labelled_by(label.id)
+            .on_hover_text(help)
+            .changed()
+        {
+            wizard.set_version(&version);
+        }
+    });
+    let help = "A square PNG, as 256 by 256 pixels; a larger one is made 256. It is the icon of \
+                the game's exe and of its window. With none, the exe has the system's own.";
+    style::setting(ui, "Icon", DETAILS_NAMES, help, |ui, _| {
+        if style::secondary_button(ui, "Choose icon...", true)
+            .on_hover_text(help)
+            .clicked()
+        {
+            if let Some(path) = dialogs.pick_icon() {
+                // A refusal is shown by the notice it sets.
+                let _ = wizard.set_icon(Some(&path));
+            }
+        }
+        let Some(path) = wizard.project().icon.clone() else {
+            style::muted(ui, "None");
+            return;
+        };
+        if style::ghost_button(ui, "Remove").clicked() {
+            let _ = wizard.set_icon(None);
+        }
+        let file = path.file_name().unwrap_or(path.as_os_str());
+        ui.add(egui::Label::new(file.to_string_lossy()).truncate())
+            .on_hover_text(path.display().to_string());
     });
 }
 
@@ -900,22 +897,20 @@ fn player_saves(ui: &mut Ui, wizard: &mut Wizard) {
         Some(Saves::Beside(folder)) => (Where::Beside, folder.clone()),
     };
     let mut chosen = now;
-    ui.radio_value(
-        &mut chosen,
-        Where::Named,
-        "In the player's application data, in a folder named for the game",
-    );
-    ui.radio_value(
-        &mut chosen,
-        Where::Data,
-        "In the player's application data, in the folder named below",
-    );
-    ui.radio_value(
-        &mut chosen,
-        Where::Beside,
-        "Beside the game's exe, in the folder named below, so the game keeps \
-         everything in its own folder",
-    );
+    let help = "Where the single-player game and the client keep a player's saves.";
+    style::setting(ui, "Player saves", SAVES_NAMES, help, |ui, _| {
+        ui.radio_value(&mut chosen, Where::Named, "App data, game's name")
+            .on_hover_text("In the player's application data, in a folder named for the game.");
+        ui.add_space(8.0);
+        ui.radio_value(&mut chosen, Where::Data, "App data, own folder")
+            .on_hover_text("In the player's application data, in the folder named below.");
+        ui.add_space(8.0);
+        ui.radio_value(&mut chosen, Where::Beside, "Beside the exe")
+            .on_hover_text(
+                "Beside the game's exe, in the folder named below, so the game keeps \
+                 everything in its own folder.",
+            );
+    });
     let mut changed = chosen != now;
     if changed && folder.is_empty() {
         folder = match chosen {
@@ -923,13 +918,20 @@ fn player_saves(ui: &mut Ui, wizard: &mut Wizard) {
             _ => wizard.project().name.clone(),
         };
     }
-    if chosen != Where::Named {
-        let label = ui.label("The save folder, its parts separated by /");
-        changed |= ui
-            .add(egui::TextEdit::singleline(&mut folder).desired_width(320.0))
-            .labelled_by(label.id)
-            .changed();
+    // With the game's own name the field shows it and is off, so choosing moves nothing.
+    let named = chosen == Where::Named;
+    if named {
+        folder = wizard.project().name.clone();
     }
+    let help = "The folder players' saves go in, its parts separated by /.";
+    style::setting(ui, "Player folder", SAVES_NAMES, help, |ui, label| {
+        let field = egui::TextEdit::singleline(&mut folder).desired_width(FOLDER_WIDTH);
+        changed |= ui
+            .add_enabled(!named, field)
+            .labelled_by(label.id)
+            .on_hover_text(help)
+            .changed();
+    });
     if changed {
         wizard.set_player_saves(match chosen {
             Where::Named => None,

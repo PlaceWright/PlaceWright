@@ -222,22 +222,8 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert_eq!(harness.state().0.step(), Step::Assets);
     button(&harness, "Next").click();
     harness.run();
-
-    // The menu is shown and the game fullscreen until the developer says otherwise.
-    assert_eq!(harness.state().0.step(), Step::Options);
-    let shown = harness.state().0.project().options;
-    assert!(!shown.hide_core_menu && shown.fullscreen);
-    picture(&mut harness, "5-options");
-    labelled(&harness, Role::CheckBox, "Hide Core Menu").click();
-    harness.run();
-    labelled(&harness, Role::CheckBox, "Fullscreen default").click();
-    harness.run();
-    let chosen = harness.state().0.project().options;
-    assert!(chosen.hide_core_menu && !chosen.fullscreen);
-    button(&harness, "Next").click();
-    harness.run();
     assert_eq!(harness.state().0.step(), Step::Outputs);
-    picture(&mut harness, "6-outputs");
+    picture(&mut harness, "5-outputs");
 
     // Every output: the single-player game beside its pack, the client, the server
     // and the browser client, hosted on one machine after many machines is tried.
@@ -290,7 +276,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         Some("https://10.0.0.2:50000")
     );
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "6-outputs-many-machines");
+    picture(&mut harness, "5-outputs-many-machines");
     let choice = "One machine: the server program runs the game's coordinator and its servers";
     labelled(&harness, Role::RadioButton, choice).scroll_to_me();
     harness.run();
@@ -301,11 +287,21 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert!(outputs.standalone && outputs.client && outputs.server && outputs.browser);
     assert!(!outputs.attach);
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "6-outputs-chosen");
+    picture(&mut harness, "5-outputs-chosen");
 
     button(&harness, "Next").click();
     harness.run();
     assert_eq!(harness.state().0.step(), Step::Game);
+    // The menu is shown and the game fullscreen until the developer says otherwise.
+    let shown = harness.state().0.project().options;
+    assert!(!shown.hide_core_menu && shown.fullscreen);
+    picture(&mut harness, "6-game");
+    labelled(&harness, Role::CheckBox, "Hide Core Menu").click();
+    harness.run();
+    labelled(&harness, Role::CheckBox, "Fullscreen default").click();
+    harness.run();
+    let chosen = harness.state().0.project().options;
+    assert!(chosen.hide_core_menu && !chosen.fullscreen);
     let name = labelled(&harness, Role::TextInput, "Name");
     name.focus();
     name.type_text(" Game");
@@ -320,11 +316,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
             Some(icon_file.as_path())
         );
     }
-    let saves = labelled(
-        &harness,
-        Role::TextInput,
-        "The hosted server's save folder, from the server's folder",
-    );
+    let saves = labelled(&harness, Role::TextInput, "Server saves");
     saves.focus();
     saves.type_text("saved games");
     harness.run();
@@ -332,26 +324,17 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     version.focus();
     version.type_text("1.2");
     harness.run();
-    // The page is longer than the window: the choice is scrolled to, then clicked.
-    let beside = "Beside the game's exe, in the folder named below, so the game keeps \
-                  everything in its own folder";
-    labelled(&harness, Role::RadioButton, beside).scroll_to_me();
-    harness.run();
-    labelled(&harness, Role::RadioButton, beside).click();
+    labelled(&harness, Role::RadioButton, "Beside the exe").click();
     harness.run();
     assert_eq!(
         harness.state().0.project().player_saves,
         Some(placewright_packager::project::Saves::Beside("saves".into()))
     );
-    let player_saves = labelled(
-        &harness,
-        Role::TextInput,
-        "The save folder, its parts separated by /",
-    );
+    let player_saves = labelled(&harness, Role::TextInput, "Player folder");
     player_saves.focus();
     player_saves.type_text("/mine");
     harness.run();
-    picture(&mut harness, "7-game");
+    picture(&mut harness, "6-game-chosen");
 
     button(&harness, "Next").click();
     harness.run();
@@ -362,7 +345,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     button(&harness, "Change output folder...").click();
     harness.run();
     assert_eq!(harness.state().0.out_folder(), out);
-    picture(&mut harness, "8-build");
+    picture(&mut harness, "7-build");
 
     // Build saves the project first, asking where, then builds off the window's
     // thread, the log filling as it goes.
@@ -385,11 +368,11 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     for line in &report.lines {
         harness.get_by_label(line);
     }
-    picture(&mut harness, "8-build-done");
+    picture(&mut harness, "7-build-done");
     // The report is longer than the window: the button is scrolled to, then clicked.
     button(&harness, "Open output folder").scroll_to_me();
     harness.run();
-    picture(&mut harness, "8-build-report");
+    picture(&mut harness, "7-build-report");
     button(&harness, "Open output folder").click();
     harness.run();
     assert_eq!(harness.state().1.opened, std::slice::from_ref(&out));
@@ -461,6 +444,63 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     }
     let config = String::from_utf8(ours["server/server.toml"].clone()).unwrap();
     assert!(config.contains("save = \"saved games\""), "{config}");
+}
+
+/// Turns the mouse wheel over the page, and says how far the page's title went up.
+fn scrolled(harness: &mut Harness<'_, State>) -> f32 {
+    use eframe::egui;
+
+    let title = |harness: &Harness<'_, State>| {
+        let nodes = harness.get_all_by_role_and_label(egui::accesskit::Role::Label, "Game");
+        nodes.map(|node| node.rect().top()).next().unwrap()
+    };
+    let before = title(harness);
+    let events = &mut harness.input_mut().events;
+    events.push(egui::Event::PointerMoved(egui::pos2(300.0, 100.0)));
+    events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -400.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: egui::Modifiers::default(),
+    });
+    // The wheel's turn is spread over several frames.
+    harness.run_steps(20);
+    before - title(harness)
+}
+
+#[test]
+fn the_game_step_fits_the_window_with_no_scrolling() {
+    let folder = common::folder("screens-game-fits");
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard
+        .add_place(&common::small_place(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.set_player_saves(Some(placewright_packager::project::Saves::Data(
+        "My Studio/Lobby".into(),
+    )));
+    wizard.go(Step::Outputs);
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Game);
+    let mut harness = harness((wizard, TestDialogs::default()), eframe::egui::Theme::Light);
+    harness.run();
+    picture(&mut harness, "6-game-light");
+    assert_eq!(
+        scrolled(&mut harness),
+        0.0,
+        "the step is taller than the window"
+    );
+    // What a setting means is told while the pointer is over its name.
+    harness.get_by_label("Version").hover();
+    harness.run_steps(20);
+    harness.get_by_label_contains("One to four numbers separated by dots");
+    picture(&mut harness, "6-game-hover");
+    // At the smallest the window goes the page does scroll, so the wheel is felt.
+    harness.set_size(eframe::egui::vec2(640.0, 480.0));
+    harness.run_steps(20);
+    picture(&mut harness, "6-game-smallest");
+    assert!(scrolled(&mut harness) > 0.0);
 }
 
 #[test]
