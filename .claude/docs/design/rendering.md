@@ -278,7 +278,7 @@ The **free camera** is the player's `fly_camera` module: W, A, S and D fly along
 
 ## Recorded input
 
-A file for `--input` is one event a line: the simulated second it is due at, then what happens. The window delivers each at the first frame at or after its time, through `Runtime::push_input`, as it does what a person does; only the translation from the window's own key and button names is passed by.
+A file for `--input` is one event a line: the simulated second it is due at, counted from when the world is shown, then what happens. The window delivers each at the first frame at or after its time, through `Runtime::push_input`, as it does what a person does; only the translation from the window's own key and button names is passed by. In a hidden run each frame shown is one simulation step after the one before, however long it took, so a busy machine plays a recording slowly and does not deliver in one frame events meant to be apart; `--unpaced` keeps the machine's clock.
 
 ```text
 0.5 key down W

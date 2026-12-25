@@ -16,6 +16,7 @@ use crate::client::{
     AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed, Sounds, Videos,
 };
 use crate::dev::fly_camera::FlyCamera;
+use crate::dev::replay::FrameClock;
 use crate::host::give_real_time;
 use crate::machine::typing::TextEntry;
 use crate::machine::{audio, graphics, input};
@@ -193,17 +194,21 @@ impl App {
         if let Some(gamepads) = &mut self.gamepads {
             gamepads.tell_all(&mut |event| runtime.push_input(event));
         }
+        let replay = self.setup.replay.take();
+        let even = replay.is_some() && self.setup.hidden && !self.setup.unpaced;
         Ok(Game {
             client,
             server,
             user,
             world,
             started: self.client_started,
+            clock: FrameClock::new(even),
             // The client's own camera starts with nothing to look at, so the free one
             // starts above the middle of the place.
             camera: FlyCamera::looking_at(START.0, START.1),
             fly,
-            replay: self.setup.replay.take(),
+            replay,
+            shown_at: 0.0,
             mouse: Mouse::default(),
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (

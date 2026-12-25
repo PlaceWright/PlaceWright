@@ -48,8 +48,8 @@ fn nothing_of_the_players_own_character_shows_in_first_person() {
     let shot = |name: &str| picture(name).to_str().unwrap().replace('\\', "/");
     // Looking down, which is where its body is.
     let input = format!(
-        "1.0 wheel 20\n2.0 move 0 400\n3.0 screenshot {}\n3.1 key down P\n3.5 screenshot {}\n\
-         3.6 key down L\n4.0 screenshot {}\n4.1 close\n",
+        "0.2 wheel 20\n1.4 move 0 400\n2.0 screenshot {}\n2.1 key down P\n2.3 screenshot {}\n\
+         2.4 key down L\n2.6 screenshot {}\n2.7 close\n",
         shot("hidden"),
         shot("shown"),
         shot("gone")

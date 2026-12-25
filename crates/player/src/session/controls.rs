@@ -74,7 +74,7 @@ impl Game {
     pub fn replay_due(&mut self, menu: &mut Option<Menu>, ui: &mut Ui) -> (Vec<String>, bool) {
         let mut shots = Vec::new();
         let mut close = false;
-        let time = self.client.runtime.time();
+        let time = self.client.runtime.time() - self.shown_at;
         let due = self.replay.as_mut().map(|replay| replay.due(time));
         for action in due.unwrap_or_default() {
             match action {

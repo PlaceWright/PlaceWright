@@ -80,6 +80,7 @@ impl App {
             if ready && game.warmed {
                 self.take_loading_screenshot(&frame);
                 game.shown = true;
+                game.shown_at = game.client.runtime.time();
                 self.timings.mark("showed the world");
                 if let Some(view) = self.view.as_mut() {
                     view.renderer.set_overlay(Default::default());

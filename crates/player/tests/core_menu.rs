@@ -33,7 +33,7 @@ fn escape_opens_the_menu_over_the_game_and_leave_ends_it() {
          1.0 key down E\n1.0 key up E\n1.3 screenshot {}\n\
          1.4 key down Escape\n1.4 key up Escape\n1.6 key down Q\n1.6 key up Q\n\
          1.7 move 30 30\n1.8 button down Left\n1.9 button up Left\n\
-         2.1 move 400 460\n2.3 button down Left\n2.4 button up Left\n3.0 key down Escape\n60 close\n",
+         2.1 move 400 460\n2.3 button down Left\n2.4 button up Left\n3.0 key down Escape\n10 close\n",
         shot("closed"),
         shot("open"),
     );

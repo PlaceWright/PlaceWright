@@ -10,7 +10,7 @@ use placewright_view::{Display, Loading, Mouse, Shot, WorldView};
 
 use crate::client::Client;
 use crate::dev::fly_camera::FlyCamera;
-use crate::dev::replay::Replay;
+use crate::dev::replay::{FrameClock, Replay};
 use crate::dev::timings::Timings;
 use crate::machine::memory;
 use crate::machine::typing::TextEntry;
@@ -26,10 +26,14 @@ pub struct Game {
     pub world: WorldView,
     /// The client's clock started here.
     pub started: Instant,
+    /// What its frames are run by.
+    pub clock: FrameClock,
     pub camera: FlyCamera,
     pub fly: bool,
     /// Recorded input still to deliver, if a file of it was given.
     pub replay: Option<Replay>,
+    /// The runtime's time when the world was shown, which the recording counts from.
+    pub shown_at: f64,
     /// Where the pointer is, in pixels from the window's top left.
     pub mouse: Mouse,
     /// What the pointer was last made to do, so the window is told only of changes.
@@ -68,7 +72,8 @@ impl Game {
         budget: &Budget,
         timings: &mut Timings,
     ) -> Result<Frame, String> {
-        let now = self.started.elapsed().as_secs_f64();
+        let real = self.started.elapsed().as_secs_f64();
+        let now = self.clock.next(real, self.shown);
         let delta = std::mem::take(&mut self.motion);
         if delta != [0.0, 0.0] {
             self.client.runtime.push_input(InputEvent::MouseMove {

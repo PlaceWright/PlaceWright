@@ -2,7 +2,8 @@
 //! a person had made them, so a run with no person at the keyboard can walk, turn
 //! the camera, take pictures and close.
 //!
-//! One event a line: the simulated second it is due at, then what happens.
+//! One event a line: the simulated second it is due at, counted from when the world is
+//! shown, then what happens.
 //!
 //! ```text
 //! # A comment.
@@ -35,6 +36,7 @@
 
 use placewright_core::input::{Devices, PadButton, PadKind, Stick, TouchPhase};
 use placewright_script::{InputEvent, Key, MouseButton};
+use placewright_simulation::pace::Pace;
 
 /// What a line of the file asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +93,36 @@ impl Replay {
             }
         }
         due
+    }
+}
+
+/// The clock the frames of a game are run by, in seconds.
+///
+/// It is the machine's, but in a hidden run of recorded input, once the world is shown:
+/// there each frame is one simulation step after the one before, however long it took. A
+/// slow machine then plays the recording slowly, and does not deliver in one frame events
+/// meant to be apart.
+#[derive(Debug, Default)]
+pub struct FrameClock {
+    /// Whether every frame shown lasts one step.
+    even: bool,
+    now: f64,
+}
+
+impl FrameClock {
+    pub fn new(even: bool) -> FrameClock {
+        FrameClock { even, now: 0.0 }
+    }
+
+    /// The time of the next frame, for which the machine's clock reads `real`; `shown`
+    /// once the world is.
+    pub fn next(&mut self, real: f64, shown: bool) -> f64 {
+        self.now = if self.even && shown {
+            self.now + Pace::step_length()
+        } else {
+            real
+        };
+        self.now
     }
 }
 
@@ -298,6 +330,18 @@ mod tests {
             ]
         );
         assert_eq!(replay.due(100.0), []);
+    }
+
+    #[test]
+    fn every_frame_of_a_hidden_recording_runs_one_step() {
+        let steps = |even: bool| {
+            let (mut clock, mut pace) = (FrameClock::new(even), Pace::default());
+            pace.steps_due(clock.next(3.0, false));
+            // A frame as it should be, a stall and a quick one.
+            [3.02, 4.0, 4.001].map(|real| pace.steps_due(clock.next(real, true)))
+        };
+        assert_eq!(steps(true), [1, 1, 1]);
+        assert_eq!(steps(false), [1, 15, 0]);
     }
 
     #[test]
