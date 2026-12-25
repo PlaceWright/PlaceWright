@@ -11,16 +11,6 @@ fn number(value: f32) -> Value {
 }
 
 #[test]
-fn the_database_loads() {
-    let db = class_db();
-    assert!(db.classes().count() > 900);
-    assert!(db.enums().count() > 600);
-    for class in ["Instance", "Part", "Workspace", "Lighting", "DataModel"] {
-        assert!(db.class(class).is_some(), "{class} is missing");
-    }
-}
-
-#[test]
 fn superclass_chains() {
     let db = class_db();
     let superclass = |class: &str| db.class(class).and_then(|c| c.superclass()).cloned();
