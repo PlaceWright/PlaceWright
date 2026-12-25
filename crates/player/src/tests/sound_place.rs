@@ -101,7 +101,7 @@ fn every_station_of_the_sound_place_is_heard() {
         assert!(pair.printed().is_empty(), "{:?}", pair.printed());
     }
     pair.server
-        .run_source("leave", "workspace.Ada:PivotTo(CFrame.new(0, 5, 200))");
+        .run_source("leave", "workspace.Ada:PivotTo(CFrame.new(0, 5, 40))");
     pair.frames(10);
     assert_eq!(ours(&recording.playing()), 0, "it is quiet away from them");
 }

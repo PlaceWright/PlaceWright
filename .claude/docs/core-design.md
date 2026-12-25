@@ -33,7 +33,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
 | [game-models.md](design/game-models.md) | Loading a game's own models by asset id: what the pack holds of one, and the calls that bring it to a server's tree |
-| [sound.md](design/sound.md) | Working on `Sound` in scripts, the sound commands, the native or browser audio output, or the death sound |
+| [sound.md](design/sound.md) | Working on sound: `Sound`, its groups and effects, the audio instances and their wires, the mix and the engine that renders it, the native or browser output, or the characters' sounds |
 | [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
 | [gui.md](design/gui.md) | Working on the interface: `StarterGui`, layout, GUIs in the world, drawing order, pointer input, typing or the painter |
 | [highlight.md](design/highlight.md) | Working on `Highlight`: what it marks, how its fill and outline are drawn, the limit and what it costs |
@@ -83,19 +83,19 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png`, `zune-jpeg` | Yes |
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-native` | core, classdata, roles, pack, place | No |
+| `placewright-native` | core, classdata, roles, pack, place, sound | No |
 | `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
-| `placewright-packager` | core, classdata, place, rig, script, pack, assets, sound, mesh, http1, http, `serde_json`, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
+| `placewright-packager` | core, classdata, place, rig, script, pack, assets, native, sound, mesh, http1, http, `serde_json`, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, pack, download, native, roles, `eframe`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, native, packager | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
-| `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack, mesh | Yes |
+| `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack, mesh, sound | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |

@@ -10,9 +10,10 @@ This is the brief for making the version 1 assets on the [asset list](baseplate-
 2. [Images](#images)
 3. [The default rig](#the-default-rig)
 4. [Animations](#animations)
-5. [Delivery formats](#delivery-formats)
-6. [Checklist](#checklist)
-7. [Open questions](#open-questions)
+5. [Character sounds](#character-sounds)
+6. [Delivery formats](#delivery-formats)
+7. [Checklist](#checklist)
+8. [Open questions](#open-questions)
 
 ## Clean-room rules for making assets
 
@@ -245,6 +246,24 @@ Each has a form for a body of six parts in `assets/animations/classic/`, made fr
 
 Roblox's own defaults have a run and two idle variants ([using animations][using]). Ours have one idle, and one clip for a walk and a run.
 
+## Character sounds
+
+All are in `assets/sounds/`, mono, 16-bit WAV. `sounds.luau` plays them; [when](design/sound.md#the-characters-sounds) is as seen in Studio, and the clips are made from scratch: no Roblox sound was copied, recorded or matched by ear.
+
+| File | Loops | Length | What it is |
+|---|---|---|---|
+| `running.wav` | Yes | 1.2 seconds, played at 1.85 times the speed | Two footsteps, a little unlike |
+| `climbing.wav` | Yes | 1 second | Four soft knocks |
+| `swimming.wav` | Yes | 2 seconds, played at 1.6 times the speed | Two strokes through water |
+| `falling.wav` | Yes | 3 seconds | Wind |
+| `jumping.wav` | No | 0.32 seconds | A light rush of air |
+| `landing.wav` | No | 0.4 seconds | A thud |
+| `splash.wav` | No | 1.1 seconds | A splash and bubbles |
+| `getting_up.wav` | No | 0.45 seconds | A rustle |
+| `death.wav` | No | 0.32 seconds | Made with a sound-effect model and trimmed |
+
+**Proposed:** every clip but the death sound is made from noise and tones by `assets/source/make_sounds.py`, as a stand-in until the owner makes or picks others. A file of the same name takes its place.
+
 ## Delivery formats
 
 The image format is a recommendation: nothing loads an image file yet. The rig and animation formats are what the engine reads.
@@ -253,6 +272,7 @@ The image format is a recommendation: nothing loads an image file yet. The rig a
 |---|---|---|
 | Images | PNG, as specified above | Lossless, open, with alpha; every tool and Rust image library reads it |
 | Rig | Our own text format, `.rig`: one line for each part and each joint | Boxes and pivots need no mesh format. Text is written by hand, shows in a diff, needs no dependency and is read from memory by client-safe code |
+| Sounds | WAV, 16-bit, mono | Read with no decoder, and loops with no gap |
 | Animations | Our own text format, `.anim`: keyframes of joint turns in degrees and moves in studs, one file per animation | The same reasons; clips stay separate so one can be replaced alone |
 | Source files | A hand-written text asset is its own source; a generated one has its generator in `assets/source/`, beside the provenance note | Needed for changes and as provenance |
 

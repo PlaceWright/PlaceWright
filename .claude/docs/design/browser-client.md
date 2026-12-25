@@ -117,6 +117,6 @@ On this machine (Chrome 159, Windows 11) the module is 8.9 MB, 3.1 MB with gzip 
 
 **The pointer** is watched by `pointer.mjs`, at a device pixel ratio of 1.25: the page's cursor and its pointer lock while the right button is down, after a click too quick for the lock, in first person by the wheel, once the lock is given up, and after a click. It finds the image the page wears in the picture, pixel for pixel, where the pointer is held, and not in first person. The protocol's screenshots hold no system cursor and its Escape does not reach the browser's own, so neither is part of it.
 
-A joined client's sounds come from its client pack and play through the page's Web Audio once a key, a button or a finger has been pressed; see [sound](sound.md). `Renderer::capture` fails in a browser; the page's `snapshot` reads the canvas instead.
+A joined client's sounds come from its client pack and play once a key, a button or a finger has been pressed, on the page's audio thread, where `page/sound.js` runs a second instance of the module; see [sound](sound.md#the-outputs). `Renderer::capture` fails in a browser; the page's `snapshot` reads the canvas instead.
 
 **Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; the browser check as a script of its own that CI may opt into; and the pack scene as a development aid.

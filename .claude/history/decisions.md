@@ -456,3 +456,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: every image and sound type is made into what the client reads as the game is packed (`image` and `claxon`, in the packager alone), so the browser client links no new decoder.
 - 2026-12-25: Proposed: models are a pack kind of their own, for servers alone, with their scripts compiled; a decal's or a shirt's id stands for the image it names.
 - 2026-12-25: Proposed: a reference with no id takes a file in a folder of the assets folder named for its scheme, and one figure of our own stands for every person's thumbnail.
+- 2026-12-25: Proposed: a runtime makes one graph of what is to be heard each frame, and one engine of our own renders it on the native device's thread and in an audio worklet, so that a game sounds the same through both. The browser's own audio nodes are used for nothing.
+- 2026-12-25: Proposed: what the server does to a sound crosses in a hidden property, and a server's pack lists how long each sound is, so that `Ended` fires there.
+- 2026-12-25: Proposed: how walls muffle and echo a sound, by rays, is our own guess; so are the order of effects of one priority and the size of the chorus, flanger and distortion.
+- 2026-12-25: Proposed: `AmbientReverb` uses the numbers FMOD's public reference gives for the presets of the same names.
+- 2026-12-25: Proposed: the default sounds script gives every character the sounds seen in Studio, by names and numbers seen there, with eight clips made from noise and tones as stand-ins until the owner makes or picks others.
+- 2026-12-25: Proposed: the microphone, voice chat, speech and the audio search are the platform's, so their instances answer and are silent.
+- 2026-12-25: Proposed: FLAC is made into WAV as a game is packed, so the client has no FLAC decoder.

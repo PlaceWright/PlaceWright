@@ -172,7 +172,7 @@ fn a_volumetric_sound_is_heard_from_the_nearest_of_its_part() {
 }
 
 /// A wall without an end across the way, ten studs in front.
-struct Wall(InstanceId);
+pub(super) struct Wall(pub(super) InstanceId);
 
 impl PartWorld for Wall {
     fn cast(
@@ -223,15 +223,15 @@ fn a_wall_muffles_what_is_behind_it_where_that_is_simulated() {
     let place = world.place();
     assert!(near(place.gain, 0.5 * 0.35), "{place:?}");
     assert!(place.muffled.is_some_and(|clear| clear < 1000.0));
-    // With nothing in the way of what is heard through, it is as it was.
-    world.printed("workspace.Wall.Transparency = 1");
+    // With a wall that lets sound through, it is as it was.
+    world.printed("workspace.Wall.AudioCanCollide = false");
     world.inner.steps(1);
     for _ in 0..60 {
         world.mix();
     }
     assert!(near(world.place().gain, 0.5));
     // And all round there are walls, which echo it.
-    world.printed("workspace.Wall.Transparency = 0");
+    world.printed("workspace.Wall.AudioCanCollide = true");
     set("OcclusionEnabled", false);
     set("ReverbEnabled", true);
     let mix = world.mix();

@@ -56,7 +56,9 @@ impl Simulated {
     /// `Disabled` or `Enabled` is its own; `Default` is the place's.
     pub(super) fn of(model: &DataModel, id: InstanceId, whole: Simulated) -> Simulated {
         let read = model.read(id);
-        if !read.flag("AcousticSimulationEnabled", true) {
+        // The older way to say no is a `SimulationFidelity` of `None`.
+        let none = read.item("SimulationFidelity", 1) == 0;
+        if none || !read.flag("AcousticSimulationEnabled", true) {
             return Simulated::default();
         }
         let own = |name: &str, whole: bool| match read.item_name(name).as_deref() {

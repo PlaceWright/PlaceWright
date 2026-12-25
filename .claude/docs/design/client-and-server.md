@@ -190,7 +190,7 @@ The server's turn is on its own thread, as the [wiring](roles.md#the-players-wir
    - What else the server's word moves is not shown between steps: it has its [place for each frame](characters-over-the-wire.md#other-players-characters). What is joined to it goes there with it as the word is taken, and what is welded to a character is shown where it is held, whatever the server said of it since the step.
    - It all goes back at the start of the next frame, before anything else runs, so steps, queries in them and what the server is told have the true places, and no event fires. What the render step moved or turned meanwhile keeps that change, and a camera stays where that put it.
 5. The client's [render step](input-and-camera.md#one-frame), and the picture. `Client::dying` is the flash at the death of the client's own character: from 0 to 1 over the 0.1 seconds after its `Humanoid` dies, and back to 0 over the next 0.5. The host [lays a red over the picture](rendering.md#the-scene) by it.
-6. The client [plays its sounds](sound.md#the-clients-side): what its runtime asked of them since the last frame goes to the host's output.
+6. The client [plays its sounds](sound.md#the-outputs): what its runtime asked of them since the last frame goes to the host's output.
 
 Each side counts its own steps from the real clock. What either side sends reaches the other at its next turn or frame.
 

@@ -198,7 +198,7 @@
 				<CoordinateFrame name="CFrame">
 					<X>0</X>
 					<Y>-8</Y>
-					<Z>0</Z>
+					<Z>-160</Z>
 					<R00>1</R00>
 					<R01>0</R01>
 					<R02>0</R02>
@@ -268,9 +268,9 @@
 					<Z>0</Z>
 				</Vector3>
 				<Vector3 name="size">
-					<X>100</X>
+					<X>480</X>
 					<Y>16</Y>
-					<Z>100</Z>
+					<Z>480</Z>
 				</Vector3>
 				<BinaryString name="AttributesSerialize"></BinaryString>
 				<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>

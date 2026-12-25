@@ -1,6 +1,9 @@
+use std::rc::Rc;
+
 use placewright_sound::mix::{Effect, Input, Kind, Shape, Window};
 use placewright_sound::{Command, Layout, Level, Reading, Speaker};
 
+use super::space::Wall;
 use super::wires::TOOLS;
 use super::{near, path, World, BELL};
 
@@ -246,6 +249,48 @@ const FIND: &str = r#"
     local emitter = workspace:FindFirstChild("E", true)
     local listener = workspace:FindFirstChild("L", true)
 "#;
+
+#[test]
+fn what_is_round_a_listener_echoes_unless_an_end_says_no() {
+    let world = World::new();
+    wired(&world, ACROSS);
+    let part = {
+        let model = world.inner.model.borrow();
+        model.service("Workspace").unwrap()
+    };
+    world.inner.runtime.set_world(Rc::new(Wall(part)));
+    let echoes = |source: &str| {
+        world.printed(&format!("{FIND} {source}"));
+        let mix = world.mix();
+        let echo = |node: &&placewright_sound::mix::Node| {
+            matches!(
+                &node.kind,
+                Kind::Effect {
+                    effect: Effect::Reverb(_),
+                    ..
+                }
+            )
+        };
+        mix.nodes.iter().filter(echo).count()
+    };
+    assert_eq!(echoes(""), 0);
+    // There is one more, of what every `Sound` is heard by.
+    assert_eq!(
+        echoes("game:GetService('SoundService').AcousticSimulationEnabled = true"),
+        2
+    );
+    let none = "Enum.AudioSimulationFidelity.None";
+    assert_eq!(echoes(&format!("listener.SimulationFidelity = {none}")), 1);
+    let automatic = "Enum.AudioSimulationFidelity.Automatic";
+    assert_eq!(
+        echoes(&format!("listener.SimulationFidelity = {automatic}")),
+        2
+    );
+    assert_eq!(
+        echoes("listener.ReverbEnabled = Enum.SimulationMode.Disabled"),
+        1
+    );
+}
 
 #[test]
 fn an_emitter_is_heard_through_the_listeners_of_its_group() {

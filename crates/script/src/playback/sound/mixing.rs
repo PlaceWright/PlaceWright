@@ -195,7 +195,7 @@ impl<'a> Making<'a> {
     }
 
     /// Whether a part is in nobody's way: what the source is in, what the listener is in,
-    /// the player's own character, and what is seen or walked through.
+    /// the player's own character, and what lets sound through.
     fn past(
         &self,
         part: Option<InstanceId>,
@@ -208,8 +208,7 @@ impl<'a> Making<'a> {
         move |id| {
             Some(id) == part
                 || Some(id) == own
-                || model.read(id).number("Transparency", 0.0) >= 1.0
-                || !model.read(id).flag("CanCollide", true)
+                || !model.read(id).flag("AudioCanCollide", true)
                 || character
                     .is_some_and(|character| model.is_descendant_of(id, character) == Ok(true))
         }
