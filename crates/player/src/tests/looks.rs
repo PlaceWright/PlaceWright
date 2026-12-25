@@ -1,5 +1,6 @@
 //! A player's own look: chosen in the client's panel, worn on the server, and kept.
 
+use placewright_pack::image::Effort;
 use placewright_pack::{ids, Kind, Loader, Location, MemoryFetch, Sides};
 use placewright_simulation::details::DetailFeed;
 use placewright_simulation::models::ModelFeed;
@@ -17,14 +18,19 @@ const DETAILS: &str = r#"{
   "Everyone": {"GraphicTShirt": 2000002}
 }"#;
 
-fn offering(place: DataModel, details: &str) -> Pair {
-    let mut pack = placewright_assets::content::engine().unwrap();
+/// The pack of a game that offers this.
+fn pack_offering(details: &str) -> MemoryFetch {
+    let mut pack = placewright_assets::content::engine_with(Effort::Quick).unwrap();
     pack.add(ids::DETAILS, Kind::Details, details.as_bytes().to_vec());
     let pack = pack.build("test", Sides::BOTH).unwrap();
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder("pack", pack.folder());
+    fetch
+}
+
+fn offering(fetch: &MemoryFetch) -> Pair {
     let loader = || Loader::new(Box::new(fetch.clone()), Location::Folder("pack".into()));
-    let mut pair = Pair::on(place);
+    let mut pair = Pair::on(place());
     pair.server.set_details(DetailFeed::new(loader()));
     pair.server.set_models(ModelFeed::new(loader()));
     pair.client.set_details(DetailFeed::new(loader()));
@@ -71,7 +77,8 @@ fn wears_id(pair: &Pair, property: &str) -> i64 {
 
 #[test]
 fn a_first_play_asks_and_what_is_pressed_is_worn_at_once() {
-    let mut pair = offering(place(), DETAILS);
+    let pack = pack_offering(DETAILS);
+    let mut pair = offering(&pack);
     enter(&mut pair);
     assert!(pair.client.offers_look() && is_open(&pair));
     assert_eq!(wears_id(&pair, "GraphicTShirt"), 2_000_002);
@@ -127,7 +134,7 @@ fn a_first_play_asks_and_what_is_pressed_is_worn_at_once() {
     assert_eq!(wears(&pair, "HairAccessory"), Value::string(""));
 
     // The next play starts with what was kept, and does not ask.
-    let mut next = offering(place(), DETAILS);
+    let mut next = offering(&pack);
     next.client.set_look(Some(kept));
     enter(&mut next);
     assert!(next.client.offers_look() && !is_open(&next));
@@ -137,7 +144,7 @@ fn a_first_play_asks_and_what_is_pressed_is_worn_at_once() {
 
 #[test]
 fn what_is_not_offered_is_not_worn() {
-    let mut pair = offering(place(), DETAILS);
+    let mut pair = offering(&pack_offering(DETAILS));
     let kept = r#"{"Shirt": 9999999, "Hair": -101, "Height": 40}"#;
     pair.client.set_look(Some(kept.to_owned()));
     enter(&mut pair);
@@ -148,7 +155,7 @@ fn what_is_not_offered_is_not_worn() {
 
 #[test]
 fn a_game_with_nothing_to_choose_asks_nobody() {
-    let mut pair = offering(place(), "{}");
+    let mut pair = offering(&pack_offering("{}"));
     enter(&mut pair);
     assert!(!pair.client.offers_look() && !is_open(&pair));
     pair.client.choose_look();
@@ -162,7 +169,8 @@ fn a_game_with_nothing_to_choose_asks_nobody() {
 fn a_hosted_game_loads_a_model_of_its_pack_by_its_id() {
     let file = places::path("13-assets/placewright.toml");
     let project = placewright_packager::project::read(&file).unwrap();
-    let built = placewright_packager::build(&project, "test", &mut |_| {}).unwrap();
+    let built =
+        placewright_packager::build_with(&project, "test", Effort::Quick, &mut |_| {}).unwrap();
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder("pack", built.server.folder());
     let loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()));

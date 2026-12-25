@@ -65,6 +65,10 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use placewright_pack::image::Effort;
+use placewright_pack::{GameOptions, Side};
+use placewright_packager::{Built, Project};
+use placewright_roles::BUILD_ID;
 use placewright_testkit::{remotes, travel};
 use support::{folder, Process};
 
@@ -380,11 +384,14 @@ fn remotes_and_a_players_parts_cross_to_a_browser() {
     }
 }
 
+/// The packs of a game, compressed quickly.
+fn bake(project: &Project) -> Built {
+    placewright_packager::build_with(project, BUILD_ID, Effort::Quick, &mut |_| {}).unwrap()
+}
+
 /// Starts the server of a packaged game in `dir`, with its browser client.
-fn run_packaged(dir: &Path, project: &placewright_packager::Project) -> Running {
+fn run_packaged(dir: &Path, built: &Built) -> Running {
     let web = client_web(dir);
-    let built =
-        placewright_packager::build(project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
     std::fs::remove_dir_all(web.join("pack")).unwrap();
     for (pack, folder) in [
         (&built.client, web.join("pack")),
@@ -400,7 +407,7 @@ fn run_packaged(dir: &Path, project: &placewright_packager::Project) -> Running 
 fn a_browsers_player_is_teleported_between_places() {
     let dir = folder("browser", "teleports");
     let project = placewright_packager::read(&travel::write(&dir).unwrap()).unwrap();
-    let running = run_packaged(&dir, &project);
+    let running = run_packaged(&dir, &bake(&project));
     let page = format!("{}/client-check.html?trips=2", running.url);
     let Said { checks, done, .. } = open(&dir, &page, true);
     let log = stop(running, 1).join("\n");
@@ -798,27 +805,32 @@ fn a_browser_has_one_pointer_and_none_in_first_person() {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn a_browser_has_the_core_menu_unless_its_developer_hid_it() {
-    for which in ["shown", "hidden", "bare"] {
-        let dir = folder("browser", &format!("menu-{which}"));
-        let place = dir.join("menu.rbxlx");
-        let client = include_str!("browser/menu.luau");
-        let server = r#"local out = Instance.new("RemoteEvent")
+    let dir = folder("browser", "menu-game");
+    let client = include_str!("browser/menu.luau");
+    let server = r#"local out = Instance.new("RemoteEvent")
 out.Name = "Out"
 out.Parent = game:GetService("ReplicatedStorage")
 out.OnServerEvent:Connect(function(player) player:Kick("Enough") end)"#;
-        std::fs::write(&place, remotes::scripted(client, server)).unwrap();
-        let project = dir.join("placewright.toml");
-        std::fs::write(
-            &project,
-            "[game]\nname = \"Menu\"\n\n[[places]]\nid = 1\nfile = \"menu.rbxlx\"\nstart = true\n",
-        )
-        .unwrap();
-        let mut project = placewright_packager::read(&project).unwrap();
-        project.options.hide_core_menu = which == "hidden";
-        project.options.fullscreen = which == "shown";
-        project.options.chat = which != "bare";
-        project.options.player_list = which != "bare";
-        let running = run_packaged(&dir, &project);
+    std::fs::write(dir.join("menu.rbxlx"), remotes::scripted(client, server)).unwrap();
+    let project = dir.join("placewright.toml");
+    std::fs::write(
+        &project,
+        "[game]\nname = \"Menu\"\n\n[[places]]\nid = 1\nfile = \"menu.rbxlx\"\nstart = true\n",
+    )
+    .unwrap();
+    // One game with three sets of options, which only a pack's index holds.
+    let mut built = bake(&placewright_packager::read(&project).unwrap());
+    for which in ["shown", "hidden", "bare"] {
+        let dir = folder("browser", &format!("menu-{which}"));
+        built.game.index.options = GameOptions {
+            hide_core_menu: which == "hidden",
+            fullscreen: which == "shown",
+            chat: which != "bare",
+            player_list: which != "bare",
+        };
+        built.client = built.game.subset(Side::Client);
+        built.server = built.game.subset(Side::Server);
+        let running = run_packaged(&dir, &built);
         let done = drive("menu", &running.url, &dir.join("page"), &[which]);
         stop(running, 1);
         assert!(done.contains(r#""ok":true"#), "the page failed: {done}");

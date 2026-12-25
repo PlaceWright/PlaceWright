@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+use placewright_pack::image::Effort;
 use placewright_packager::outputs;
+use placewright_roles::BUILD_ID;
 use placewright_testkit::process::{self, Process, PATIENCE};
 use placewright_testkit::{places, travel};
 
@@ -108,7 +110,7 @@ fn attached(dir: &Path, project: &Path) -> (PathBuf, placewright_packager::Built
     let mut project = placewright_packager::read(project).unwrap();
     project.outputs.attach = true;
     let built =
-        placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
+        placewright_packager::build_with(&project, BUILD_ID, Effort::Quick, &mut |_| {}).unwrap();
     let out = dir.join("out");
     outputs::write(&project, &built, &runtimes(dir), &out).unwrap();
     let file = if cfg!(windows) {

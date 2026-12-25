@@ -2,6 +2,7 @@
 //! reads the place it starts in from it.
 
 use placewright_assets::content;
+use placewright_pack::image::Effort;
 use placewright_pack::{Kind, Sides};
 use placewright_roles::{PlaceId, BUILD_ID};
 
@@ -21,7 +22,7 @@ pub(super) fn baked(place: &str) -> Vec<u8> {
 }
 
 fn bundle() -> Vec<u8> {
-    let mut builder = placewright_assets::content::engine().unwrap();
+    let mut builder = content::engine_with(Effort::Quick).unwrap();
     builder.add(&content::place_id(3), Kind::Place, baked(PLACE));
     builder.add(&content::place_view_id(3), Kind::PlaceView, Vec::new());
     content::set_start(&mut builder, 3);
@@ -44,7 +45,8 @@ fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
 
     // Beside it, under its name: the default layout.
     let beside = folder.join("MyGame.pwpack");
-    std::fs::write(&beside, bundle()).unwrap();
+    let bundle = bundle();
+    std::fs::write(&beside, &bundle).unwrap();
     let found = pack::find(None, &program).unwrap();
     assert_eq!(found, Found::Beside(beside.clone()));
     assert_eq!(found.game_name(), "MyGame");
@@ -52,7 +54,7 @@ fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
 
     // Attached is looked for before beside.
     let mut attached = b"MZ pretend this is the runtime".repeat(100);
-    attached.extend(bundle());
+    attached.extend(bundle);
     std::fs::write(&program, attached).unwrap();
     let found = pack::find(None, &program).unwrap();
     assert_eq!(found, Found::Attached(program.clone()));

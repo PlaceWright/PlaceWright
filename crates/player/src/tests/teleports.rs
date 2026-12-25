@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use placewright_assets::{content, write_bundle, write_folder};
 use placewright_http::{GamePublicKey, PUBLIC_FILE};
+use placewright_pack::image::Effort;
 use placewright_pack::{PackBuilder, Place, Sides};
 use placewright_roles::BUILD_ID;
 use placewright_testkit::process::{build_folder, folder, Process, PATIENCE};
@@ -54,7 +55,7 @@ fn place_with(scripts: &Scripts) -> DataModel {
 
 /// The pack of the game of both places.
 fn game(lobby: &Scripts, arena: &Scripts, most: u32) -> PackBuilder {
-    let mut builder = content::engine().unwrap();
+    let mut builder = content::engine_with(Effort::Quick).unwrap();
     for (id, scripts) in [(LOBBY, lobby), (ARENA, arena)] {
         let mut model = place_with(scripts);
         content::add_place(&mut builder, id, &mut model).unwrap();
