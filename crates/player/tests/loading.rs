@@ -4,14 +4,10 @@
 //! had, as on a machine with no graphics card.
 
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
-use placewright_testkit::process;
-
-fn folder(name: &str) -> PathBuf {
-    process::folder(env!("CARGO_TARGET_TMPDIR"), "loading", name)
-}
+use placewright_pack::image::Rgba;
+use placewright_testkit::process::{self, pixel};
 
 /// A loopback address where nothing listens.
 fn closed_port() -> String {
@@ -21,114 +17,48 @@ fn closed_port() -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// Joins `coordinator` hidden, with the save folder and any more arguments in `dir`.
-fn join(dir: &Path, coordinator: &str, more: &[&str]) -> Option<Output> {
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-player"))
-        .args(["--join", coordinator, "--hidden", "--save"])
-        .arg(dir.join("save"))
-        .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
-        .args(more)
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr);
-    if said.contains("no graphics adapter")
-        || said.contains("cannot open a window")
-        || said.contains("cannot start")
-        || said.contains("cannot draw to the window")
-    {
-        process::no_graphics(std::env::var_os(process::REQUIRE_VARIABLE), &said);
-        return None;
-    }
-    Some(output)
-}
-
+/// The fault screen has the dark background, the red bar, and the accent of **Retry**.
 #[test]
-fn a_hidden_join_to_nothing_fails_in_words_at_once() {
-    let dir = folder("words");
-    let Some(output) = join(&dir, &closed_port(), &[]) else {
+fn a_hidden_join_to_nothing_fails_in_words_and_draws_its_screens() {
+    let dir = process::folder(env!("CARGO_TARGET_TMPDIR"), "loading", "nothing");
+    let (loading, fault) = (dir.join("loading.png"), dir.join("fault.png"));
+    let mut player = Command::new(env!("CARGO_BIN_EXE_placewright-player"));
+    player
+        .args(["--join", &closed_port(), "--hidden", "--save"])
+        .arg(dir.join("save"))
+        .args(["--frames", "1", "--screenshot"])
+        .arg(&fault)
+        .arg("--loading-screenshot")
+        .arg(&loading);
+    let Some(output) = process::drawn(&mut player, std::env::var_os) else {
         return;
     };
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{said}");
-    let fault = said
+    let words = said
         .lines()
         .find(|line| line.starts_with("placewright-player: Cannot reach the game's server."))
         .unwrap_or_else(|| panic!("{said}"));
-    assert!(fault.contains("try again"), "{fault}");
-    assert!(fault.contains("127.0.0.1"), "{fault}");
+    assert!(words.contains("try again"), "{words}");
+    assert!(words.contains("127.0.0.1"), "{words}");
     // Said once, not again as the run ends.
     assert_eq!(said.matches("Cannot reach").count(), 1, "{said}");
-}
 
-/// The fault screen: the dark background, the red bar, and the accent of **Retry**.
-#[test]
-fn a_hidden_join_to_nothing_draws_its_loading_and_fault_screens() {
-    let dir = folder("pictures");
-    let (loading, fault) = (dir.join("loading.png"), dir.join("fault.png"));
-    let Some(output) = join(
-        &dir,
-        &closed_port(),
-        &[
-            "--frames",
-            "1",
-            "--screenshot",
-            fault.to_str().unwrap(),
-            "--loading-screenshot",
-            loading.to_str().unwrap(),
-        ],
-    ) else {
-        return;
-    };
-    assert!(
-        !output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let fault = read(&fault);
-    let loading = read(&loading);
-    let background = [0x14, 0x17, 0x1c];
+    let (fault, loading) = (process::picture(&fault), process::picture(&loading));
     let near =
         |pixel: [u8; 3], colour: [u8; 3]| pixel.iter().zip(colour).all(|(a, b)| a.abs_diff(b) <= 3);
-    for picture in [&fault, &loading] {
-        assert!(
-            near(picture.pixel(5, 5), background),
-            "{:?}",
-            picture.pixel(5, 5)
-        );
-    }
-    let has = |picture: &Picture, colour: [u8; 3]| {
-        (0..picture.height).any(|y| (0..picture.width).any(|x| near(picture.pixel(x, y), colour)))
+    let has = |picture: &Rgba, colour: [u8; 3]| {
+        (0..picture.height).any(|y| (0..picture.width).any(|x| near(pixel(picture, x, y), colour)))
     };
+    for picture in [&fault, &loading] {
+        let corner = pixel(picture, 5, 5);
+        assert!(near(corner, [0x14, 0x17, 0x1c]), "{corner:?}");
+        // Words are drawn: light pixels in the middle of each.
+        assert!(has(picture, [0xe8, 0xea, 0xee]), "the game's name");
+    }
     assert!(has(&fault, [0xd9, 0x53, 0x4f]), "the red bar");
     assert!(has(&fault, [0x4d, 0x74, 0xff]), "Retry's accent");
     // The bar's moving part is off its left end for a moment of each crossing, so it
     // is not looked for.
     assert!(!has(&loading, [0xd9, 0x53, 0x4f]), "no fault while loading");
-    // Words are drawn: light pixels in the middle of each.
-    for picture in [&fault, &loading] {
-        assert!(has(picture, [0xe8, 0xea, 0xee]), "the game's name");
-    }
-}
-
-struct Picture {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
-}
-
-impl Picture {
-    fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
-        let at = ((y * self.width + x) * 4) as usize;
-        [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2]]
-    }
-}
-
-fn read(path: &Path) -> Picture {
-    let png = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let image = placewright_pack::image::decode_png(&png).unwrap();
-    Picture {
-        width: image.width,
-        height: image.height,
-        rgba: image.rgba,
-    }
 }
