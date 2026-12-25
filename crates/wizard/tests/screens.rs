@@ -508,12 +508,31 @@ fn the_game_step_fits_the_window_with_no_scrolling() {
     harness.run_steps(20);
     harness.get_by_label_contains("One to four numbers separated by dots");
     picture(&mut harness, "6-game-hover");
-    // A click on a setting's question mark tells it at once.
-    let mark = harness.get_all_by(is_button("Help")).next().unwrap();
-    mark.hover();
-    mark.click();
+    // A setting's question mark tells the same while the pointer is over it, and a
+    // click on it tells it at once, in the same tooltip.
+    let told = |harness: &Harness<'_, State>| {
+        let words = harness.query_by_label_contains("The files built are named for it.");
+        words.map(|words| words.rect())
+    };
+    let mark = |harness: &Harness<'_, State>| {
+        let marks = harness.get_all_by(is_button("Help"));
+        marks.map(|mark| mark.rect().center()).next().unwrap()
+    };
+    let at = mark(&harness);
+    harness.hover_at(at);
+    harness.run_steps(60);
+    let by_pointer = told(&harness).expect("no tooltip while the pointer is over the mark");
+    harness.hover_at(eframe::egui::pos2(600.0, 500.0));
+    harness.run_steps(60);
+    assert_eq!(told(&harness), None);
+    harness.hover_at(at);
+    harness
+        .get_all_by(is_button("Help"))
+        .next()
+        .unwrap()
+        .click();
     harness.run_steps(2);
-    harness.get_by_label_contains("The files built are named for it.");
+    assert_eq!(told(&harness), Some(by_pointer));
     picture(&mut harness, "6-game-help");
     // At the smallest the window goes the page does scroll, so the wheel is felt.
     harness.set_size(eframe::egui::vec2(640.0, 480.0));

@@ -153,7 +153,11 @@ pub fn help_mark(ui: &mut Ui, help: &str) -> Response {
         return response.on_hover_text(help);
     }
     if response.hovered() {
-        response.show_tooltip_text(help);
+        // The same tooltip as the pointer brings, so it is as wide and in the same place.
+        egui::Tooltip::for_widget(&response).show(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(help);
+        });
     } else {
         ui.data_mut(|data| data.remove::<egui::Id>(clicked));
     }
