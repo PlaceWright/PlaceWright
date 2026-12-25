@@ -35,7 +35,7 @@ Everything here is Built unless its note says otherwise. None of it has been com
 | `ScaleTo`, `GetScale` | Scales parts, attachments, joints, constraints, lights, effects and sounds. **Proposed:** a force grows with the fourth power of the scale and a torque with the fifth |
 | `BreakJoints`, `MakeJoints` | A part has them too; see [physics](physics.md). A `Humanoid` that needs its neck dies when it is broken |
 | `GetPrimaryPartCFrame`, `SetPrimaryPartCFrame`, `GetModelCFrame`, `GetModelSize`, `ResetOrientationToIdentity`, `SetIdentityOrientation`, `move`, `moveTo`, `breakJoints`, `makeJoints` | The older members |
-| `AddPersistentPlayer`, `RemovePersistentPlayer`, `GetPersistentPlayers`, `ModelStreamingMode`, `LevelOfDetail` | Kept, and do nothing: the whole tree is sent to every client |
+| `AddPersistentPlayer`, `RemovePersistentPlayer`, `GetPersistentPlayers`, `ModelStreamingMode`, `LevelOfDetail` | They say when a model is [streamed](../design/streaming.md) and what is drawn in its place |
 
 ## `Workspace`
 

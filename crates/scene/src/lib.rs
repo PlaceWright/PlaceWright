@@ -29,6 +29,7 @@ pub use viewports::{viewports, Shown};
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
+use placewright_core::streaming::{Distant, DistantPart};
 use placewright_core::value::CFrame;
 use placewright_core::workspace::current_camera;
 use placewright_core::{DataModel, InstanceId, Reader};
@@ -53,7 +54,8 @@ use parts::{clothing, constraints, highlights, made, models, worn};
 /// Its `Decal` and `Texture` children that name an image become the block's
 /// surfaces. A `ForceField` that shows is drawn as a
 /// [glowing ball](FORCE_FIELD_SIZE) round what it protects. A constraint or an
-/// attachment whose `Visible` is on is drawn as blocks of its own, after them all.
+/// attachment whose `Visible` is on is drawn as blocks of its own, after them all, and so
+/// is what [stands for](Distant) the parts a client of a streaming place does not have.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
     blocks_and_highlights(model).0
 }
@@ -82,10 +84,43 @@ pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) 
         }
     }
     blocks.append(&mut pins);
+    if let Ok(distant) = model.attached::<Distant>(workspace) {
+        blocks.extend(distant.0.borrow().iter().map(stand_in));
+    }
     for id in all {
         constraints::draw(model, id, &mut blocks);
     }
     (blocks, highlights.into_list())
+}
+
+/// What stands for a part this client does not have.
+fn stand_in(part: &DistantPart) -> Block {
+    let [r, g, b] = part.color;
+    Block {
+        transform: placed(part.cframe),
+        size: part.size,
+        shape: shape_of(part.shape),
+        bevel: 0.0,
+        color: Color::new(r, g, b),
+        transparency: 0.0,
+        cast_shadow: false,
+        faded_here: false,
+        material: Material::default(),
+        reflectance: 0.0,
+        finish: [Finish::Smooth; 6],
+        surfaces: Vec::new(),
+        model: None,
+    }
+}
+
+fn shape_of(part: PartShape) -> Shape {
+    match part {
+        PartShape::Block => Shape::Block,
+        PartShape::Ball => Shape::Ball,
+        PartShape::Cylinder => Shape::Cylinder,
+        PartShape::Wedge => Shape::Wedge,
+        PartShape::CornerWedge => Shape::CornerWedge,
+    }
 }
 
 /// The red that flashes over the edges of the picture as the local player's character
@@ -176,13 +211,7 @@ fn block(
     let mut transform = transform(model, id)?;
     let part = PartShape::of(model, id);
     let mut size = part.extent(whole);
-    let mut shape = match part {
-        PartShape::Block => Shape::Block,
-        PartShape::Ball => Shape::Ball,
-        PartShape::Cylinder => Shape::Cylinder,
-        PartShape::Wedge => Shape::Wedge,
-        PartShape::CornerWedge => Shape::CornerWedge,
-    };
+    let mut shape = shape_of(part);
     let mut bevel = 0.0;
     let mut custom = None;
     // A mesh in the part draws it another way, moved and made larger as it says.

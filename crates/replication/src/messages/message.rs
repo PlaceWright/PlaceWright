@@ -2,6 +2,8 @@
 //! client tells its game server.
 
 use placewright_core::effects::EffectCommand;
+use placewright_core::part::PartShape;
+use placewright_core::streaming::DistantPart;
 use placewright_core::value::CFrame;
 use placewright_core::word::{Details, MOST_BYTES, MOST_NUMBERS, MOST_TEXTS};
 use placewright_core::InstanceId;
@@ -60,6 +62,17 @@ pub struct Area {
 
 /// The most areas a client is told of.
 const MAX_AREAS: usize = 256;
+
+/// The most parts that stand for a model a client does not have. **Proposed.**
+pub(crate) const MAX_DISTANT: usize = 64;
+
+const SHAPES: [PartShape; 5] = [
+    PartShape::Block,
+    PartShape::Ball,
+    PartShape::Cylinder,
+    PartShape::Wedge,
+    PartShape::CornerWedge,
+];
 
 /// From a game server to a client.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +146,12 @@ pub enum ToClient {
     StreamedAround(u32),
     /// The client has every model it is to have wherever it is.
     PersistentLoaded,
+    /// What stands for a model where the client does not have it: some of its parts, each
+    /// under its own name, in place of what was said before. With none, nothing does.
+    Distant {
+        model: NetId,
+        parts: Vec<(NetId, DistantPart)>,
+    },
 }
 
 /// What is asked of an effect by a method, which leaves nothing in the tree.
@@ -332,6 +351,7 @@ const EFFECT: u8 = 15;
 const AREAS: u8 = 17;
 const STREAMED_AROUND: u8 = 18;
 const PERSISTENT: u8 = 19;
+const DISTANT: u8 = 20;
 
 const EMIT: u8 = 1;
 const CLEAR: u8 = 2;
@@ -488,6 +508,7 @@ impl Message for ToClient {
             ToClient::Areas(_) => AREAS,
             ToClient::StreamedAround(_) => STREAMED_AROUND,
             ToClient::PersistentLoaded => PERSISTENT,
+            ToClient::Distant { .. } => DISTANT,
         }
     }
 
@@ -567,6 +588,19 @@ impl Message for ToClient {
             }
             ToClient::StreamedAround(number) => out.u32(*number),
             ToClient::PersistentLoaded => {}
+            ToClient::Distant { model, parts } => {
+                out.u64(model.0);
+                let parts = &parts[..parts.len().min(MAX_DISTANT)];
+                out.u32(parts.len() as u32);
+                for (name, part) in parts {
+                    out.u64(name.0);
+                    write_cframe(out, &part.cframe);
+                    floats(out, &part.size);
+                    floats(out, &part.color);
+                    let shape = SHAPES.iter().position(|shape| *shape == part.shape);
+                    out.u8(shape.unwrap_or_default() as u8);
+                }
+            }
             ToClient::Effect { effect, word } => {
                 out.u64(effect.0);
                 match word {
@@ -662,6 +696,24 @@ impl Message for ToClient {
             ),
             STREAMED_AROUND => ToClient::StreamedAround(payload.u32()?),
             PERSISTENT => ToClient::PersistentLoaded,
+            DISTANT => ToClient::Distant {
+                model: NetId(payload.u64()?),
+                parts: (0..count(payload, MAX_DISTANT, "parts")?)
+                    .map(|_| {
+                        let name = NetId(payload.u64()?);
+                        let part = DistantPart {
+                            cframe: read_cframe(payload)?,
+                            size: read_floats(payload)?,
+                            color: read_floats(payload)?,
+                            shape: SHAPES
+                                .get(usize::from(payload.u8()?))
+                                .copied()
+                                .unwrap_or_default(),
+                        };
+                        Ok((name, part))
+                    })
+                    .collect::<Result<_, FrameError>>()?,
+            },
             EFFECT => ToClient::Effect {
                 effect: NetId(payload.u64()?),
                 word: match payload.u8()? {

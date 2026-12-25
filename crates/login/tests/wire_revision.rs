@@ -7,7 +7,9 @@
 
 use std::rc::Rc;
 
+use placewright_core::part::PartShape;
 use placewright_core::remote::{Argument, RemoteLeaf, RemoteMessage};
+use placewright_core::streaming::DistantPart;
 use placewright_core::value::{CFrame, UDim, UDim2};
 use placewright_core::word::Details;
 use placewright_core::{ClassDbBuilder, DataModel, Value};
@@ -27,7 +29,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("13", 3_793_143_508);
+const RECORDED: (&str, u32) = ("13", 3_206_191_133);
 
 /// The gist of a chunk of flat ground, as a server sends it.
 fn far_chunks() -> Vec<u8> {
@@ -219,6 +221,18 @@ fn frames() -> Vec<Vec<u8>> {
         }]),
         ToClient::StreamedAround(3),
         ToClient::PersistentLoaded,
+        ToClient::Distant {
+            model: NetId(2),
+            parts: vec![(
+                NetId(3),
+                DistantPart {
+                    cframe,
+                    size: [1.0, 2.0, 3.0],
+                    shape: PartShape::Wedge,
+                    color: [0.1, 0.2, 0.3],
+                },
+            )],
+        },
         ToClient::Own {
             group: 4,
             epoch: 2,

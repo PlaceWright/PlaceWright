@@ -358,3 +358,50 @@ fn a_client_short_of_memory_gives_up_what_is_far() {
     pair.on_client(look);
     assert_eq!(pair.take_printed(), ["Near Edge", "Near nil", "Near Edge"]);
 }
+
+/// A model far off is drawn as the bare shapes of its parts where it says so, until its
+/// own parts have come, and no script sees anything of it.
+#[test]
+fn a_model_that_shows_from_afar_is_drawn_before_it_comes() {
+    let mut pair = streaming(&[], |model, workspace| {
+        for (name, level) in [("Tower", 1), ("Hidden", 2)] {
+            let tower = model.create("Model").unwrap();
+            model.set(tower, "Name", Value::string(name)).unwrap();
+            let level = Value::enum_item("ModelLevelOfDetail", level);
+            model.set(tower, "LevelOfDetail", level).unwrap();
+            let mode = Value::enum_item("ModelStreamingMode", 1);
+            model.set(tower, "ModelStreamingMode", mode).unwrap();
+            let far = part(model, tower, "Stone", 700.0);
+            let red = Value::Color3([1.0, 0.0, 0.0]);
+            model.set(far, "Color", red).unwrap();
+            model.set_parent(tower, Some(workspace)).unwrap();
+        }
+    });
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.turns(90);
+    let drawn = |pair: &Pair| {
+        let blocks = placewright_scene::blocks(&pair.client.runtime.model().borrow());
+        // As large as the stones are, which nothing of the character is.
+        let far = blocks.iter().filter(|b| b.size == [8.0, 1.0, 8.0]);
+        far.map(|b| (b.transform.position[0], b.color.r))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(&pair), [(700.0, 1.0)]);
+    pair.on_client(
+        "print(workspace:FindFirstChild('Tower'), #workspace:QueryDescendants('#Stone'))",
+    );
+    assert_eq!(pair.take_printed(), ["nil 0"]);
+    // It follows what the server does to it, a moment later.
+    pair.on_server("workspace.Tower.Stone.Position += Vector3.new(50, 0, 0)");
+    pair.turns(90);
+    assert_eq!(drawn(&pair), [(750.0, 1.0)]);
+    pair.put_character(750.0);
+    pair.turns(40);
+    // The real ones of both, and nothing in their place.
+    assert_eq!(drawn(&pair).len(), 2);
+    pair.on_client("print(workspace:FindFirstChild('Tower'))");
+    assert_eq!(pair.take_printed(), ["Tower"]);
+    pair.on_server("workspace.Tower:Destroy()");
+    pair.turns(3);
+    assert_eq!(drawn(&pair).len(), 1);
+}

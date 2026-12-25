@@ -2,12 +2,13 @@
 //! standing still where it has not, and letting go of what went out.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use placewright_core::streaming::StreamRequests;
+use placewright_core::streaming::{Distant, DistantPart, StreamRequests};
 use placewright_core::value::{UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_replication::{Area, ToServer};
+use placewright_replication::{Area, NetId, ToServer};
 use placewright_transport::{Channel, MessageConnection};
 
 use crate::Client;
@@ -57,6 +58,11 @@ pub(crate) struct Streamed {
     /// What went out and when.
     out: Vec<(InstanceId, f64)>,
     looked: f64,
+    /// What stands for each model that shows from afar, and whether what is drawn of it may
+    /// differ from what was.
+    distant: BTreeMap<NetId, Vec<(NetId, DistantPart)>>,
+    drawn: usize,
+    pub(crate) changed: bool,
 }
 
 fn apart(one: [f32; 3], two: [f32; 3]) -> f32 {
@@ -67,6 +73,17 @@ fn apart(one: [f32; 3], two: [f32; 3]) -> f32 {
 impl Streamed {
     pub(crate) fn told(&mut self, areas: Vec<Area>) {
         self.areas = Some(areas);
+        self.changed = true;
+    }
+
+    /// What stands for a model where the client does not have it.
+    pub(crate) fn stand_in(&mut self, model: NetId, parts: Vec<(NetId, DistantPart)>) {
+        if parts.is_empty() {
+            self.distant.remove(&model);
+        } else {
+            self.distant.insert(model, parts);
+        }
+        self.changed = true;
     }
 
     pub(crate) fn answered(&mut self, number: u32) {
@@ -252,6 +269,41 @@ impl Client {
                 .map_err(failed)?;
         }
         Ok(())
+    }
+
+    /// Has what stands for a part drawn while the client does not have the part and it is
+    /// farther off than where everything has come: one nearer is gone from the place.
+    pub(crate) fn show_distant(&mut self) {
+        let streamed = &mut self.streamed;
+        let any = streamed.drawn > 0 || !streamed.distant.is_empty();
+        if !std::mem::take(&mut streamed.changed) || !any {
+            return;
+        }
+        let model = self.runtime.model().borrow();
+        let Some(workspace) = model.service("Workspace") else {
+            return;
+        };
+        let streams = model.read(workspace).flag("StreamingEnabled", false);
+        let areas = streamed.areas.as_deref().unwrap_or_default();
+        let shows = |name: NetId, part: &DistantPart| {
+            let at = part.cframe.position;
+            let here = self.mirror.instance(name);
+            let here = here.is_some_and(|id| model.is_descendant_of(id, workspace) == Ok(true));
+            streams
+                && !here
+                && !areas
+                    .iter()
+                    .any(|area| apart(area.centre, at) < area.radius)
+        };
+        let all = streamed.distant.values().flatten();
+        let all: Vec<DistantPart> = all
+            .filter(|(name, part)| shows(*name, part))
+            .map(|(_, part)| *part)
+            .collect();
+        streamed.drawn = all.len();
+        if let Ok(distant) = model.attached::<Distant>(workspace) {
+            distant.0.replace(all);
+        }
     }
 
     /// Lets go of what has been out for a while and no script has anything to do with. The

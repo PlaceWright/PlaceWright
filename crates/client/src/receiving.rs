@@ -48,6 +48,7 @@ impl Client {
                                 remote::property_set(&mut model, player, "Character", &old);
                             }
                         }
+                        self.streamed.changed = true;
                         applied = true;
                     }
                 }
@@ -139,6 +140,7 @@ impl Client {
                     Made::of(&model).told(&model, &name, bytes);
                 }
                 Ok(ToClient::Areas(areas)) => self.streamed.told(areas),
+                Ok(ToClient::Distant { model, parts }) => self.streamed.stand_in(model, parts),
                 Ok(ToClient::StreamedAround(number)) => self.streamed.answered(number),
                 Ok(ToClient::PersistentLoaded) => {
                     self.persistent_came();
@@ -165,6 +167,7 @@ impl Client {
         self.carry_joined();
         applied |= self.look_at_streaming();
         self.let_go();
+        self.show_distant();
         if applied {
             self.runtime.deliver();
         }

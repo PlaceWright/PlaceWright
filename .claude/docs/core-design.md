@@ -55,6 +55,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [http-api.md](design/http-api.md) | Working on the coordinator's HTTP API or the game key |
 | [tier-guard.md](design/tier-guard.md) | Working on the tier check guard test, or on code it flags |
 | [client-and-server.md](design/client-and-server.md) | Working on replication: which side does what, the messages, joining a server, leaving, a frame of both sides |
+| [streaming.md](design/streaming.md) | Working on `StreamingEnabled`: which instances a client has, pausing, foci, models seen from afar |
 | [characters-over-the-wire.md](design/characters-over-the-wire.md) | Working on a client's own character across the boundary, movement limits, loose parts or other players' characters |
 | [remotes.md](design/remotes.md) | Working on remote events and functions, bindables, kicking a player, the ping, or `game.Loaded` and the default loading screen |
 | [to-verify.md](design/to-verify.md) | Checking behaviour against Studio; it lists what is still to verify, by number |

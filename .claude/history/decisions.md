@@ -506,3 +506,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the chat takes 7 messages in 15 seconds and 200 characters, escapes what is typed, asks the filter once for each message, colours names by a palette of our own, and mutes on the client of who mutes.
 - 2026-12-25: Proposed: a place that asks for the legacy chat gets the current one, as Roblox has taken the legacy one away.
 - 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.
+- 2026-12-25: Instances stream, by the public guide and what Studio was seen to do: a client's copy of what goes out is kept aside and comes back as the same instance. Wire revision 13.
+- 2026-12-25: Proposed: streaming's numbers (256 instances a turn, 32 studs of slack going out, 16 before pausing, 10 seconds before letting go, 512 MB free), that `StreamingIntegrityMode` `Default` pauses nothing, and that a model shown from afar is up to 64 bare shapes.

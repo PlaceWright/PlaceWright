@@ -63,8 +63,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Terrain in the browser client | Built | The same code as the native client's. `scripts/check-web.sh` draws the terrain place in a headless browser, with its grass, water and snow |
 | Changes to terrain reaching a client | Built | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place |
 | Streaming terrain by distance: `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamOutBehavior`, `Player.ReplicationFocus` | Built | A client is sent the chunks within the target radius of its focus, nearest first, and under `Opportunistic` drops those it leaves behind. How Studio pieces and orders terrain is [not compared](../design/to-verify.md) |
-| `Player:RequestStreamAroundAsync` | Partial | Streams terrain round the point for the time given, or 30 seconds; the call does not wait for it to arrive, and no test runs it end to end |
-| `AddReplicationFocus`, `StreamingIntegrityMode` | Not built | |
+| `Player:RequestStreamAroundAsync` | Built | Waits until the terrain round the point has come; it stays 5 seconds |
+| `AddReplicationFocus`, `StreamingIntegrityMode` | Built | As for [everything that streams](../design/streaming.md) |
 | Distant terrain kept visible when it is not streamed in | Built | A client is told a few bytes of each chunk out of its range, [from which it draws it](../design/client-and-server.md#terrain-out-of-range) as it draws far terrain: in voxels 8 times as wide, with nothing to collide with. How Studio's looks is [not compared](../design/to-verify.md) |
 
 ## Properties of Terrain

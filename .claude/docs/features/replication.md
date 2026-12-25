@@ -12,7 +12,7 @@ What crosses between the server and its clients. In Roblox's client–server mod
 | `ReplicatedStorage`, `ReplicatedFirst`, `Lighting`, `StarterGui`, `StarterPack`, `StarterPlayer` and the rest | Built | Told to every client |
 | `PlayerGui`, `PlayerScripts`, `Backpack` | Built | Told to their player's client alone |
 | Terrain | Built | Changed chunks; streamed by distance if the place streams |
-| Streaming of instances by distance | Not built | Only terrain streams; `StreamingEnabled` is a row of its own |
+| Streaming of instances by distance | Built | [Streaming](../design/streaming.md) |
 
 ## From a client to the server
 

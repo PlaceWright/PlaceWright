@@ -130,11 +130,15 @@ impl Replicator {
     /// next, and the rest after it, nearest first. Without this call, and in a place that
     /// does not stream, the client is told of everything.
     pub fn stream(&mut self, model: &DataModel, view: &mut ClientView, now: f64) {
+        if view.units.on {
+            self.look_at_distant(model, now);
+        }
         let streaming = Streaming::of(model).filter(|_| view.player.is_some() && !view.whole);
         let (Some(streaming), Some(units)) = (streaming, self.units.as_mut()) else {
             if view.units.on {
                 // It streams no more: all that was kept from it is told.
                 view.units = ViewUnits::default();
+                view.distant.clear();
                 let workspace = model.service("Workspace");
                 let all = workspace.and_then(|id| model.descendants(id).ok());
                 for id in all.unwrap_or_default() {
@@ -331,6 +335,7 @@ impl Replicator {
             };
             let answered = view.foci.answer(there);
             messages.extend(answered.into_iter().map(ToClient::StreamedAround));
+            self.distant_for(view, &mut messages);
         } else {
             let answered = view.foci.answer(|_| true);
             messages.extend(answered.into_iter().map(ToClient::StreamedAround));

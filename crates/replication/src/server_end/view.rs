@@ -12,6 +12,7 @@ use crate::messages::made::ViewMade;
 use crate::messages::message::{Change, ToClient};
 use crate::messages::terrain::ViewTerrain;
 use crate::messages::wire::NetId;
+use crate::server_end::distant;
 use crate::server_end::foci::Foci;
 use crate::server_end::ownership::Owned;
 use crate::server_end::remote::ViewStreams;
@@ -52,6 +53,8 @@ pub struct ClientView {
     /// from them, if it is short of memory.
     pub(super) units: ViewUnits,
     pub(super) foci: Foci,
+    /// What it was told stands for the models it does not have.
+    pub(super) distant: distant::Told,
     pub(super) limit: Option<f32>,
     /// What the client itself said a property is, which it is not told back.
     pub(super) echo: HashMap<(InstanceId, Rc<str>), Value>,

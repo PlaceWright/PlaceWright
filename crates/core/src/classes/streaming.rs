@@ -4,6 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use crate::part::PartShape;
+use crate::value::CFrame;
 use crate::{DataModel, InstanceId};
 
 /// A point a script asked to have streamed round a player.
@@ -74,6 +76,21 @@ impl<const WHAT: usize> Kept<WHAT> {
         self.0.borrow().clone()
     }
 }
+
+/// A part that is drawn where the client does not have the real one: only its shape, in its
+/// colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DistantPart {
+    pub cframe: CFrame,
+    pub size: [f32; 3],
+    pub shape: PartShape,
+    pub color: [f32; 3],
+}
+
+/// The parts a client draws in place of those it does not have. Kept with `Workspace`;
+/// scripts see nothing of them.
+#[derive(Debug, Default)]
+pub struct Distant(pub RefCell<Vec<DistantPart>>);
 
 /// Where a player may appear next: its `RespawnLocation`, or else every `SpawnLocation` in
 /// `Workspace` that is open to it.

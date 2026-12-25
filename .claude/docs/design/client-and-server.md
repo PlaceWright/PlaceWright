@@ -43,6 +43,10 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |
 | `ToClient::Teleport` | 14 | Reliable | What becomes of the player's [teleport](teleports.md): a state, the server to leave for, or why it stays |
 | `ToClient::Effect` | 15 | Reliable | An effect, and what a script of the server asked of it: an `Emit` with its count, a `Clear` or a `SetTextureOffset` |
+| `ToClient::Areas` | 17 | Reliable | In a place that [streams](streaming.md): up to 256 points and how far round each everything has come |
+| `ToClient::StreamedAround` | 18 | Reliable | The number of a request whose place has come |
+| `ToClient::PersistentLoaded` | 19 | Reliable | Nothing: the persistent models have come |
+| `ToClient::Distant` | 20 | Reliable | A model and up to 64 parts [drawn in its place](streaming.md#models-seen-from-afar): name, `CFrame`, size, colour and shape |
 | `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none, then the data of a [teleport](teleports.md#data), empty for none, then the locale of [the player's machine](localization.md#the-players-language). Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
@@ -51,6 +55,9 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToServer::Parts` | 6 | Unreliable; reliable at rest | A sequence number and up to 12 bodies the client simulates: the epoch, the root part, its `CFrame` and both velocities |
 | `ToServer::Sound` | 7 | Reliable | A `Sound` a script of the client played or stopped, and whether from its start; sent only with `SoundService.RespectFilteringEnabled` off |
 | `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand, and every other [word](#words): a number for what, the instance it is about, if any, numbers and texts |
+| `ToServer::StreamAround` | 11 | Reliable | A number and the point a script asked to have streamed |
+| `ToServer::Paused` | 12 | Reliable | Whether the client's game stands still |
+| `ToServer::LowMemory` | 13 | Reliable | Whether the client is short of memory |
 
 A change is one of:
 
@@ -61,6 +68,7 @@ A change is one of:
 | `Set` | A wire name, a property and a value | Sets the property, whatever its tags. `Name` is a property here |
 | `Parent` | Two wire names | Puts the first under the second |
 | `Remove` | A wire name | Destroys the instance and everything under it |
+| `StreamOut` | A wire name | Takes the instance out of its tree and [keeps it aside](streaming.md#going-out-and-coming-back) |
 
 - An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
 - A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](values-and-class-data.md#values) has one. A reference to an instance the client was not told of crosses as a reference to none, and is [told again](#what-a-client-is-told) once the client has the instance.
@@ -87,6 +95,8 @@ A change is one of:
 - **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
 - **Not told as changes:** the `CFrame` and `AssemblyLinearVelocity` of any part of a player's living character once the part has been made, and its `Humanoid`'s `State`. Each other client is sent them as [a stream](characters-over-the-wire.md#other-players-characters) instead.
 
+- **Told by distance:** what is under `Workspace` in a place that [streams](streaming.md).
+
 An instance that comes into what a client is told of is made there with all it holds, as at joining; one that leaves it is removed there. That covers a move to or from `ServerStorage`, into or out of another player's `Backpack`, and a destruction.
 
 The changes of one call are in this order:
@@ -96,7 +106,7 @@ The changes of one call are in this order:
 3. New instances go under their new parents, so a new subtree is whole before it is attached, in whatever order the server built it.
 4. New subtrees go under parents the client already has, and instances that moved are moved.
 5. Instances the client already has get their changed properties.
-6. Instances that are gone are removed: one `Remove` for the top of each subtree that left.
+6. Instances that are gone are removed: one `Remove` for the top of each subtree that left, or one `StreamOut` if it is only out of range.
 
 So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
 
@@ -121,13 +131,13 @@ One voxel written in [the terrain place](../terrain-place.md), whose grid is 141
 
 ### Streaming the terrain
 
-With `Workspace.StreamingEnabled` on, each client holds only the terrain near it, as Roblox's instance streaming streams terrain. `Streaming::of` reads the workspace each turn:
+With `Workspace.StreamingEnabled` on, each client holds only the terrain near it, and only [the instances](streaming.md) near it. `Streaming::of` reads the workspace each turn:
 
-- A client's **focus** is its `Player.ReplicationFocus` if that is set, else its character: the instance's `CFrame`, or for a model its `PrimaryPart`'s, or with none its `HumanoidRootPart`'s. A point asked for by `ClientView::request_stream_around(position, until)`, which `GameServer::request_stream_around(player, position, timeout)` calls, is a focus too until its time, as `Player:RequestStreamAroundAsync` asks. A player with no focus keeps its last; one that never had one is streamed nothing.
+- A client's **focus** is its `Player.ReplicationFocus` if that is set, else its character: the instance's `CFrame`, or for a model its `PrimaryPart`'s, or with none its `HumanoidRootPart`'s. The parts given with `AddReplicationFocus` and the points asked for with `RequestStreamAroundAsync` are foci too: [streaming](streaming.md#around-what) says how long.
 - A chunk is **in range** when its nearest point is within `StreamingTargetRadius` (1024 studs by default) of a focus.
 - The **snapshot** tells `SmoothGrid` as the chunks within `StreamingMinRadius` (64 studs by default) of the focus, or the whole grid's bytes when those are all it has. The rest of the range follows as chunks, nearest the focus first, under the per-turn cap, so the client stands on terrain from its first frame. A view with no player, as a pack's [snapshot](../packs.md), is told the whole grid.
 - When a focus moves into another chunk, the chunks that came into range and that the client lacks, or holds as they were before a change, are queued; the queue is sorted nearest first again. A chunk changed on the server is queued only for the clients it is in range of.
-- **Streaming out** follows `StreamOutBehavior`. Under `Opportunistic`, chunks the client holds beyond the target radius are sent as empty, farthest first, in what the turn's cap has left, and it drops their meshes and colliders. Under `LowMemory` and `Default` the client keeps them: Roblox streams out then only when the device is short of memory, and no client here says it is. A kept chunk that changes while out of range is not sent; it is sent as it is when the client comes into range of it again.
+- **Streaming out** follows `StreamOutBehavior`. Under `Opportunistic`, chunks the client holds beyond the target radius are sent as empty, farthest first, in what the turn's cap has left, and it drops their meshes and colliders. Under `LowMemory` and `Default` the client keeps them: they go only while the client says that it is [short of memory](streaming.md#each-turn), those beyond the radius it then has. A kept chunk that changes while out of range is not sent; it is sent as it is when the client comes into range of it again.
 - **Cost.** The server keeps, for each chunk changed since the terrain was followed, the revision of its last change, and for each client the chunks it holds with the revision each was sent at, a queue, and its foci: about 40 bytes a chunk held. A turn costs, for each client, a look at its focus and a test of each chunk changed that turn against it; a focus moving into another chunk costs a look at each chunk place within the target radius of it, 17³ at 1024 studs, not at the terrain. For 100 clients on a terrain of 10,000 chunks at the default radii, about 230 chunks are in range of each on flat ground, so about 10 KB a client and 1 MB in all; under `LowMemory` a client that has crossed the whole terrain holds all 10,000, about 400 KB.
 
 On a generated terrain of 32 by 32 chunks, rolling ground a chunk deep, a client that joins at its middle is sent 4,817,565 bytes with streaming off and 1,218,375 with it on: 1,058,723 for the 224 chunks within 1024 studs, at most 32 KiB of chunks a turn, and the rest for the gists of the others.

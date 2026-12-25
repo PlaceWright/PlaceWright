@@ -103,8 +103,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 99. How terrain streams: in what pieces, and whether a piece is in range by its nearest point or its centre. The design [streams](client-and-server.md#streaming-the-terrain) chunks of 128 studs, in range when their nearest point is within `StreamingTargetRadius` of a focus.
 100. What a joining client is given of the terrain before it plays. The design gives the chunks within `StreamingMinRadius` with the tree, and the rest of the range after, nearest first.
 101. Whether a client keeps being sent changes to terrain it holds beyond its range under `LowMemory`. The design does not send them, and sends the terrain as it is once the client is in range again.
-102. What a player with no character and no `ReplicationFocus` is streamed. The design streams around its last focus, and nothing to one that never had one.
-103. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design streams the point for the time the script gives, and for 30 seconds when it gives none; the call does not wait.
 104. How terrain water looks in light other than the terrain place's 14:30 and with an `Atmosphere` of another density. The design's [water](rendering.md#terrain) was held to [Studio's](../terrain-place.md#the-water) on the pond at 14:30, over time and at several values of each property; `WaterTransparency` between 0.3 and 1, a low sun, night, and the haze at a `Density` other than 0.3 are not compared. Studio also mirrors banks from closer in than ours, and shows more glints low across the pond, facing away from the sun.
 105. At what speed a swimmer goes from treading water to stroking, and which way it faces with the mouse locked. The design strokes above 2 studs a second, and turns it the way it swims.
 140. The curves of [tweens](tweens.md#curves): how far `Back` goes past the end, the period of `Elastic`, how `Elastic` and `Exponential` begin and end, and whether `InOut` is half of `In` and half of `Out` for `Back` and `Elastic`. `TweenService:GetValue` at steps of 0.05 for every style and direction settles it.
@@ -478,3 +476,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 510. Whether `SendAsync` in `RBXSystem` is refused, and with which `Status`.
 511. How the health bar looks, and whether it goes at once when the character is whole.
 512. How the backpack opens on a touch screen, and how long a finger rests before it drags a tool.
+513. How the notice that gameplay is paused looks, and after how long it shows. The design shows it at once, in the middle of the window.
+514. What `StreamingIntegrityMode` `Default` does, and how far beyond what has come a character may be before the game pauses. The design pauses nothing for the first and leaves 16 studs.
+515. How a model with `LevelOfDetail` `StreamingMesh` or `SLIM` looks from afar. The design draws its 64 largest parts as bare shapes.
+516. How low on memory a client must be to stream out under `LowMemory`, and how much it gives up. The design starts under 512 MB free and takes a quarter off the radius at a time.
