@@ -2,6 +2,7 @@
 
 use placewright_assets::content;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_pack::image::Effort;
 use placewright_pack::{Kind, Side, Sides};
 use placewright_replication::snapshot;
 use placewright_testkit::places::{self, find, BASEPLATE};
@@ -38,7 +39,7 @@ fn a_client_shows_a_place_from_its_view_in_the_pack_without_its_server_scripts()
         .set(script, "Source", Value::string("print('server only')"))
         .unwrap();
 
-    let mut pack = content::engine().unwrap();
+    let mut pack = content::engine_with(Effort::Quick).unwrap();
     content::add_place_view(&mut pack, 0, &mut server).unwrap();
     let whole = pack.build("test", Sides::BOTH).unwrap();
     let id = content::place_view_id(0);

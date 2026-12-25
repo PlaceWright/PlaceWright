@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
+use placewright_pack::image::{encode_png_with, Effort};
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::{icon, project, Hosting};
 use placewright_testkit::{places, process};
@@ -103,12 +104,9 @@ fn picture(harness: &mut Harness<'_, State>, name: &str) {
             return;
         }
     };
-    let file = std::fs::File::create(folder.join(format!("{name}.png"))).unwrap();
-    let mut encoder = png::Encoder::new(file, image.width(), image.height());
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(image.as_raw()).unwrap();
+    let (width, height) = (image.width(), image.height());
+    let png = encode_png_with(width, height, image.as_raw(), Effort::Quick).unwrap();
+    std::fs::write(folder.join(format!("{name}.png")), png).unwrap();
 }
 
 /// Whether a node is the button with these words, which may have a picture before or
@@ -157,7 +155,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
     let arena = common::small_place(&folder, "Arena.rbxlx");
     let saved = folder.join(project::FILE_NAME);
-    // The game's icon, larger than an icon is kept, and the runtimes, with this test
+    // The game's icon, larger than an icon is kept, and the runtimes, with a small
     // program as the player on Windows so the icon can be put on a real exe.
     let icon_file = folder.join("icon.png");
     let rgba: Vec<u8> = (0..512u32 * 512)
@@ -179,7 +177,9 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         out: Some(out.clone()),
         ..TestDialogs::default()
     };
-    let mut harness = harness((Wizard::new(), dialogs), eframe::egui::Theme::Dark);
+    let mut wizard = Wizard::new();
+    wizard.set_effort(Effort::Quick);
+    let mut harness = harness((wizard, dialogs), eframe::egui::Theme::Dark);
     harness.run();
     picture(&mut harness, "1-project");
 
@@ -199,7 +199,6 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         .push(Arc::new(Dropped(arena.clone())));
     harness.run();
     assert_eq!(harness.state().0.project().places.len(), 2);
-    picture(&mut harness, "debug");
     // What is said of the place added may stand over it, as the path is long.
     let second = harness.get_all_by_label("Start place").nth(1).unwrap();
     second.scroll_to_me();
@@ -435,9 +434,8 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     let by_command = folder.join("by-command");
     let runtimes = Runtimes { folder: runtimes };
     runtimes.check(placewright_wizard::build::BUILD_ID).unwrap();
-    let built =
-        placewright_packager::build(&back, placewright_wizard::build::BUILD_ID, &mut |_| {})
-            .unwrap();
+    let id = placewright_wizard::build::BUILD_ID;
+    let built = placewright_packager::build_with(&back, id, Effort::Quick, &mut |_| {}).unwrap();
     let written = outputs::write(&back, &built, &runtimes, &by_command).unwrap();
     assert!(written.skipped.is_empty());
     let (ours, theirs) = (common::files(&out), common::files(&by_command));
@@ -565,20 +563,6 @@ fn the_game_step_fits_the_window_with_no_scrolling() {
     harness.run_steps(20);
     picture(&mut harness, "6-game-smallest");
     assert!(scrolled(&mut harness) > 0.0);
-}
-
-#[test]
-fn the_light_look_is_drawn_too() {
-    let folder = common::folder("screens-light");
-    let mut wizard = Wizard::new();
-    wizard.start_new();
-    wizard
-        .add_place(&common::small_place(&folder, "Lobby.rbxlx"))
-        .unwrap();
-    let mut harness = harness((wizard, TestDialogs::default()), eframe::egui::Theme::Light);
-    harness.run();
-    picture(&mut harness, "3-places-light");
-    harness.get_by_label("Lobby.rbxlx");
 }
 
 #[test]

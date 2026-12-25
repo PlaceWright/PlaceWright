@@ -6,6 +6,7 @@ mod common;
 use std::path::Path;
 use std::time::Instant;
 
+use placewright_pack::image::Effort;
 use placewright_packager::Hosting;
 use placewright_wizard::{Notice, Standalone, Step, Wizard};
 
@@ -36,6 +37,7 @@ fn offered() -> Vec<Choice> {
 fn wizard_for(folder: &Path, runtimes: &Path, choice: Choice) -> Wizard {
     let (single, client, server, browser, hosting) = choice;
     let mut wizard = Wizard::new();
+    wizard.set_effort(Effort::Quick);
     wizard.start_new();
     wizard
         .add_place(&common::small_place(folder, "Game.rbxlx"))

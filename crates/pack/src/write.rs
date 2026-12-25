@@ -6,6 +6,7 @@ use std::fmt;
 use crate::bundle::{Trailer, TRAILER_LEN};
 use crate::encoding;
 use crate::hash::Hash;
+use crate::image::Effort;
 use crate::index::{Asset, GameOptions, Index, Kind, Piece, Place, Saves, Side, Sides, VERSION};
 use crate::{piece_path, INDEX_PATH};
 
@@ -20,6 +21,7 @@ pub struct PackBuilder {
     saves: Option<Saves>,
     options: GameOptions,
     plain: bool,
+    effort: Effort,
 }
 
 /// Why a pack cannot be made.
@@ -65,6 +67,11 @@ impl PackBuilder {
     /// starts, where the time to compress is worth more than the room.
     pub fn store_plain(&mut self) {
         self.plain = true;
+    }
+
+    /// How hard pieces are compressed: [`Effort::Small`] unless this says otherwise.
+    pub fn set_effort(&mut self, effort: Effort) {
+        self.effort = effort;
     }
 
     /// Names the game the pack is for. The name must be one line.
@@ -129,7 +136,7 @@ impl PackBuilder {
                 continue;
             }
             let (bytes_stored, encoding) =
-                encoding::encode(bytes, self.plain || kind.is_compressed());
+                encoding::encode(bytes, self.plain || kind.is_compressed(), self.effort);
             let hash = Hash::of(&bytes_stored);
             pieces.insert(
                 hash,

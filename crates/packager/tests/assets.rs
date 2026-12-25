@@ -93,7 +93,7 @@ fn supply(project: &Project, name: &str, bytes: &[u8]) -> PathBuf {
 }
 
 fn build(project: &Project) -> Result<placewright_packager::Built, String> {
-    placewright_packager::build(project, BUILD, &mut |_| {})
+    placewright_packager::build_with(project, BUILD, image::Effort::Quick, &mut |_| {})
 }
 
 #[test]

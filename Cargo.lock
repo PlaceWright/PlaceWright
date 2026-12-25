@@ -4658,7 +4658,6 @@ dependencies = [
  "placewright-packager",
  "placewright-roles",
  "placewright-testkit",
- "png",
  "rfd",
 ]
 

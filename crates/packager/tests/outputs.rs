@@ -272,6 +272,8 @@ fn assert_attached(program: &Path, pack: &placewright_pack::Pack) {
 
 #[test]
 fn a_players_game_is_made_for_the_platforms_there_is_a_player_for() {
+    // What is baked is the same whichever runtimes there are.
+    let mut baked = None;
     for (name, present, made, missing) in [
         ("windows-player", ALL[0], "Game.exe", outputs::LINUX),
         ("linux-player", ALL[2], "Game-linux", outputs::WINDOWS),
@@ -284,7 +286,8 @@ fn a_players_game_is_made_for_the_platforms_there_is_a_player_for() {
         );
         let out = dir.join("build");
         let runtimes = runtimes(&dir, &[present], false);
-        let written = outputs::write(&project, &bake(&project), &runtimes, &out).unwrap();
+        let built = baked.get_or_insert_with(|| bake(&project));
+        let written = outputs::write(&project, built, &runtimes, &out).unwrap();
         assert_eq!(written.skipped.len(), 2, "{:?}", written.skipped);
         for (skipped, what) in written
             .skipped
@@ -402,8 +405,8 @@ fn mode(zip: &[u8], name: &str) -> Option<u32> {
 
 /// The game's icon is in the packs a client reads and, on Windows, on every game exe,
 /// beside its pack or with it attached, with version information naming the game,
-/// which Windows itself reads back; the exe still runs. The runtime here is this
-/// test program, a real executable, so the check runs only where it is a Windows one.
+/// which Windows itself reads back; the exe still runs. The runtime here is a small
+/// program of Windows' own, so the check runs only there.
 #[cfg(windows)]
 #[test]
 fn the_games_exe_carries_its_name_and_icon() {
@@ -418,7 +421,16 @@ fn the_games_exe_carries_its_name_and_icon() {
     std::fs::write(dir.join("icon.png"), &png).unwrap();
     let runtimes = dir.join("runtimes");
     std::fs::create_dir_all(runtimes.join(outputs::WINDOWS)).unwrap();
-    let this = std::env::current_exe().unwrap();
+    let this = placewright_testkit::process::small_program();
+    let said = |program: &Path| {
+        let ran = std::process::Command::new(program).output().unwrap();
+        assert!(ran.status.success(), "{} does not run", program.display());
+        ran.stdout
+    };
+    // Each exe made, and what Windows is to say of it.
+    let mut made_exes = Vec::new();
+    // What is baked is the same whether it is attached and whatever the version.
+    let mut baked = None;
     std::fs::copy(
         &this,
         runtimes
@@ -447,7 +459,7 @@ fn the_games_exe_carries_its_name_and_icon() {
         project.saves = Some("saved games".to_owned());
         // The version given once, and the default once.
         project.version = attach.then(|| "2.5.1".to_owned());
-        let built = bake(&project);
+        let built = baked.get_or_insert_with(|| bake(&project));
         let made = built.icon.clone().expect("the icon is baked");
         assert_eq!(
             placewright_pack::image::decode_png(&made).unwrap().width,
@@ -464,7 +476,7 @@ fn the_games_exe_carries_its_name_and_icon() {
         assert_eq!(built.game.index.game.as_deref(), Some("Game"));
 
         let out = dir.join(format!("build-{attach}"));
-        let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
+        let written = outputs::write(&project, built, &runtimes, &out).unwrap();
         assert!(written.skipped.is_empty(), "{:?}", written.skipped);
         // A Linux program has no place for an icon: its pack alone carries it.
         assert_attached(&out.join("single-player/Game-linux"), &built.game);
@@ -489,33 +501,35 @@ fn the_games_exe_carries_its_name_and_icon() {
                     numbers,
                 })
             );
-            // Windows reads the same: what Task Manager and Properties show.
-            let script = format!(
-                "$v = (Get-Item -LiteralPath '{}').VersionInfo; \
-                 $v.FileDescription + '|' + $v.ProductName + '|' + $v.ProductVersion + '|' + \
-                 $v.FileMajorPart + '.' + $v.FileMinorPart + '.' + $v.FileBuildPart",
-                exe.display()
-            );
-            let read = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-                .output()
-                .unwrap();
-            let seen = String::from_utf8_lossy(&read.stdout).trim().to_owned();
             let fixed = format!("{}.{}.{}", numbers[0], numbers[1], numbers[2]);
-            assert_eq!(seen, format!("Game|Game|{shown}|{fixed}"));
-            // It still runs: it is this test program, so it lists its tests.
-            let ran = std::process::Command::new(&exe)
-                .arg("--list")
-                .output()
-                .unwrap();
-            assert!(ran.status.success(), "{} does not run", exe.display());
-            assert!(String::from_utf8_lossy(&ran.stdout).contains("the_games_exe_carries"));
+            // It still runs, and does what it did.
+            assert_eq!(said(&exe), said(&this), "{}", exe.display());
+            made_exes.push((exe, format!("Game|Game|{shown}|{fixed}")));
         }
         if attach {
             // The pack attached after the icon is still found through the headers.
             placewright_assets::FileFetch::attached(&out.join("single-player/Game.exe")).unwrap();
         }
     }
+    // Windows reads the same: what Task Manager and Properties show.
+    let script: String = made_exes
+        .iter()
+        .map(|(exe, _)| {
+            format!(
+                "$v = (Get-Item -LiteralPath '{}').VersionInfo; \
+                 $v.FileDescription + '|' + $v.ProductName + '|' + $v.ProductVersion + '|' + \
+                 $v.FileMajorPart + '.' + $v.FileMinorPart + '.' + $v.FileBuildPart; ",
+                exe.display()
+            )
+        })
+        .collect();
+    let read = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .unwrap();
+    let seen = String::from_utf8_lossy(&read.stdout);
+    let wanted: Vec<_> = made_exes.iter().map(|(_, words)| words.as_str()).collect();
+    assert_eq!(seen.lines().collect::<Vec<_>>(), wanted);
     // The runtime itself is not changed.
     assert_eq!(
         std::fs::read(
@@ -725,13 +739,8 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
         "server = true\nhosting = \"agents\"\ncoordinator = \"https://127.0.0.1:50000\"",
         "4288914085",
     );
-    outputs::write(
-        &project,
-        &bake(&project),
-        &runtimes(&dir, &ALL, false),
-        &out,
-    )
-    .unwrap();
+    // The place is the same one, so what was baked is.
+    outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
     let host = std::fs::read_to_string(out.join("server/host/server.toml")).unwrap();
     assert!(
         host.contains("coordinator = \"https://127.0.0.1:50000\""),
@@ -746,13 +755,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
 
     // Without where players join, the hosts cannot be told where to join.
     let project = self::project(&dir, "server = true\nhosting = \"agents\"", "4288914085");
-    let why = outputs::write(
-        &project,
-        &bake(&project),
-        &runtimes(&dir, &ALL, false),
-        &out,
-    )
-    .unwrap_err();
+    let why = outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap_err();
     assert!(
         why.contains("a server for many machines needs the address"),
         "{why}"

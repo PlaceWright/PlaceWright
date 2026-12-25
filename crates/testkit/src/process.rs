@@ -99,6 +99,13 @@ pub fn build_folder() -> PathBuf {
     test.parent().unwrap().parent().unwrap().to_owned()
 }
 
+/// A small real executable of Windows' own, which says this machine's name: what stands
+/// in for a runtime where a test needs a program that starts and has resources.
+pub fn small_program() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").expect("this is run on Windows");
+    PathBuf::from(windows).join("System32").join("hostname.exe")
+}
+
 /// Keeps each line a process writes, as it comes.
 pub fn keep_lines(output: impl Read + Send + 'static) -> Arc<Mutex<Vec<String>>> {
     let said = Arc::new(Mutex::new(Vec::new()));

@@ -25,12 +25,13 @@ pub struct Rgba {
     pub rgba: Vec<u8>,
 }
 
-/// How hard an image is compressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How hard an image, or a pack's other pieces, are compressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Effort {
     /// As small as the encoder makes it: for packs written ahead of time.
+    #[default]
     Small,
-    /// Quickly: for a pack made in memory as a program starts.
+    /// Quickly: for a pack made in memory as a program starts, and for a test's.
     Quick,
 }
 

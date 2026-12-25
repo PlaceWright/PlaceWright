@@ -6,6 +6,7 @@ pub mod tree;
 
 use std::path::PathBuf;
 
+use placewright_pack::image::Effort;
 use placewright_pack::{Loader, Location, MemoryFetch, Pack, Side};
 use placewright_packager::{Built, Project};
 
@@ -17,10 +18,10 @@ pub fn folder(group: &str, name: &str) -> PathBuf {
     placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), group, name)
 }
 
-/// Builds a project, checking that every step is said.
+/// Builds a project, compressing quickly, checking that every step is said.
 pub fn bake(project: &Project) -> Built {
     let mut steps = Vec::new();
-    let built = placewright_packager::build(project, BUILD, &mut |progress| {
+    let built = placewright_packager::build_with(project, BUILD, Effort::Quick, &mut |progress| {
         steps.push((progress.step, progress.steps));
     })
     .unwrap();
@@ -35,11 +36,29 @@ pub fn bake(project: &Project) -> Built {
 
 /// Reads one asset out of a pack through the loader, as a game reads it.
 pub fn load(pack: &Pack, side: Side, id: &str) -> Vec<u8> {
+    read(pack, side, [id]).remove(0)
+}
+
+/// Reads every asset of a pack, in the order of its index.
+pub fn load_all(pack: &Pack, side: Side) -> Vec<Vec<u8>> {
+    read(pack, side, pack.index.assets.keys().map(String::as_str))
+}
+
+fn read<'a>(pack: &Pack, side: Side, ids: impl IntoIterator<Item = &'a str>) -> Vec<Vec<u8>> {
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder("pack", pack.folder());
     let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()))
         .expect_build(BUILD)
         .expect_side(side);
-    loader.request(id);
-    loader.poll(0.0).remove(0).result.unwrap()
+    let ids: Vec<&str> = ids.into_iter().collect();
+    for id in &ids {
+        loader.request(id);
+    }
+    let mut loaded = std::collections::HashMap::new();
+    while loader.pending() > 0 {
+        for item in loader.poll(0.0) {
+            loaded.insert(item.id, item.result.unwrap());
+        }
+    }
+    ids.iter().map(|id| loaded.remove(*id).unwrap()).collect()
 }

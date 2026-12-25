@@ -222,16 +222,17 @@ fn draw(id: &str) -> Image {
 
 /// The engine's own assets: the default images under our ids, each place reference
 /// they stand for as an alias, the default character's images, the default rig, the
-/// default clips, the character's sounds and the fonts. Images are compressed as small as they go.
+/// default clips, the character's sounds and the fonts. The pack is compressed as small as it goes.
 pub fn engine() -> Result<PackBuilder, String> {
     engine_with(Effort::Small)
 }
 
-/// [`engine`], compressing images with the given effort.
+/// [`engine`], compressing the images and the rest of the pack with the given effort.
 pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     let png =
         |image: &Image| image::encode_png_with(image.width(), image.height(), image.rgba(), effort);
     let mut pack = PackBuilder::new();
+    pack.set_effort(effort);
     for (reference, id) in REPLACEMENTS {
         pack.add(id, Kind::Image, png(&draw(id))?);
         pack.alias(reference, id);

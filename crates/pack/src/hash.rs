@@ -46,3 +46,17 @@ impl fmt::Debug for Hash {
         write!(f, "Hash({self})")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hash_is_read_as_it_is_written_and_no_sign_or_capital_is() {
+        let hash = Hash::of(b"piece");
+        assert_eq!(Hash::from_hex(&hash.to_string()), Some(hash));
+        for pair in ["+f", "-0", "AB", " 1"] {
+            assert_eq!(Hash::from_hex(&pair.repeat(32)), None, "{pair}");
+        }
+    }
+}
