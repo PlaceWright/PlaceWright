@@ -506,3 +506,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the chat takes 7 messages in 15 seconds and 200 characters, escapes what is typed, asks the filter once for each message, colours names by a palette of our own, and mutes on the client of who mutes.
 - 2026-12-25: Proposed: a place that asks for the legacy chat gets the current one, as Roblox has taken the legacy one away.
 - 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.
+- 2026-12-25: Proposed: a number whose own name says it is the id of the whole game, a badge, a pass or the like is not offered as a place's; and a file named only with plain words, as `game`, is matched by an id whose own name has the same ones.

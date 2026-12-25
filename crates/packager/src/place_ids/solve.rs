@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::names::{alike, words, words_of_files, ALIKE, SAME, WITHIN};
+use super::names::{alike, plain_words, words, words_of_files, ALIKE, SAME, WITHIN};
 use super::{Confidence, Evidence, How, IdUse, LeftOver, PlaceGuess, Solution};
 
 /// What is known of one place.
@@ -64,10 +64,21 @@ impl<'a> Solver<'a> {
     fn new(places: &'a [Facts<'a>]) -> Solver<'a> {
         let mut ids: BTreeMap<u64, Vec<(String, Vec<String>)>> = BTreeMap::new();
         let mut goes_to = Vec::new();
+        let files: Vec<&str> = places.iter().map(|place| place.file).collect();
+        let files = words_of_files(&files);
         for (n, place) in places.iter().enumerate() {
             let mut to = BTreeMap::new();
             for used in &place.evidence.uses {
                 let names = ids.entry(used.id).or_default();
+                // A name of plain words alone, as `gamePlaceId`, says something only when it
+                // is the id's own and a file has those very words.
+                if let Some(name) = used.names.first() {
+                    let words = plain_words(name);
+                    let known = names.iter().any(|(_, known)| *known == words);
+                    if !known && !words.is_empty() && files.contains(&words) {
+                        names.push((name.clone(), words));
+                    }
+                }
                 // The nearest name that says anything: those after it are of more than
                 // this id.
                 let mut said = used.names.iter().map(|name| (name, words(name)));
@@ -83,13 +94,12 @@ impl<'a> Solver<'a> {
             }
             goes_to.push(to);
         }
-        let files: Vec<&str> = places.iter().map(|place| place.file).collect();
         Solver {
             places,
             guesses: vec![None; places.len()],
             ids,
             goes_to,
-            files: words_of_files(&files),
+            files,
             conflicts: Vec::new(),
         }
     }
