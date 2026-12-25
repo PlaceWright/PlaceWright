@@ -447,7 +447,6 @@ fn the_journal_records_each_change_however_it_was_made() {
     let part = named(&dm, "Part", "P");
     let mut dm = dm.borrow_mut();
     // None is kept until it is asked for.
-    assert!(!dm.records_changes());
     dm.set(part, "Transparency", Value::Number(0.5)).unwrap();
     assert!(dm.take_changes().is_empty());
 

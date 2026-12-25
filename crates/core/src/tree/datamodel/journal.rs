@@ -44,11 +44,6 @@ impl DataModel {
         self.journal.get_or_insert_with(Vec::new);
     }
 
-    /// Whether a journal is kept.
-    pub fn records_changes(&self) -> bool {
-        self.journal.is_some()
-    }
-
     /// Empties the journal: the changes since it was last taken, oldest first.
     /// Empty if no journal is kept.
     pub fn take_changes(&mut self) -> Vec<TreeChange> {
