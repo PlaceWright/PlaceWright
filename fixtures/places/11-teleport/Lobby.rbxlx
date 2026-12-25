@@ -2041,6 +2041,17 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 			<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 			<UniqueId name="UniqueId">04d61ec7d254a4860b38053c000003c1</UniqueId>
 		</Properties>
+		<Item class="ModuleScript" referent="RBX11000000000000000000000000000100">
+			<Properties>
+				<string name="Name">Config</string>
+				<ProtectedString name="Source"><![CDATA[-- Settings of the lobby.
+
+return {
+	OBBY_PLACE_ID = 195357455920387,
+}
+]]></ProtectedString>
+			</Properties>
+		</Item>
 	</Item>
 	<Item class="ServerScriptService" referent="RBXD1AEF5BFA9BB4AB5AD417E74044C7AA8">
 		<Properties>
@@ -2063,9 +2074,10 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 				<ProtectedString name="Source"><![CDATA[-- The lobby: a player who runs into the start zone goes to the obby.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TeleportService = game:GetService("TeleportService")
 
-local OBBY_PLACE_ID = 195357455920387
+local Config = require(ReplicatedStorage.Config)
 
 local startZone = workspace.Lobby.StartZone
 local leaving: { [Player]: boolean } = {}
@@ -2076,7 +2088,7 @@ local function sendToObby(player: Player)
 	end
 	leaving[player] = true
 	local ok, problem = pcall(function()
-		TeleportService:TeleportAsync(OBBY_PLACE_ID, { player })
+		TeleportService:TeleportAsync(Config.OBBY_PLACE_ID, { player })
 	end)
 	if not ok then
 		warn("Could not send " .. player.Name .. " to the obby: " .. tostring(problem))
