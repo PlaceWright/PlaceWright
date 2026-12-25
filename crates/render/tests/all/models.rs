@@ -3,13 +3,13 @@
 
 use std::rc::Rc;
 
+use crate::support::{close, near, renderer, rgb};
 use placewright_mesh::{Bone, FacePose, Frame as Rest, Mesh, Vertex};
 use placewright_render::{
     Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fidelity, Fit, Frame, Image,
     Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape,
     Surface, Tiling, Transform, WgpuRenderer,
 };
-use crate::support::{close, near, renderer, rgb};
 
 const SIZE: u32 = 400;
 const RED: Color = Color::new(1.0, 0.0, 0.0);
@@ -124,12 +124,29 @@ fn differs(a: &Image, b: &Image) -> usize {
         .count()
 }
 
+/// All that is checked, with one renderer that bends meshes on the device and one that
+/// bends them on the processor: making one compiles every shader there is.
 #[test]
-fn a_mesh_bends_alike_on_the_device_and_on_the_processor() {
+fn models_are_drawn_as_they_are_asked_for() {
     let (Some(mut device), Some(mut processor)) = (renderer(SIZE, SIZE, true), on_processor())
     else {
         return;
     };
+    a_mesh_bends_alike_on_the_device_and_on_the_processor(&mut device, &mut processor);
+    a_face_moves_alike_on_the_device_and_on_the_processor(&mut device, &mut processor);
+    a_decal_lies_on_the_side_of_a_mesh_its_face_names(&mut device);
+    a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour(&mut device);
+    a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail(&mut device);
+    adornments_are_hidden_or_not_as_they_ask(&mut device);
+    a_parallel_camera_draws_what_is_far_as_large_as_what_is_near(&mut device);
+    a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light(&mut device);
+    what_is_hidden_from_this_player_alone_still_casts_its_shadow(&mut device);
+}
+
+fn a_mesh_bends_alike_on_the_device_and_on_the_processor(
+    device: &mut WgpuRenderer,
+    processor: &mut WgpuRenderer,
+) {
     // The upper bone leans a quarter turn over to the right.
     let (sin, cos) = (-0.8_f32).sin_cos();
     let leaning = Transform {
@@ -147,7 +164,7 @@ fn a_mesh_bends_alike_on_the_device_and_on_the_processor() {
     let mut straight = bent.clone();
     straight.model.as_mut().unwrap().pose[1].1 = Transform::IDENTITY;
     let mut draws = |of: &Block| {
-        [&mut device, &mut processor].map(|renderer| {
+        [&mut *device, &mut *processor].map(|renderer| {
             renderer.set_mesh("strip", Some(ModelMesh::new(strip())));
             draw(renderer, &frame(vec![of.clone()], Vec::new()))
         })
@@ -163,17 +180,13 @@ fn image_of(color: [u8; 4]) -> Image {
     Image::new(4, 4, color.repeat(16)).unwrap()
 }
 
-#[test]
-fn a_decal_lies_on_the_side_of_a_mesh_its_face_names() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_decal_lies_on_the_side_of_a_mesh_its_face_names(renderer: &mut WgpuRenderer) {
     let solid = placewright_mesh::Solid::ball().into_mesh();
     renderer.set_mesh("ball", Some(ModelMesh::new(solid)));
     let red = ModelMap::new(MapKind::Over, image_of([255, 0, 0, 255]));
     renderer.set_map("red", MapKind::Over, Some(red));
     let mut ball = block("ball", [4.0; 3]);
-    let bare = draw(&mut renderer, &frame(vec![ball.clone()], Vec::new()));
+    let bare = draw(renderer, &frame(vec![ball.clone()], Vec::new()));
     let decal = |face| Surface {
         face,
         image: "red".into(),
@@ -186,30 +199,22 @@ fn a_decal_lies_on_the_side_of_a_mesh_its_face_names() {
         pixelated: false,
     };
     ball.surfaces = vec![decal(Face::Back)];
-    let front = draw(&mut renderer, &frame(vec![ball.clone()], Vec::new()));
+    let front = draw(renderer, &frame(vec![ball.clone()], Vec::new()));
     let [r, g, b] = rgb(&front, 200, 200);
     assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
     ball.surfaces = vec![decal(Face::Front)];
-    let behind = draw(&mut renderer, &frame(vec![ball], Vec::new()));
+    let behind = draw(renderer, &frame(vec![ball], Vec::new()));
     close(rgb(&behind, 200, 200), rgb(&bare, 200, 200), 3);
 }
 
-#[test]
-fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour(renderer: &mut WgpuRenderer) {
     let solid = placewright_mesh::Solid::block().colored([0, 200, 0]);
     renderer.set_mesh("box", Some(ModelMesh::new(solid.into_mesh())));
     let mut shown = |shade, color| {
         let mut part = block("box", [4.0, 4.0, 1.0]);
         part.color = color;
         part.model.as_mut().unwrap().shade = shade;
-        rgb(
-            &draw(&mut renderer, &frame(vec![part], Vec::new())),
-            200,
-            200,
-        )
+        rgb(&draw(renderer, &frame(vec![part], Vec::new())), 200, 200)
     };
     let [r, g, b] = shown(Shade::Paint, Color::WHITE);
     assert!(g > 60 && r < g / 3 && b < g / 3, "{:?}", [r, g, b]);
@@ -217,11 +222,7 @@ fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour() {
     assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
 }
 
-#[test]
-fn a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail(renderer: &mut WgpuRenderer) {
     // The full mesh is a square; the lesser level is its lower half alone.
     let vertex = |x: f32, y: f32| Vertex {
         position: [x, y, 0.0],
@@ -249,7 +250,7 @@ fn a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail() {
         card.model.as_mut().unwrap().fidelity = fidelity;
         let mut shown = frame(vec![card], Vec::new());
         shown.camera.transform = Transform::IDENTITY;
-        let image = draw(&mut renderer, &shown);
+        let image = draw(renderer, &shown);
         assert!(
             rgb(&image, 260, 260)[0] > 20,
             "{away}: its lower right shows"
@@ -277,20 +278,16 @@ fn square(at: [f32; 2], away: f32, color: Color, depth: AdornDepth) -> Adorn {
     }
 }
 
-#[test]
-fn adornments_are_hidden_or_not_as_they_ask() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn adornments_are_hidden_or_not_as_they_ask(renderer: &mut WgpuRenderer) {
     renderer.set_mesh(
         "box",
         Some(ModelMesh::new(placewright_mesh::Solid::block().into_mesh())),
     );
     let wall = block("box", [8.0, 8.0, 1.0]);
-    let bare = draw(&mut renderer, &frame(vec![wall.clone()], Vec::new()));
+    let bare = draw(renderer, &frame(vec![wall.clone()], Vec::new()));
     let own = rgb(&bare, 200, 200);
     let mut shown = |adorns: Vec<Adorn>| {
-        let image = draw(&mut renderer, &frame(vec![wall.clone()], adorns));
+        let image = draw(renderer, &frame(vec![wall.clone()], adorns));
         rgb(&image, 200, 200)
     };
     let one = |away, depth| vec![square([0.0; 2], away, RED, depth)];
@@ -312,7 +309,7 @@ fn adornments_are_hidden_or_not_as_they_ask() {
         ..Adorn::default()
     };
     line.line([0.0, -3.0, -20.0], [0.0, 3.0, -20.0], 9.0, RED, 0.0);
-    let image = draw(&mut renderer, &frame(Vec::new(), vec![line]));
+    let image = draw(renderer, &frame(Vec::new(), vec![line]));
     let wide = (0..SIZE).filter(|x| rgb(&image, *x, 200) == [255, 0, 0]);
     assert!((8..=10).contains(&wide.count()));
 }
@@ -327,11 +324,7 @@ fn found(image: &Image, is: impl Fn([u8; 3]) -> bool) -> Option<[u32; 4]> {
         })
 }
 
-#[test]
-fn a_parallel_camera_draws_what_is_far_as_large_as_what_is_near() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_parallel_camera_draws_what_is_far_as_large_as_what_is_near(renderer: &mut WgpuRenderer) {
     let part = |x: f32, away: f32, color| {
         let mut block = block("", [2.0, 2.0, 2.0]);
         block.model = None;
@@ -348,7 +341,7 @@ fn a_parallel_camera_draws_what_is_far_as_large_as_what_is_near() {
     let blocks = vec![part(-5.0, 5.0, RED), part(5.0, 900.0, GREEN)];
     let mut shown = frame(blocks, Vec::new());
     shown.camera = camera;
-    let image = draw(&mut renderer, &shown);
+    let image = draw(renderer, &shown);
     let red = found(&image, |[r, g, b]| r > 50 && g < r / 3 && b < r / 3).unwrap();
     let green = found(&image, |[r, g, b]| g > 50 && r < g / 3 && b < g / 3).unwrap();
     let by_eye = |got: [u32; 4], wanted: [u32; 4]| {
@@ -362,17 +355,13 @@ fn a_parallel_camera_draws_what_is_far_as_large_as_what_is_near() {
     // What is nearer hides what is farther, and what is stretched is twice as wide.
     shown.blocks = vec![part(0.0, 900.0, RED), part(0.0, 899.0, GREEN)];
     shown.camera.takes_in = [0.5, 1.0];
-    let image = draw(&mut renderer, &shown);
+    let image = draw(renderer, &shown);
     assert_eq!(found(&image, |[r, g, _]| r > 50 && g < r / 3), None);
     let green = found(&image, |[r, g, b]| g > 50 && r < g / 3 && b < g / 3).unwrap();
     by_eye(green, [160, 239, 180, 219]);
 }
 
-#[test]
-fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light(renderer: &mut WgpuRenderer) {
     let solid = placewright_mesh::Solid::block().into_mesh();
     renderer.set_mesh("box", Some(ModelMesh::new(solid)));
     let pixels = [[255, 0, 0, 255], [0, 255, 0, 255]].concat();
@@ -400,7 +389,7 @@ fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
             }),
             pixelated,
         }];
-        let image = draw(&mut renderer, &frame(vec![part], Vec::new()));
+        let image = draw(renderer, &frame(vec![part], Vec::new()));
         let row: Vec<_> = (125..275).map(|x| rgb(&image, x, 200)).collect();
         let both = row.iter().filter(|[r, g, _]| *r > 60 && *g > 60);
         (both.count(), row[30])
@@ -413,12 +402,10 @@ fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
 }
 
 /// The face of the strip: its upper bone goes a stud to the right.
-#[test]
-fn a_face_moves_alike_on_the_device_and_on_the_processor() {
-    let (Some(mut device), Some(mut processor)) = (renderer(SIZE, SIZE, true), on_processor())
-    else {
-        return;
-    };
+fn a_face_moves_alike_on_the_device_and_on_the_processor(
+    device: &mut WgpuRenderer,
+    processor: &mut WgpuRenderer,
+) {
     let mut mesh = strip();
     let aside = Rest {
         position: [1.0, 0.0, 0.0],
@@ -433,7 +420,7 @@ fn a_face_moves_alike_on_the_device_and_on_the_processor() {
     let mut moved = still.clone();
     moved.model.as_mut().unwrap().face = vec![(25, 1.0)];
     let mut draws = |of: &Block| {
-        [&mut device, &mut processor].map(|renderer| {
+        [&mut *device, &mut *processor].map(|renderer| {
             renderer.set_mesh("strip", Some(ModelMesh::new(mesh.clone())));
             draw(renderer, &frame(vec![of.clone()], Vec::new()))
         })
@@ -446,11 +433,7 @@ fn a_face_moves_alike_on_the_device_and_on_the_processor() {
     assert_eq!(rgb(&a, 260, 260), [0; 3]);
 }
 
-#[test]
-fn what_is_hidden_from_this_player_alone_still_casts_its_shadow() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn what_is_hidden_from_this_player_alone_still_casts_its_shadow(renderer: &mut WgpuRenderer) {
     renderer.set_mesh("strip", Some(ModelMesh::new(strip())));
     let mesh = block("strip", [2.0, 4.0, 1.0]);
     let plain = Block {
@@ -471,7 +454,7 @@ fn what_is_hidden_from_this_player_alone_still_casts_its_shadow() {
             // The sun is behind the camera, above it and to its left.
             frame.lighting.global_shadows = true;
             frame.lighting.sun_direction = [-0.41, 0.41, 0.82];
-            draw(&mut renderer, &frame)
+            draw(renderer, &frame)
         };
         let solid = shown(0.0, false);
         let gone = shown(1.0, false);

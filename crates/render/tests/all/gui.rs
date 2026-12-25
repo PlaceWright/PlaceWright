@@ -3,13 +3,13 @@
 
 use std::rc::Rc;
 
+use crate::support::{close, renderer, rgb};
 use placewright_render::{
     Block, Camera, Color, Frame, GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup,
     GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes, Image,
     Lighting, Material, PlainLight, Pointer, Renderer, Shape, Sky, Transform, Viewport,
     WgpuRenderer,
 };
-use crate::support::{close, renderer, rgb};
 
 const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -76,7 +76,7 @@ type Check = fn(&mut WgpuRenderer);
 /// every shader there is.
 #[test]
 fn interfaces_are_drawn_as_they_are_asked_for() {
-    let checks: [(&str, Check); 21] = [
+    let checks: [(&str, Check); 22] = [
         (
             "a shadow is as dark in all as what casts it",
             a_shadow_is_as_dark_in_all_as_what_casts_it,
@@ -160,6 +160,10 @@ fn interfaces_are_drawn_as_they_are_asked_for() {
         (
             "metal in a viewport mirrors its sky and no other",
             metal_in_a_viewport_mirrors_its_sky_and_no_other,
+        ),
+        (
+            "the pointer has the colours of its image on every kind of target",
+            the_pointer_has_the_colours_of_its_image_on_every_kind_of_target,
         ),
     ];
     for encodes in [true, false] {
@@ -844,24 +848,18 @@ fn what_five_thousand_quads_cost() {
     run("no interface", &mut Vec::new);
 }
 
-#[test]
-fn the_pointer_has_the_colours_of_its_image_on_every_kind_of_target() {
-    for encodes in [true, false] {
-        let Some(mut renderer) = crate::support::renderer(64, 64, encodes) else {
-            return;
-        };
-        let wanted = [20, 90, 200];
-        let [r, g, b] = wanted;
-        renderer.set_image("pointer", &Image::from_fn(8, 8, |_, _| [r, g, b, 255]));
-        let mut frame = frame(Vec::new());
-        frame.pointer = Some(Pointer {
-            image: "pointer".into(),
-            position: [20.0, 20.0],
-            size: [8.0, 8.0],
-        });
-        let image = renderer.capture(&frame).unwrap();
-        close(rgb(&image, 23, 23), wanted, 1);
-    }
+fn the_pointer_has_the_colours_of_its_image_on_every_kind_of_target(renderer: &mut WgpuRenderer) {
+    let wanted = [20, 90, 200];
+    let [r, g, b] = wanted;
+    renderer.set_image("pointer", &Image::from_fn(8, 8, |_, _| [r, g, b, 255]));
+    let mut frame = frame(Vec::new());
+    frame.pointer = Some(Pointer {
+        image: "pointer".into(),
+        position: [20.0, 20.0],
+        size: [8.0, 8.0],
+    });
+    let image = renderer.capture(&frame).unwrap();
+    close(rgb(&image, 23, 23), wanted, 1);
 }
 
 /// A viewport named `name` that looks at a cube of `color` two studs ahead, which fills

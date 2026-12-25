@@ -3,12 +3,12 @@
 
 use std::rc::Rc;
 
+use crate::support::{renderer, rgb};
 use placewright_render::{
     Block, Camera, Color, Face, Fidelity, Fit, Frame, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
     GuiShapes, Image, Lighting, LiveImage, MapKind, Material, Model, ModelMesh, Placing, Renderer,
     Shade, Shape, Surface, Tiling, Transform, WgpuRenderer,
 };
-use crate::support::{renderer, rgb};
 
 const SIZE: u32 = 200;
 

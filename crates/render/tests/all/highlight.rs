@@ -1,11 +1,11 @@
 //! Highlights drawn on a device and read back pixel by pixel. Skipped where there is no
 //! graphics adapter.
 
+use crate::support::{close, near, renderer, rgb};
 use placewright_render::{
     Block, Camera, Color, Frame, Highlight, Image, Lighting, Material, Renderer, Shape, Transform,
     WgpuRenderer,
 };
-use crate::support::{close, near, renderer, rgb};
 
 /// Tall enough for an outline of three pixels.
 const SIZE: [u32; 2] = [900, 900];

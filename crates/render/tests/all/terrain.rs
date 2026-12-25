@@ -3,11 +3,11 @@
 
 use std::rc::Rc;
 
+use crate::support::{renderer, rgb};
 use placewright_render::{
     Camera, Color, Frame, Image, Lighting, Renderer, Sky, Terrain, TerrainChunk, TerrainImage,
     TerrainMaterial, TerrainMesh, TerrainTiling, TerrainTriangles, Transform, Water, WgpuRenderer,
 };
-use crate::support::{renderer, rgb};
 
 const SIZE: u32 = 200;
 
@@ -124,11 +124,19 @@ fn sun_from(right: f32) -> Lighting {
     }
 }
 
+/// All that one renderer can check: making one compiles every shader there is.
 #[test]
-fn a_variants_glow_map_lights_the_ground_in_the_dark_in_its_own_light() {
+fn a_variants_images_and_maps_are_drawn_on_the_ground() {
     let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
         return;
     };
+    a_variants_glow_map_lights_the_ground_in_the_dark_in_its_own_light(&mut renderer);
+    a_variants_normal_map_leans_the_ground_towards_the_light_or_away(&mut renderer);
+    a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour(&mut renderer);
+    an_organic_variants_copies_do_not_show_and_a_regular_ones_do(&mut renderer);
+}
+
+fn a_variants_glow_map_lights_the_ground_in_the_dark_in_its_own_light(renderer: &mut WgpuRenderer) {
     let mesh = wall();
     // Its left half glows, a tile to 40 studs, whose first quarter the wall's right is.
     let mask = Image::from_fn(8, 8, |x, _| {
@@ -141,22 +149,14 @@ fn a_variants_glow_map_lights_the_ground_in_the_dark_in_its_own_light() {
         studs: 40.0,
         ..blank()
     };
-    let picture = draw(
-        &mut renderer,
-        &frame(&mesh, glowing, dark()),
-        &[("mask", &mask)],
-    );
+    let picture = draw(renderer, &frame(&mesh, glowing, dark()), &[("mask", &mask)]);
     let right = mean(&picture, [120, 80], [180, 120]);
     let left = mean(&picture, [20, 80], [80, 120]);
     assert!(right[1] > 60.0 && right[1] > 4.0 * right[0], "{right:?}");
     assert!(left[1] < right[1] / 4.0, "{left:?} {right:?}");
 }
 
-#[test]
-fn a_variants_normal_map_leans_the_ground_towards_the_light_or_away() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_variants_normal_map_leans_the_ground_towards_the_light_or_away(renderer: &mut WgpuRenderer) {
     let mesh = wall();
     // Every pixel leans to the image's right, which is the wall's.
     let leaning = TerrainImage {
@@ -167,7 +167,7 @@ fn a_variants_normal_map_leans_the_ground_towards_the_light_or_away() {
     let mut lit = |right: f32| {
         let frame = frame(&mesh, leaning.clone(), sun_from(right));
         mean(
-            &draw(&mut renderer, &frame, &[("lean", &lean)]),
+            &draw(renderer, &frame, &[("lean", &lean)]),
             [80, 80],
             [120, 120],
         )[1]
@@ -176,11 +176,7 @@ fn a_variants_normal_map_leans_the_ground_towards_the_light_or_away() {
     assert!(towards > away + 25.0, "{towards} {away}");
 }
 
-#[test]
-fn a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour(renderer: &mut WgpuRenderer) {
     let mesh = wall();
     let images = [
         ("red", &plain([255, 40, 40])),
@@ -218,7 +214,7 @@ fn a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour() {
             ..sun_from(1.0)
         };
         let frame = frame(&mesh, image, lighting);
-        mean(&draw(&mut renderer, &frame, &images), [80, 80], [120, 120])
+        mean(&draw(renderer, &frame, &images), [80, 80], [120, 120])
     };
     let (plain, metal) = (lit(false, 1.0), lit(true, 1.0));
     // Metal takes no light but what it mirrors, and that in red.
@@ -231,6 +227,7 @@ fn a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour() {
     }
 }
 
+/// Apart from the others, for it needs renderers that have drawn nothing yet.
 #[test]
 fn an_image_shows_on_the_ground_whichever_of_the_two_comes_first() {
     let mesh = wall();
@@ -265,11 +262,7 @@ fn an_image_shows_on_the_ground_whichever_of_the_two_comes_first() {
     assert!(high - low > 60, "{reds:?}");
 }
 
-#[test]
-fn an_organic_variants_copies_do_not_show_and_a_regular_ones_do() {
-    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
-        return;
-    };
+fn an_organic_variants_copies_do_not_show_and_a_regular_ones_do(renderer: &mut WgpuRenderer) {
     let mesh = wall();
     // One dark quarter in each tile of two studs, 40 pixels.
     let spot = Image::from_fn(32, 32, |x, y| {
@@ -283,7 +276,7 @@ fn an_organic_variants_copies_do_not_show_and_a_regular_ones_do() {
             ..TerrainImage::new("spot", 2.0)
         };
         let picture = draw(
-            &mut renderer,
+            renderer,
             &frame(&mesh, image, sun_from(0.2)),
             &[("spot", &spot)],
         );
