@@ -122,8 +122,12 @@ pub struct RapierWorld {
     belts: BTreeMap<BodyId, [Vector; 2]>,
     /// The solids bodies carry besides their own.
     limbs: BTreeMap<BodyId, Vec<Limb>>,
+    /// What each of those solids is carried by.
+    carried: BTreeMap<BodyId, BodyId>,
     /// The bodies with riders.
     laden: Vec<RigidBodyHandle>,
+    /// The parts whose riders are solid.
+    ridden: BTreeSet<BodyId>,
 }
 
 /// A solid a body carries: what it was made from, and its collider.
@@ -177,7 +181,9 @@ impl RapierWorld {
             groups: [u32::MAX; 32],
             belts: BTreeMap::new(),
             limbs: BTreeMap::new(),
+            carried: BTreeMap::new(),
             laden: Vec::new(),
+            ridden: BTreeSet::new(),
         }
     }
 
@@ -218,8 +224,14 @@ impl RapierWorld {
         }
     }
 
+    /// The entry of a part, or of what carries a solid that has none of its own.
+    fn entry_of(&self, id: BodyId) -> Option<&Entry> {
+        let own = self.bodies.get(&id);
+        own.or_else(|| self.bodies.get(self.carried.get(&id)?))
+    }
+
     fn body_of(&self, id: BodyId) -> Option<&RigidBody> {
-        self.world.bodies.get(self.bodies.get(&id)?.body)
+        self.world.bodies.get(self.entry_of(id)?.body)
     }
 
     fn body_of_mut(&mut self, id: BodyId) -> Option<&mut RigidBody> {

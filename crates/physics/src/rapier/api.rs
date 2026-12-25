@@ -291,7 +291,8 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn wake(&mut self, id: BodyId) {
-        if let Some(body) = self.body_of_mut(id) {
+        let handle = self.entry_of(id).map(|entry| entry.body);
+        if let Some(body) = handle.and_then(|handle| self.world.bodies.get_mut(handle)) {
             body.wake_up(true);
         }
     }

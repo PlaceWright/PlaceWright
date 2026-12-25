@@ -492,6 +492,7 @@ fn a_shadow_lies_behind_its_box_or_falls_into_it() {
 }
 
 #[test]
+#[allow(clippy::disallowed_methods)] // A test reads a font from disk.
 fn a_shadow_of_words_is_drawn_before_them_and_moved() {
     let mut w = World::new();
     let screen = w.screen;

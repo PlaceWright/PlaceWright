@@ -157,9 +157,12 @@ impl<W: PhysicsWorld> Physics<W> {
         if self.heard.is_empty() && self.watched.is_empty() {
             return;
         }
-        // A character's capsule stands for no part: its limbs are what touches.
+        // A character's capsule stands for no part: its limbs are what touches. What it
+        // carries, and what of a rider is solid, are parts and have no body.
         let part = |body: BodyId| match body {
-            BodyId::Instance(id) if !self.claimed.contains(&id) => Some(id),
+            BodyId::Instance(id) if !self.claimed.contains(&id) || !self.world.contains(body) => {
+                Some(id)
+            }
             _ => None,
         };
         let wanted = |body: BodyId| {

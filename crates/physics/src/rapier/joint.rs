@@ -233,6 +233,11 @@ impl RapierWorld {
             if let Some(collider) = self.bodies.get(&id).and_then(|entry| entry.collider) {
                 self.hook_passing(id, collider);
             }
+            let limbs = self.carried.get(&id).and_then(|on| self.limbs.get(on));
+            let limb = limbs.and_then(|limbs| limbs.iter().find(|limb| limb.desc.id == id));
+            if let Some(collider) = limb.map(|limb| limb.collider) {
+                self.hook_passing(id, collider);
+            }
             self.wake(id);
         }
     }

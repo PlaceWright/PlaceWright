@@ -45,18 +45,24 @@ impl RapierWorld {
                         self.drop_limb(&limb);
                     }
                     let (shape, turned) = solid(desc.solid.shape, desc.solid.size, made_of);
-                    // The controller alone decides how a character moves along what it
-                    // touches, and it never bounces.
-                    let collider = with_surface(ColliderBuilder::new(shape), &SLIPPERY)
-                        .restitution_combine_rule(CoefficientCombineRule::Min)
-                        .friction_combine_rule(CoefficientCombineRule::Min)
-                        .collision_groups(self.interaction(desc.solid.group));
-                    let mut collider = collider.build();
+                    let collider = if desc.grips {
+                        with_surface(ColliderBuilder::new(shape), &desc.solid.surface)
+                    } else {
+                        // The controller alone decides how a character moves along what
+                        // it touches, and it never bounces.
+                        with_surface(ColliderBuilder::new(shape), &SLIPPERY)
+                            .restitution_combine_rule(CoefficientCombineRule::Min)
+                            .friction_combine_rule(CoefficientCombineRule::Min)
+                    };
+                    let groups = self.interaction(desc.solid.group);
+                    let mut collider = collider.collision_groups(groups).build();
                     collider.set_position(place(turned));
                     // The mass is the whole character's, given to its own body.
                     collider.set_density(0.0);
                     let collider = self.world.insert_collider(collider, Some(handle));
                     self.by_collider.insert(collider.into_raw_parts(), desc.id);
+                    self.carried.insert(desc.id, id);
+                    self.hook_passing(desc.id, collider);
                     Limb {
                         desc: *desc,
                         collider,
@@ -75,6 +81,7 @@ impl RapierWorld {
 
     fn drop_limb(&mut self, limb: &Limb) {
         self.by_collider.remove(&limb.collider.into_raw_parts());
+        self.carried.remove(&limb.desc.id);
         self.world.remove_collider(limb.collider);
     }
 
@@ -121,11 +128,21 @@ impl RapierWorld {
 
     pub(super) fn set_riders(&mut self, riders: &[Rider]) {
         let mut wanted: BTreeMap<(u32, u32), (RigidBodyHandle, MassProperties)> = BTreeMap::new();
+        let mut solids: BTreeMap<BodyId, Vec<LimbDesc>> = BTreeMap::new();
         for rider in riders {
             let Some(entry) = self.bodies.get(&rider.on) else {
                 continue;
             };
-            if !valid(&rider.offset) || !rider.mass.is_finite() || rider.mass <= 0.0 {
+            if !valid(&rider.offset) {
+                continue;
+            }
+            let at = cframe(&(entry.offset * pose(&rider.offset)));
+            let own = rider.solids.iter().map(|solid| LimbDesc {
+                offset: at.times(&solid.offset),
+                ..*solid
+            });
+            solids.entry(rider.on).or_default().extend(own);
+            if !rider.mass.is_finite() || rider.mass <= 0.0 {
                 continue;
             }
             let half = rider.size.map(|n| (n * 0.5).max(MIN_HALF_EXTENT));
@@ -136,6 +153,15 @@ impl RapierWorld {
                 .entry(entry.body.into_raw_parts())
                 .or_insert((entry.body, MassProperties::default()));
             *whole += own;
+        }
+        for id in std::mem::take(&mut self.ridden) {
+            if !solids.contains_key(&id) {
+                self.set_limbs(id, &[]);
+            }
+        }
+        for (id, solids) in solids {
+            self.set_limbs(id, &solids);
+            self.ridden.insert(id);
         }
         for handle in std::mem::take(&mut self.laden) {
             if !wanted.contains_key(&handle.into_raw_parts()) {
