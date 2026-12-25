@@ -74,6 +74,11 @@ pub(crate) struct Args {
 }
 
 impl Args {
+    /// The name of the function that was called.
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
+    }
+
     /// The argument at `index`, counted from zero; nil if there is none.
     pub(crate) fn get(&self, index: usize) -> &LuaValue {
         self.values.get(index).unwrap_or(&LuaValue::Nil)

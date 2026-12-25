@@ -10,60 +10,60 @@ use std::sync::OnceLock;
 
 const TABLE: &str = include_str!("../data/api.txt");
 
-/// The capabilities in the order a set of them is written, with their bits: each is the bit
-/// of its item's number in `Enum.SecurityCapability`.
+/// The capabilities with the bit each is in a set of them, as place files keep a set and as
+/// `SerializationService` was seen to write one. A set is written as text in this order.
 const WRITTEN: [(&str, u32); 51] = [
-    ("Plugin", 23),
-    ("LocalUser", 24),
-    ("WritePlayer", 25),
-    ("RobloxScript", 26),
-    ("RobloxEngine", 27),
-    ("RunClientScript", 0),
-    ("RunServerScript", 1),
-    ("AccessOutsideWrite", 2),
-    ("Unassigned", 28),
-    ("LoadUnownedAsset", 52),
-    ("LoadString", 4),
-    ("ScriptGlobals", 5),
-    ("CreateInstances", 6),
-    ("Basic", 7),
-    ("Audio", 8),
-    ("DataStore", 9),
-    ("Network", 10),
-    ("Physics", 11),
-    ("UI", 12),
-    ("CSG", 13),
-    ("Chat", 14),
-    ("Animation", 15),
-    ("AvatarAppearance", 51),
-    ("Input", 17),
-    ("Environment", 18),
-    ("RemoteEvent", 19),
-    ("LegacySound", 20),
-    ("Players", 21),
-    ("CapabilityControl", 22),
-    ("AssetRead", 33),
-    ("AssetManagement", 34),
-    ("DynamicGeneration", 35),
-    ("PlatformAvatarEditing", 36),
-    ("AssetCreateUpdate", 37),
-    ("Capture", 38),
-    ("SensitiveInput", 39),
-    ("Monetization", 40),
-    ("LoadOwnedAsset", 41),
-    ("Social", 42),
-    ("ServerCommunication", 43),
-    ("Logging", 44),
-    ("PromptExternalPurchase", 45),
-    ("Groups", 46),
-    ("Teleport", 47),
-    ("Consequences", 48),
-    ("Material", 49),
-    ("AvatarBehavior", 50),
-    ("RemoteCommand", 32),
-    ("InternalTest", 29),
-    ("PluginOrOpenCloud", 30),
-    ("Assistant", 31),
+    ("Plugin", 0),
+    ("LocalUser", 1),
+    ("WritePlayer", 2),
+    ("RobloxScript", 3),
+    ("RobloxEngine", 4),
+    ("RunClientScript", 8),
+    ("RunServerScript", 9),
+    ("AccessOutsideWrite", 11),
+    ("Unassigned", 15),
+    ("LoadUnownedAsset", 16),
+    ("LoadString", 17),
+    ("ScriptGlobals", 18),
+    ("CreateInstances", 19),
+    ("Basic", 20),
+    ("Audio", 21),
+    ("DataStore", 22),
+    ("Network", 23),
+    ("Physics", 24),
+    ("UI", 25),
+    ("CSG", 26),
+    ("Chat", 27),
+    ("Animation", 28),
+    ("AvatarAppearance", 29),
+    ("Input", 30),
+    ("Environment", 31),
+    ("RemoteEvent", 32),
+    ("LegacySound", 33),
+    ("Players", 34),
+    ("CapabilityControl", 35),
+    ("AssetRead", 36),
+    ("AssetManagement", 37),
+    ("DynamicGeneration", 38),
+    ("PlatformAvatarEditing", 39),
+    ("AssetCreateUpdate", 40),
+    ("Capture", 41),
+    ("SensitiveInput", 42),
+    ("Monetization", 43),
+    ("LoadOwnedAsset", 44),
+    ("Social", 45),
+    ("ServerCommunication", 46),
+    ("Logging", 47),
+    ("PromptExternalPurchase", 48),
+    ("Groups", 49),
+    ("Teleport", 50),
+    ("Consequences", 51),
+    ("Material", 52),
+    ("AvatarBehavior", 53),
+    ("RemoteCommand", 59),
+    ("InternalTest", 60),
+    ("PluginOrOpenCloud", 61),
+    ("Assistant", 62),
 ];
 
 /// The capabilities no script of a game has.
@@ -79,14 +79,17 @@ const WITHHELD: [&str; 9] = [
     "Assistant",
 ];
 
-/// The bit of the capability with an item's number. Two items are older names of others.
+/// The bit of each item of `Enum.SecurityCapability`, by its number. Two items are older
+/// names of others.
+const BITS: [u8; 53] = [
+    8, 9, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 0, 1,
+    2, 3, 4, 15, 60, 61, 62, 59, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
+    52, 53, 29, 16,
+];
+
+/// The bit of the capability with an item's number, in a set of them.
 pub fn capability_bit(number: u32) -> u64 {
-    let number = match number {
-        3 => 52,
-        16 => 51,
-        other => other,
-    };
-    1u64.checked_shl(number).unwrap_or(0)
+    BITS.get(number as usize).map_or(0, |bit| 1 << bit)
 }
 
 /// The capabilities of a game's script that no sandbox holds back.

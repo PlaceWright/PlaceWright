@@ -33,7 +33,7 @@ const TWEEN_BYTES: usize = 21;
 const TRANSITIONS_VERSION: u16 = 2;
 
 /// How many bytes a value of a type takes. None for a type not known.
-fn length(kind: u8, rest: &[u8]) -> Option<usize> {
+pub(crate) fn length(kind: u8, rest: &[u8]) -> Option<usize> {
     let word = |at: usize| {
         let bytes = rest.get(at..at.checked_add(4)?)?;
         usize::try_from(u32::from_le_bytes(bytes.try_into().ok()?)).ok()
@@ -136,7 +136,7 @@ fn read_point(bytes: &[u8]) -> Option<Record> {
     Some(Record::Path2DControlPoint(points))
 }
 
-fn put_floats(out: &mut Vec<u8>, values: &[f32]) {
+pub(crate) fn put_floats(out: &mut Vec<u8>, values: &[f32]) {
     out.extend(values.iter().flat_map(|value| value.to_le_bytes()));
 }
 
@@ -146,7 +146,7 @@ fn put_udim(out: &mut Vec<u8>, side: UDim) {
 }
 
 /// A value's type byte and its bytes. None for a value none of these properties hold.
-fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
+pub(crate) fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let kind = match value {
         Value::String(text) => {
@@ -258,6 +258,19 @@ fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
         },
     };
     Some((kind, out))
+}
+
+/// The value of one of these types that is these bytes.
+pub(crate) fn read_leaf(kind: u8, bytes: &[u8]) -> Option<Value> {
+    match kind {
+        POINT | TWEEN => new_value(kind, bytes),
+        0x0E => crate::serialized::brick_color(bytes),
+        _ => {
+            let one = Attributes::from_reader(gather(&[("v", kind, bytes)]).as_slice()).ok()?;
+            let mut held = attributes_of(&opaque(&Variant::Attributes(one)));
+            held.pop().map(|(_, value)| value)
+        }
+    }
 }
 
 /// The named values in the bytes of `StyleQuery.ConditionsSerialize`, or of attributes.

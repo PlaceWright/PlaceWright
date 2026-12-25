@@ -275,6 +275,35 @@ fn tab_and_the_place_show_and_hide_it() {
 }
 
 #[test]
+fn a_script_opens_closes_and_takes_it_away_by_its_configuration() {
+    let world = World::new();
+    world.frames(12);
+    let run = |source: &str| {
+        let printed = world.eval(&format!(
+            "local config = game:GetService('CoreGuiConfiguration')
+             local list = config.PlayerListConfiguration
+             {source}
+             print(list.Enabled, list.Open)"
+        ));
+        world.frames(2);
+        printed
+    };
+    assert_eq!(run("assert(#config:GetChildren() == 3)"), ["true true"]);
+    run("list.Open = false");
+    assert!(!shows(&world));
+    // Tab changes what a script reads.
+    world.key(Key::Tab, true);
+    world.frames(2);
+    world.key(Key::Tab, false);
+    assert_eq!(run(""), ["true true"]);
+    assert!(shows(&world));
+    run("list.Enabled = false");
+    assert!(!shows(&world));
+    run("list.Enabled = true");
+    assert!(shows(&world));
+}
+
+#[test]
 fn a_small_touch_screen_starts_with_it_closed() {
     let world = World::new();
     world.frames(12);

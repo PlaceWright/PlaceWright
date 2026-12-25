@@ -84,7 +84,7 @@ fn why<T>(words: &str) -> Result<T, Refused> {
 }
 
 /// A number as JSON writes it: whole up to 21 digits, and with an exponent past that.
-fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     let size = n.abs();
     if n == 0.0 && n.is_sign_negative() {
         return "-0".to_owned();

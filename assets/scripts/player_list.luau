@@ -10,6 +10,8 @@ local Teams = game:GetService("Teams")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+-- What a place's scripts say of the list, and are told of it.
+local config = game:GetService("CoreGuiConfiguration").PlayerListConfiguration
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- Sizes in pixels: a player's row and a team's, the space over the first row without and
@@ -48,8 +50,10 @@ local gui, back, head, list
 -- Whether something shown may have changed, and how many labels this frame may still make.
 local dirty = true
 local budget = 0
--- What Tab last asked for; nil until then.
-local open = nil
+-- What Tab or a script last asked for; nil until then.
+local open = if config.Open then nil else false
+-- What `Open` was last set to here.
+local told = nil
 
 local function touch()
 	dirty = true
@@ -560,7 +564,7 @@ end
 -- A place may take the list off the screen.
 local function isOn()
 	local ok, on = pcall(function()
-		return StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
+		return config.Enabled and StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
 	end)
 	return not ok or on
 end
@@ -590,10 +594,21 @@ UserInputService.InputBegan:Connect(function(input, taken)
 	end
 end)
 
+config:GetPropertyChangedSignal("Open"):Connect(function()
+	if config.Open ~= told then
+		told = config.Open
+		open = told
+	end
+end)
+
 local since = EVERY
 local size = nil
 RunService.Heartbeat:Connect(function(dt)
 	since += dt
+	if config.Open == (told == nil or told) and told ~= isOpen() then
+		told = isOpen()
+		config.Open = told
+	end
 	local show = isOn() and isOpen()
 	if gui and gui.Enabled ~= show then
 		gui.Enabled = show

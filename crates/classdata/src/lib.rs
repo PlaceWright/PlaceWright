@@ -20,6 +20,7 @@ mod links;
 pub mod names;
 mod people;
 mod records;
+pub mod serialized;
 mod services;
 mod sounds;
 pub mod wire;

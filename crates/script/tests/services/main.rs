@@ -5,8 +5,10 @@ mod support;
 
 mod content;
 mod debris;
+mod encoding;
 mod http;
 mod reflection;
+mod serialization;
 mod text;
 
 use std::cell::RefCell;

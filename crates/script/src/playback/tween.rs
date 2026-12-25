@@ -11,25 +11,27 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::damp::{smooth_damp, smooth_damp_frame, Damping};
 use placewright_core::easing::ease;
 use placewright_core::tween::{can_tween, interpolate, TweenInfo};
 use placewright_core::{InstanceId, Signal, Value};
 
-use crate::runtime::call::{fail, guard, or_fail, share_method, Args};
+use crate::runtime::call::{cannot_cast, fail, guard, missing, or_fail, share_method, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
-use crate::values::from_lua;
 use crate::values::value_types::{direction_arg, style_arg};
+use crate::values::{from_lua, script_type_name};
 
 const SERVICE: &str = "TweenService";
 const TWEEN: &str = "TweenBase";
 const GUI: &str = "GuiObject";
 
 /// The methods only some classes have. `Play` and `Pause` are a `Sound`'s too.
-pub(crate) const METHODS: [(&str, &str); 8] = [
+pub(crate) const METHODS: [(&str, &str); 9] = [
     ("Create", SERVICE),
     ("GetValue", SERVICE),
+    ("SmoothDamp", SERVICE),
     ("Play", TWEEN),
     ("Pause", TWEEN),
     ("Cancel", TWEEN),
@@ -94,9 +96,16 @@ pub(crate) struct TweenState {
     active: RefCell<Vec<u64>>,
     last: Cell<u64>,
     sweep_at: Cell<usize>,
+    /// How long the step or frame that runs is, for `SmoothDamp`.
+    length: Cell<f64>,
 }
 
 impl TweenState {
+    /// Tells how long the step or frame that begins is.
+    pub(crate) fn begin(&self, seconds: f64) {
+        self.length.set(seconds);
+    }
+
     /// Whether any tween moves with the next step.
     pub(crate) fn is_active(&self) -> bool {
         !self.active.borrow().is_empty()
@@ -556,6 +565,57 @@ fn tween_gui(shared: &Rc<Shared>, args: &Args, properties: &[&str]) -> mlua::Res
     Ok(true)
 }
 
+/// `SmoothDamp`: a step from a value to its target, and the velocity to give the next.
+fn damp(shared: &Shared, args: &Args) -> mlua::Result<[Value; 2]> {
+    if args.get(4).is_nil() {
+        return missing(4);
+    }
+    let how = Damping {
+        smooth_time: args.cast_number(4)?,
+        max_speed: match args.get(5) {
+            LuaValue::Nil => f64::INFINITY,
+            _ => args.cast_number(5)?,
+        },
+        dt: match args.get(6) {
+            LuaValue::Nil => shared.tweens.length.get(),
+            _ => args.cast_number(6)?,
+        },
+    };
+    let given = |index| from_lua(args.get(index)).unwrap_or(Value::Nil);
+    let of = |index: usize, to: &str| cannot_cast(args.get(index), to);
+    Ok(match given(1) {
+        Value::Number(_) => {
+            let number = |index| args.cast_number(index).map(|n| [n as f32]);
+            let ([value], [speed]) = smooth_damp(number(1)?, number(2)?, number(3)?, how);
+            [value, speed].map(|n| Value::Number(f64::from(n)))
+        }
+        Value::Vector2(from) => {
+            let vector = |index| match given(index) {
+                Value::Vector2(vector) => Ok(vector),
+                _ => of(index, "Vector2"),
+            };
+            let (value, speed) = smooth_damp(from, vector(2)?, vector(3)?, how);
+            [value, speed].map(Value::Vector2)
+        }
+        Value::Vector3(from) => {
+            let (to, speed) = (args.cast_vector3(2)?, args.cast_vector3(3)?);
+            let (value, speed) = smooth_damp(from, to, speed, how);
+            [value, speed].map(Value::Vector3)
+        }
+        Value::CFrame(from) => {
+            let (to, speed) = (args.cast_cframe(2)?, args.cast_cframe(3)?);
+            let (value, speed) = smooth_damp_frame(&from, &to, &speed, how);
+            [value, speed].map(Value::CFrame)
+        }
+        _ => {
+            return fail(format!(
+                "Unsupported type ({}) for argument #1 in TweenService.SmoothDamp. SmoothDamp supports number, Vector2, Vector3, and CFrame.",
+                script_type_name(args.get(1))
+            ))
+        }
+    })
+}
+
 /// Adds the methods to the method table the glue wraps. It comes after the sound's,
 /// whose `Play` and `Pause` it shares.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
@@ -578,6 +638,15 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             let alpha = args.number(1)?;
             let (style, direction) = (style_arg(&s, &args, 2)?, direction_arg(&s, &args, 3)?);
             Ok(ease(style, direction, alpha))
+        })?,
+    )?;
+    let s = shared.clone();
+    methods.raw_set(
+        "SmoothDamp",
+        guard(lua, "SmoothDamp", move |lua, args| {
+            args.this()?;
+            let [value, speed] = damp(&s, &args)?;
+            Ok((s.to_lua(lua, &value)?, s.to_lua(lua, &speed)?))
         })?,
     )?;
 

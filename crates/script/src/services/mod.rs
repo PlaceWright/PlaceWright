@@ -1,13 +1,16 @@
-//! The utility services: `HttpService`, `ContentProvider`, `Debris` and
-//! `ReflectionService`, and the text services, over what the host hands in at startup.
+//! The utility services: `HttpService`, `ContentProvider`, `Debris`,
+//! `EncodingService`, `SerializationService` and `ReflectionService`, and the text
+//! services, over what the host hands in at startup.
 //!
 //! The design is in `.claude/docs/design/web-services.md`.
 
 mod content;
 mod debris;
+mod encoding;
 mod http;
 mod reflection;
 pub(crate) mod secret;
+mod serialization;
 mod text;
 
 use std::cell::RefCell;
@@ -20,11 +23,13 @@ use placewright_roles::{RequestId, TextFilter, Web, WebAnswer, WebError, WebSecr
 use crate::runtime::services::ServiceMethod;
 use crate::runtime::Shared;
 
-pub(crate) const METHODS: [&[ServiceMethod]; 5] = [
+pub(crate) const METHODS: [&[ServiceMethod]; 7] = [
     http::METHODS,
     content::METHODS,
     debris::METHODS,
+    encoding::METHODS,
     reflection::METHODS,
+    serialization::METHODS,
     text::METHODS,
 ];
 

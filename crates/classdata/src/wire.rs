@@ -167,7 +167,7 @@ impl Fields<'_> {
         self.take().map(f32::from_le_bytes)
     }
 
-    fn i16(&mut self) -> Option<i16> {
+    pub(crate) fn i16(&mut self) -> Option<i16> {
         self.take().map(i16::from_le_bytes)
     }
 

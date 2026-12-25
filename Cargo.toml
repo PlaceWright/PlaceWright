@@ -86,6 +86,15 @@ claxon = "0.4.3"
 # the browser client links them.
 sha2 = { version = "0.11.3", default-features = false }
 miniz_oxide = "0.8.9"
+# What `EncodingService` gives scripts, on both sides. The hashes and Base64 are pure Rust.
+# `zstd` is C, which the browser client compiles as it does Luau; the place loader links it
+# too.
+base64 = "0.22.1"
+blake2 = { version = "0.11.0", default-features = false }
+blake3 = { version = "1.8.9", default-features = false }
+md-5 = { version = "0.11.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+zstd = { version = "0.13.6", default-features = false }
 # Server side only: nothing the client links may depend on these.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1.54", features = ["rt"] }

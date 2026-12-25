@@ -17,7 +17,7 @@ pub use classes::{
     mover, older_names, ownership, part, picture, remote, scale, sensor, sound, streaming, touch,
     union, value_objects, video, word, workspace, world,
 };
-pub use motion::{easing, tween};
+pub use motion::{damp, easing, tween};
 pub use tree::{classdb, datamodel, placed, tags};
 
 pub use tree::classdb::{

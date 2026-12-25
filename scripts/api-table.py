@@ -15,6 +15,7 @@ Studio with every capability. Its lines, by their first word:
     parallel CLASS.PROPERTY                       may be read in parallel
     unsaved CLASS.PROPERTY                        not serialized, though the dump has it so
     silent CLASS.MEMBER                           deprecated, with no message
+    bit CAPABILITY N                              its bit in a set of them
     needs CLASS.MEMBER read|write|use CAPABILITIES what a member needs, where the dump is off
     list CLASS.METHOD CLASS                       what the list a method gives is of
     property CLASS.METHOD                         its text argument is a property's name
@@ -86,8 +87,7 @@ def main():
     with open(sys.argv[1], encoding="utf-8") as file:
         dump = json.load(file)
     observed = read_observed()
-    enum = next(e for e in dump["Enums"] if e["Name"] == "SecurityCapability")
-    bits = {item["Name"]: 1 << item["Value"] for item in enum["Items"]}
+    bits = {name: 1 << int(bit) for name, (bit,) in observed["bit"].items()}
 
     def mask(names):
         """The set as a number in hexadecimal, or `-` for what nothing may do."""

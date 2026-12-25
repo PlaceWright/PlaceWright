@@ -22,8 +22,12 @@ use crate::server_end::units::Units;
 pub use crate::server_end::movement::{MovementLimits, Verdict};
 pub use crate::server_end::view::ClientView;
 
-/// The services a client is never told of.
-const SERVER_ONLY: [&str; 2] = ["ServerScriptService", "ServerStorage"];
+/// The services a client is never told of. `CoreGuiConfiguration` is each side's own.
+const SERVER_ONLY: [&str; 3] = [
+    "ServerScriptService",
+    "ServerStorage",
+    "CoreGuiConfiguration",
+];
 
 /// The children of a `Player` that only that player's client is told of.
 const PLAYER_CONTAINERS: [&str; 3] = ["PlayerGui", "PlayerScripts", "Backpack"];

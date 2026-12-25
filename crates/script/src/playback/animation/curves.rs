@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_classdata::Record;
-use placewright_core::value::CFrame;
+use placewright_core::value::{CFrame, NumberRange, Rect, UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::curve::{
     float_at, indices_at, insert, read_floats, read_markers, read_rotations, rotation_at, sorted,
@@ -27,7 +27,10 @@ use crate::runtime::call::{cannot_cast, fail, missing, or_fail, Args};
 use crate::runtime::Shared;
 use crate::values::from_lua;
 use crate::values::records::INTERPOLATION;
-use crate::values::value_types::enum_number;
+use crate::values::value_types::{enum_number, from_hsv};
+
+/// The curve that is made of several `FloatCurve`s, each for a part of its value.
+const COMPOSITE: &str = "CompositeValueCurve";
 
 /// The most characters the value of a marker has.
 const LONGEST_MARKER: usize = 64;
@@ -273,15 +276,76 @@ fn axes_at(model: &DataModel, curve: InstanceId, time: f64) -> [Option<f64>; 3] 
     axis_curves(model, curve).map(|axis| float_at(&keys::<FloatKey>(model, axis?), time))
 }
 
+/// The names of the curves a `CompositeValueCurve` is made of, by its `CurveType`.
+fn components(model: &DataModel, curve: InstanceId) -> &'static [&'static str] {
+    match model.read(curve).item_name("CurveType").as_deref() {
+        Some("ColorRGB") => &["R", "G", "B"],
+        Some("ColorHSV") => &["H", "S", "V"],
+        Some("NumberRange") => &["Min", "Max"],
+        Some("Rect") => &["MinX", "MaxX", "MinY", "MaxY"],
+        Some("UDim") => &["Scale", "Offset"],
+        Some("UDim2") => &["ScaleX", "OffsetX", "ScaleY", "OffsetY"],
+        Some("Vector2") => &["X", "Y"],
+        _ => &["X", "Y", "Z"],
+    }
+}
+
+/// The `FloatCurve` of a name in a curve that is made of several.
+fn part_of(model: &DataModel, curve: InstanceId, name: &str) -> Option<InstanceId> {
+    let children = model.children(curve).unwrap_or_default();
+    children.iter().copied().find(|child| {
+        model.read(*child).is(FloatKey::CURVE) && model.name(*child).is_ok_and(|n| &*n == name)
+    })
+}
+
+/// The value of a `CompositeValueCurve` at a time. A curve that is not there gives 0.
+fn composite_at(model: &DataModel, curve: InstanceId, time: f64) -> Value {
+    let names = components(model, curve);
+    let at = |index: usize| {
+        let part = names
+            .get(index)
+            .and_then(|name| part_of(model, curve, name));
+        let value = part.and_then(|part| float_at(&keys::<FloatKey>(model, part), time));
+        value.unwrap_or(0.0) as f32
+    };
+    let side = |index| UDim {
+        scale: at(index),
+        offset: at(index + 1).round() as i32,
+    };
+    match names {
+        ["R", ..] => Value::Color3([at(0), at(1), at(2)]),
+        ["H", ..] => Value::Color3(from_hsv([at(0), at(1), at(2)])),
+        ["Min", ..] => Value::NumberRange(NumberRange {
+            min: at(0),
+            max: at(1),
+        }),
+        ["MinX", ..] => Value::Rect(Rect {
+            min: [at(0), at(2)],
+            max: [at(1), at(3)],
+        }),
+        ["Scale", ..] => Value::UDim(side(0)),
+        ["ScaleX", ..] => Value::UDim2(UDim2 {
+            x: side(0),
+            y: side(2),
+        }),
+        ["X", "Y"] => Value::Vector2([at(0), at(1)]),
+        _ => Value::Vector3([at(0), at(1), at(2)]),
+    }
+}
+
 /// The curve of one axis, made if there is none.
 fn axis(lua: &Lua, s: &Shared, curve: InstanceId, index: usize) -> mlua::Result<LuaValue> {
-    let found = axis_curves(&s.model.borrow(), curve)[index];
+    part(lua, s, curve, ["X", "Y", "Z"][index])
+}
+
+/// The curve of a name in one that is made of several, made if there is none.
+fn part(lua: &Lua, s: &Shared, curve: InstanceId, name: &str) -> mlua::Result<LuaValue> {
+    let found = part_of(&s.model.borrow(), curve, name);
     let id = match found {
         Some(id) => id,
         None => {
             let mut model = s.model.borrow_mut();
             let id = or_fail(model.create(FloatKey::CURVE))?;
-            let name = ["X", "Y", "Z"][index];
             or_fail(model.set(id, "Name", Value::string(name)))?;
             or_fail(model.set_parent(id, Some(curve)))?;
             id
@@ -340,7 +404,17 @@ pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     });
                     return s.to_lua(lua, &Value::CFrame(frame));
                 }
+                if of.is(COMPOSITE) {
+                    let value = composite_at(&model, curve, time);
+                    drop(model);
+                    return s.to_lua(lua, &value);
+                }
                 three(lua, axes_at(&model, curve, time))
+            }),
+            ("GetComponentCurves", |lua, s, curve, _| {
+                let names = components(&s.model.borrow(), curve);
+                let parts = names.iter().map(|name| part(lua, s, curve, name));
+                array(lua, parts.collect::<mlua::Result<Vec<_>>>()?)
             }),
             (
                 "InsertKey",

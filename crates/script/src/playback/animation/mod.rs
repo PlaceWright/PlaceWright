@@ -53,7 +53,7 @@ const KEYFRAMES: &str = "KeyframeSequenceProvider";
 const CLIPS: &str = "AnimationClipProvider";
 
 /// The methods only some classes have, with a class that has each.
-pub(crate) const METHODS: [(&str, &str); 88] = [
+pub(crate) const METHODS: [(&str, &str); 90] = [
     ("LoadAnimation", ANIMATOR),
     ("LoadAnimation", CONTROLLER),
     ("LoadAnimation", HUMANOID),
@@ -114,6 +114,8 @@ pub(crate) const METHODS: [(&str, &str); 88] = [
     ("GetKeyIndicesAtTime", "ValueCurve"),
     ("GetKeys", "ValueCurve"),
     ("GetValueAtTime", "ValueCurve"),
+    ("GetValueAtTime", "CompositeValueCurve"),
+    ("GetComponentCurves", "CompositeValueCurve"),
     ("InsertKey", "ValueCurve"),
     ("InsertKeyValue", "ValueCurve"),
     ("RemoveKeyAtIndex", "ValueCurve"),

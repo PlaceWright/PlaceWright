@@ -11,6 +11,10 @@ pub(crate) fn add(builder: &mut ClassDbBuilder) {
         style: FontStyle::Normal,
     };
     builder
+        .add_default("BaseCoreGuiConfiguration", "Enabled", Value::Bool(true))
+        .add_default("CapturesViewConfiguration", "Open", Value::Bool(false))
+        .add_default("PlayerListConfiguration", "Open", Value::Bool(true))
+        .add_default("SelfViewConfiguration", "Open", Value::Bool(false))
         .add_default("ContentProvider", "BaseUrl", Value::string(""))
         .add_default("ContentProvider", "RequestQueueSize", Value::Int(0))
         .add_default("DataStoreOptions", "AllScopes", Value::Bool(false))

@@ -48,6 +48,7 @@ impl Runtime {
     /// the threads that are due, runs deferred threads and signals, fires the per-step signals of
     /// `RunService`, and runs deferred threads and signals again.
     pub fn step(&self, dt: f64) -> StepReport {
+        self.shared.tweens.begin(dt);
         // What the stores answered resumes its threads in this step.
         crate::stores::poll(&self.shared, &self.lua);
         crate::services::poll(&self.shared, &self.lua);
@@ -90,6 +91,7 @@ impl Runtime {
     pub fn render_step(&self, dt: f64) {
         let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
         self.shared.frames.set(self.shared.frames.get() + 1);
+        self.shared.tweens.begin(dt);
         crate::interface::begin_frame(&self.shared, dt);
         for event in self.shared.input.begin_frame() {
             input::deliver(&self.shared, event);

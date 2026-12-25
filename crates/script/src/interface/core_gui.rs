@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use super::devices::local_character;
 use super::{nothing, one, Methods};
@@ -103,6 +103,26 @@ pub(super) fn worked_out(model: &DataModel, id: InstanceId, key: &str) -> Option
         CURRENT => held(model),
         _ => wanted(model, Some(id)),
     })
+}
+
+/// Gives `CoreGuiConfiguration` its children, one for each part of the core interface it
+/// has settings for. Any other service, and one that has them, is left as it is.
+pub(crate) fn furnish(model: &mut DataModel, service: InstanceId) -> Result<(), Error> {
+    if !model.read(service).is("CoreGuiConfiguration") {
+        return Ok(());
+    }
+    for class in [
+        "PlayerListConfiguration",
+        "CapturesViewConfiguration",
+        "SelfViewConfiguration",
+    ] {
+        if model.find_first_child_of_class(service, class)?.is_none() {
+            let part = model.create_unchecked(class)?;
+            model.set_parent(part, Some(service))?;
+            model.set_unchecked(service, class, Value::Instance(Some(part)))?;
+        }
+    }
+    Ok(())
 }
 
 /// The number of `CoreGuiType.Chat`.

@@ -600,3 +600,56 @@ fn a_value_curve_holds_values_of_one_type_and_blends_what_can_be_blended() {
         ]
     );
 }
+
+#[test]
+fn a_curve_of_several_parts_gives_a_value_of_its_type() {
+    let world = World::new();
+    world.run(
+        r#"
+        local function curve(kind, values)
+            local made = Instance.new("CompositeValueCurve")
+            made.CurveType = Enum.CompositeValueCurveType[kind]
+            for name, value in values do
+                local part = Instance.new("FloatCurve")
+                part.Name = name
+                part:InsertKey(FloatCurveKey.new(0, 0, Enum.KeyInterpolationMode.Linear))
+                part:InsertKey(FloatCurveKey.new(1, value))
+                part.Parent = made
+            end
+            return made:GetValueAtTime(0.5)
+        end
+        print(curve("ColorRGB", { G = 1 }))
+        print(curve("ColorHSV", { S = 2, V = 2 }))
+        print(curve("NumberRange", { Min = 1, Max = 4 }))
+        print(curve("Rect", { MinX = 2, MaxX = 4, MinY = 6, MaxY = 8 }))
+        print(curve("UDim", { Scale = 1, Offset = 10 }))
+        print(curve("UDim2", { ScaleX = 1, OffsetX = 10, ScaleY = 2, OffsetY = 20 }))
+        print(curve("Vector2", { X = 1, Y = 4 }))
+        print(curve("Vector3", { X = 1, Z = 4 }))
+
+        local made = Instance.new("CompositeValueCurve")
+        made.CurveType = Enum.CompositeValueCurveType.Rect
+        local names = {}
+        for index, part in made:GetComponentCurves() do
+            assert(part:IsA("FloatCurve") and part.Parent == made and part.Length == 0)
+            names[index] = part.Name
+        end
+        print(table.concat(names, " "), made:GetComponentCurves()[1] == made.MinX)
+        "#,
+    );
+    world.assert_no_errors();
+    assert_eq!(
+        world.prints(),
+        [
+            "0, 0.5, 0",
+            "1, 0, 0",
+            "0.5 2",
+            "1, 3, 2, 4",
+            "0.5, 5",
+            "{0.5, 5}, {1, 10}",
+            "0.5, 2",
+            "0.5, 0, 2",
+            "MinX MaxX MinY MaxY true",
+        ]
+    );
+}

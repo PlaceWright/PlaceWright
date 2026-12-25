@@ -31,6 +31,14 @@ mlua.workspace = true
 rbx_types.workspace = true
 unicode-normalization.workspace = true
 unicode-segmentation.workspace = true
+# `EncodingService`.
+base64.workspace = true
+blake2.workspace = true
+blake3.workspace = true
+md-5.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+zstd.workspace = true
 
 [lints]
 workspace = true

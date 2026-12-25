@@ -582,7 +582,9 @@ pub(crate) fn register(
             if classes.class(&class).is_some_and(|c| !c.tags().service) {
                 return Ok(LuaValue::Nil);
             }
-            or_fail(model.create_service(&class))?
+            let service = or_fail(model.create_service(&class))?;
+            or_fail(crate::interface::core_gui::furnish(&mut model, service))?;
+            service
         };
         flush_if_immediate(s);
         s.instance(lua, service)

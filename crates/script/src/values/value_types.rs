@@ -416,7 +416,7 @@ fn to_hsv([r, g, b]: [f32; 3]) -> [f32; 3] {
     [sixth / 6.0, range / high, high]
 }
 
-fn from_hsv([h, s, v]: [f32; 3]) -> [f32; 3] {
+pub(crate) fn from_hsv([h, s, v]: [f32; 3]) -> [f32; 3] {
     let channel = |shift: f32| {
         let k = (shift + h * 6.0).rem_euclid(6.0);
         v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)

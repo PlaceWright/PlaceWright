@@ -400,3 +400,39 @@ fn tweens_nobody_holds_are_forgotten_and_the_rest_play() {
     assert_eq!(faded(&world), 100);
     assert_eq!(frame(&world, "Rotation"), Value::Number(40.0));
 }
+
+#[test]
+fn smooth_damp_steps_every_kind_of_value() {
+    let world = world(
+        r#"
+        local function near(a, b) assert(math.abs(a - b) < 1e-5, `{a} is not {b}`) end
+        local at, speed = ts:SmoothDamp(0, 10, 0, 1, math.huge, 0.1)
+        near(at, 0.17263412) near(speed, 3.27578878)
+        at, speed = ts:SmoothDamp(Vector2.new(1, 2), Vector2.new(5, -3), Vector2.zero, 0.5, nil, 0.1)
+        near(at.X, 1.24624634) near(speed.Y, -5.36250544)
+        at, speed = ts:SmoothDamp(Vector3.new(1, 2, 3), Vector3.new(5, -3, 9), Vector3.new(1, 0, 0), 0.5, 3, 0.1)
+        near(at.Z, 3.06314039) near(speed.X, 1.13552511)
+        at, speed = ts:SmoothDamp(CFrame.identity, CFrame.new(5, -3, 9), CFrame.new(), 0.5, 0.5, 0.1)
+        assert(typeof(at) == "CFrame" and typeof(speed) == "CFrame")
+        -- Left out, the time is that of the step the script runs in.
+        task.wait()
+        local a, b = ts:SmoothDamp(0, 10, 0, 1)
+        local c, d = ts:SmoothDamp(0, 10, 0, 1, nil, 1 / 60)
+        near(a, c) near(b, d)
+        local function why(...) return select(2, pcall(ts.SmoothDamp, ts, ...)) end
+        print(why("a", "b", "c", 1))
+        print(why(0, Vector2.zero, 0, 1))
+        print(why(0, 1, 0))
+        "#,
+    );
+    world.steps(2);
+    world.assert_no_errors();
+    assert_eq!(
+        world.lines(),
+        [
+            "Unsupported type (string) for argument #1 in TweenService.SmoothDamp. SmoothDamp supports number, Vector2, Vector3, and CFrame.",
+            "Unable to cast Vector2 to float",
+            "Argument 4 missing or nil",
+        ]
+    );
+}
