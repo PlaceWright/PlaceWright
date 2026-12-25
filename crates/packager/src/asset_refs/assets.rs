@@ -47,7 +47,7 @@ fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
         // What one can be used as is told from what it holds.
         FileType::Model => &[],
         FileType::Font | FileType::FontFamily => &[AssetKind::Font],
-        FileType::Video => &[AssetKind::Video],
+        FileType::Video | FileType::Mp4 => &[AssetKind::Video],
         FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
     }
 }
@@ -128,6 +128,7 @@ impl AssetFile {
                 .map(drop)
                 .map_err(|why| why.to_string()),
             Kind::Image => placewright_pack::image::decode(&bytes).map(drop),
+            Kind::Video => placewright_video::check(bytes.to_vec()),
             _ if self.file_type == FileType::FontFamily => {
                 let at = format!("the font family {}", self.called());
                 let faces = placewright_place::family_faces(&read_bytes(&self.path)?)?;

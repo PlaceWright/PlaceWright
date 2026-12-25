@@ -402,7 +402,12 @@ fn what_cannot_be_used_says_exactly_why() {
     let list = look(&project);
     assert!(find(&list, 60).kinds.contains(&AssetKind::Video));
     for (name, bytes, why) in [
-        ("60.mp4", &b"\0\0\0\x18ftypmp42"[..], "plays no video"),
+        ("60.mp4", &b"\0\0\0\x18ftypmp42"[..], "MP4 or MOV"),
+        (
+            "67.webm",
+            include_bytes!("../../video/tests/clips/vp9.webm"),
+            "decodes VP8 alone",
+        ),
         ("61.fbx", b"Kaydara FBX Binary  \0", "as it was made"),
         ("62.glb", b"glTF\x02\0\0\0", "as it was made"),
         ("63.dds", b"DDS |\0\0\0", "graphics card"),
@@ -419,6 +424,18 @@ fn what_cannot_be_used_says_exactly_why() {
         let said = find(&look(&project), id).packed().unwrap().unwrap_err();
         assert!(said.contains(why), "{name}: {said}");
     }
+}
+
+#[test]
+fn a_video_goes_to_the_clients_as_it_is() {
+    let frame = item("VideoFrame", "V", &content("Video", "rbxassetid://60"));
+    let project = project_with("video", &frame, "");
+    let clip = include_bytes!("../../video/tests/clips/colours.webm");
+    supply(&project, "60.webm", clip);
+    let built = bake(&project);
+    let id = "rbxassetid://60";
+    assert_eq!(load(&built.client, Side::Client, id), clip);
+    assert!(built.server.index.resolve(id).is_none());
 }
 
 #[test]
