@@ -45,7 +45,7 @@ use placewright_roles::{
     BUILD_ID,
 };
 use placewright_script::{terminal_output, Stores};
-use placewright_simulation::MeshFeed;
+use placewright_simulation::{sounds::SoundLengths, MeshFeed};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -574,28 +574,33 @@ fn start_server(
 ) -> Result<Served, String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // The place, and what the server reads of its content while it runs: the meshes its
-    // parts collide as, and the game's own animations.
-    let (model, meshes, animations) = match &setup.place {
+    // parts collide as, the game's own animations, and how long its sounds are.
+    let (model, meshes, animations, sounds) = match &setup.place {
         PlaceFrom::File(path) => {
             let (model, _, unions) = loose::open(path, &classes)?;
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }
             let beside = loose::beside(path, &unions, BUILD_ID)?;
-            (model, Some(beside.loader()), Some(beside.loader()))
+            (
+                model,
+                Some(beside.loader()),
+                Some(beside.loader()),
+                Some(beside.loader()),
+            )
         }
         #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => {
             let model = placewright_assets::content::read_place(bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            (model, None, None)
+            (model, None, None, None)
         }
         PlaceFrom::Pack { name, found } => {
             let bytes = crate::session::pack::place(found, setup.places.named(spec.place))?;
             let model = placewright_assets::content::read_place(&bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
             let loader = || found.loader(Side::Server).map(Some);
-            (model, loader()?, loader()?)
+            (model, loader()?, loader()?, loader()?)
         }
     };
     let stores = Stores {
@@ -635,6 +640,9 @@ fn start_server(
     }
     if let Some(animations) = animations {
         served.server.set_animations(AnimationFeed::new(animations));
+    }
+    if let Some(sounds) = sounds {
+        served.server.set_sounds(SoundLengths::new(sounds));
     }
     Ok(served)
 }

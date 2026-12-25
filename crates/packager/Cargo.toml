@@ -13,6 +13,7 @@ placewright-classdata.workspace = true
 placewright-place.workspace = true
 placewright-rig.workspace = true
 placewright-script.workspace = true
+placewright-native.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-sound.workspace = true

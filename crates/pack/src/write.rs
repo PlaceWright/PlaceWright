@@ -94,6 +94,17 @@ impl PackBuilder {
         self.aliases.insert(reference.to_owned(), id.to_owned());
     }
 
+    /// The assets of one kind it has so far, each by every name it goes by.
+    pub fn named(&self, kind: Kind) -> impl Iterator<Item = (Vec<&str>, &[u8])> {
+        let of_kind = self.assets.iter().filter(move |(_, asset)| asset.0 == kind);
+        of_kind.map(|(id, (_, bytes))| {
+            let aliases = self.aliases.iter().filter(move |(_, to)| *to == id);
+            let mut names = vec![id.as_str()];
+            names.extend(aliases.map(|(name, _)| name.as_str()));
+            (names, bytes.as_slice())
+        })
+    }
+
     /// The pack, made for one build and the given sides. Assets of kinds those sides
     /// do not carry are left out.
     pub fn build(&self, build: &str, sides: Sides) -> Result<Pack, WriteError> {

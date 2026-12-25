@@ -39,6 +39,36 @@ impl Clip {
             .unwrap_or(0.0)
     }
 
+    /// What it looks like from `from` to `to`, in seconds: `samples` numbers from -1 to 1,
+    /// each the furthest from 0 of its part, over every channel. None where it has nothing.
+    pub fn waveform(&self, from: f64, to: f64, samples: usize) -> Vec<f32> {
+        let channels = usize::from(self.channels.max(1));
+        let frames = self.frames();
+        let at = |seconds: f64| {
+            let frame = (seconds * f64::from(self.rate)).max(0.0) as usize;
+            frame.min(frames)
+        };
+        let (start, end) = (at(from), at(to));
+        if end <= start {
+            return Vec::new();
+        }
+        let edge = |part: usize| start + (end - start) * part / samples;
+        let furthest = |part: usize| {
+            let low = edge(part);
+            // Where more is asked for than there is, one frame is in several parts.
+            let high = edge(part + 1).max(low + 1);
+            let part = &self.samples[low * channels..high * channels];
+            part.iter().fold(0.0_f32, |most, sample| {
+                if sample.abs() > most.abs() {
+                    *sample
+                } else {
+                    most
+                }
+            })
+        };
+        (0..samples).map(furthest).collect()
+    }
+
     /// The clip as a WAV file of 16-bit samples.
     pub fn to_wav(&self) -> Vec<u8> {
         let channels = self.channels.max(1);
@@ -62,5 +92,23 @@ impl Clip {
             out.extend_from_slice(&level.to_le_bytes());
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_waveform_is_the_furthest_of_each_part() {
+        let clip = Clip {
+            rate: 4,
+            channels: 2,
+            samples: vec![0.0, 0.1, -0.5, 0.2, 0.3, 0.3, 0.0, -0.1],
+        };
+        assert_eq!(clip.waveform(0.0, 1.0, 2), [-0.5, 0.3]);
+        assert_eq!(clip.waveform(0.25, 0.5, 2), [-0.5, -0.5]);
+        assert!(clip.waveform(1.0, 2.0, 3).is_empty());
+        assert!(clip.waveform(0.0, 1.0, 0).is_empty());
     }
 }

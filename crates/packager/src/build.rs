@@ -117,6 +117,7 @@ pub fn build(
     say("the project's own assets");
     let (assets, _) = assets::of_project(project, &places, &mut seen)?;
     assets::pack(&mut builder, &assets)?;
+    placewright_native::sounds::list(&mut builder);
 
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);

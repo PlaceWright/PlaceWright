@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-pack.workspace = true
 placewright-place.workspace = true
 placewright-roles.workspace = true
+placewright-sound.workspace = true
 
 [lints]
 workspace = true

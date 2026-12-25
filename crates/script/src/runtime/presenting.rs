@@ -102,8 +102,8 @@ impl Runtime {
         crate::playback::sound::hear(&self.shared);
     }
 
-    /// What the host's output is to do since this was last called: load, play, change
-    /// and stop sounds, in order. Every `Sound` is looked at first, so a change a
+    /// What the host's output is to do since this was last called: load clips, read their
+    /// waveforms, and play another mix. Every sound is looked at first, so a change a
     /// script made in the render step is in it. The host calls it once a frame.
     pub fn take_sound_commands(&self) -> Vec<placewright_sound::Command> {
         crate::playback::sound::take_commands(&self.shared)
@@ -114,6 +114,20 @@ impl Runtime {
     /// `TimeLength` and `IsLoaded` set and fires `Loaded`.
     pub fn sound_loaded(&self, content: &str, seconds: f64) {
         crate::playback::sound::loaded(&self.shared, content, seconds);
+        self.resumption_point();
+    }
+
+    /// Says what the host's output measures of the mix it plays, as the host does once a
+    /// frame: how loud each sound is, what the analyzers hear, and the mixer's time. None
+    /// for an output that plays nothing.
+    pub fn sound_measured(&self, reading: Option<placewright_sound::Reading>) {
+        crate::playback::sound::measured(&self.shared, reading);
+    }
+
+    /// Answers a [`Command::Waveform`](placewright_sound::Command::Waveform): the samples
+    /// it asked for, or none if the clip cannot be had.
+    pub fn waveform_read(&self, ticket: u64, samples: &[f32]) {
+        crate::playback::sound::waveform(&self.shared, ticket, samples);
         self.resumption_point();
     }
 

@@ -31,6 +31,7 @@ mod input;
 mod menu;
 mod scene;
 mod storage;
+mod worklet;
 
 use coordinator::FetchCoordinator;
 use placewright_client::{limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds};
@@ -665,6 +666,16 @@ impl BrowserClient {
             r#"{{"position":{:?},"rotation":{:?},"fieldOfView":{}}}"#,
             camera.transform.position, camera.transform.rotation, camera.field_of_view
         )
+    }
+
+    /// How many seconds of sound have been played.
+    pub fn sound_time(&self) -> f64 {
+        self.audio.heard().0
+    }
+
+    /// How many sounds are being heard.
+    pub fn sounds_heard(&self) -> usize {
+        self.audio.heard().1
     }
 
     /// How many frames have been drawn.

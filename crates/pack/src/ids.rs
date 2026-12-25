@@ -16,6 +16,10 @@ pub const START_VIEW: &str = "placewright://places/start/view";
 /// as every image; a server's does not.
 pub const GAME_ICON: &str = "placewright://game/icon";
 
+/// The list of how long each sound of the game is, which a server's pack has in place of
+/// the sounds.
+pub const SOUND_LENGTHS: &str = "placewright://sounds/lengths";
+
 /// The content id of a baked place: the whole place as its game server holds it.
 pub fn place(place: u64) -> String {
     format!("{SCHEME}places/{place}")

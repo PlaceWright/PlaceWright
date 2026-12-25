@@ -196,11 +196,14 @@ impl GameServer {
             } => {
                 let sound = self.replicator.instance(sound);
                 if let Some(sound) = sound.filter(|id| self.clients[index].view.knows(*id)) {
-                    self.runtime.play_for_client(SoundPlayed {
+                    let played = SoundPlayed {
                         sound,
                         playing,
                         from_start,
-                    });
+                    };
+                    if let Some(player) = self.clients[index].here() {
+                        self.runtime.play_for_client(player, played);
+                    }
                 }
             }
             ToServer::Remote(call) => self.remote_arrived(index, call),

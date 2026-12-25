@@ -99,6 +99,12 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("MeshSize", same, set_same)
             .with_fires(["MeshSize"]),
     );
+    builder.add_link(
+        "Sound",
+        PropertyLink::new("PlaybackSpeed")
+            .with_view("Pitch", same, set_same_number)
+            .with_fires(["PlaybackSpeed", "Pitch"]),
+    );
     // A file stores whether a script is off; scripts ask whether it is on.
     builder.add_link(
         "BaseScript",

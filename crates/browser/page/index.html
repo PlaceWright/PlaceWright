@@ -102,7 +102,7 @@
   const status = (window.placewright = {
     started: false, frames: 0, firstFrameMs: null, error: null, shown: false,
     joined: false, connected: false, replicated: 0, images: 0, imagesPending: 0, user: 0,
-    teleports: 0,
+    teleports: 0, soundTime: 0, sounds: 0,
     // When each step of loading ended, in milliseconds from the page's start.
     timings: {},
   });
@@ -270,6 +270,8 @@
         // renderer's shaders are still being compiled.
         status.whole = client.whole();
         status.frames = client.frames();
+        status.soundTime = client.sound_time();
+        status.sounds = client.sounds_heard();
         status.shown = client.shown();
         status.joined = client.joined();
         status.connected = client.connected();

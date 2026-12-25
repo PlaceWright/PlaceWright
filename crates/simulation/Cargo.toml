@@ -17,6 +17,7 @@ placewright-character.workspace = true
 placewright-rig.workspace = true
 placewright-replication.workspace = true
 placewright-mesh.workspace = true
+placewright-sound.workspace = true
 
 [dev-dependencies]
 placewright-transport.workspace = true

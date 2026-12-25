@@ -10,7 +10,7 @@ use placewright_core::{ClassDb, DataModel};
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
 use placewright_place::{load_with_report, make_unions, may_hold_unions, Report, Unions};
 
-use crate::files;
+use crate::{files, sounds};
 
 /// The assets folder beside a place file.
 pub fn folder(place: impl AsRef<Path>) -> PathBuf {
@@ -91,7 +91,8 @@ pub fn add_place(
 }
 
 /// What a host that draws nothing reads of the assets beside a place file while it runs:
-/// the meshes parts collide as, those of its unions among them, and the animations.
+/// the meshes parts collide as, those of its unions among them, the animations, and how long
+/// the sounds are.
 pub struct Beside {
     files: MemoryFetch,
     build: String,
@@ -103,8 +104,9 @@ pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<B
     builder.store_plain();
     add_unions(&mut builder, unions);
     add(&mut builder, &folder(place), |kind| {
-        matches!(kind, Kind::Mesh | Kind::Animation)
+        matches!(kind, Kind::Mesh | Kind::Animation | Kind::Sound)
     })?;
+    sounds::list(&mut builder);
     let pack = builder
         .build(build, Side::Server.into())
         .map_err(|error| error.to_string())?;

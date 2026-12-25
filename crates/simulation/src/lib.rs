@@ -6,6 +6,7 @@
 pub mod animations;
 mod meshes;
 pub mod pace;
+pub mod sounds;
 pub mod tracks;
 
 use std::cell::RefCell;

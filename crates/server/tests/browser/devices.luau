@@ -36,6 +36,33 @@ Input.GamepadDisconnected:Connect(function(pad) print(`SAID gone {pad.Name}`) en
 Input.LastInputTypeChanged:Connect(function(kind) print(`SAID last {kind.Name}`) end)
 print(`SAID touch {Input.TouchEnabled} mouse {Input.MouseEnabled} keyboard {Input.KeyboardEnabled}`)
 
+-- What the page's audio plays, once a finger has let it, comes back measured.
+local tune = Instance.new("AudioPlayer")
+tune.Asset = "placewright://sounds/falling"
+tune.Looping = true
+tune.Parent = workspace
+local meter = Instance.new("AudioAnalyzer")
+meter.Parent = workspace
+local out = Instance.new("AudioDeviceOutput")
+out.Parent = workspace
+for _, to in { meter, out } do
+	local wire = Instance.new("Wire")
+	wire.SourceInstance = tune
+	wire.TargetInstance = to
+	wire.Parent = workspace
+end
+tune:Play()
+task.spawn(function()
+	while meter.RmsLevel < 0.01 do
+		task.wait()
+	end
+	local loudest = 0
+	for _, level in meter:GetSpectrum() do
+		loudest = math.max(loudest, level)
+	end
+	print(`SAID heard {#meter:GetSpectrum()} {loudest > 0} {tune.TimeLength}`)
+end)
+
 local jump = gui:WaitForChild("TouchGui"):WaitForChild("TouchControlFrame"):WaitForChild("JumpButton")
 task.wait(0.5)
 local middle = jump.AbsolutePosition + jump.AbsoluteSize / 2 + game:GetService("GuiService"):GetGuiInset()

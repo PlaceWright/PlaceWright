@@ -1,19 +1,20 @@
 //! What the client's sounds are heard through: the clips its runtime names, fetched
-//! from the game's pack as they are first named, and the host's output they are
-//! handed to once they have come.
+//! from the game's pack as they are first named, and the host's output they and the mix
+//! are handed to.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use placewright_pack::Loader;
-use placewright_sound::{Clip, Command, Output, Reader, Settings, VoiceId};
+use placewright_sound::{Clip, Command, Output, Reader, Reading};
 
-/// A voice asked to play before its clip had come.
-struct Waiting {
-    voice: VoiceId,
+/// A waveform asked for before its clip had come.
+struct Asked {
+    ticket: u64,
     content: String,
-    settings: Settings,
     from: f64,
+    to: f64,
+    samples: usize,
 }
 
 /// Turns a runtime's sound commands into what an output plays.
@@ -26,7 +27,7 @@ pub struct Sounds {
     asked: HashSet<String>,
     /// The clips that have come and are being read, a stretch of each to a turn.
     reading: Vec<(String, Reader)>,
-    waiting: Vec<Waiting>,
+    waveforms: Vec<Asked>,
 }
 
 /// What came of one turn of [`Sounds::run`].
@@ -36,6 +37,10 @@ pub struct Turn {
     pub loaded: Vec<(String, f64)>,
     /// A warning for each clip that cannot be had.
     pub warnings: Vec<String>,
+    /// The answer to each waveform asked for, by its ticket.
+    pub waveforms: Vec<(u64, Vec<f32>)>,
+    /// What the output measures of what it plays; none from one that plays nothing.
+    pub reading: Option<Reading>,
 }
 
 impl Sounds {
@@ -48,7 +53,7 @@ impl Sounds {
             failed: HashSet::new(),
             asked: HashSet::new(),
             reading: Vec::new(),
-            waiting: Vec::new(),
+            waveforms: Vec::new(),
         }
     }
 
@@ -58,45 +63,28 @@ impl Sounds {
         }
     }
 
-    /// Carries out `commands` in order, then takes the clips that have come: each
-    /// starts the voices that waited for it. `now` is the host's clock in seconds.
+    /// Carries out `commands` in order, then hands the output the clips that have come.
+    /// `now` is the host's clock in seconds.
     pub fn run(&mut self, commands: Vec<Command>, now: f64) -> Turn {
         for command in commands {
             match command {
                 Command::Load { content } => self.ask(&content),
-                Command::Play {
-                    voice,
+                Command::Mix(mix) => self.output.mix(&mix),
+                Command::Waveform {
+                    ticket,
                     content,
-                    settings,
                     from,
-                } => match self.clips.get(&content) {
-                    Some(clip) => {
-                        let clip = Arc::clone(clip);
-                        self.output.play(voice, &content, clip, settings, from);
-                    }
-                    None if self.failed.contains(&content) => {}
-                    None => {
-                        self.ask(&content);
-                        self.waiting.push(Waiting {
-                            voice,
-                            content,
-                            settings,
-                            from,
-                        });
-                    }
-                },
-                Command::Set { voice, settings } => {
-                    match self.waiting.iter_mut().find(|w| w.voice == voice) {
-                        Some(waiting) => waiting.settings = settings,
-                        None => self.output.set(voice, settings),
-                    }
-                }
-                Command::Stop { voice } => {
-                    let before = self.waiting.len();
-                    self.waiting.retain(|waiting| waiting.voice != voice);
-                    if self.waiting.len() == before {
-                        self.output.stop(voice);
-                    }
+                    to,
+                    samples,
+                } => {
+                    self.ask(&content);
+                    self.waveforms.push(Asked {
+                        ticket,
+                        content,
+                        from,
+                        to,
+                        samples,
+                    });
                 }
             }
         }
@@ -123,26 +111,32 @@ impl Sounds {
                 Ok(clip) => {
                     let clip = Arc::new(clip);
                     turn.loaded.push((content.clone(), clip.seconds()));
-                    let (start, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting)
-                        .into_iter()
-                        .partition(|waiting| waiting.content == content);
-                    self.waiting = wait;
-                    for waiting in start {
-                        let clip = Arc::clone(&clip);
-                        let settings = waiting.settings;
-                        self.output
-                            .play(waiting.voice, &content, clip, settings, waiting.from);
-                    }
+                    self.output.clip(&content, Arc::clone(&clip));
                     self.clips.insert(content, clip);
                 }
                 Err(error) => {
                     turn.warnings
                         .push(format!("cannot load the sound `{content}`: {error}"));
-                    self.waiting.retain(|waiting| waiting.content != content);
                     self.failed.insert(content);
                 }
             }
         }
+        let Sounds {
+            waveforms,
+            clips,
+            failed,
+            ..
+        } = self;
+        waveforms.retain(|asked| {
+            let samples = match clips.get(&asked.content) {
+                Some(clip) => clip.waveform(asked.from, asked.to, asked.samples),
+                None if failed.contains(&asked.content) => Vec::new(),
+                None => return true,
+            };
+            turn.waveforms.push((asked.ticket, samples));
+            false
+        });
+        turn.reading = self.output.reading();
         turn
     }
 

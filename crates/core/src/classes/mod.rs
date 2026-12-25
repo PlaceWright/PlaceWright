@@ -18,6 +18,7 @@ pub mod picture;
 pub mod remote;
 pub mod scale;
 pub mod sensor;
+pub mod sound;
 pub mod streaming;
 pub mod touch;
 pub mod union;

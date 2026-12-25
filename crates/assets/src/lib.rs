@@ -89,6 +89,7 @@ pub fn built_in_files(
     let mut builder = content::engine_with(placewright_pack::image::Effort::Quick)?;
     builder.store_plain();
     add(&mut builder)?;
+    placewright_native::sounds::list(&mut builder);
     let pack = builder
         .build(build, side.into())
         .map_err(|error| error.to_string())?;

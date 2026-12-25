@@ -4101,6 +4101,7 @@ dependencies = [
  "placewright-pack",
  "placewright-place",
  "placewright-roles",
+ "placewright-sound",
 ]
 
 [[package]]
@@ -4138,6 +4139,7 @@ dependencies = [
  "placewright-http",
  "placewright-http1",
  "placewright-mesh",
+ "placewright-native",
  "placewright-pack",
  "placewright-place",
  "placewright-replication",
@@ -4387,6 +4389,7 @@ dependencies = [
  "placewright-replication",
  "placewright-rig",
  "placewright-script",
+ "placewright-sound",
  "placewright-testkit",
  "placewright-transport",
 ]

@@ -1,6 +1,6 @@
 [package]
 name = "placewright-sound"
-description = "Sounds as plain samples: reading WAV, Ogg and MP3 files, the commands that play them, the output they are heard through and a mixer."
+description = "Sounds as plain samples: reading WAV, Ogg and MP3 files, the mix a runtime makes of them, the engine that renders it and the output it is heard through."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

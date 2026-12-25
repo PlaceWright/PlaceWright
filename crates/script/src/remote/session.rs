@@ -5,9 +5,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use mlua::{Lua, Table};
-use placewright_core::{InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::Ping;
 
+use crate::playback::sound::PlayedAs;
 use crate::remote::decides;
 use crate::runtime::call::{fail, guard};
 use crate::runtime::task::Task;
@@ -38,6 +39,17 @@ pub struct SoundPlayed {
     pub from_start: bool,
 }
 
+impl SoundPlayed {
+    fn done(self) -> PlayedAs {
+        match (self.playing, self.from_start) {
+            (true, true) => PlayedAs::Play,
+            (true, false) => PlayedAs::Resume,
+            (false, false) => PlayedAs::Pause,
+            (false, true) => PlayedAs::Stop,
+        }
+    }
+}
+
 /// Whether the place has what a client's scripts play heard by everyone.
 fn shares_sounds(shared: &Shared) -> bool {
     let model = shared.model.borrow();
@@ -48,12 +60,12 @@ fn shares_sounds(shared: &Shared) -> bool {
 }
 
 /// Notes what a script did to a sound, if the server is to hear of it.
-pub(crate) fn sound_played(shared: &Shared, sound: InstanceId, playing: bool, from_start: bool) {
+pub(crate) fn sound_played(shared: &Shared, sound: InstanceId, done: PlayedAs) {
     if shared.remote.carried.get() && !decides(shared) && shares_sounds(shared) {
         let played = SoundPlayed {
             sound,
-            playing,
-            from_start,
+            playing: matches!(done, PlayedAs::Play | PlayedAs::Resume),
+            from_start: matches!(done, PlayedAs::Play | PlayedAs::Stop),
         };
         shared.remote.session.sounds.borrow_mut().push(played);
     }
@@ -61,7 +73,11 @@ pub(crate) fn sound_played(shared: &Shared, sound: InstanceId, playing: bool, fr
 
 /// The local player, if the tree has one.
 pub(crate) fn local_player(shared: &Shared) -> Option<InstanceId> {
-    let model = shared.model.borrow();
+    local_player_in(&shared.model.borrow())
+}
+
+/// As [`local_player`], in a tree that is borrowed already.
+pub(crate) fn local_player_in(model: &DataModel) -> Option<InstanceId> {
     model
         .read(model.service("Players")?)
         .instance("LocalPlayer")
@@ -158,16 +174,13 @@ impl Runtime {
     }
 
     /// Does to a sound what a client says its script did, if the place lets clients: every
-    /// other client then hears it.
-    pub fn play_for_client(&self, played: SoundPlayed) {
-        let is_sound = self.shared.model.borrow().is_a(played.sound, "Sound") == Ok(true);
-        if is_sound && shares_sounds(&self.shared) {
-            let SoundPlayed {
-                sound,
-                playing,
-                from_start,
-            } = played;
-            crate::playback::sound::set_playing(&self.shared, sound, playing, from_start);
+    /// other client then hears it. `player` is whose client it was, which has done it
+    /// already.
+    pub fn play_for_client(&self, player: InstanceId, played: SoundPlayed) {
+        if shares_sounds(&self.shared) {
+            let user = self.shared.model.borrow().read(player).whole("UserId", 0);
+            let done = played.done();
+            crate::playback::sound::play_for_client(&self.shared, played.sound, done, user);
         }
     }
 
