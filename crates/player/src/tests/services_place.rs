@@ -27,8 +27,11 @@ fn read(pair: &Pair, path: &str, property: &str) -> Value {
     model.get(id, property).unwrap()
 }
 
-/// Presses a button and gives what the panel says after some frames.
-fn press(pair: &mut Pair, name: &str, wait: usize) -> String {
+/// The most frames an answer is waited for: what a loader brings comes in its own time.
+const PATIENCE: usize = 300;
+
+/// Presses a button and gives what the panel says once that holds `says`, or in the end.
+fn press(pair: &mut Pair, name: &str, says: &str) -> String {
     let path = format!("List.{name}");
     let [at, size] = ["AbsolutePosition", "AbsoluteSize"].map(|property| {
         let Value::Vector2(pair) = read(pair, &path, property) else {
@@ -50,11 +53,18 @@ fn press(pair: &mut Pair, name: &str, wait: usize) -> String {
         pair.client.runtime.push_input(event);
         frames(pair, 1);
     }
-    frames(pair, wait);
-    match read(pair, "Answer", "Text") {
-        Value::String(text) => text.to_string(),
-        other => panic!("the panel says {other:?}"),
+    let mut said = String::new();
+    for _ in 0..PATIENCE {
+        frames(pair, 1);
+        let Value::String(text) = read(pair, "Answer", "Text") else {
+            panic!("the panel has no text");
+        };
+        said = text.to_string();
+        if said.contains(says) {
+            break;
+        }
     }
+    said
 }
 
 #[test]
@@ -75,27 +85,27 @@ fn every_button_of_the_services_place_is_answered() {
     pair.client.start_scripts(Wanted::ALL).unwrap();
     frames(&mut pair, 5);
 
-    for (name, wait, says) in [
-        ("Notify", 5, "A card shows"),
-        ("Topbar", 2, "TopbarEnabled is false"),
-        ("Topbar", 2, "TopbarEnabled is true"),
-        ("Reset", 2, "tells this script"),
-        ("Language", 5, "Player.LocaleId de-de\nSystemLocaleId de-at\nCountry AT\nDu hast 12.345,50 Münzen.\nEine Mitteilung senden"),
-        ("Filter", 10, "Shown: a #### word and a kind one"),
-        ("Measure", 5, "Source Sans Pro has 16 faces."),
-        ("Json", 2, "Sword has power 7.\na%20b%26c"),
+    for (name, says) in [
+        ("Notify", "A card shows"),
+        ("Topbar", "TopbarEnabled is false"),
+        ("Topbar", "TopbarEnabled is true"),
+        ("Reset", "tells this script"),
+        ("Language", "Player.LocaleId de-de\nSystemLocaleId de-at\nCountry AT\nDu hast 12.345,50 Münzen.\nEine Mitteilung senden"),
+        ("Filter", "Shown: a #### word and a kind one"),
+        ("Measure", "Source Sans Pro has 16 faces."),
+        ("Json", "Sword has power 7.\na%20b%26c"),
         // A server in a test has no way to the web, and says so.
-        ("Web", 10, "It failed"),
-        ("Preload", 5, "assets are here, and 0 are on their way"),
-        ("Debris", 2, "Ten balls"),
-        ("Bound", 90, "Called "),
-        ("Bound", 2, "called no more"),
-        ("Data", 20, "You pressed this 1 times"),
-        ("Data", 20, "You pressed this 2 times"),
-        ("Memory", 20, "1. user 42: "),
-        ("Message", 40, "A server heard: hello from Ada L"),
+        ("Web", "It failed"),
+        ("Preload", "assets are here, and 0 are on their way"),
+        ("Debris", "Ten balls"),
+        ("Bound", "Called "),
+        ("Bound", "called no more"),
+        ("Data", "You pressed this 1 times"),
+        ("Data", "You pressed this 2 times"),
+        ("Memory", "1. user 42: "),
+        ("Message", "A server heard: hello from Ada L"),
     ] {
-        let said = press(&mut pair, name, wait);
+        let said = press(&mut pair, name, says);
         assert!(said.contains(says), "{name}: {said}");
     }
     assert!(pair.client.runtime.can_reset());
