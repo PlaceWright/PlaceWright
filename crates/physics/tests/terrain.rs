@@ -482,12 +482,14 @@ fn the_slots_a_place_stores_are_read_with_no_script_to_read_them() {
     model
         .set_unchecked(terrain, "Materials", Value::Bytes(slots.encode().into()))
         .unwrap();
+    let mut physics = physics_of(&mut model);
     live(&model, terrain).borrow_mut().grid_mut().fill(
         [70, 0, 70],
         [80, 1, 80],
         Voxel::full(Material(FIRST_CUSTOM)),
     );
-    let physics = physics_of(&mut model);
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
     let hit = physics
         .cast_ray([302.0, 200.0, 302.0], [0.0, -400.0, 0.0], &|_| false)
         .unwrap();
