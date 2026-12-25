@@ -1,14 +1,12 @@
 //! The rest of the animation API: markers, animations built and fetched by scripts,
 //! clips that come later, tracks of another side, and the curve classes.
 
-mod support;
-
 use std::rc::Rc;
 
+use crate::support::rig::World;
 use placewright_core::{DataModel, InstanceId};
 use placewright_rig::{build_sequence, Clip};
 use placewright_script::{AnimationAsset, OutputLevel, Priority, TrackMirror};
-use support::rig::World;
 
 /// Builds a `KeyframeSequence` that lifts the head by two studs in a second, with a
 /// marker and a named keyframe half way.

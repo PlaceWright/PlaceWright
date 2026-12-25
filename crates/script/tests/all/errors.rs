@@ -1,9 +1,7 @@
 //! Errors stop one thread, reach the sink with a traceback, and nothing else stops.
 
-mod support;
-
+use crate::support::World;
 use placewright_script::{Outcome, OutputLevel};
-use support::World;
 
 #[test]
 fn a_script_error_reaches_the_sink_and_other_threads_go_on() {

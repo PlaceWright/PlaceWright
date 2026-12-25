@@ -1,10 +1,8 @@
 //! The globals and the libraries beyond Luau's own.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
 use placewright_script::OutputLevel;
-use support::World;
 
 fn check(source: &str, expected: &[&str]) {
     let w = World::real();

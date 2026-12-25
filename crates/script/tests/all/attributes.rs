@@ -1,12 +1,10 @@
 //! Attributes: setting, reading, their signals, and the ones that come with a place or
 //! from the server.
 
-mod support;
-
+use crate::support::World;
 use placewright_classdata::opaque;
 use placewright_core::Value;
 use rbx_types::{Attributes, BinaryString, Variant};
-use support::World;
 
 const PART: &str = "local part = workspace:FindFirstChild('P') or Instance.new('Part', workspace)
     part.Name = 'P' ";

@@ -2,10 +2,8 @@
 //! way of drawing comes to is tested beside the code that draws; here, what the methods
 //! take and give, and what content of an image is.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::made::Made;
-use support::World;
 
 const SETUP: &str = "
     local Assets = game:GetService('AssetService')

@@ -1,13 +1,10 @@
 //! The time on the server, the persistent models of a player, and a file run as a script.
-#![allow(clippy::unwrap_used)]
-
-mod support;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::support::World;
 use placewright_script::Outcome;
-use support::World;
 
 #[test]
 fn the_time_on_the_server_is_followed_and_never_goes_back() {

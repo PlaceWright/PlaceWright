@@ -1,4 +1,4 @@
-//! `Debris`, besides what `instance_methods.rs` tests.
+//! `Debris`, besides what `instance_methods` tests.
 
 use super::{check, world};
 

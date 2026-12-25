@@ -1,17 +1,15 @@
 //! Handles and handle adornments under the pointer: what they tell, and what the game is
 //! told of it.
 
-mod support;
-
 use std::rc::Rc;
 
+use crate::support::World;
 use placewright_core::adorn::{Grip, Handle, HandleDepth};
 use placewright_core::input::TouchPhase;
 use placewright_core::value::CFrame;
 use placewright_core::world::{Filter, PartHit, PartWorld};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_script::{InputEvent, MouseButton};
-use support::World;
 
 /// The pixels a stud takes up ten studs before the camera, in a picture 600 high.
 const STUD: f32 = 42.844;

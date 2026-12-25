@@ -1,11 +1,9 @@
 //! Solid modelling as a script does it. What the solids are is tested in
 //! `placewright-solid`; here, what the methods take, give and refuse, and that they wait.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::made::Made;
 use placewright_mesh::Solid;
-use support::World;
 
 const SETUP: &str = "
     local Geometry = game:GetService('GeometryService')

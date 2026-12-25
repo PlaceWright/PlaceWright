@@ -1,9 +1,7 @@
 //! The values an interface's scripts use: sequences, ranges, rectangles, fonts, tween
 //! infos and brick colours, and the arithmetic and methods of the small ones.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {

@@ -1,9 +1,7 @@
 //! Copies of terrain, its older cell methods, turned wedges, replaced materials and slots
 //! whose variant goes. Every number is what Studio gave for the same calls.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 fn world() -> World {
     let world = World::real();

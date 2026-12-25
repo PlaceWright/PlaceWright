@@ -1,9 +1,6 @@
 //! Sounds from scripts: what `Sound` and the audio instances do as scripts see them, and
 //! the mix the host's output is given for them.
 
-#[path = "../support/mod.rs"]
-mod support;
-
 mod audio;
 mod groups;
 mod playing;
@@ -21,22 +18,22 @@ const BELL: &str = "placewright://sounds/bell";
 
 /// A world whose host hears its sounds, with the mix it was last given.
 struct World {
-    inner: support::World,
+    inner: crate::support::World,
     mix: RefCell<Mix>,
 }
 
 impl World {
     /// A world in which nobody plays.
     fn new() -> World {
-        World::over(support::World::real())
+        World::over(crate::support::World::real())
     }
 
     /// One in which somebody does.
     fn played() -> World {
-        World::over(support::World::played())
+        World::over(crate::support::World::played())
     }
 
-    fn over(inner: support::World) -> World {
+    fn over(inner: crate::support::World) -> World {
         inner.runtime.hear_sounds();
         World {
             inner,

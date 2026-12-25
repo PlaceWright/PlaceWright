@@ -1,8 +1,6 @@
 //! `HumanoidRigDescription` and `DigitsRigDescription` as scripts use them.
 
-mod support;
-
-use support::rig::World;
+use crate::support::rig::World;
 
 #[test]
 fn a_description_gives_its_joints_by_name() {

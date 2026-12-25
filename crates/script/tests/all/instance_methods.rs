@@ -1,10 +1,8 @@
 //! Copying, clearing and looking up and down the tree, `Debris`, and what `RunService`
 //! says of the side a script runs on.
 
-mod support;
-
+use crate::support::World;
 use placewright_script::User;
-use support::World;
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {

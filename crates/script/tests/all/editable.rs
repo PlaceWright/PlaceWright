@@ -1,11 +1,9 @@
 //! `EditableMesh` as a script uses it. What each change comes to is tested in
 //! `placewright-mesh`; here, what the methods take and give, and how a part shows it.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::made::{edited, Made};
 use placewright_core::InstanceId;
-use support::World;
 
 /// The cube of the public reference, with a normal of its own on each side.
 const SETUP: &str = "

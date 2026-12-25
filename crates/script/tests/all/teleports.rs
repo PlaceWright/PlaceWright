@@ -1,15 +1,13 @@
 //! `TeleportService` as a server's and a client's scripts use it, with the test as the
 //! host that puts what they ask to a coordinator.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::{InstanceId, Value};
 use placewright_roles::{
     Destination, GameId, PlaceId, Refused, Reservation, ServerReply, TeleportError, Teleported,
     UserId,
 };
 use placewright_script::{Here, OutputLevel, TeleportAsk, TeleportNews, User};
-use support::World;
 
 fn user(name: &str, user_id: i64) -> User {
     User {

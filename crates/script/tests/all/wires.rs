@@ -1,9 +1,7 @@
 //! The methods of a `WireframeHandleAdornment`.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::adorn::WireShape;
-use support::World;
 
 #[test]
 fn a_wireframe_holds_what_is_drawn_into_it_until_it_is_cleared() {

@@ -1,9 +1,6 @@
 //! `DataStoreService`, `MemoryStoreService` and `MessagingService` from Luau, over
 //! the in-process roles.
 
-#[path = "../support/mod.rs"]
-mod support;
-
 mod budgets;
 mod data;
 mod lists;
@@ -89,11 +86,11 @@ impl Game {
 /// A runtime with no stores, its output captured.
 fn bare() -> Game {
     let model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-    let support::World {
+    let crate::support::World {
         runtime,
         output: lines,
         ..
-    } = support::World::on(model);
+    } = crate::support::World::on(model);
     Game { runtime, lines }
 }
 

@@ -1,9 +1,7 @@
 //! When a script starts after the game has, and when it is stopped.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 /// A script that waits, listens and defers, and says so.
 const BUSY: &str = r#"

@@ -1,9 +1,7 @@
 //! Signals, connections and the two delivery modes.
 
-mod support;
-
+use crate::support::World;
 use placewright_script::OutputLevel;
-use support::World;
 
 const LISTEN: &str = r#"
     local part = workspace.Part

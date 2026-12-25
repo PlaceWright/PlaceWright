@@ -1,9 +1,7 @@
 //! The wraps of layered clothing as a script uses them. How a garment is fitted is tested
 //! in `placewright-mesh`, and what of it is drawn in `placewright-scene`.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 /// `slab(x)`: an `EditableMesh` two studs each way and as thick, with a corner of the
 /// image to each of its own, whose middle is `x` to the side.

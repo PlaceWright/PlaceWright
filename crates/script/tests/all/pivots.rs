@@ -1,9 +1,6 @@
 //! Pivots, and moving, measuring and scaling a model as one.
-#![allow(clippy::unwrap_used)]
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 /// Two parts four studs apart in a model, and a way to print a place.
 const MODEL: &str = r#"

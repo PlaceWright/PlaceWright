@@ -6,7 +6,7 @@ use std::rc::Rc;
 use placewright_roles::{FilterRequest, RequestId, TextContext, TextFilter, UserId};
 use placewright_script::Outside;
 
-use super::support::World;
+use crate::support::World;
 
 type Answer = (RequestId, Result<String, String>);
 

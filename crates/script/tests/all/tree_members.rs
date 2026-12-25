@@ -1,9 +1,6 @@
 //! The rest of what `Instance`, the root and the value objects have.
-#![allow(clippy::unwrap_used)]
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[test]
 fn a_property_goes_back_to_its_default() {

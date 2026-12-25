@@ -1,10 +1,8 @@
 //! Remotes and bindables in one runtime, which with a local player plays both sides.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::remote::{Carried, RemoteLeaf, RemoteMessage, RemoteTarget};
 use placewright_core::{InstanceId, Value};
-use support::World;
 
 /// A runtime that plays both sides, with one remote of each kind in the Workspace.
 fn both() -> (World, InstanceId) {

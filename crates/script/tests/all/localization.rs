@@ -1,10 +1,8 @@
 //! `LocalizationService`, `LocalizationTable` and `Translator` from Luau, and the words
 //! of the interface in the player's language. The answers are what Studio gives.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 const PRELUDE: &str = r#"
     _G.fails = function(words, f, ...)

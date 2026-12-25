@@ -1,11 +1,9 @@
 //! The keyboard and the mouse: events pushed by the host reach scripts through
 //! `UserInputService` at the start of a frame.
 
-mod support;
-
+use crate::support::{World, STEP};
 use placewright_core::input::{PadButton, PadKind};
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
-use support::{World, STEP};
 
 /// Prints every input event: key, type, state, position, movement and the flag.
 const SHOW: &str = r#"

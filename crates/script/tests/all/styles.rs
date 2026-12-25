@@ -1,8 +1,6 @@
 //! Style sheets made and read by scripts, and what a style makes of an object.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 fn world() -> World {
     let world = World::played();

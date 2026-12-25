@@ -1,8 +1,6 @@
 //! Client scripts: which scripts run for the local player, and when they start.
 //! Also `Workspace:Raycast`, which the default camera script stands on.
 
-mod support;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -37,11 +35,11 @@ impl World {
         model.set_unchecked(players, "LocalPlayer", local).unwrap();
         model.take_pending();
 
-        let support::World {
+        let crate::support::World {
             model,
             runtime,
             output,
-        } = support::World::on(model);
+        } = crate::support::World::on(model);
         World {
             model,
             runtime,

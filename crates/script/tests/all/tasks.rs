@@ -1,9 +1,7 @@
 //! The task library, the legacy `wait` and the per-step signals.
 
-mod support;
-
+use crate::support::{World, STEP};
 use placewright_script::{Outcome, OutputLevel};
-use support::{World, STEP};
 
 fn number_after(line: &str, prefix: &str) -> f64 {
     line.strip_prefix(prefix)

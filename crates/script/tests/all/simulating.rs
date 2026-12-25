@@ -1,8 +1,6 @@
 //! What `RunService` calls at a fixed rate, and its members of prediction.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[test]
 fn a_bound_function_is_called_at_its_rate_in_order_until_it_is_disconnected() {

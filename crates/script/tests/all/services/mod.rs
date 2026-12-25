@@ -1,8 +1,5 @@
 //! The utility services from Luau, over stand-ins for what is outside the game.
 
-#[path = "../support/mod.rs"]
-mod support;
-
 mod content;
 mod debris;
 mod encoding;
@@ -14,10 +11,10 @@ mod text;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::support::World;
 use placewright_core::DataModel;
 use placewright_roles::{RequestId, Web, WebAnswer, WebError, WebRequest, WebSecret};
 use placewright_script::{OutputLevel, Outside};
-use support::World;
 
 type Answer = Result<WebAnswer, WebError>;
 

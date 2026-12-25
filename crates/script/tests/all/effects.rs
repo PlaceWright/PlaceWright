@@ -1,8 +1,6 @@
 //! Effects from scripts: their methods reach what shows them, their properties read
 //! and write, and an explosion hits, throws and breaks what is near it.
 
-mod support;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -18,9 +16,9 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let support::World {
+        let crate::support::World {
             runtime, output, ..
-        } = support::World::real();
+        } = crate::support::World::real();
         World { runtime, output }
     }
 

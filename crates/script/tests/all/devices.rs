@@ -1,11 +1,9 @@
 //! Fingers, gamepads and what else a player has, as `UserInputService`, `GuiService` and
 //! `HapticService` tell of them.
 
-mod support;
-
+use crate::support::{World, STEP};
 use placewright_core::input::{Devices, Motion, PadButton, PadKind, Rumble, Stick, TouchPhase};
 use placewright_script::{InputEvent, Key};
-use support::{World, STEP};
 
 const SHOW: &str = r#"
     _G.UIS = game:GetService("UserInputService")

@@ -1,12 +1,10 @@
 //! `ContextActionService`, the input action system and the mouse as an object.
 
-mod support;
-
+use crate::support::{World, STEP};
 use placewright_core::input::{PadButton, PadKind, TouchPhase};
 use placewright_core::world::{Filter, PartHit, PartWorld};
 use placewright_core::{DataModel, InstanceId};
 use placewright_script::{InputEvent, Key, MouseButton};
-use support::{World, STEP};
 
 #[test]
 fn the_action_bound_last_hears_an_input_first_and_may_pass_it_on() {

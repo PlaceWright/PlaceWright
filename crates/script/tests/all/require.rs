@@ -1,8 +1,6 @@
 //! `require`: ModuleScripts only, run once, cached.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[test]
 fn a_module_runs_once_and_its_result_is_cached() {

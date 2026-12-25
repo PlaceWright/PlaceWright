@@ -1,9 +1,7 @@
 //! The arithmetic of `CFrame`, `Vector3` and `Vector2` from a script. The expected
 //! numbers are the ones Studio printed for the same expressions.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 /// Prints frames and vectors rounded to four decimals, so the last bits of a float do
 /// not matter.

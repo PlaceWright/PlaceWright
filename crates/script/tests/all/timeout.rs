@@ -1,12 +1,10 @@
 //! The script timeout: code that runs too long without yielding is stopped.
 
-mod support;
-
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::support::World;
 use placewright_script::{Outcome, OutputLevel, DEFAULT_SCRIPT_TIMEOUT};
-use support::World;
 
 const TIMEOUT: &str = "Script timeout: exhausted allowed execution time";
 

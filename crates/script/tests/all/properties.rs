@@ -1,9 +1,7 @@
 //! Properties, values and enums as scripts see them.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 #[test]
 fn reads_and_sets_a_property() {

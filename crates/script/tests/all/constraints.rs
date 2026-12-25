@@ -1,9 +1,7 @@
 //! Attachments, constraints and welds as a script sees them: where they are, what they
 //! measure and what can be set while the game runs.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 const TWO: &str = "local a, b = Instance.new('Part'), Instance.new('Part')
     a.Anchored = true b.Anchored = true

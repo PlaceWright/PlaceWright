@@ -1,10 +1,8 @@
 //! `StarterGui:SetCore` and `GetCore`, the older top bar members, and what the host asks
 //! of them.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 const FAILS: &str = r#"
     _G.fails = function(words, f, ...)

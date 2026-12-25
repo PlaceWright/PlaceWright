@@ -1,9 +1,7 @@
 //! What scripts must not find.
 
-mod support;
-
+use crate::support::World;
 use placewright_script::{Outcome, OutputLevel};
-use support::World;
 
 #[test]
 fn nothing_of_the_host_is_reachable() {

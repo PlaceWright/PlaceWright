@@ -1,9 +1,7 @@
 //! The data types beside those of an interface: vectors, frames, dates, random numbers,
 //! query parameters, enums and the small older types.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {

@@ -1,9 +1,7 @@
 //! Animation graphs as scripts build, load and drive them.
 
-mod support;
-
+use crate::support::rig::World;
 use placewright_script::OutputLevel;
-use support::rig::World;
 
 /// Makes graphs: `node`, `wire` and `play`, and clips that hold the head up by some
 /// studs.

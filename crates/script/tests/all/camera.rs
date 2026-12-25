@@ -1,11 +1,9 @@
 //! The current camera: scripts move it, the host reads it back to draw.
 
-mod support;
-
+use crate::support::{World, STEP};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_script::{InputEvent, Key};
-use support::{World, STEP};
 
 /// A world whose workspace has a camera named as its current one, as a place file has.
 fn world_with_camera(world: World) -> World {

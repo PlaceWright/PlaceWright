@@ -1,10 +1,8 @@
 //! Starting the scripts of a tree.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
 use placewright_script::OutputLevel;
-use support::World;
 
 #[test]
 fn start_scripts_runs_enabled_scripts_only() {
@@ -127,7 +125,7 @@ fn the_runtime_can_be_dropped_while_the_tree_lives_on() {
         task.delay(1, print, "delayed")
         "#,
     );
-    let support::World {
+    let crate::support::World {
         model,
         runtime,
         output,

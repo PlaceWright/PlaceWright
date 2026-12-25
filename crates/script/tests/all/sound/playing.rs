@@ -266,7 +266,7 @@ fn numbers_are_held_to_their_range_and_older_names_are_the_same() {
 
 #[test]
 fn a_host_that_does_not_hear_is_given_nothing() {
-    let world = super::support::World::real();
+    let world = crate::support::World::real();
     world.printed(
         "local s = Instance.new('Sound', workspace) s.SoundId = 'rbxassetid://1' s:Play()",
     );

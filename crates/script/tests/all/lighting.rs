@@ -1,8 +1,6 @@
 //! `Lighting` from scripts: its methods, and when `LightingChanged` fires.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 fn said(source: &str) -> Vec<String> {
     let world = World::real();

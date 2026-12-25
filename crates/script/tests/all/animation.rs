@@ -1,10 +1,8 @@
 //! Animation from scripts: `Animator:LoadAnimation`, the track it gives, and the
 //! default rig moving under it.
 
-mod support;
-
+use crate::support::rig::World;
 use placewright_script::OutputLevel;
-use support::rig::World;
 
 #[test]
 fn a_script_plays_the_walk_and_a_foot_moves_and_comes_back() {

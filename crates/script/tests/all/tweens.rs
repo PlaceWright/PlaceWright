@@ -1,9 +1,7 @@
 //! `TweenService`, its tweens, and the older tween methods of a `GuiObject`.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 /// A world with a `Frame` named `f`, the service as `ts`, and `play`, which makes a
 /// linear tween and plays it.

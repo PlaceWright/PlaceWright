@@ -1,11 +1,9 @@
 //! What GUI objects tell scripts of clicks and drags, what scripts settle of a drag, of
 //! the order of a layout and of the points of a path, and the pad's other uses.
 
-mod support;
-
+use crate::support::World;
 use placewright_core::input::{PadButton, PadKind, Stick};
 use placewright_script::{InputEvent, Key, MouseButton};
-use support::World;
 
 fn to(x: f32, y: f32) -> InputEvent {
     InputEvent::MouseMove {

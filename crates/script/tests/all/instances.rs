@@ -1,9 +1,7 @@
 //! Instances as scripts see them: creation, methods, identity and `WaitForChild`.
 
-mod support;
-
+use crate::support::World;
 use placewright_script::OutputLevel;
-use support::World;
 
 #[test]
 fn instance_new_takes_a_parent_and_destroy_locks_it() {

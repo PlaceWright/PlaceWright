@@ -1,9 +1,7 @@
 //! What a `Camera` answers: points and pixels, its linked properties, and the older ways
 //! of moving one.
 
-mod support;
-
-use support::World;
+use crate::support::World;
 
 #[test]
 fn a_point_and_a_pixel_are_each_others() {

@@ -1,10 +1,7 @@
 //! Tags: on an instance, through `CollectionService`, and its signals.
-#![allow(clippy::unwrap_used)]
 
-mod support;
-
+use crate::support::World;
 use placewright_core::Value;
-use support::World;
 
 #[test]
 fn an_instance_has_the_tags_it_was_given() {
