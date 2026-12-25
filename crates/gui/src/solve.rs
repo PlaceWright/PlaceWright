@@ -56,7 +56,9 @@ pub(crate) fn within(size: [f32; 2], padding: [f32; 4]) -> [f32; 2] {
     ]
 }
 
-pub(crate) fn overlap(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+/// The box two boxes share, each left, top, right and bottom. Its right is not past its
+/// left, or its bottom its top, where they share none.
+pub fn overlap(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
         a[0].max(b[0]),
         a[1].max(b[1]),

@@ -10,6 +10,7 @@
 
 mod answers;
 mod arrange;
+pub mod bar;
 pub mod build;
 mod drag;
 mod ease;
@@ -43,7 +44,7 @@ pub use sheets::{
     conditions, selector_error, set_condition, set_conditions, set_transition, set_transitions,
     transitions, Surroundings, EVERY,
 };
-pub use solve::turn;
+pub use solve::{overlap, turn};
 pub use style::{
     Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,
     Sink, Stroke, TextStyle, ThumbImage, Typing,
@@ -57,7 +58,7 @@ use solve::{Solver, UNCLIPPED};
 use tree::{LayerKind, Tree, What};
 
 /// The height of the bar along the top that a `ScreenGui` keeps clear of, in pixels.
-pub const INSET: f32 = 58.0;
+pub const INSET: f32 = bar::HEIGHT;
 
 /// How often one refresh lays out again for styles that go by sizes.
 const MOST_FITTINGS: usize = 4;

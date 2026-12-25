@@ -56,6 +56,31 @@ pub fn colour(rgb: [u8; 3]) -> Value {
     Value::Color3(rgb.map(|n| f32::from(n) / 255.0))
 }
 
+/// Rounds the corners of an object by so many pixels, with a `UICorner` in it.
+pub fn round(model: &mut DataModel, of: InstanceId, radius: f32) -> Option<InstanceId> {
+    let corner = [("CornerRadius", pixels(radius))];
+    put(model, Some(of), "UICorner", "Corner", &corner)
+}
+
+/// The colours the core interface is made of, for [`colour`]. The default scripts in
+/// `assets/scripts` write the same ones out.
+pub mod palette {
+    /// What lies in the top bar and what stands in the world: its buttons, the prompts.
+    pub const DARK: [u8; 3] = [18, 18, 21];
+    /// The ground of the chat.
+    pub const GROUND: [u8; 3] = [25, 27, 29];
+    /// A panel over the game.
+    pub const PANEL: [u8; 3] = [31, 32, 37];
+    /// A button, or another part, of a panel.
+    pub const PART: [u8; 3] = [57, 59, 66];
+    /// Words and marks that stand out.
+    pub const LIGHT: [u8; 3] = [247, 247, 248];
+    /// Words that do not.
+    pub const QUIET: [u8; 3] = [188, 190, 200];
+    /// Words that say what may be written, or what a prompt is of.
+    pub const FAINT: [u8; 3] = [178, 178, 178];
+}
+
 /// A face of the family the core interface is written in.
 pub fn face(weight: u16) -> Value {
     Value::Font(Font {
