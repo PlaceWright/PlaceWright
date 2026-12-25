@@ -35,12 +35,7 @@ impl Talk {
     }
 
     fn frames_of(&mut self, count: usize, passed: f64) {
-        for _ in 0..count {
-            self.0.server.pump_steps(1);
-            for joined in &mut self.0.clients {
-                joined.client.frame(1, passed).unwrap();
-            }
-        }
+        self.0.whole_frames_of(count, passed);
     }
 
     fn client(&self, at: usize) -> Rc<RefCell<DataModel>> {

@@ -3,26 +3,17 @@
 
 use placewright_pack::Side;
 use placewright_roles::WordFilter;
-use placewright_script::{MouseButton, Outside};
+use placewright_script::Outside;
 
 use super::*;
 use crate::client::{ContentFeed, FontFeed};
 
 const PLACE: &str = "16-services/Services.rbxlx";
-/// How far under the window's top a point of the interface's is.
-const INSET: f32 = 58.0;
-
-/// Frames of both sides, with what the client's loaders bring.
-fn frames(pair: &mut Pair, count: usize) {
-    for _ in 0..count {
-        pair.frames(1);
-        pair.client.frame(0, 0.0).unwrap();
-    }
-}
+const SCREEN: &str = "Players.Ada.PlayerGui.Services";
 
 fn read(pair: &Pair, path: &str, property: &str) -> Value {
     let model = pair.client.runtime.model().borrow();
-    let whole = format!("Players.Ada.PlayerGui.Services.{path}");
+    let whole = format!("{SCREEN}.{path}");
     let id = find(&model, &whole).unwrap_or_else(|| panic!("there is no {path}"));
     model.get(id, property).unwrap()
 }
@@ -32,30 +23,10 @@ const PATIENCE: usize = 300;
 
 /// Presses a button and gives what the panel says once that holds `says`, or in the end.
 fn press(pair: &mut Pair, name: &str, says: &str) -> String {
-    let path = format!("List.{name}");
-    let [at, size] = ["AbsolutePosition", "AbsoluteSize"].map(|property| {
-        let Value::Vector2(pair) = read(pair, &path, property) else {
-            panic!("{path} has no {property}");
-        };
-        pair
-    });
-    let position = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0 + INSET];
-    let runtime = &pair.client.runtime;
-    runtime.push_input(InputEvent::MouseMove {
-        position,
-        delta: [0.0; 2],
-    });
-    frames(pair, 1);
-    for event in [
-        InputEvent::MouseButtonDown(MouseButton::Left),
-        InputEvent::MouseButtonUp(MouseButton::Left),
-    ] {
-        pair.client.runtime.push_input(event);
-        frames(pair, 1);
-    }
+    pair.click(&format!("{SCREEN}.List.{name}"));
     let mut said = String::new();
     for _ in 0..PATIENCE {
-        frames(pair, 1);
+        pair.fed_frames(1);
         let Value::String(text) = read(pair, "Answer", "Text") else {
             panic!("the panel has no text");
         };
@@ -69,7 +40,7 @@ fn press(pair: &mut Pair, name: &str, says: &str) -> String {
 
 #[test]
 fn every_button_of_the_services_place_is_answered() {
-    let mut pair = Pair::over(places::load(PLACE), |connection| Box::new(connection));
+    let mut pair = Pair::on(places::load(PLACE));
     let words = std::fs::read_to_string(places::path(PLACE).with_file_name("words.txt")).unwrap();
     pair.server.runtime().set_outside(Outside {
         filter: Some(Box::new(WordFilter::new(&words))),
@@ -83,7 +54,7 @@ fn every_button_of_the_services_place_is_answered() {
     pair.join();
     pair.client.runtime.set_viewport_size([1280.0, 720.0]);
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    frames(&mut pair, 5);
+    pair.fed_frames(5);
 
     for (name, says) in [
         ("Notify", "A card shows"),
@@ -110,7 +81,7 @@ fn every_button_of_the_services_place_is_answered() {
     }
     assert!(pair.client.runtime.can_reset());
     pair.client.runtime.reset_character();
-    frames(&mut pair, 2);
+    pair.fed_frames(2);
     let Value::String(said) = read(&pair, "Answer", "Text") else {
         panic!("the panel has no text");
     };

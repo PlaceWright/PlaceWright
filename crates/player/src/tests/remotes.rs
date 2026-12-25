@@ -14,8 +14,7 @@ fn pair() -> Pair {
         end
         "#,
     );
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair
 }
 
@@ -196,9 +195,8 @@ fn the_scripts_of_replicated_first_run_before_the_game_has_loaded() {
     "#;
     place.set(script, "Source", Value::string(source)).unwrap();
     place.set_parent(script, Some(first)).unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     assert_eq!(pair.printed(), ["first false", "loaded true"]);
 }
 

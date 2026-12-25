@@ -276,7 +276,7 @@ fn characters_may_be_heard_through_the_newer_instances() {
     place
         .set(service, "CharacterSoundsUseNewApi", enabled)
         .unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.join();
     let recording = Recording::new();
     pair.client.set_sounds(sounds(&recording));

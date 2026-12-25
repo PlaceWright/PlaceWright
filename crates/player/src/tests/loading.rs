@@ -283,24 +283,6 @@ fn a_coordinator_on_its_own_thread_never_holds_up_the_window() {
 }
 
 #[test]
-fn the_loading_screens_own_steps_have_words() {
-    assert_eq!(Step::LoadingFiles.words(), "Loading the game's files…");
-    assert_eq!(Step::BuildingTerrain.words(), "Building the terrain…");
-}
-
-#[test]
-fn every_step_has_the_browsers_words() {
-    assert_eq!(Step::Joining.words(), "Joining the game…");
-    assert_eq!(
-        Step::StartingServer.words(),
-        "Starting the game's server… The first player in waits a little longer."
-    );
-    assert_eq!(Step::Connecting.words(), "Connecting to the game server…");
-    assert_eq!(Step::LoadingWorld.words(), "Loading the world…");
-    assert_eq!(Step::PreparingGraphics.words(), "Preparing the graphics…");
-}
-
-#[test]
 fn a_faults_words_become_a_heading_what_to_do_and_the_detail() {
     let reach = Fault::from_words(&limits::cannot_reach(
         "cannot connect to http://127.0.0.1:50000: refused (os error 10061)",

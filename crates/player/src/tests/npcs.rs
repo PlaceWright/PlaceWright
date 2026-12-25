@@ -1,12 +1,13 @@
 //! Characters that are no player's, which the client of a player near them simulates.
 
+use placewright_testkit::tree::near;
+
 use super::*;
 
 /// The pair, with a character that is no player's, called Bot, beside the player.
 fn pair() -> Pair {
     let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.server.run_source(
         "make",
         r#"
@@ -51,23 +52,13 @@ fn both(pair: &Pair) -> ([f32; 3], [f32; 3]) {
     (server, client)
 }
 
-fn near(a: [f32; 3], b: [f32; 3], by: f32) -> bool {
-    (0..3).all(|axis| (a[axis] - b[axis]).abs() <= by)
-}
-
-fn on_server(pair: &mut Pair, source: &str) -> Vec<String> {
-    pair.server_output.borrow_mut().clear();
-    pair.server.run_source("server", source);
-    pair.server_printed()
-}
-
 /// Whether the client's own simulation moves it.
 const OWNER: &str = "print(workspace.Bot.HumanoidRootPart:GetNetworkOwner())";
 
 #[test]
 fn an_npc_near_a_player_is_that_players_and_walks_where_the_server_says() {
     let mut pair = pair();
-    assert_eq!(on_server(&mut pair, OWNER), ["Ada"]);
+    assert_eq!(pair.on_server(OWNER), ["Ada"]);
     let (server, client) = both(&pair);
     assert!(near(server, [10.0, 3.0, 0.0], 0.1), "{server:?}");
     assert!(near(server, client, 0.05), "{server:?} {client:?}");
@@ -92,8 +83,7 @@ fn an_npc_near_a_player_is_that_players_and_walks_where_the_server_says() {
     // The client is ahead of the server.
     assert!(client[2] >= server[2], "{server:?} {client:?}");
     assert_eq!(
-        on_server(
-            &mut pair,
+        pair.on_server(
             "print(workspace.Bot.Humanoid.MoveDirection.Z > 0.9,
                 workspace.Bot.Humanoid:GetState() == Enum.HumanoidStateType.Running)"
         ),
@@ -119,9 +109,9 @@ fn a_script_gives_an_npc_to_a_player_and_takes_it_back() {
     let mut pair = pair();
     let took = "workspace.Bot.HumanoidRootPart:SetNetworkOwner(nil)
         workspace.Bot.Humanoid:MoveTo(Vector3.new(10, 0, 20))";
-    on_server(&mut pair, took);
+    pair.on_server(took);
     pair.frames(30);
-    assert_eq!(on_server(&mut pair, OWNER), ["nil"]);
+    assert_eq!(pair.on_server(OWNER), ["nil"]);
     let (server, client) = both(&pair);
     // The server walks it, and the client sees it a moment later.
     assert!(server[2] > 3.0, "{server:?}");
@@ -139,18 +129,15 @@ fn a_script_gives_an_npc_to_a_player_and_takes_it_back() {
     // Far from the player it is the server's, unless a script says otherwise.
     let gave = "workspace.Bot.HumanoidRootPart.CFrame = CFrame.new(150, 3, 0)
         workspace.Bot.HumanoidRootPart:SetNetworkOwner(game.Players.Ada)";
-    on_server(&mut pair, gave);
+    pair.on_server(gave);
     pair.frames(60);
-    assert_eq!(on_server(&mut pair, OWNER), ["Ada"]);
+    assert_eq!(pair.on_server(OWNER), ["Ada"]);
     let (server, client) = both(&pair);
     assert!(near(server, [150.0, 3.0, 0.0], 0.1), "{server:?}");
     assert!(near(server, client, 0.05), "{server:?} {client:?}");
-    on_server(
-        &mut pair,
-        "workspace.Bot.HumanoidRootPart:SetNetworkOwnershipAuto()",
-    );
+    pair.on_server("workspace.Bot.HumanoidRootPart:SetNetworkOwnershipAuto()");
     pair.frames(30);
-    assert_eq!(on_server(&mut pair, OWNER), ["nil"]);
+    assert_eq!(pair.on_server(OWNER), ["nil"]);
 }
 
 #[test]
@@ -165,9 +152,9 @@ fn an_npcs_owner_can_put_it_nowhere_it_could_not_go_nor_move_it_dead() {
     assert!(near(server, [10.0, 3.0, 0.0], 0.5), "{server:?}");
     assert!(near(client, server, 0.5), "{client:?}");
 
-    on_server(&mut pair, "workspace.Bot.Humanoid.Health = 0");
+    pair.on_server("workspace.Bot.Humanoid.Health = 0");
     pair.frames(30);
-    assert_eq!(on_server(&mut pair, OWNER), ["nil"]);
+    assert_eq!(pair.on_server(OWNER), ["nil"]);
     let before = both(&pair).0;
     pair.client.runtime.run_source(
         "move",
@@ -180,8 +167,7 @@ fn an_npcs_owner_can_put_it_nowhere_it_could_not_go_nor_move_it_dead() {
 #[test]
 fn what_carries_an_npc_goes_with_it_to_one_owner() {
     let mut pair = pair();
-    on_server(
-        &mut pair,
+    pair.on_server(
         r#"
         local seat = Instance.new("VehicleSeat")
         seat.Name = "Cart"
@@ -195,7 +181,7 @@ fn what_carries_an_npc_goes_with_it_to_one_owner() {
     pair.frames(60);
     let owners = "print(workspace.Cart.Occupant, workspace.Cart:GetNetworkOwner(),
         workspace.Bot.HumanoidRootPart:GetNetworkOwner())";
-    assert_eq!(on_server(&mut pair, owners), ["Humanoid Ada Ada"]);
+    assert_eq!(pair.on_server(owners), ["Humanoid Ada Ada"]);
     // The client moves the seat, and whoever sits in it goes along on both sides.
     pair.client.runtime.run_source(
         "push",
@@ -205,10 +191,10 @@ fn what_carries_an_npc_goes_with_it_to_one_owner() {
     let (server, client) = both(&pair);
     assert!(server[1] > 4.0 && client[1] > 4.0, "{server:?} {client:?}");
     pair.frames(120);
-    on_server(&mut pair, "workspace.Bot.Humanoid.Sit = false");
+    pair.on_server("workspace.Bot.Humanoid.Sit = false");
     pair.frames(60);
     let (server, client) = both(&pair);
     assert!(near(server, client, 0.05), "{server:?} {client:?}");
     let left = "print(workspace.Cart.Occupant)";
-    assert_eq!(on_server(&mut pair, left), ["nil"]);
+    assert_eq!(pair.on_server(left), ["nil"]);
 }

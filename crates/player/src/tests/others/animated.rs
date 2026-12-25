@@ -58,16 +58,6 @@ fn game() -> Game {
     game
 }
 
-/// As [`Game::frames`], each client by the whole of its frame, as its host runs it.
-fn frames(game: &mut Game, count: usize) {
-    for _ in 0..count {
-        game.server.pump_steps(1);
-        for joined in &mut game.clients {
-            joined.client.frame(1, Pace::step_length()).unwrap();
-        }
-    }
-}
-
 /// How far ahead of its shoulder a character's right arm points: 0 hanging, 1 level.
 fn raised(model: &DataModel, character: &str) -> f32 {
     let arm = find(model, &format!("Workspace.{character}.RightUpperArm")).unwrap();
@@ -81,7 +71,7 @@ fn raised(model: &DataModel, character: &str) -> f32 {
 #[test]
 fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
     let mut game = game();
-    frames(&mut game, 5);
+    game.whole_frames(5);
     let watch = r#"
         local animator = workspace:WaitForChild("Guard").Humanoid.Animator
         animator.AnimationPlayed:Connect(function(track)
@@ -93,7 +83,7 @@ fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
     "#;
     game.clients[0].client.runtime.run_source("watch", watch);
     game.server.run_source("play", "_G.track:Play(0)");
-    frames(&mut game, 45);
+    game.whole_frames(45);
     assert!(raised(&game.server.runtime().model().borrow(), "Guard").abs() > 0.99);
     for index in 0..2 {
         let up = raised(&game.model(index), "Guard").abs();
@@ -126,11 +116,11 @@ fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
     // Cid joins while it plays, and is told of it.
     let cid = game.join("Cid");
     game.clients[cid].client.set_animations(feed());
-    frames(&mut game, 40);
+    game.whole_frames(40);
     assert!(raised(&game.model(cid), "Guard").abs() > 0.5);
 
     game.server.run_source("stop", "_G.track:Stop(0)");
-    frames(&mut game, 5);
+    game.whole_frames(5);
     for index in 0..3 {
         let down = raised(&game.model(index), "Guard").abs();
         assert!(down < 0.01, "client {index}: {down}");
@@ -141,7 +131,7 @@ fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
 #[test]
 fn the_parameters_of_a_graph_reach_the_other_side_whichever_side_sets_them() {
     let mut game = game();
-    frames(&mut game, 30);
+    game.whole_frames(30);
     let play = r#"
         local animation = Instance.new("Animation")
         animation.AnimationId = "rbxassetid://43"
@@ -152,7 +142,7 @@ fn the_parameters_of_a_graph_reach_the_other_side_whichever_side_sets_them() {
     game.server.run_source("play", &guard);
     let ada = play.replace("RIG", "game:GetService('Players').LocalPlayer.Character");
     game.clients[0].client.runtime.run_source("play", &ada);
-    frames(&mut game, 45);
+    game.whole_frames(45);
     let shown = |game: &Game, name: &str| {
         let server = raised(&game.server.runtime().model().borrow(), name);
         [
@@ -168,7 +158,7 @@ fn the_parameters_of_a_graph_reach_the_other_side_whichever_side_sets_them() {
         .run_source("set", "_G.graph:SetParameter('Lift', 5)");
     let ada = &game.clients[0].client.runtime;
     ada.run_source("set", "_G.graph:SetParameter('Lift', 1)");
-    frames(&mut game, 45);
+    game.whole_frames(45);
     for name in ["Guard", "Ada"] {
         let up = shown(&game, name);
         assert!(up.iter().all(|up| up.abs() > 0.99), "{name}: {up:?}");
@@ -178,7 +168,7 @@ fn the_parameters_of_a_graph_reach_the_other_side_whichever_side_sets_them() {
 #[test]
 fn a_players_own_client_shows_what_the_server_plays_on_the_character() {
     let mut game = game();
-    frames(&mut game, 30);
+    game.whole_frames(30);
     let play = r#"
         local animation = Instance.new("Animation")
         animation.AnimationId = "rbxassetid://42"
@@ -186,7 +176,7 @@ fn a_players_own_client_shows_what_the_server_plays_on_the_character() {
         animator:LoadAnimation(animation):Play(0)
     "#;
     game.server.run_source("play", play);
-    frames(&mut game, 45);
+    game.whole_frames(45);
     for index in 0..2 {
         let up = raised(&game.model(index), "Ada").abs();
         assert!(up > 0.9, "client {index}: {up}");
@@ -209,7 +199,7 @@ fn a_players_own_client_shows_what_the_server_plays_on_the_character() {
 #[test]
 fn an_animation_a_client_plays_by_id_reaches_everyone() {
     let mut game = game();
-    frames(&mut game, 30);
+    game.whole_frames(30);
     let play = r#"
         local animation = Instance.new("Animation")
         animation.AnimationId = "rbxassetid://42"
@@ -222,7 +212,7 @@ fn an_animation_a_client_plays_by_id_reaches_everyone() {
         print(clip.ClassName, clip.Name, #clip:GetKeyframes())
     "#;
     game.clients[0].client.runtime.run_source("play", play);
-    frames(&mut game, 45);
+    game.whole_frames(45);
     for name in ["struck 1", "KeyframeSequence Raise 3"] {
         assert!(
             game.printed(0).iter().any(|line| line == name),
@@ -249,7 +239,7 @@ fn an_id_the_pack_lacks_is_said_once_and_plays_nothing() {
         print("length", a.Length)
     "#;
     game.server.run_source("load", load);
-    frames(&mut game, 5);
+    game.whole_frames(5);
     let told = game.server_printed();
     let warnings = told.iter().filter(|line| line.contains("rbxassetid://44"));
     assert_eq!(warnings.count(), 1, "{told:?}");
@@ -270,7 +260,7 @@ fn astray(model: &DataModel, part: &str, from_root: [f32; 3]) -> f32 {
 #[test]
 fn a_guard_one_client_walks_is_seen_by_all_with_what_the_server_plays() {
     let mut game = game();
-    frames(&mut game, 30);
+    game.whole_frames(30);
     let head = {
         let model = game.server.runtime().model().borrow();
         let at = |name: &str| {
@@ -288,7 +278,7 @@ fn a_guard_one_client_walks_is_seen_by_all_with_what_the_server_plays() {
         _G.track:Play(0)
     "#;
     game.server.run_source("give", give);
-    frames(&mut game, 60);
+    game.whole_frames(60);
     game.server.run_source(
         "walk",
         "print(workspace.Guard.HumanoidRootPart:GetNetworkOwner())
@@ -299,11 +289,11 @@ fn a_guard_one_client_walks_is_seen_by_all_with_what_the_server_plays() {
         let part = find(model, "Workspace.Guard.HumanoidRootPart").unwrap();
         model.read(part).cframe("CFrame").unwrap().position[2]
     };
-    frames(&mut game, 45);
+    game.whole_frames(45);
     let mut before = root(&game.model(1));
     let mut most = 0.0_f32;
     for _ in 0..45 {
-        frames(&mut game, 1);
+        game.whole_frames(1);
         let server = root(&game.server.runtime().model().borrow());
         let bob = root(&game.model(1));
         // Bob sees it a moment ago, going on evenly, its limbs with it.
@@ -328,9 +318,9 @@ fn a_guard_one_client_walks_is_seen_by_all_with_what_the_server_plays() {
     // Taken back by the server, with the track going on.
     let take = "workspace.Guard.HumanoidRootPart:SetNetworkOwner(nil)";
     game.server.run_source("take", take);
-    frames(&mut game, 40);
+    game.whole_frames(40);
     game.server.run_source("stop", "_G.track:Stop(0)");
-    frames(&mut game, 20);
+    game.whole_frames(20);
     for index in 0..2 {
         let model = game.model(index);
         assert!(raised(&model, "Guard").abs() < 0.01, "client {index}");

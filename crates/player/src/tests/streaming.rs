@@ -20,7 +20,7 @@ fn streaming(properties: &[(&str, Value)], build: impl FnOnce(&mut DataModel, In
         model.set_unchecked(workspace, name, value.clone()).unwrap();
     }
     build(&mut model, workspace);
-    let mut pair = Pair::over(model, |connection| Box::new(connection));
+    let mut pair = Pair::on(model);
     pair.join();
     pair
 }
@@ -40,20 +40,12 @@ fn part(model: &mut DataModel, parent: InstanceId, name: &str, x: f32) -> Instan
 }
 
 impl Pair {
-    fn on_server(&self, source: &str) {
+    fn run_on_server(&self, source: &str) {
         self.server.run_source("server", source);
     }
 
-    fn on_client(&self, source: &str) {
+    fn run_on_client(&self, source: &str) {
         self.client.runtime.run_source("client", source);
-    }
-
-    /// Turns as a host runs them.
-    fn turns(&mut self, count: usize) {
-        for _ in 0..count {
-            self.server.pump_steps(1);
-            self.client.frame(1, Pace::step_length()).unwrap();
-        }
     }
 
     fn take_printed(&self) -> Vec<String> {
@@ -63,7 +55,7 @@ impl Pair {
     }
 
     fn put_character(&self, x: f32) {
-        self.on_server(&format!(
+        self.run_on_server(&format!(
             "game.Players:GetPlayers()[1].Character:PivotTo(CFrame.new({x}, 4, 0))"
         ));
     }
@@ -75,27 +67,27 @@ fn parts_come_and_go_with_the_character_and_scripts_hear_of_it() {
         part(model, workspace, "Far", 400.0);
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(30);
-    pair.on_client(
+    pair.whole_frames(30);
+    pair.run_on_client(
         "workspace.ChildAdded:Connect(function(c) if c.Name == 'Far' then print('added') end end)
         workspace.ChildRemoved:Connect(function(c) if c.Name == 'Far' then print('removed', c.Parent) end end)
         print(workspace:FindFirstChild('Far'))
         task.spawn(function() _G.far = workspace:WaitForChild('Far') print('waited') end)",
     );
-    pair.turns(5);
+    pair.whole_frames(5);
     assert_eq!(pair.take_printed(), ["nil"]);
     pair.put_character(400.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     let mut heard = pair.take_printed();
     heard.sort();
     assert_eq!(heard, ["added", "waited"]);
-    pair.on_client("_G.far.Transparency = 1; Instance.new('Folder', _G.far).Name = 'Mine'");
+    pair.run_on_client("_G.far.Transparency = 1; Instance.new('Folder', _G.far).Name = 'Mine'");
     pair.put_character(0.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     assert_eq!(pair.take_printed(), ["removed nil"]);
     pair.put_character(400.0);
-    pair.turns(40);
-    pair.on_client(
+    pair.whole_frames(40);
+    pair.run_on_client(
         "local far = workspace.Far print(far == _G.far, far.Transparency, far:FindFirstChild('Mine'))",
     );
     assert_eq!(pair.take_printed(), ["added", "true 0 Mine"]);
@@ -111,27 +103,27 @@ fn what_no_script_minds_is_let_go_of_and_made_anew() {
         part(model, workspace, "Minded", 410.0);
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(5);
+    pair.whole_frames(5);
     let find = |pair: &Pair, name: &str| {
         let model = pair.client.runtime.model().borrow();
         find(&model, &format!("Workspace.{name}"))
     };
     pair.put_character(400.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     let (far, minded) = (find(&pair, "Far").unwrap(), find(&pair, "Minded").unwrap());
-    pair.on_client("workspace.Minded.Changed:Connect(function() end)");
+    pair.run_on_client("workspace.Minded.Changed:Connect(function() end)");
     pair.put_character(0.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     assert_eq!(find(&pair, "Far"), None);
     assert!(pair.client.runtime.model().borrow().contains(far));
     // Nothing goes that a script could still come upon.
-    pair.on_client("collectgarbage('count')");
-    pair.turns(900);
+    pair.run_on_client("collectgarbage('count')");
+    pair.whole_frames(900);
     let model = Rc::clone(pair.client.runtime.model());
     assert!(!model.borrow().contains(far));
     assert!(model.borrow().contains(minded));
     pair.put_character(400.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     assert!(find(&pair, "Far").is_some_and(|new| new != far));
     assert_eq!(find(&pair, "Minded"), Some(minded));
 }
@@ -142,8 +134,8 @@ fn a_script_of_either_side_waits_for_a_place_to_be_streamed() {
         part(model, workspace, "Far", 600.0);
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(30);
-    pair.on_client(
+    pair.whole_frames(30);
+    pair.run_on_client(
         "local player = game.Players.LocalPlayer
         task.spawn(function()
             print(workspace:FindFirstChild('Far'))
@@ -155,7 +147,7 @@ fn a_script_of_either_side_waits_for_a_place_to_be_streamed() {
         print(select(2, pcall(player.RequestStreamAroundAsync, player, Vector3.zero, 'x')))
         print(select(2, pcall(player.AddReplicationFocus, player, workspace)))",
     );
-    pair.turns(10);
+    pair.whole_frames(10);
     assert_eq!(
         pair.take_printed(),
         [
@@ -168,18 +160,18 @@ fn a_script_of_either_side_waits_for_a_place_to_be_streamed() {
         ]
     );
     // It goes again when nobody has asked for a while.
-    pair.turns(420);
-    pair.on_client("print(workspace:FindFirstChild('Far'))");
+    pair.whole_frames(420);
+    pair.run_on_client("print(workspace:FindFirstChild('Far'))");
     assert_eq!(pair.take_printed(), ["nil"]);
-    pair.on_server(
+    pair.run_on_server(
         "local player = game.Players:GetPlayers()[1]
         local began = os.clock()
         player:RequestStreamAroundAsync(Vector3.new(600, 0, 0), 5)
         print('there')",
     );
-    pair.turns(10);
+    pair.whole_frames(10);
     assert_eq!(pair.server_printed().last().unwrap(), "there");
-    pair.on_client("print(workspace:FindFirstChild('Far'))");
+    pair.run_on_client("print(workspace:FindFirstChild('Far'))");
     assert_eq!(pair.take_printed(), ["Far"]);
 }
 
@@ -195,10 +187,10 @@ fn further_foci_and_persistent_players_have_a_place_stay() {
         model.set_parent(kept, Some(workspace)).unwrap();
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(30);
+    pair.whole_frames(30);
     let look = "print(workspace:FindFirstChild('Far'), workspace:FindFirstChild('Kept'))";
-    pair.on_client(look);
-    pair.on_server(
+    pair.run_on_client(look);
+    pair.run_on_server(
         "local player = game.Players:GetPlayers()[1]
         player:AddReplicationFocus(workspace.Far)
         player:AddReplicationFocus(workspace.Far)
@@ -209,20 +201,20 @@ fn further_foci_and_persistent_players_have_a_place_stay() {
         end
         print(select(2, pcall(workspace.Kept.AddPersistentPlayer, workspace.Kept, workspace)))",
     );
-    pair.turns(30);
-    pair.on_client(look);
-    pair.on_client(
+    pair.whole_frames(30);
+    pair.run_on_client(look);
+    pair.run_on_client(
         "print(#workspace.Kept:GetPersistentPlayers())
         print(select(2, pcall(workspace.Kept.AddPersistentPlayer, workspace.Kept, game.Players.LocalPlayer)))",
     );
-    pair.on_server(
+    pair.run_on_server(
         "local player = game.Players:GetPlayers()[1]
         player:RemoveReplicationFocus(workspace.Far)
         player:RemoveReplicationFocus(workspace.Far)
         workspace.Kept:RemovePersistentPlayer(player)",
     );
-    pair.turns(30);
-    pair.on_client(look);
+    pair.whole_frames(30);
+    pair.run_on_client(look);
     assert_eq!(
         pair.take_printed(),
         [
@@ -271,7 +263,7 @@ fn both_sides_hear_when_the_persistent_models_have_come() {
             model.set_parent(script, Some(scripts)).unwrap();
         });
         pair.client.start_scripts(Wanted::ALL).unwrap();
-        pair.turns(30);
+        pair.whole_frames(30);
         assert_eq!(pair.server_printed(), ["loaded Ada"], "{enabled}");
         assert_eq!(pair.take_printed(), ["loaded Ada 1"], "{enabled}");
     }
@@ -285,14 +277,14 @@ fn the_game_stands_still_until_the_place_has_come() {
         let integrity = Value::enum_item("StreamingIntegrityMode", mode);
         let mut pair = streaming(&[("StreamingIntegrityMode", integrity)], |_, _| {});
         pair.client.start_scripts(Wanted::ALL).unwrap();
-        pair.turns(60);
-        pair.on_server(
+        pair.whole_frames(60);
+        pair.run_on_server(
             "local player = game.Players:GetPlayers()[1]
             player:GetPropertyChangedSignal('GameplayPaused'):Connect(function()
                 print('server', player.GameplayPaused)
             end)",
         );
-        pair.on_client(
+        pair.run_on_client(
             "local player = game.Players.LocalPlayer
             player:GetPropertyChangedSignal('GameplayPaused'):Connect(function()
                 print('client', player.GameplayPaused)
@@ -322,7 +314,7 @@ fn the_game_stands_still_until_the_place_has_come() {
         } else {
             assert!(fell > 1.0, "{mode}: {fell}");
         }
-        pair.turns(40);
+        pair.whole_frames(40);
         assert!(!pair.client.shows_paused());
         assert!(height(&pair) < first - 1.0, "{mode}: it falls again");
         let printed = pair.take_printed();
@@ -347,15 +339,15 @@ fn a_client_short_of_memory_gives_up_what_is_far() {
         part(model, workspace, "Edge", 450.0);
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(30);
+    pair.whole_frames(30);
     let look = "print(workspace:FindFirstChild('Near'), workspace:FindFirstChild('Edge'))";
-    pair.on_client(look);
+    pair.run_on_client(look);
     pair.client.set_low_memory(true);
-    pair.turns(40);
-    pair.on_client(look);
+    pair.whole_frames(40);
+    pair.run_on_client(look);
     pair.client.set_low_memory(false);
-    pair.turns(40);
-    pair.on_client(look);
+    pair.whole_frames(40);
+    pair.run_on_client(look);
     assert_eq!(pair.take_printed(), ["Near Edge", "Near nil", "Near Edge"]);
 }
 
@@ -378,7 +370,7 @@ fn a_model_that_shows_from_afar_is_drawn_before_it_comes() {
         }
     });
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.turns(90);
+    pair.whole_frames(90);
     let drawn = |pair: &Pair| {
         let blocks = placewright_scene::blocks(&pair.client.runtime.model().borrow());
         // As large as the stones are, which nothing of the character is.
@@ -387,21 +379,21 @@ fn a_model_that_shows_from_afar_is_drawn_before_it_comes() {
             .collect::<Vec<_>>()
     };
     assert_eq!(drawn(&pair), [(700.0, 1.0)]);
-    pair.on_client(
+    pair.run_on_client(
         "print(workspace:FindFirstChild('Tower'), #workspace:QueryDescendants('#Stone'))",
     );
     assert_eq!(pair.take_printed(), ["nil 0"]);
     // It follows what the server does to it, a moment later.
-    pair.on_server("workspace.Tower.Stone.Position += Vector3.new(50, 0, 0)");
-    pair.turns(90);
+    pair.run_on_server("workspace.Tower.Stone.Position += Vector3.new(50, 0, 0)");
+    pair.whole_frames(90);
     assert_eq!(drawn(&pair), [(750.0, 1.0)]);
     pair.put_character(750.0);
-    pair.turns(40);
+    pair.whole_frames(40);
     // The real ones of both, and nothing in their place.
     assert_eq!(drawn(&pair).len(), 2);
-    pair.on_client("print(workspace:FindFirstChild('Tower'))");
+    pair.run_on_client("print(workspace:FindFirstChild('Tower'))");
     assert_eq!(pair.take_printed(), ["Tower"]);
-    pair.on_server("workspace.Tower:Destroy()");
-    pair.turns(3);
+    pair.run_on_server("workspace.Tower:Destroy()");
+    pair.whole_frames(3);
     assert_eq!(drawn(&pair).len(), 1);
 }

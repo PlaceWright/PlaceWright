@@ -5,10 +5,9 @@ use placewright_script::MouseButton;
 use placewright_view::WorldView;
 
 use super::videos::videos_with;
-use super::*;
+use placewright_gui::INSET;
 
-/// How far under the window's top a point of the interface's is.
-const INSET: f32 = 58.0;
+use super::*;
 
 struct Board {
     pair: Pair,
@@ -18,7 +17,7 @@ struct Board {
 impl Board {
     fn open() -> Board {
         let place = places::load("15-viewports/Viewports.rbxlx");
-        let mut pair = Pair::over(place, |connection| Box::new(connection));
+        let mut pair = Pair::on(place);
         pair.join();
         let clip = places::path("15-viewports/assets/900150000000004.webm");
         let clip = std::fs::read(clip).unwrap();

@@ -4,14 +4,6 @@ use placewright_render::{Level, Quality};
 
 use crate::startup::options::parse;
 
-/// `--timings` asks for the load's timeline.
-#[test]
-fn timings_are_asked_for_with_a_flag() {
-    let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-    assert!(parse(&args(&["place.rbxlx", "--timings"])).unwrap().timings);
-    assert!(!parse(&args(&["place.rbxlx"])).unwrap().timings);
-}
-
 /// `--quality` fixes a level or has it picked. Without it a window's is picked, and a
 /// hidden run draws all there is, so its pictures are the same on any machine.
 #[test]

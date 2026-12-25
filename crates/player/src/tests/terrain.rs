@@ -136,9 +136,8 @@ fn a_crater_the_server_digs_reaches_the_client() {
     place
         .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
         .unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     pair.frames(30);
     let ground = r#"
         local hit = workspace:Raycast(Vector3.new(300, 60, 300), Vector3.new(0, -200, 0))

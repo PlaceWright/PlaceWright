@@ -83,9 +83,7 @@ impl Game {
             notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
             ..door()
         };
-        let (server_output, sink) = recording();
-        let server =
-            GameServer::start(place, Box::new(listener), door, stores(), sink, || 0.0).unwrap();
+        let (server, server_output) = serve(place, Box::new(listener), door);
         server.run_source("watch", WATCH_PLAYERS);
         Game {
             server,
@@ -104,13 +102,8 @@ impl Game {
         name: &str,
         wrap: impl FnOnce(LoopbackConnection) -> Box<dyn Connection>,
     ) -> usize {
-        let connection = wrap(self.network.connect("game").unwrap());
-        let (output, sink) = recording();
-        let mut client = Client::new(connection, sink, || 0.0).unwrap();
-        client.join(&ticket(&named(name))).unwrap();
-        self.server.pump_steps(0);
-        client.receive().unwrap();
-        let player = client.local_player().expect("the server named a player");
+        let (mut client, output) = visitor(wrap(self.network.connect("game").unwrap()));
+        let player = let_in(&mut self.server, &mut client, &named(name));
         client.start_scripts(Wanted::ALL).unwrap();
         client.runtime.run_source("watch", WATCH_PLAYERS);
         self.clients.push(Joined {
@@ -130,12 +123,22 @@ impl Game {
         for _ in 0..count {
             self.server.pump_steps(1);
             for joined in &mut self.clients {
-                let client = &mut joined.client;
-                client.receive().unwrap();
-                client.runtime.step(Pace::step_length());
-                client.send().unwrap();
-                client.runtime.render_step(Pace::step_length());
-                client.play_sounds();
+                step(&mut joined.client);
+            }
+        }
+    }
+
+    /// The same, with each client's frame the whole of what its host runs.
+    fn whole_frames(&mut self, count: usize) {
+        self.whole_frames_of(count, Pace::step_length());
+    }
+
+    /// Whole frames that are taken to have lasted `passed` seconds each.
+    fn whole_frames_of(&mut self, count: usize, passed: f64) {
+        for _ in 0..count {
+            self.server.pump_steps(1);
+            for joined in &mut self.clients {
+                joined.client.frame(1, passed).unwrap();
             }
         }
     }
@@ -156,13 +159,11 @@ impl Game {
     }
 
     fn printed(&self, index: usize) -> Vec<String> {
-        let output = self.clients[index].output.borrow();
-        output.iter().map(|(_, text)| text.clone()).collect()
+        texts(&self.clients[index].output)
     }
 
     fn server_printed(&self) -> Vec<String> {
-        let output = self.server_output.borrow();
-        output.iter().map(|(_, text)| text.clone()).collect()
+        texts(&self.server_output)
     }
 
     fn push_input(&self, index: usize, event: InputEvent) {

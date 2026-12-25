@@ -23,10 +23,7 @@ const MADE: &str = r#"
 
 #[test]
 fn a_character_with_a_manager_goes_on_the_server_as_on_its_client() {
-    let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.frames(30);
+    let mut pair = Pair::playing(30);
     pair.server.run_source("server", MADE);
     pair.frames(30);
     pair.client.runtime.run_source(

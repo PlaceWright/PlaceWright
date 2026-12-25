@@ -1,12 +1,13 @@
 //! Loose parts the client of a player near them simulates.
 
+use placewright_testkit::tree::near;
+
 use super::*;
 
 /// The pair, with a block on the floor beside the player and one far away.
 fn pair() -> Pair {
     let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.server.run_source(
         "make",
         r#"
@@ -31,10 +32,6 @@ fn position(model: &DataModel, name: &str) -> [f32; 3] {
     model.read(part).cframe("CFrame").unwrap().position
 }
 
-fn near(a: [f32; 3], b: [f32; 3], by: f32) -> bool {
-    (0..3).all(|axis| (a[axis] - b[axis]).abs() <= by)
-}
-
 /// Where a part is on the server and on the client.
 fn both(pair: &Pair, name: &str) -> ([f32; 3], [f32; 3]) {
     let server = position(&pair.server.runtime().model().borrow(), name);
@@ -42,18 +39,12 @@ fn both(pair: &Pair, name: &str) -> ([f32; 3], [f32; 3]) {
     (server, client)
 }
 
-fn on_server(pair: &mut Pair, source: &str) -> Vec<String> {
-    pair.server_output.borrow_mut().clear();
-    pair.server.run_source("server", source);
-    pair.server_printed()
-}
-
 #[test]
 fn a_part_near_a_player_is_that_players_and_both_sides_agree_where_it_lands() {
     let mut pair = pair();
     let owners = "print(workspace.Near:GetNetworkOwner(), workspace.Near:GetNetworkOwnershipAuto(),
         workspace.Far:GetNetworkOwner(), game.Players.Ada.Character.Head:GetNetworkOwner())";
-    assert_eq!(on_server(&mut pair, owners), ["Ada true nil Ada"]);
+    assert_eq!(pair.on_server(owners), ["Ada true nil Ada"]);
     // The client is ahead of the server while it falls.
     pair.frames(10);
     pair.frames(150);
@@ -85,19 +76,13 @@ fn a_part_near_a_player_is_that_players_and_both_sides_agree_where_it_lands() {
 fn a_server_script_moves_pushes_and_takes_back_what_a_client_simulates() {
     let mut pair = pair();
     pair.frames(120);
-    on_server(
-        &mut pair,
-        "workspace.Near.Position = Vector3.new(-12, 20, 0)",
-    );
+    pair.on_server("workspace.Near.Position = Vector3.new(-12, 20, 0)");
     pair.frames(3);
     let (server, client) = both(&pair, "Near");
     assert!(near(server, [-12.0, 20.0, 0.0], 1.0), "{server:?}");
     assert!(near(client, [-12.0, 20.0, 0.0], 1.0), "{client:?}");
     pair.frames(150);
-    on_server(
-        &mut pair,
-        "workspace.Near.AssemblyLinearVelocity = Vector3.new(0, 40, 0)",
-    );
+    pair.on_server("workspace.Near.AssemblyLinearVelocity = Vector3.new(0, 40, 0)");
     pair.frames(10);
     let (server, client) = both(&pair, "Near");
     assert!(server[1] > 4.0 && client[1] > 4.0, "{server:?} {client:?}");
@@ -105,10 +90,10 @@ fn a_server_script_moves_pushes_and_takes_back_what_a_client_simulates() {
     pair.frames(120);
     let took = "workspace.Near:SetNetworkOwner(nil)
         print(workspace.Near:GetNetworkOwner(), workspace.Near:GetNetworkOwnershipAuto())";
-    assert_eq!(on_server(&mut pair, took), ["nil false"]);
+    assert_eq!(pair.on_server(took), ["nil false"]);
     pair.frames(30);
     assert_eq!(
-        on_server(&mut pair, "print(workspace.Near:GetNetworkOwner())"),
+        pair.on_server("print(workspace.Near:GetNetworkOwner())"),
         ["nil"]
     );
     pair.client.runtime.run_source(
@@ -120,13 +105,13 @@ fn a_server_script_moves_pushes_and_takes_back_what_a_client_simulates() {
 
     // One far away is a player's if a script says so, until it says otherwise.
     let give = "workspace.Far:SetNetworkOwner(game.Players.Ada)";
-    on_server(&mut pair, give);
+    pair.on_server(give);
     pair.frames(30);
     let far = "print(workspace.Far:GetNetworkOwner()) workspace.Far:SetNetworkOwnershipAuto()";
-    assert_eq!(on_server(&mut pair, far), ["Ada"]);
+    assert_eq!(pair.on_server(far), ["Ada"]);
     pair.frames(30);
     assert_eq!(
-        on_server(&mut pair, "print(workspace.Far:GetNetworkOwner())"),
+        pair.on_server("print(workspace.Far:GetNetworkOwner())"),
         ["nil"]
     );
 }
@@ -134,9 +119,7 @@ fn a_server_script_moves_pushes_and_takes_back_what_a_client_simulates() {
 #[test]
 fn a_welded_and_a_constrained_mechanism_goes_whole() {
     let mut pair = pair();
-    on_server(
-        &mut pair,
-        r#"
+    pair.on_server(r#"
         local function part(name, at, parent)
             local part = Instance.new("Part")
             part.Name = name
@@ -155,7 +138,7 @@ fn a_welded_and_a_constrained_mechanism_goes_whole() {
     );
     pair.frames(200);
     let owners = "for _, n in { 'A', 'B', 'C' } do print(workspace[n]:GetNetworkOwner()) end";
-    assert_eq!(on_server(&mut pair, owners), ["Ada", "Ada", "Ada"]);
+    assert_eq!(pair.on_server(owners), ["Ada", "Ada", "Ada"]);
     for name in ["A", "B", "C"] {
         let (server, client) = both(&pair, name);
         assert!(near(server, client, 0.05), "{name} {server:?} {client:?}");
@@ -170,8 +153,7 @@ fn a_welded_and_a_constrained_mechanism_goes_whole() {
 #[test]
 fn what_cannot_be_owned_says_why() {
     let mut pair = pair();
-    on_server(
-        &mut pair,
+    pair.on_server(
         r#"
         local held = Instance.new("Part")
         held.Name = "Held"
@@ -191,7 +173,7 @@ fn what_cannot_be_owned_says_why() {
     "#;
     let anchored = "Network Ownership API cannot be called on Anchored parts or parts welded to Anchored parts.";
     assert_eq!(
-        on_server(&mut pair, source),
+        pair.on_server(source),
         [
             "true".to_owned(),
             format!("false {anchored}"),
@@ -212,15 +194,15 @@ fn what_cannot_be_owned_says_why() {
 #[test]
 fn a_part_that_falls_out_of_the_world_and_one_whose_owner_leaves_are_the_servers() {
     let mut pair = pair();
-    on_server(&mut pair, "workspace.Near.Position = Vector3.new(0, -490, 0) workspace.Near:SetNetworkOwner(game.Players.Ada)");
+    pair.on_server("workspace.Near.Position = Vector3.new(0, -490, 0) workspace.Near:SetNetworkOwner(game.Players.Ada)");
     pair.frames(60);
     assert!(find(&pair.server.runtime().model().borrow(), "Workspace.Near").is_none());
     assert!(find(&pair.client.runtime.model().borrow(), "Workspace.Near").is_none());
 
-    on_server(&mut pair, "workspace.Far.Position = Vector3.new(0, 30, 20)");
+    pair.on_server("workspace.Far.Position = Vector3.new(0, 30, 20)");
     pair.frames(20);
     let owner = "print(workspace.Far:GetNetworkOwner())";
-    assert_eq!(on_server(&mut pair, owner), ["Ada"]);
+    assert_eq!(pair.on_server(owner), ["Ada"]);
     drop(pair.client);
     pair.server.pump_steps(150);
     let model = pair.server.runtime().model().borrow();

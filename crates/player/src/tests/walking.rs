@@ -212,8 +212,7 @@ fn assert_same_animation(pair: &Pair, player: InstanceId, server_player: Instanc
 #[test]
 fn a_server_script_moves_the_players_character_and_sets_its_humanoid() {
     let mut pair = Pair::new();
-    let player = pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let player = pair.enter();
     pair.client.runtime.push_input(InputEvent::KeyDown(Key::W));
     pair.frames(30);
 
@@ -249,8 +248,7 @@ fn a_server_script_moves_the_players_character_and_sets_its_humanoid() {
 #[test]
 fn a_client_that_teleports_its_own_character_is_put_back() {
     let mut pair = Pair::new();
-    let player = pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let player = pair.enter();
     pair.frames(10);
     let start = root_cframe(&pair.client.runtime.model().borrow(), player).unwrap();
     pair.client.runtime.run_source(

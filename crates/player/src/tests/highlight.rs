@@ -15,7 +15,7 @@ fn open(server_script: Option<&str>) -> Pair {
         let folder = place.service("ServerScriptService").unwrap();
         place.set_parent(script, Some(folder)).unwrap();
     }
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.join();
     pair.client.runtime.set_viewport_size([1600.0, 900.0]);
     pair.client.start_scripts(Wanted::ALL).unwrap();

@@ -8,11 +8,10 @@ use placewright_testkit::meshes::troughs;
 use super::*;
 
 fn joined() -> Pair {
-    let mut pair = Pair::over(place(), |connection| Box::new(connection));
+    let mut pair = Pair::on(place());
     pair.server.set_meshes(MeshFeed::new(troughs(Side::Server)));
     pair.client.set_meshes(MeshFeed::new(troughs(Side::Client)));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.frames(10);
     pair
 }

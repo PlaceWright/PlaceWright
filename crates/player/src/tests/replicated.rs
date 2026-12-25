@@ -78,8 +78,7 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
 #[test]
 fn a_fall_is_judged_by_the_server_and_the_new_character_arrives() {
     let mut pair = Pair::new();
-    let player = pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let player = pair.enter();
     pair.client.runtime.run_source(
         "watch",
         r#"

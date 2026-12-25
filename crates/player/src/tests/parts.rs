@@ -15,9 +15,8 @@ fn loose_parts_are_the_servers_and_the_client_follows_them() {
     let high = Value::CFrame(CFrame::from_position([90.0, 20.0, 0.0]));
     place.set(block, "CFrame", high).unwrap();
     place.set_parent(block, Some(workspace)).unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     let place_of = |model: &DataModel| {
         let block = find(model, "Workspace.Block").unwrap();
         match model.get(block, "CFrame") {
@@ -69,9 +68,8 @@ fn a_player_walks_a_loose_ball_along_and_the_client_sees_it_roll() {
     let start = Value::CFrame(CFrame::from_position([0.0, 1.5, -12.0]));
     place.set(ball, "CFrame", start).unwrap();
     place.set_parent(ball, Some(workspace)).unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     pair.frames(30);
     let place_of = |model: &DataModel| {
         let ball = find(model, "Workspace.Ball").unwrap();
@@ -123,9 +121,8 @@ fn a_player_walks_a_loose_ball_along_and_the_client_sees_it_roll() {
 #[test]
 fn the_client_follows_the_constraints_place() {
     let place = places::load("08-constraints/Constraints.rbxlx");
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     // Past the servo's first turn, at two seconds, and the time it takes.
     pair.frames(200);
     assert_eq!(pair.server_printed(), Vec::<String>::new());
@@ -163,8 +160,7 @@ fn the_client_follows_the_constraints_place() {
 #[test]
 fn a_part_welded_to_a_hand_goes_with_it() {
     let mut pair = Pair::new();
-    let player = pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let player = pair.enter();
     pair.frames(30);
     let server_player = pair.server_player();
     {

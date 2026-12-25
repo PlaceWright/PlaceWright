@@ -3,12 +3,12 @@
 
 use placewright_script::MouseButton;
 
+use placewright_gui::INSET;
+
 use super::*;
 
 /// The window the place is laid out for.
 const WINDOW: [f32; 2] = [1600.0, 900.0];
-/// How far under the window's top a point of the interface's is.
-const INSET: f32 = 58.0;
 const GALLERY: &str = "Players.Ada.PlayerGui.Gallery";
 
 struct Gallery {
@@ -18,9 +18,7 @@ struct Gallery {
 
 impl Gallery {
     fn open() -> Gallery {
-        let mut pair = Pair::over(places::load("06-gui/Gui.rbxlx"), |connection| {
-            Box::new(connection)
-        });
+        let mut pair = Pair::on(places::load("06-gui/Gui.rbxlx"));
         pair.join();
         pair.client.runtime.set_viewport_size(WINDOW);
         pair.client.start_scripts(Wanted::ALL).unwrap();
