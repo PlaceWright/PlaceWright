@@ -1,8 +1,6 @@
 //! The material slots, and `Terrain.Materials` as Studio stores them.
 
-use placewright_terrain::{
-    Grid, Live, Material, Slot, SlotLook, Slots, Voxel, NEW_PLACE_COLORS,
-};
+use placewright_terrain::{Grid, Live, Material, Slot, SlotLook, Slots, Voxel, NEW_PLACE_COLORS};
 use std::rc::Rc;
 
 fn hex(text: &str) -> Vec<u8> {
