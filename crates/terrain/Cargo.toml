@@ -12,8 +12,6 @@ publish.workspace = true
 [dev-dependencies]
 placewright-testkit.workspace = true
 placewright-core.workspace = true
-placewright-classdata.workspace = true
-placewright-place.workspace = true
 
 [lints]
 workspace = true

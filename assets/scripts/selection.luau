@@ -48,14 +48,12 @@ local function make()
 	usual.BackgroundTransparency = 1
 	usual.Size = UDim2.new(1, MARGIN * 2, 1, MARGIN * 2)
 	usual.Position = UDim2.fromOffset(-MARGIN, -MARGIN)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 2)
-	corner.Parent = usual
+	kit.round(usual, 0, 2)
 	for index, shows in GLOW do
 		line(Enum.BorderStrokePosition.Outer, index - 1, 1, BLUE, 1 - shows)
 		line(Enum.BorderStrokePosition.Inner, 1 - index - LINE, 1, BLUE, 1 - shows)
 	end
-	line(Enum.BorderStrokePosition.Inner, 0, LINE, Color3.new(1, 1, 1), 0)
+	line(Enum.BorderStrokePosition.Inner, 0, LINE, kit.WHITE, 0)
 	usual.Parent = frame
 	gui.Parent = playerGui
 end
@@ -82,18 +80,6 @@ end
 local CURSOR = 36
 local cursor
 
-local function disc(size, fill, transparency)
-	local round = Instance.new("Frame")
-	round.AnchorPoint = Vector2.new(0.5, 0.5)
-	round.Size = UDim2.fromOffset(size, size)
-	round.BackgroundColor3 = fill
-	round.BackgroundTransparency = transparency
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = round
-	return round
-end
-
 local function showCursor()
 	local shows = GamepadService.GamepadCursorEnabled
 	if not shows then
@@ -108,16 +94,12 @@ local function showCursor()
 		cursor.ResetOnSpawn = false
 		cursor.IgnoreGuiInset = true
 		cursor.DisplayOrder = 2000000001
-		local ring = disc(CURSOR, Color3.new(0, 0, 0), 0.7)
-		ring.Name = "Ring"
+		local ring = kit.disc("Frame", "Ring", cursor, CURSOR, kit.BLACK, 0.7)
 		local edge = Instance.new("UIStroke")
-		edge.Color = Color3.new(1, 1, 1)
+		edge.Color = kit.WHITE
 		edge.Thickness = 2
 		edge.Parent = ring
-		local dot = disc(6, Color3.new(1, 1, 1), 0)
-		dot.Position = UDim2.fromScale(0.5, 0.5)
-		dot.Parent = ring
-		ring.Parent = cursor
+		kit.disc("Frame", "Dot", ring, 6, kit.WHITE, 0)
 		cursor.Parent = playerGui
 	end
 	cursor.Enabled = true

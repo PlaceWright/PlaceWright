@@ -1,5 +1,6 @@
 //! Seats, teams and tools, as scripts use them.
 
+use placewright_core::players::local_player;
 use placewright_core::{DataModel, InstanceId};
 
 use super::{character_of, tree, Error, Server};
@@ -31,8 +32,7 @@ impl Server {
     pub fn tool_moved(&mut self, model: &mut DataModel, tool: InstanceId) {
         let follows = self.follows();
         if follows {
-            let player = model.service("Players");
-            let player = player.and_then(|players| model.read(players).instance("LocalPlayer"));
+            let player = local_player(model);
             let character = player.and_then(|player| character_of(model, player));
             let held = character.is_some_and(|of| self.held_tool(of) == Some(tool));
             let to = model.parent(tool).ok().flatten();

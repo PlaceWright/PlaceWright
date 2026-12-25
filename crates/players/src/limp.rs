@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use placewright_core::humanoid::{ROOT_PART_NAME, ROOT_VELOCITY};
+use placewright_core::players::player_of;
 use placewright_core::value::vector::{direction, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
@@ -82,11 +83,7 @@ pub(crate) fn goes_limp(model: &DataModel, character: InstanceId, humanoid: Inst
     let own = model
         .service("StarterPlayer")
         .and_then(|starter| model.find_first_child(starter, "StarterCharacter").ok()?);
-    let players = model.service("Players");
-    let players = players.and_then(|players| model.children(players).ok());
-    own.is_none()
-        && (players.unwrap_or_default().into_iter())
-            .any(|player| model.read(player).instance("Character") == Some(character))
+    own.is_none() && player_of(model, character).is_some()
 }
 
 /// Lets a character go limp. Its motors stay in the tree, switched off.

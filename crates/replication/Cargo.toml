@@ -15,8 +15,8 @@ placewright-transport.workspace = true
 [dev-dependencies]
 placewright-testkit.workspace = true
 placewright-classdata.workspace = true
-placewright-place.workspace = true
 rbx_types.workspace = true
+crc32fast.workspace = true
 
 [lints]
 workspace = true

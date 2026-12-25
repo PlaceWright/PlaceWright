@@ -3,13 +3,14 @@
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 
+use placewright_core::players::local_player;
 use placewright_core::value::vector::{length, sub};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_gui::build::{colour, dress, face, pixels, place, put};
+use placewright_gui::build::{colour, dress, face, pixels, place, put, round};
 use placewright_gui::Camera;
 
 use crate::shown::own_text;
-use crate::tree::{config, is_older, local_player, player_with, text, user_of};
+use crate::tree::{config, is_older, player_with, text, user_of};
 use crate::window::may_speak;
 
 /// How wide a bubble may be, and how tall all of one speaker's are.
@@ -44,10 +45,6 @@ struct Speaker {
 
 #[derive(Default)]
 pub struct Bubbles(BTreeMap<InstanceId, Speaker>);
-
-fn item(name: &str, value: u32) -> Value {
-    Value::enum_item(name, value)
-}
 
 /// What bubbles over something are fastened to: in a character, what the configuration
 /// names.
@@ -197,9 +194,15 @@ impl Speaker {
         ];
         let column = put(model, Some(layer), "Frame", "Column", &column)?;
         let stack = [
-            ("SortOrder", item("SortOrder", 2)),
-            ("VerticalAlignment", item("VerticalAlignment", 2)),
-            ("HorizontalAlignment", item("HorizontalAlignment", 0)),
+            ("SortOrder", Value::enum_item("SortOrder", 2)),
+            (
+                "VerticalAlignment",
+                Value::enum_item("VerticalAlignment", 2),
+            ),
+            (
+                "HorizontalAlignment",
+                Value::enum_item("HorizontalAlignment", 0),
+            ),
         ];
         put(model, Some(column), "UIListLayout", "Stack", &stack)?;
         let dots = [
@@ -213,8 +216,7 @@ impl Speaker {
             ("Visible", Value::Bool(false)),
         ];
         let dots = put(model, Some(layer), "TextLabel", "Dots", &dots)?;
-        let corner = [("CornerRadius", pixels(12.0))];
-        put(model, Some(dots), "UICorner", "Corner", &corner)?;
+        round(model, dots, 12.0)?;
         Some(Speaker {
             layer,
             column,
@@ -261,7 +263,7 @@ impl Speaker {
                 let seat = [
                     ("BackgroundTransparency", Value::Number(1.0)),
                     ("BorderSizePixel", Value::Int(0)),
-                    ("AutomaticSize", item("AutomaticSize", 3)),
+                    ("AutomaticSize", Value::enum_item("AutomaticSize", 3)),
                     ("Size", place([0.0; 2], [0.0; 2])),
                 ];
                 let made = put(model, Some(self.column), "Frame", "Bubble", &seat);
@@ -272,7 +274,7 @@ impl Speaker {
             }
         };
         let label = [
-            ("AutomaticSize", item("AutomaticSize", 3)),
+            ("AutomaticSize", Value::enum_item("AutomaticSize", 3)),
             ("Size", place([0.0; 2], [0.0; 2])),
             ("BorderSizePixel", Value::Int(0)),
             ("BackgroundColor3", fill),
@@ -311,8 +313,7 @@ impl Speaker {
             }
             match class {
                 "UICorner" => {
-                    let corner = [("CornerRadius", pixels(12.0))];
-                    put(model, Some(label), class, "Corner", &corner);
+                    round(model, label, 12.0);
                 }
                 "UIPadding" => {
                     let edge = ["PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom"]

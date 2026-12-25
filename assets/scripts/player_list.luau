@@ -6,7 +6,6 @@
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local StarterGui = game:GetService("StarterGui")
 local Teams = game:GetService("Teams")
 local UserInputService = game:GetService("UserInputService")
 
@@ -38,9 +37,7 @@ local MADE_A_FRAME = 12
 local LOOKED_A_FRAME = 10
 local EVERY = 0.1
 
-local BACK, DARK, LIGHT = Color3.fromRGB(18, 18, 21), Color3.fromRGB(32, 34, 39), Color3.fromRGB(247, 247, 248)
-local HEADING = Color3.fromRGB(188, 190, 200)
-local FONT = Font.fromEnum(Enum.Font.BuilderSansMedium)
+local DARK = Color3.fromRGB(32, 34, 39)
 
 -- What is known of each player here, by the player.
 local people = {}
@@ -260,16 +257,11 @@ end
 
 -- ----- The labels -----
 
-local function label(parent, align, color, size)
+local function label(name, parent, align, color, size)
 	budget -= 1
-	local made = Instance.new("TextLabel")
-	made.BackgroundTransparency = 1
-	made.FontFace = FONT
-	made.TextColor3 = color
-	made.TextSize = size
+	local made = kit.words("TextLabel", name, parent, Enum.Font.BuilderSansMedium, size, color)
 	made.TextTruncate = Enum.TextTruncate.AtEnd
 	made.TextXAlignment = align
-	made.Parent = parent
 	return made
 end
 
@@ -282,8 +274,7 @@ local function fill(line, texts, count)
 			if budget <= 0 then
 				return false
 			end
-			local at = label(line.frame, Enum.TextXAlignment.Center, line.ink, line.size)
-			at.Name = "Stat" .. index
+			local at = label("Stat" .. index, line.frame, Enum.TextXAlignment.Center, line.ink, line.size)
 			at.Size = UDim2.new(0, STAT, 1, 0)
 			cell = { label = at }
 			line.cells[index] = cell
@@ -313,14 +304,13 @@ local function makeLine(name, from, size, ink)
 	frame.Name = name
 	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
-	local title = label(frame, Enum.TextXAlignment.Left, ink, size)
-	title.Name = "Title"
+	local title = label("Title", frame, Enum.TextXAlignment.Left, ink, size)
 	title.Position = UDim2.fromOffset(from, 0)
 	return { frame = frame, title = title, cells = {}, from = from, size = size, ink = ink }
 end
 
 local function makeRow(title, from, tall)
-	local row = makeLine(title, from, 15, LIGHT)
+	local row = makeLine(title, from, 15, kit.LIGHT)
 	row.frame.Size = UDim2.new(1, 0, 0, tall)
 	return row
 end
@@ -364,14 +354,12 @@ local function make()
 	back.Name = "Back"
 	back.AnchorPoint = Vector2.new(1, 0)
 	back.Position = UDim2.new(1, -EDGE, 0, EDGE)
-	back.BackgroundColor3 = BACK
+	back.BackgroundColor3 = kit.DARK
 	back.BackgroundTransparency = 0.3
 	back.BorderSizePixel = 0
 	back.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = back
-	head = makeLine("Stats", 14, 13, HEADING)
+	kit.round(back, 0, 8)
+	head = makeLine("Stats", 14, 13, kit.QUIET)
 	head.title.Text = "People"
 	head.frame.Position = UDim2.fromOffset(0, TOP)
 	head.frame.Size = UDim2.new(1, 0, 0, 16)
@@ -390,7 +378,7 @@ local function make()
 		bar.AnchorPoint = Vector2.new(0.5, 0.5)
 		bar.Position = UDim2.fromOffset(11, 11)
 		bar.Size = UDim2.fromOffset(13, 1)
-		bar.BackgroundColor3 = LIGHT
+		bar.BackgroundColor3 = kit.LIGHT
 		bar.BorderSizePixel = 0
 		bar.Rotation = turned
 		bar.Parent = cross
@@ -472,7 +460,7 @@ local function headerOf(group)
 		row.frame.BackgroundColor3 = group.color
 		-- Dark letters on a light colour.
 		local light = group.color.R * 0.3 + group.color.G * 0.59 + group.color.B * 0.11
-		row.ink = if light > 0.6 then DARK else LIGHT
+		row.ink = if light > 0.6 then DARK else kit.LIGHT
 		row.title.TextColor3 = row.ink
 	end
 	return row
@@ -582,19 +570,17 @@ local function makeButton()
 	button.Selectable = false
 	button.AnchorPoint = Vector2.new(0, 0.5)
 	button.Size = UDim2.fromOffset(BUTTON, BUTTON)
-	button.BackgroundColor3 = BACK
+	button.BackgroundColor3 = kit.DARK
 	button.BackgroundTransparency = 0.08
 	button.BorderSizePixel = 0
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = button
+	kit.round(button, 1, 0)
 	for row = -1, 1 do
 		local dot = Instance.new("Frame")
 		dot.Name = "Dot"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = UDim2.new(0.5, -8, 0.5, row * 6)
 		dot.Size = UDim2.fromOffset(2, 2)
-		dot.BackgroundColor3 = LIGHT
+		dot.BackgroundColor3 = kit.LIGHT
 		dot.BorderSizePixel = 0
 		dot.Parent = button
 		local line = Instance.new("Frame")
@@ -602,7 +588,7 @@ local function makeButton()
 		line.AnchorPoint = Vector2.new(0.5, 0.5)
 		line.Position = UDim2.new(0.5, 2, 0.5, row * 6)
 		line.Size = UDim2.fromOffset(14, 2)
-		line.BackgroundColor3 = LIGHT
+		line.BackgroundColor3 = kit.LIGHT
 		line.BorderSizePixel = 0
 		line.Parent = button
 	end
@@ -620,10 +606,7 @@ end
 
 -- A place may take the list off the screen.
 local function isOn()
-	local ok, on = pcall(function()
-		return config.Enabled and StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList)
-	end)
-	return not ok or on
+	return config.Enabled and kit.isOn(Enum.CoreGuiType.PlayerList)
 end
 
 local function isOpen()

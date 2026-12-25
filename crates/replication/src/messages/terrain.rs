@@ -173,9 +173,11 @@ fn around(foci: &[Focus], radius: f32, mut each: impl FnMut([i32; 3])) {
         let radius = radius / focus.scale;
         let reach = (radius / CHUNK_STUDS).ceil() as i32;
         let home = chunk_of(focus.at);
-        for x in home[0] - reach..=home[0] + reach {
-            for y in home[1] - reach..=home[1] + reach {
-                for z in home[2] - reach..=home[2] + reach {
+        // A focus farther than any chunk's number counts as at the last chunk, near none.
+        let [xs, ys, zs] = home.map(|at| at.saturating_sub(reach)..=at.saturating_add(reach));
+        for x in xs {
+            for y in ys.clone() {
+                for z in zs.clone() {
                     let chunk = [x, y, z];
                     if distance2(chunk, focus.at) <= radius * radius {
                         each(chunk);

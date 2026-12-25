@@ -2,11 +2,11 @@
 //! limb that has an attachment of the same name.
 
 use placewright_core::humanoid::CLASS as HUMANOID;
+use placewright_core::players::handle_of;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use super::{attachments, humanoid_of};
-use crate::tools::HANDLE;
 
 /// The class of everything worn; an `Accessory` is one, and so is the older `Hat`.
 const WORN: &str = "Accoutrement";
@@ -32,12 +32,6 @@ pub(crate) fn worn_by(model: &DataModel, character: InstanceId) -> Vec<InstanceI
     let mut worn = model.children(character).unwrap_or_default();
     worn.retain(|id| model.is_a(*id, WORN) == Ok(true));
     worn
-}
-
-/// The part of an accessory that is held.
-pub(crate) fn handle_of(model: &DataModel, accessory: InstanceId) -> Option<InstanceId> {
-    let handle = model.find_first_child(accessory, HANDLE).ok()??;
-    (model.is_a(handle, "BasePart") == Ok(true)).then_some(handle)
 }
 
 /// Where on the character the accessory belongs: at the first attachment of its handle

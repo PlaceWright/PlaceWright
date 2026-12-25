@@ -4,14 +4,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
+use placewright_core::players;
 use placewright_core::word::{say, take_heard, Details, Word};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::build::put;
 
 use crate::commands::{matching, DEFAULT};
 use crate::tree::{
-    channel, channel_of_team, channels, config, is, player_with, players, service, shown_name,
-    source, sources, team_channel, text, user_of, GENERAL, SYSTEM, TEAM, WHISPER,
+    channel, channel_of_team, channels, config, is, player_with, service, shown_name, source,
+    sources, team_channel, text, user_of, GENERAL, SYSTEM, TEAM, WHISPER,
 };
 use crate::{shown, status, words, Hooks, Model, Room, Unfiltered, LONGEST};
 
@@ -156,7 +157,7 @@ impl Answering {
     /// Keeps the players in the channels they belong in as they come, go and change team.
     /// Whom a script took out of one stays out.
     fn seat(&mut self, model: &mut DataModel) {
-        let now: Vec<(InstanceId, i64, Option<String>)> = players(model)
+        let now: Vec<(InstanceId, i64, Option<String>)> = players::all(model)
             .into_iter()
             .map(|player| (player, user_of(model, player), team_channel(model, player)))
             .collect();

@@ -13,9 +13,6 @@ placewright-physics.workspace = true
 
 [dev-dependencies]
 placewright-testkit = { workspace = true, features = ["world"] }
-placewright-classdata.workspace = true
-placewright-place.workspace = true
-placewright-script.workspace = true
 
 [lints]
 workspace = true

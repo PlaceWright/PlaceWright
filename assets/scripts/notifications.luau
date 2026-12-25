@@ -18,32 +18,19 @@ local LASTS = 5
 -- How quickly a card comes to its place.
 local RATE = 14
 
-local BACK, LIGHT, QUIET = Color3.fromRGB(31, 32, 37), Color3.fromRGB(247, 247, 248), Color3.fromRGB(188, 190, 200)
-local BUTTON = Color3.fromRGB(57, 59, 66)
-local FONT = Font.fromEnum(Enum.Font.BuilderSansMedium)
+local FONT = Enum.Font.BuilderSansMedium
 
 local gui
 -- The cards shown, oldest first, and what waits for room.
 local cards, waiting = {}, {}
 
-local function label(parent, text, size, color, position, extent)
-	local made = Instance.new("TextLabel")
-	made.BackgroundTransparency = 1
-	made.FontFace = FONT
-	made.Text = text
-	made.TextSize = size
-	made.TextColor3 = color
+local function label(name, parent, text, size, color, position, extent)
+	local made = kit.words("TextLabel", name, parent, FONT, size, color)
+	made.Text = text or ""
 	made.TextXAlignment = Enum.TextXAlignment.Left
 	made.Position = position
 	made.Size = extent
-	made.Parent = parent
 	return made
-end
-
-local function round(parent, radius)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, radius)
-	corner.Parent = parent
 end
 
 -- A field of a notification as text; nil if it is no text.
@@ -70,11 +57,11 @@ local function show(note)
 	local high = HEIGHT + if #names > 0 then BUTTONS + APART else 0
 	local frame = Instance.new("Frame")
 	frame.Name = "Notification"
-	frame.BackgroundColor3 = BACK
+	frame.BackgroundColor3 = kit.PANEL
 	frame.BackgroundTransparency = 0.08
 	frame.BorderSizePixel = 0
 	frame.Size = UDim2.fromOffset(WIDTH, high)
-	round(frame, 8)
+	kit.round(frame, 0, 8)
 
 	local left = INSIDE
 	local icon = words(note.Icon)
@@ -90,24 +77,24 @@ local function show(note)
 	end
 	local wide = WIDTH - left - INSIDE
 	local title = label(
+		"Title",
 		frame,
-		words(note.Title) or "",
+		words(note.Title),
 		18,
-		LIGHT,
+		kit.LIGHT,
 		UDim2.fromOffset(left, 9),
 		UDim2.fromOffset(wide, 20)
 	)
-	title.Name = "Title"
 	title.TextTruncate = Enum.TextTruncate.AtEnd
 	local text = label(
+		"Text",
 		frame,
-		words(note.Text) or "",
+		words(note.Text),
 		14,
-		QUIET,
+		kit.QUIET,
 		UDim2.fromOffset(left, 29),
 		UDim2.fromOffset(wide, 30)
 	)
-	text.Name = "Text"
 	text.TextWrapped = true
 	text.TextTruncate = Enum.TextTruncate.AtEnd
 	text.TextYAlignment = Enum.TextYAlignment.Top
@@ -115,19 +102,14 @@ local function show(note)
 	local card = { frame = frame, high = high, left = tonumber(note.Duration) or LASTS, gone = false }
 	local across = (WIDTH - 2 * INSIDE - (#names - 1) * APART) / math.max(#names, 1)
 	for index, name in names do
-		local button = Instance.new("TextButton")
-		button.Name = "Button" .. index
+		local button = kit.words("TextButton", "Button" .. index, frame, FONT, 16, kit.LIGHT)
 		button.AutoButtonColor = true
-		button.BackgroundColor3 = BUTTON
-		button.BorderSizePixel = 0
-		button.FontFace = FONT
+		button.BackgroundColor3 = kit.PART
+		button.BackgroundTransparency = 0
 		button.Text = name
-		button.TextSize = 16
-		button.TextColor3 = LIGHT
 		button.Position = UDim2.fromOffset(INSIDE + (index - 1) * (across + APART), HEIGHT)
 		button.Size = UDim2.fromOffset(across, BUTTONS - 4)
-		round(button, 6)
-		button.Parent = frame
+		kit.round(button, 0, 6)
 		button.Activated:Connect(function()
 			if card.gone then
 				return

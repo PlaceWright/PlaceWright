@@ -88,7 +88,7 @@ fn from_character(
 ) -> mlua::Result<MultiValue> {
     let character = args.optional_instance(1)?;
     let owner = character.and_then(|character| {
-        placewright_players::teams::player_of(&shared.model.borrow(), character)
+        placewright_core::players::player_of(&shared.model.borrow(), character)
     });
     optional(lua, shared, owner)
 }

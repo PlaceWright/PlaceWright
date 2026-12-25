@@ -1,5 +1,6 @@
 //! Where the chat's instances are in the tree, and what players are called.
 
+use placewright_core::players;
 use placewright_core::{DataModel, InstanceId, Value};
 
 pub const GENERAL: &str = "RBXGeneral";
@@ -65,22 +66,9 @@ pub fn user_of(model: &DataModel, id: InstanceId) -> i64 {
     model.read(id).whole("UserId", 0)
 }
 
-pub fn players(model: &DataModel) -> Vec<InstanceId> {
-    let all = model.service("Players").map(|all| model.children(all));
-    let mut all = all.and_then(Result::ok).unwrap_or_default();
-    all.retain(|id| is(model, *id, "Player"));
-    all
-}
-
 pub fn player_with(model: &DataModel, user: i64) -> Option<InstanceId> {
-    let all = players(model);
+    let all = players::all(model);
     all.into_iter().find(|id| user_of(model, *id) == user)
-}
-
-pub fn local_player(model: &DataModel) -> Option<InstanceId> {
-    model
-        .read(model.service("Players")?)
-        .instance("LocalPlayer")
 }
 
 pub fn text(model: &DataModel, id: InstanceId, name: &str) -> String {

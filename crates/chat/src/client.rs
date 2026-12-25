@@ -1,13 +1,13 @@
 //! A client's side: saying things, and taking in what the server delivers.
 
+use placewright_core::players::{self, local_player};
 use placewright_core::word::{say, take_heard, Details, Word};
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::commands::{matching, DEFAULT};
 use crate::shown::{self, Parts};
 use crate::tree::{
-    self, channel, is, local_player, player_with, players, shown_name, source, text, user_of,
-    GENERAL, SYSTEM, WHISPER,
+    self, channel, is, player_with, shown_name, source, text, user_of, GENERAL, SYSTEM, WHISPER,
 };
 use crate::{status, words, Event, Model, Room, Switches, LONGEST};
 
@@ -233,7 +233,7 @@ pub fn speak(model: &Model, over: InstanceId, says: &str, color: u32) {
         return display_bubble(model, over, says);
     }
     let model = model.borrow();
-    for player in players(&model) {
+    for player in players::all(&model) {
         let word = Word {
             what: words::SPOKEN,
             about: Some(over),
@@ -338,7 +338,7 @@ fn named(model: &DataModel, name: &str) -> Vec<InstanceId> {
             vec![shown, own]
         }
     };
-    let all = players(model);
+    let all = players::all(model);
     let whole: Vec<InstanceId> = all
         .iter()
         .copied()

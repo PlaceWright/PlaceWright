@@ -17,6 +17,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::players;
 use placewright_core::{DataModel, InstanceId};
 
 use crate::messages::message::{RemoteMovement, ToClient, TrackReport};
@@ -147,14 +148,7 @@ impl Streams {
         self.characters.clear();
         self.parts.clear();
         self.humanoids.clear();
-        let players = model
-            .service("Players")
-            .and_then(|players| model.children(players).ok())
-            .unwrap_or_default();
-        for player in players {
-            if model.class_name(player).ok().as_deref() != Some("Player") {
-                continue;
-            }
+        for player in players::all(model) {
             let Some(character) = model.read(player).instance("Character") else {
                 continue;
             };

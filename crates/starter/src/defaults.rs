@@ -1,7 +1,63 @@
 //! The default scripts, from `assets/scripts/` in the repo. All are original work,
 //! written from the documented behaviour of the default controls and camera.
+//!
+//! Those that show something begin with `kit.luau`, which holds what they share. It is
+//! put before the script's own first line when the crate is built, and takes no line of
+//! its own, so an error names the line of the script's file. It is no `ModuleScript`,
+//! which a game would see.
 
 use placewright_core::{DataModel, Error, InstanceId, Value};
+
+/// What the scripts that show something share.
+const KIT: &str = include_str!("../../../assets/scripts/kit.luau");
+
+/// The kit on one line, without its comments, and a script right after it; and how many
+/// of the bytes that is.
+const fn after_kit<const N: usize>(script: &str) -> ([u8; N], usize) {
+    let (kit, script) = (KIT.as_bytes(), script.as_bytes());
+    let mut out = [0; N];
+    let (mut from, mut to) = (0, 0);
+    while from < kit.len() {
+        // A comment has a line of its own.
+        let mut start = from;
+        while start < kit.len() && matches!(kit[start], b' ' | b'\t') {
+            start += 1;
+        }
+        let comment = start + 1 < kit.len() && kit[start] == b'-' && kit[start + 1] == b'-';
+        while start < kit.len() && !matches!(kit[start], b'\r' | b'\n') {
+            if !comment {
+                out[to] = kit[start];
+                to += 1;
+            }
+            start += 1;
+        }
+        if !comment && to > 0 && out[to - 1] != b' ' {
+            out[to] = b' ';
+            to += 1;
+        }
+        from = start + 1;
+    }
+    let mut at = 0;
+    while at < script.len() {
+        out[to] = script[at];
+        (at, to) = (at + 1, to + 1);
+    }
+    (out, to)
+}
+
+/// A file of `assets/scripts` with the kit before it.
+macro_rules! with_kit {
+    ($file:literal) => {{
+        const SCRIPT: &str = include_str!(concat!("../../../assets/scripts/", $file));
+        // Room for the space the end of the kit may need too.
+        const ROOM: usize = KIT.len() + 1 + SCRIPT.len();
+        const JOINED: ([u8; ROOM], usize) = after_kit(SCRIPT);
+        match std::str::from_utf8(JOINED.0.split_at(JOINED.1).0) {
+            Ok(source) => source,
+            Err(_) => panic!("the script is not text"),
+        }
+    }};
+}
 
 /// A default script: the name its instance gets, and its source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +71,7 @@ pub struct DefaultScript {
 /// Turns the keyboard, gamepads and fingers into `Humanoid:Move` and `Humanoid.Jump`.
 pub const CONTROL: DefaultScript = DefaultScript {
     name: "DefaultControl",
-    source: include_str!("../../../assets/scripts/control.luau"),
+    source: with_kit!("control.luau"),
 };
 
 /// The module a place's scripts turn the controls off by. It has the name such scripts
@@ -46,43 +102,43 @@ pub const SOUNDS: DefaultScript = DefaultScript {
 /// The row of the player's tools, and the keys and the mouse that take and use them.
 pub const TOOLS: DefaultScript = DefaultScript {
     name: "DefaultTools",
-    source: include_str!("../../../assets/scripts/tools.luau"),
+    source: with_kit!("tools.luau"),
 };
 
 /// Shows how fast the vehicle goes that the player drives.
 pub const SPEED: DefaultScript = DefaultScript {
     name: "DefaultSpeed",
-    source: include_str!("../../../assets/scripts/speed.luau"),
+    source: with_kit!("speed.luau"),
 };
 
 /// Shows each character's name and health over its head.
 pub const NAMES: DefaultScript = DefaultScript {
     name: "DefaultNames",
-    source: include_str!("../../../assets/scripts/names.luau"),
+    source: with_kit!("names.luau"),
 };
 
 /// Shows who is here, by team, with their `leaderstats`.
 pub const PLAYER_LIST: DefaultScript = DefaultScript {
     name: "DefaultPlayerList",
-    source: include_str!("../../../assets/scripts/player_list.luau"),
+    source: with_kit!("player_list.luau"),
 };
 
 /// Shows what a gamepad or the keyboard has selected in the interface.
 pub const SELECTION: DefaultScript = DefaultScript {
     name: "DefaultSelection",
-    source: include_str!("../../../assets/scripts/selection.luau"),
+    source: with_kit!("selection.luau"),
 };
 
 /// Shows what `StarterGui:SetCore("SendNotification")` asks for.
 pub const NOTIFICATIONS: DefaultScript = DefaultScript {
     name: "DefaultNotifications",
-    source: include_str!("../../../assets/scripts/notifications.luau"),
+    source: with_kit!("notifications.luau"),
 };
 
 /// Shows how much health the player's character has while it is hurt.
 pub const HEALTH: DefaultScript = DefaultScript {
     name: "DefaultHealth",
-    source: include_str!("../../../assets/scripts/health.luau"),
+    source: with_kit!("health.luau"),
 };
 
 /// The name of a place's own script that replaces the default control and camera.

@@ -191,7 +191,7 @@ impl GameServer {
         // A player's character is moved by that player's client. The server moves
         // the characters nobody else does.
         let world = simulation::attach(&runtime, |model, character| {
-            simulation::player_of(model, character).is_none()
+            placewright_core::players::player_of(model, character).is_none()
                 && Ownership::of(model).is_none_or(|owners| !owners.is_given(character))
         });
         runtime.feed_animations();

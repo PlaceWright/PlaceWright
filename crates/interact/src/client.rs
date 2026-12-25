@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use placewright_core::players::local_player;
 use placewright_core::value::vector::{direction, length, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::word::{say, Details, Word};
@@ -257,8 +258,7 @@ impl Interact {
         }
         let player = {
             let model = model.borrow();
-            let players = model.service("Players");
-            players.and_then(|players| model.read(players).instance("LocalPlayer"))
+            local_player(&model)
         };
         let all = self.heard.take();
         for heard in &all {

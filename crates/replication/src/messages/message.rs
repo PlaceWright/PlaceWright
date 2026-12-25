@@ -12,7 +12,8 @@ use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 use crate::messages::remote::WireRemote;
 use crate::messages::teleport::{read_joining, ServerFacts, TeleportWish, TeleportWord};
 use crate::messages::wire::{
-    floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId, WireValue,
+    count, floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId,
+    WireValue,
 };
 
 /// The most changes one message carries. A longer list crosses as several messages.
@@ -756,15 +757,6 @@ impl ToClient {
             _ => Channel::Reliable,
         }
     }
-}
-
-/// How many items a list in a message holds, refused above `most`.
-fn count(payload: &mut Reader<'_>, most: usize, what: &str) -> Result<usize, FrameError> {
-    let count = payload.u32()? as usize;
-    if count > most {
-        return Err(FrameError::Payload(format!("{count} {what} in a message")));
-    }
-    Ok(count)
 }
 
 fn write_states(out: &mut Writer, states: &[u32]) {

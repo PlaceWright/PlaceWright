@@ -8,7 +8,6 @@
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
-local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
@@ -38,7 +37,6 @@ local DRAG = 5
 -- not scroll.
 local REST = 0.3
 
-local WHITE = Color3.new(1, 1, 1)
 local DARK, SOLID = Color3.fromRGB(31, 31, 31), Color3.fromRGB(49, 49, 49)
 local HELD = Color3.fromRGB(90, 142, 233)
 
@@ -67,10 +65,7 @@ end
 
 -- A place may take the backpack off the screen, and its keys with it.
 local function isOn()
-	local ok, on = pcall(function()
-		return StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
-	end)
-	return not ok or on
+	return kit.isOn(Enum.CoreGuiType.Backpack)
 end
 
 local function toggle(tool)
@@ -99,16 +94,7 @@ local function isTouch()
 end
 
 local function words(class, name, parent, size)
-	local made = Instance.new(class)
-	made.Name = name
-	made.BackgroundTransparency = 1
-	made.BorderSizePixel = 0
-	made.Font = Enum.Font.SourceSans
-	made.TextColor3 = WHITE
-	made.TextSize = size
-	made.Text = ""
-	made.Parent = parent
-	return made
+	return kit.words(class, name, parent, Enum.Font.SourceSans, size, kit.WHITE)
 end
 
 -- A place for a tool, in the row or in the panel. `slot.tool` is what it shows.
@@ -235,7 +221,7 @@ local function makePanel()
 	search.BackgroundColor3 = Color3.fromRGB(94, 94, 94)
 	search.BackgroundTransparency = 0.15
 	search.PlaceholderText = "Search"
-	search.PlaceholderColor3 = WHITE
+	search.PlaceholderColor3 = kit.WHITE
 	search.TextXAlignment = Enum.TextXAlignment.Left
 	search.ClearTextOnFocus = false
 	search.Selectable = false

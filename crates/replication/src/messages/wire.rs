@@ -70,7 +70,7 @@ const NUMBER_KEYPOINT: u8 = 22;
 const COLOR_KEYPOINT: u8 = 23;
 
 /// The most keypoints a sequence may claim, so a damaged count allocates little.
-const MAX_KEYPOINTS: u32 = 4096;
+const MAX_KEYPOINTS: usize = 4096;
 
 impl WireValue {
     /// The wire form of a value. `net` gives the wire name of an instance, or `None`
@@ -162,12 +162,15 @@ fn read_udim(payload: &mut Reader<'_>) -> Result<UDim, FrameError> {
     })
 }
 
-fn count(payload: &mut Reader<'_>) -> Result<u32, FrameError> {
-    let count = payload.u32()?;
-    if count > MAX_KEYPOINTS {
-        return Err(FrameError::Payload(format!(
-            "a sequence of {count} keypoints"
-        )));
+/// How many items a list in a message holds, refused above `most`.
+pub(crate) fn count(
+    payload: &mut Reader<'_>,
+    most: usize,
+    what: &str,
+) -> Result<usize, FrameError> {
+    let count = payload.u32()? as usize;
+    if count > most {
+        return Err(FrameError::Payload(format!("{count} {what} in a message")));
     }
     Ok(count)
 }
@@ -379,7 +382,7 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
         }),
         NUMBER_SEQUENCE => {
             let mut points = Vec::new();
-            for _ in 0..count(payload)? {
+            for _ in 0..count(payload, MAX_KEYPOINTS, "keypoints")? {
                 let [time, value, envelope] = read_floats(payload)?;
                 points.push(NumberSequenceKeypoint {
                     time,
@@ -391,7 +394,7 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
         }
         COLOR_SEQUENCE => {
             let mut points = Vec::new();
-            for _ in 0..count(payload)? {
+            for _ in 0..count(payload, MAX_KEYPOINTS, "keypoints")? {
                 points.push(ColorSequenceKeypoint {
                     time: payload.f32()?,
                     color: read_floats(payload)?,

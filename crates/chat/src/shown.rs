@@ -110,7 +110,7 @@ fn decorate(model: &mut DataModel, message: InstanceId, channel: InstanceId) {
     if is_of_team(&name) {
         prefix = format!("{} {prefix}", tinted("[Team]", color));
     } else if name.starts_with(WHISPER) {
-        let own = crate::tree::local_player(model);
+        let own = placewright_core::players::local_player(model);
         let way = if player.is_some() && player == own {
             "To"
         } else {

@@ -4000,11 +4000,8 @@ dependencies = [
 name = "placewright-character"
 version = "0.0.0"
 dependencies = [
- "placewright-classdata",
  "placewright-core",
  "placewright-physics",
- "placewright-place",
- "placewright-script",
  "placewright-testkit",
 ]
 
@@ -4330,7 +4327,6 @@ dependencies = [
 name = "placewright-players"
 version = "0.0.0"
 dependencies = [
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-pack",
@@ -4374,9 +4370,9 @@ dependencies = [
 name = "placewright-replication"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
  "placewright-classdata",
  "placewright-core",
- "placewright-place",
  "placewright-terrain",
  "placewright-testkit",
  "placewright-transport",
@@ -4522,8 +4518,8 @@ dependencies = [
 name = "placewright-starter"
 version = "0.0.0"
 dependencies = [
- "placewright-classdata",
  "placewright-core",
+ "placewright-gui",
  "placewright-rig",
  "placewright-script",
  "placewright-simulation",
@@ -4548,9 +4544,7 @@ dependencies = [
 name = "placewright-terrain"
 version = "0.0.0"
 dependencies = [
- "placewright-classdata",
  "placewright-core",
- "placewright-place",
  "placewright-testkit",
 ]
 

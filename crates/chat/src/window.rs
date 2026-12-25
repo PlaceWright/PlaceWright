@@ -6,9 +6,11 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use placewright_core::players::{self, local_player};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_gui::build::{colour, dress, face, pixels, place, put};
-use placewright_gui::{Camera, INSET};
+use placewright_gui::bar as topbar;
+use placewright_gui::build::{colour, dress, face, palette, pixels, place, put, round};
+use placewright_gui::Camera;
 
 use crate::bubbles::Bubbles;
 use crate::client::{hear, send, system, whispers_to};
@@ -16,8 +18,8 @@ use crate::commands::{is_for, DEFAULT};
 use crate::pane::{text_in, Bar, BarLook, Did, Doings, Look, Pane, EDGE};
 use crate::server::is_of_team;
 use crate::tree::{
-    self, channel, channels, commands, config, is, local_player, players, shown_name, source, text,
-    user_of, GENERAL, SYSTEM, WHISPER,
+    self, channel, channels, commands, config, is, shown_name, source, text, user_of, GENERAL,
+    SYSTEM, WHISPER,
 };
 use crate::{Event, Model, Room, Switches, LONGEST};
 
@@ -30,8 +32,6 @@ const FADES: f32 = 0.3;
 /// The space between the window and the edges of the screen, in pixels.
 const APART: f32 = 8.0;
 const TABS: f32 = 36.0;
-/// The button in the top bar.
-const BUTTON: f32 = 44.0;
 /// The most suggestions shown.
 const MOST_SUGGESTED: usize = 6;
 /// A touch screen no larger than this across its short side begins with the chat closed.
@@ -128,10 +128,6 @@ pub struct Chat {
     team: Option<String>,
 }
 
-fn item(name: &str, value: u32) -> Value {
-    Value::enum_item(name, value)
-}
-
 fn listen(model: &Model, heard: &Rc<RefCell<Heard>>) -> bool {
     let mut tree = model.borrow_mut();
     let Ok(service) = tree.create_service("UserInputService") else {
@@ -192,11 +188,6 @@ fn tell_place(model: &mut DataModel, config: Option<InstanceId>, of: InstanceId)
     }
 }
 
-fn round(model: &mut DataModel, of: InstanceId, radius: f32) {
-    let corner = [("CornerRadius", pixels(radius))];
-    put(model, Some(of), "UICorner", "Corner", &corner);
-}
-
 /// The tab a channel is in: the system's is that of everyone.
 fn tab_of(model: &DataModel, of: InstanceId) -> InstanceId {
     let own = model.name(of).unwrap_or_default();
@@ -232,8 +223,8 @@ impl Window {
             [
                 ("ResetOnSpawn", Value::Bool(false)),
                 ("DisplayOrder", Value::Int(order)),
-                ("ScreenInsets", item("ScreenInsets", insets)),
-                ("ZIndexBehavior", item("ZIndexBehavior", 1)),
+                ("ScreenInsets", Value::enum_item("ScreenInsets", insets)),
+                ("ZIndexBehavior", Value::enum_item("ZIndexBehavior", 1)),
             ]
         };
         let top = put(model, Some(core), "ScreenGui", "Chat", &layer(0, 2))?;
@@ -250,8 +241,8 @@ impl Window {
         let strip = put(model, Some(ground), "Frame", "Tabs", &strip)?;
         round(model, strip, 8.0);
         let row = [
-            ("FillDirection", item("FillDirection", 0)),
-            ("SortOrder", item("SortOrder", 2)),
+            ("FillDirection", Value::enum_item("FillDirection", 0)),
+            ("SortOrder", Value::enum_item("SortOrder", 2)),
             ("Padding", pixels(4.0)),
         ];
         put(model, Some(strip), "UIListLayout", "Row", &row)?;
@@ -262,7 +253,7 @@ impl Window {
             hidden.clone(),
             active,
             ("ZIndex", Value::Int(3)),
-            ("BackgroundColor3", colour([25, 27, 29])),
+            ("BackgroundColor3", colour(palette::GROUND)),
             ("BackgroundTransparency", Value::Number(0.1)),
         ];
         let suggests = put(model, Some(top), "Frame", "Suggestions", &suggests)?;
@@ -274,15 +265,15 @@ impl Window {
         let button = [
             line.clone(),
             hidden,
-            ("Size", place([0.0; 2], [BUTTON; 2])),
+            ("Size", place([0.0; 2], [topbar::BUTTON; 2])),
             ("Text", Value::string("")),
-            ("BackgroundColor3", colour([18, 18, 21])),
+            ("BackgroundColor3", colour(palette::DARK)),
             ("BackgroundTransparency", Value::Number(0.08)),
             ("Selectable", Value::Bool(false)),
         ];
         let button = put(model, Some(whole), "TextButton", "Button", &button)?;
-        round(model, button, BUTTON / 2.0);
-        let white = ("BackgroundColor3", colour([247, 247, 248]));
+        round(model, button, topbar::BUTTON / 2.0);
+        let white = ("BackgroundColor3", colour(palette::LIGHT));
         let middle = ("AnchorPoint", Value::Vector2([0.5; 2]));
         let tail = [
             line.clone(),
@@ -306,7 +297,7 @@ impl Window {
             let dot = [
                 line.clone(),
                 middle.clone(),
-                ("BackgroundColor3", colour([18, 18, 21])),
+                ("BackgroundColor3", colour(palette::DARK)),
                 ("Size", place([0.0; 2], [3.0; 2])),
                 ("Position", place([0.5; 2], [at, 0.0])),
             ];
@@ -348,7 +339,7 @@ fn suggestions(model: &DataModel, typed: &str, target: Option<InstanceId>) -> Ve
         // A command that takes a player.
         let takes = ["/whisper", "/w", "/mute", "/m", "/unmute", "/um"].contains(&command);
         let own = local_player(model);
-        for player in players(model).into_iter().filter(|_| takes) {
+        for player in players::all(model).into_iter().filter(|_| takes) {
             let shown = shown_name(model, player);
             let is = Some(player) != own && shown.to_lowercase().starts_with(name);
             if is && shown.to_lowercase() != name {
@@ -650,7 +641,7 @@ impl Chat {
             own.pane.dress(model, &look, 1.0);
             let how = BarLook {
                 look,
-                placeholder: colour([178; 3]),
+                placeholder: colour(palette::FAINT),
                 hint: Value::string("Type a message"),
             };
             let tall = own.bar.dress(model, &how, "", true, 1.0);
@@ -658,7 +649,7 @@ impl Chat {
                 ("AnchorPoint", Value::Vector2([0.0, 1.0])),
                 ("Position", place([0.0, 1.0], [0.0; 2])),
                 ("Size", place([1.0, 0.0], [0.0, tall])),
-                ("BackgroundColor3", colour([25, 27, 29])),
+                ("BackgroundColor3", colour(palette::GROUND)),
                 ("BackgroundTransparency", Value::Number(0.2)),
                 ("Visible", Value::Bool(target.is_some())),
             ];
@@ -697,13 +688,17 @@ impl Chat {
 
         // The button is there while there is something to open.
         let button = seen.bar && (has_list || has_bar);
-        let at = if seen.taken > 0.0 { seen.taken } else { 12.0 };
+        let at = if seen.taken > 0.0 {
+            seen.taken
+        } else {
+            topbar::EDGE
+        };
         if button {
-            asks.takes = at + BUTTON + 8.0 - seen.taken;
+            asks.takes = at + topbar::BUTTON + topbar::GAP - seen.taken;
         }
         let shown = [
             ("Visible", Value::Bool(button)),
-            ("Position", place([0.0; 2], [at, (INSET - BUTTON) / 2.0])),
+            ("Position", place([0.0; 2], [at, topbar::BUTTON_TOP])),
         ];
         dress(model, window.button, &shown);
         if open {
@@ -731,13 +726,13 @@ impl Chat {
         let scale = ["WidthScale", "HeightScale"].map(|name| read(name, 1.0).clamp(0.5, 2.0));
         let align = |name: &str| list.map_or(1, |list| model.read(list).item(name, 1));
         let [across, down] = [align("HorizontalAlignment"), align("VerticalAlignment")];
-        let room = [seen.size[0], (seen.size[1] - INSET).max(0.0)];
+        let room = [seen.size[0], (seen.size[1] - topbar::HEIGHT).max(0.0)];
         let wide = ((room[0] * 0.4).clamp(280.0, 475.0) * scale[0]).min(room[0] - APART * 2.0);
         let how = BarLook {
             look: Look::of(model, bar),
             placeholder: bar
                 .and_then(|bar| model.get(bar, "PlaceholderColor3").ok())
-                .unwrap_or_else(|| colour([178; 3])),
+                .unwrap_or_else(|| colour(palette::FAINT)),
             hint: Value::string(if seen.touch {
                 "Tap here to chat"
             } else {
@@ -784,7 +779,7 @@ impl Chat {
         };
         let fill = |config: Option<InstanceId>| {
             let own = config.and_then(|config| model.get(config, "BackgroundColor3").ok());
-            own.unwrap_or_else(|| colour([25, 27, 29]))
+            own.unwrap_or_else(|| colour(palette::GROUND))
         };
         let frame = [
             ("Visible", Value::Bool(has_list)),
@@ -923,7 +918,7 @@ fn suggestion(
         does => format!(
             "{} {}",
             tree::plain(fills),
-            tree::tinted(does, [178, 178, 178])
+            tree::tinted(does, palette::FAINT)
         ),
     };
     let row = [
@@ -931,7 +926,7 @@ fn suggestion(
         ("BackgroundTransparency", Value::Number(1.0)),
         ("RichText", Value::Bool(true)),
         ("Text", Value::string(says)),
-        ("TextXAlignment", item("TextXAlignment", 0)),
+        ("TextXAlignment", Value::enum_item("TextXAlignment", 0)),
         ("TextColor3", colour([255; 3])),
         ("TextSize", Value::Int(14)),
         ("FontFace", face(500)),
@@ -972,7 +967,7 @@ impl Tabs {
             for tab in now {
                 let looks = [
                     ("Size", place([0.0, 1.0], [0.0; 2])),
-                    ("AutomaticSize", item("AutomaticSize", 1)),
+                    ("AutomaticSize", Value::enum_item("AutomaticSize", 1)),
                     ("AutoButtonColor", Value::Bool(false)),
                     ("BorderSizePixel", Value::Int(0)),
                     ("Selectable", Value::Bool(false)),
