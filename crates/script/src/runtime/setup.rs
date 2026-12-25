@@ -80,6 +80,7 @@ impl Runtime {
             drags: Default::default(),
             layouts: Default::default(),
             styles: Default::default(),
+            ads: Default::default(),
             cursor: Default::default(),
             navigation: Default::default(),
             core_gui: Default::default(),
@@ -250,6 +251,7 @@ impl Runtime {
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
         crate::playback::sound::watch(&shared);
         crate::playback::effects::watch(&shared);
+        crate::interface::ads::watch(&shared);
         crate::lighting::watch(&shared);
 
         sandbox::seal(&lua)?;

@@ -79,6 +79,13 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `IsVibrationSupported`, `IsMotorSupported`, `GetMotor`, `SetMotor` | Built | The large and the small motor. Those in triggers cannot be reached and are said not to be supported |
 | `HapticEffect`: `Type`, `Looped`, `Play`, `Stop`, `Ended`, `GetWaveformKeys`, `SetWaveformKeys` | Built | On gamepads; a phone does not shake |
 
+## GamepadService
+
+| Member | Status | Note |
+|---|---|---|
+| `EnableGamepadCursor`, `DisableGamepadCursor`, `GamepadCursorEnabled` | Built | The left stick moves a pointer over the interface, A presses and the right stick scrolls |
+| `StarterGui.VirtualCursorMode` | Built | With `Enabled` the Select button brings the pointer in place of the selection |
+
 ## GuiService
 
 | Member | Status | Note |

@@ -302,6 +302,7 @@ pub(crate) fn frame(shared: &Shared, seconds: f64) {
     if !shared.gui.gui.borrow().is_attached() {
         return;
     }
+    super::ads::frame(shared);
     super::layouts::sort(shared, None);
     let surroundings = Surroundings {
         input: shared.devices.preferred(),

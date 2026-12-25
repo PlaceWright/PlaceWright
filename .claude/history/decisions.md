@@ -484,3 +484,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
 - 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
 - 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.
+- 2026-12-25: Proposed: an `AdGui` shows its own `FallbackImage` and nothing else, as there is no service of ads.
+- 2026-12-25: Proposed: `settings()` is refused to a game's scripts, as Roblox does.
+- 2026-12-25: Proposed: the core menu has one Graphics quality row, Automatic and 1 to 10 with arrows, not kept for the next run.
+- 2026-12-25: Proposed: the gamepad's pointer moves at up to 900 pixels a second, comes with Select where `VirtualCursorMode` is `Enabled`, and ends when the mouse moves.
+- 2026-12-25: Proposed: `ScreenOrientation` holds a phone's browser in portrait or landscape while the page fills the screen, the three landscape items alike.
+- 2026-12-25: Proposed: what a server's script asks of an effect goes to the clients there at the time, and a later one hears of none.
+- 2026-12-25: Proposed: a drag's or a sort's function that waits gives nothing, and a custom sort without a function goes by `LayoutOrder`.

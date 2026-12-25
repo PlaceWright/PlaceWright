@@ -439,3 +439,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 471. What `FilterStringAsync` says when the service fails, and whether a `TextFilterResult` made in the middle of a game may be asked after its writer has left.
 472. How `ContentProvider:PreloadAsync` orders its callbacks. The design calls each as its asset ends.
 473. Which weights `GetFamilyInfoAsync` lists for each of Studio's families. The design lists those of the font each is drawn with.
+474. Whether `Emit`, `Clear` and `SetTextureOffset` called on a server reach every client, and one that joins just after. The design sends them to those there.
+475. What `GetGuiObjectsAtPosition` of a `SurfaceGui` counts its position in. The design takes the pixels of its canvas.
+476. How a layout with `SortOrder` `Custom` and no function sorts. The design goes by `LayoutOrder`.
+477. How fast the gamepad's pointer moves, how it looks, which button brings it, and whether the mouse ends it.
+478. What `Seat:Sit` called on a client does for a seat of the server's. On a seat made by the client Studio did nothing.
+479. What an `AdGui` with no ad shows, and when. The design shows its `FallbackImage` always.
+480. How many steps Roblox's own menu gives the graphics quality beside Automatic. The design gives 10.

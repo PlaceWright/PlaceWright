@@ -10,7 +10,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `ParticleEmitter` | Built | |
 | `Beam`, `Trail` | Built | |
-| `Fire`, `Smoke`, `Sparkles` | Built | The look is ours. The older spellings of some properties are missing; see below |
+| `Fire`, `Smoke`, `Sparkles` | Built | The look is ours. |
 | `Explosion` | Built | |
 | `PointLight`, `SpotLight`, `SurfaceLight` | Built | |
 | `BlurEffect`, `BloomEffect`, `DepthOfFieldEffect`, `SunRaysEffect` | Built | |
@@ -41,8 +41,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `LocalTransparencyModifier` | Built | |
 | `AlphaErosion` | Built | In the reflection data and on no public page |
 | `WarpContent` and `DetailContent`, with the 17 other properties that begin with `Warp`, `Detail` or `BaseWarp` | Not built | Two further images over a particle; in the reflection data and on no public page |
-| `VelocitySpread` | Not built | Deprecated |
-| `Emit`, `Clear` | Partial | On the client. Called on the server they do nothing on the clients |
+| `VelocitySpread` | Built | Deprecated: sets both numbers of `SpreadAngle` and reads the first |
+| `Emit`, `Clear` | Built | Called on the server, on every client that has the emitter |
+| `OnEmitRequested`, `OnClearRequested` | Built | Never fire, as seen in Studio |
 
 ## `Beam`
 
@@ -54,7 +55,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Color`, `Transparency` | Built | Along the beam |
 | `Brightness`, `LightEmission`, `LightInfluence`, `ZOffset` | Built | |
 | `Enabled`, `LocalTransparencyModifier` | Built | |
-| `SetTextureOffset` | Partial | On the client, as `Emit` |
+| `SetTextureOffset` | Built | From the server too, as `Emit` |
 
 ## `Trail`
 
@@ -66,7 +67,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Color`, `Transparency` | Built | Over a piece's life |
 | `Brightness`, `LightEmission`, `LightInfluence` | Built | |
 | `Enabled`, `LocalTransparencyModifier` | Built | What is laid down stays when it is turned off |
-| `Clear` | Partial | On the client, as `Emit` |
+| `Clear` | Built | From the server too, as `Emit` |
 
 ## `Fire`, `Smoke` and `Sparkles`
 
@@ -76,7 +77,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Smoke`: `Size`, `RiseVelocity`, `Opacity`, `Color` | Built | |
 | `Sparkles`: `SparkleColor` | Built | |
 | `Enabled`, `TimeScale`, `LocalTransparencyModifier` | Built | |
-| `Fire.size` and `Sparkles.Color` | Not built | Deprecated spellings: the first is an error, the second reads as nil |
+| `Fire.size` and `Sparkles.Color` | Built | Deprecated spellings of `Size` and `SparkleColor` |
 
 ## `Explosion`
 

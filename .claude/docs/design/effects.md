@@ -14,7 +14,7 @@ Part of the [headless core design](../core-design.md): particles, beams, trails,
 | `render::lighting::local_lights`, `local_lights.wgsl` | What every lit shader is told of the lights, and their shadow maps |
 | `render::post`, `post.wgsl`, `clouds.wgsl` | The passes over the finished picture, and the clouds |
 
-Effects run on the client alone, native and browser, by the time each frame takes. Nothing of a particle is in the tree, on a server or on the wire, so `Emit` and `Clear` called on a server do nothing for the clients. A server keeps no commands: the list is kept only from the first time a host asks for it.
+Effects run on the client alone, native and browser, by the time each frame takes. Nothing of a particle is in the tree, on a server or on the wire, so `Emit`, `Clear` and `SetTextureOffset` called on a server are sent as [`ToClient::Effect`](client-and-server.md) to every client that has the effect, before the events of that step, and each client does as its own script had asked. A client that joins later hears of none. The list of commands is kept only from the first time a host asks for it.
 
 ## Running them
 

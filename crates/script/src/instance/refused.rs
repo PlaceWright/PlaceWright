@@ -11,9 +11,10 @@ use crate::runtime::services::{Does, ServiceMethod};
 use crate::runtime::Shared;
 
 /// The properties: the class, the name and what a script lacks to use it.
-const PROPERTIES: [(&str, &str, &str); 2] = [
+const PROPERTIES: [(&str, &str, &str); 3] = [
     ("StarterGui", "ProcessUserInput", "Plugin"),
     ("StarterGui", "VirtualCursorMode", "PluginOrOpenCloud"),
+    ("ViewportFrame", "IsMirrored", "RobloxScript"),
 ];
 
 /// The methods, which only a plugin may call.

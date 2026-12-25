@@ -69,7 +69,7 @@ Nothing a frame does waits for a shader to compile or for the whole terrain to g
 
 ### Quality levels
 
-How much detail is drawn is a level from 1, the fastest, to 10, all there is, picked automatically unless one is fixed. This follows Roblox: `Enum.SavedQualitySetting`, the type of `UserGameSettings.SavedQualityLevel`, is `Automatic` and `QualityLevel1` to `QualityLevel10`, and its client lowers an automatic level when frames run slow and raises it when there is room. The public documentation names the items and describes none of them, so what each level draws and when it changes are ours. `quality.rs` holds it all, with no device and no clock. **Proposed:** the levels' numbers.
+How much detail is drawn is a level from 1, the fastest, to 10, all there is, picked automatically unless one is fixed, by `--quality` or in the [core menu](core-menu.md#graphics-quality). This follows Roblox: `Enum.SavedQualitySetting`, the type of `UserGameSettings.SavedQualityLevel`, is `Automatic` and `QualityLevel1` to `QualityLevel10`, and its client lowers an automatic level when frames run slow and raises it when there is room. The public documentation names the items and describes none of them, so what each level draws and when it changes are ours. `quality.rs` holds it all, with no device and no clock. **Proposed:** the levels' numbers.
 
 A `Level` is only a name for a `Detail`, plain numbers. The host gives them to `Renderer::set_detail` and `TerrainCache::set_detail`; the renderer and the scene know of no levels. What is lost first is what shows least: far shapes, far grass and far shadows before anything near, and the picture's own size last.
 

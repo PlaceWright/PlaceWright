@@ -11,6 +11,8 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 | `crates/starter/src/interface.rs` | Copies `StarterGui` into `PlayerGui` |
 | `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, dresses it by its style sheets, lays it out, finds what is under the pointer, drags, and types in text boxes. It draws nothing and knows no Luau |
 | `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
+| `drags.rs`, `paths.rs`, `layouts.rs`, `styles.rs` beside it | The members of `UIDragDetector`, of `Path2D`, of layouts and scrolling, and of style sheets |
+| `core_gui.rs`, `cursor.rs`, `ads.rs` beside it | `StarterGui` and `PlayerGui`'s settings; the [gamepad's pointer](#the-gamepads-pointer); [`AdGui`](#ads) |
 | `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
 | `crates/scene/src/viewports.rs` | What each `ViewportFrame` shows, as a frame of the renderer's own |
 | `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
@@ -130,7 +132,7 @@ Positions a script is given, `InputObject.Position` and the numbers of the mouse
 - `DragStyle` is a plane, a line along `DragAxis`, a turn about the object's middle, or a script's. `DragSpace` and `ReferenceUIInstance` say in which axes, and `ResponseStyle` whether the pixels or the scale of `Position` change, or nothing but `DragUDim2` and `DragRotation`, for a script to use.
 - `BoundingUI` keeps the object in another: all of it, or the point it is held by, as `BoundingBehavior` says. `Automatic` is all of it once it has been wholly inside.
 - With a gamepad or keys the selected object is moved by `push_choice`, at `SelectionModeDragSpeed` and `SelectionModeRotateSpeed`.
-- A detector with functions of a script's is handed over as a `Proposal` before each move: `take_proposals`, and `make_proposed` with what the script made of it.
+- A detector with functions of a script's is handed over as a `Proposal` before each move: `take_proposals`, and `make_proposed` with what the script made of it. A function that waits gives nothing (**Proposed**).
 - A finger on something that is dragged does not scroll what it is in.
 
 **Proposed:** the limits, `MinDragTranslation` and its kin, are of all the drags together, from where the object was made.
@@ -145,6 +147,20 @@ Positions a script is given, `InputObject.Position` and the numbers of the mouse
 - While something is selected the stick and the buttons that move it are sunk, so the character stays.
 
 **Proposed:** the distance and the times.
+
+## The gamepad's pointer
+
+`GamepadService:EnableGamepadCursor` puts a pointer in the middle of the object it is given, or of the screen. The left stick moves it by the square of its push, up to 900 pixels a second, A presses as the first mouse button does, and the right stick scrolls. With `StarterGui.VirtualCursorMode` `Enabled`, `ButtonSelect` turns it on and off in place of the selection. A move of the mouse itself ends it. The interface takes it for the mouse; `DefaultSelection` draws it.
+
+**Proposed:** all of this but the methods.
+
+## Ads
+
+No service here has an ad to give. An `AdGui` in `Workspace` shows its `FallbackImage` over the `Face` of its part, by a `SurfaceGui` of the client's own in `CoreGui`, and one without shows nothing. **Proposed.**
+
+## The way a screen is held
+
+`PlayerGui.ScreenOrientation` follows `StarterGui`'s until a script sets it. The browser page asks for portrait or landscape of a phone while it fills the screen, the only time a browser allows it, and lets go for `Sensor`. **Proposed:** the three landscape items ask for the same.
 
 ## Typing
 

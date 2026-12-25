@@ -20,11 +20,12 @@ Everything here is Built unless its note says otherwise. What is a guess is in [
 
 | Name | Members |
 |---|---|
-| Roblox's own | `game`, `Game`, `workspace`, `Workspace`, `script`, `shared`, `_G`, `Enum`, `print`, `warn`, `wait`, `spawn`, `delay`, `tick`, `time`, `elapsedTime`, `version`, `printidentity`, `typeof`, `stats`, `settings`, `UserSettings`, `ypcall` |
+| Roblox's own | `game`, `Game`, `workspace`, `Workspace`, `script`, `shared`, `_G`, `Enum`, `print`, `warn`, `wait`, `spawn`, `delay`, `tick`, `time`, `elapsedTime`, `version`, `printidentity`, `typeof`, `stats`, `UserSettings`, `ypcall` |
 | Luau's own | `assert`, `error`, `gcinfo`, `collectgarbage("count")`, `getfenv`, `setfenv`, `getmetatable`, `setmetatable`, `ipairs`, `pairs`, `next`, `newproxy`, `pcall`, `xpcall`, `rawequal`, `rawget`, `rawlen`, `rawset`, `select`, `tonumber`, `tostring`, `type`, `unpack`, `_VERSION` |
 | `task` | `wait`, `spawn`, `defer`, `delay`, `cancel`. `synchronize` and `desynchronize` belong to parallel Luau |
 | `math`, `string`, `table`, `bit32`, `buffer`, `vector`, `utf8`, `coroutine`, `os`, `debug` | Whole. `debug`'s memory categories and profile labels are taken and measure nothing |
-| `UserSettings()`, `settings()`, `stats()` | Enough for a game that asks. A flag is refused by `GetFFlag`; `UserGameSettings` keeps what is set for the run, and `InFullScreen` and `FullscreenChanged` follow the player's window or page |
+| `settings()` | Refused with Roblox's own error, as it is a plugin's |
+| `UserSettings()`, `stats()` | Enough for a game that asks. `UserGameSettings` keeps what is set for the run, `SavedQualityLevel` is the player's [graphics quality](../design/core-menu.md) and is only read, and `InFullScreen` and `FullscreenChanged` follow the player's window or page |
 
 ## Services
 

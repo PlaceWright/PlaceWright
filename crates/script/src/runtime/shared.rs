@@ -64,6 +64,7 @@ pub(crate) struct Shared {
     pub(crate) layouts: crate::interface::layouts::LayoutState,
     pub(crate) styles: crate::interface::styles::StyleState,
     /// What is selected in the interface.
+    pub(crate) ads: crate::interface::ads::AdState,
     pub(crate) cursor: crate::interface::cursor::CursorState,
     pub(crate) navigation: crate::interface::navigation::NavigationState,
     pub(crate) localization: crate::localization::LocalizationState,

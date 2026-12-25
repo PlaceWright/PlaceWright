@@ -1,6 +1,7 @@
 //! The interface, and what a player plays with: keys, the pointer, fingers and gamepads.
 
 pub(crate) mod actions;
+pub(crate) mod ads;
 mod answer;
 pub(crate) mod bindings;
 mod buttons;

@@ -290,8 +290,7 @@ fn insert_rule(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result
     };
     let priority = match args.get(2) {
         LuaValue::Nil => None,
-        LuaValue::Integer(n) => Some(*n),
-        LuaValue::Number(n) => Some(*n as i64),
+        LuaValue::Integer(_) | LuaValue::Number(_) => Some(args.number(2)? as i64),
         other => return cannot_cast(other, "int"),
     };
     {

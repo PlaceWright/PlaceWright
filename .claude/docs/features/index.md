@@ -40,7 +40,7 @@ Most games use several of these.
 
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
-| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse, keyboard, touch and the selection of a gamepad; `ViewportFrame`, drag detectors, paths, shadows and style sheets. Scripts cannot yet reach the events and methods of the last few, and there is no chat | [gui](gui.md) |
+| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse, keyboard, touch and the selection of a gamepad; `ViewportFrame`, drag detectors, paths, shadows and style sheets. `VideoFrame`, style transitions, chat, and the clicks, prompts and drags of parts are missing | [gui](gui.md) |
 | Touch events and spatial queries | Built | `Touched`, `TouchEnded` and `Humanoid.Touched`, `CanTouch` and `CanQuery`, and every query of `Workspace` and a `WorldModel`: rays, sent shapes, overlaps, their params, and the older calls | [physics](physics.md#queries) |
 | Welds and constraints | Built | Welds of every kind, attachments, and every constraint: joints with their motors, servos and limits, springs, ropes with winches, rods, and the mover constraints, read and set from scripts, and drawn when `Visible`. The older body movers and motors too | [physics](physics.md#joints-and-constraints), [constraints](../design/constraints.md) |
 | Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
@@ -54,7 +54,7 @@ Most games use several of these.
 | Teams and leaderboards | Built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats`, and the list of players on the screen | [players](players.md#teams) |
 | Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |
 | Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
-| Particles and trails | Partial | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles` and `Explosion`. `Emit` and `Clear` work on the client alone | [effects](effects.md) |
+| Particles and trails | Built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles` and `Explosion`. `Emit` and `Clear` called on a server reach its clients | [effects](effects.md) |
 | Chat | Not built | `TextChatService`, the chat window, bubble chat | |
 | Teleports | Built | `TeleportService` between the places of a game: alone and in groups, to a chosen or a reserved server, with data, an interface on the way and a spawn; `GetJoinData`, `OnTeleport`. Players' own private servers, parties and other experiences are the platform's, and there are none | [teleports](../design/teleports.md) |
 
@@ -73,7 +73,7 @@ Some games need one or two of these.
 | Purchases | Not built | `MarketplaceService`: game passes, developer products, `ProcessReceipt`, through a payment provider | |
 | Text filtering and localisation | Built | `TextService` filtering through a service or a word list of the developer's, and its measuring; `LocalizationService`, its tables and translators, the interface in the player's language, and the game's translations from a CSV file. Translating by machine is the platform's | [services](services.md#localisation), [design](../design/localization.md) |
 | Material variants | Built | `MaterialVariant` with every map, pattern, glow and its physical properties, on parts and on terrain; `TerrainDetail` by face; `MaterialService`'s overrides; a terrain's own material slots | [parts](parts.md#materialvariant-and-materialservice), [terrain](terrain.md#materials), [the materials place](../materials-place.md) |
-| Graphics quality | Partial | Levels 1 to 10 and automatic, as `--quality` sets. The core menu does not set it, and scripts cannot read `UserGameSettings.SavedQualityLevel` or `settings().Rendering.QualityLevel` | [rendering](../design/rendering.md#quality-levels) |
+| Graphics quality | Built | Levels 1 to 10 and automatic, set in the core menu or with `--quality`, and read by scripts as `UserGameSettings.SavedQualityLevel`. `settings()` is refused to a game's scripts, as Roblox does | [rendering](../design/rendering.md#quality-levels) |
 | Touch and gamepad controls | Built | The default controls for touch and for gamepads, on a desktop and in a browser | [input](input.md#the-default-controls) |
 
 ## Niche

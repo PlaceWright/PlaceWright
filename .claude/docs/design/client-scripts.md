@@ -181,4 +181,4 @@ The interface of these scripts matches Studio's, [measured from what it shows](.
 
 ## What is selected
 
-`DefaultSelection` shows where `GuiService.SelectedObject` is: a white outline with a blue glow round it, or the object's own `SelectionImageObject` or `PlayerGui`'s, gliding from one to the next. What the selection does is [the interface's](gui.md#the-selection).
+`DefaultSelection` shows where `GuiService.SelectedObject` is: a white outline with a blue glow round it, or the object's own `SelectionImageObject` or `PlayerGui`'s, gliding from one to the next. What the selection does is [the interface's](gui.md#the-selection). It also draws the [gamepad's pointer](gui.md#the-gamepads-pointer) while there is one.

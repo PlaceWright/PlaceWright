@@ -4,8 +4,6 @@ The detail of the GUI row of the [feature list](index.md). How it is built is in
 
 Each line is Built, Partial or Not built, as in the feature list. The lists hold the properties, methods and events that the public class pages give, without the deprecated ones except where a place is likely to hold them. None of it has been compared with Studio.
 
-**No binding** in a note marks what the engine does and scripts cannot yet reach: the signal, method or property is still to be given to Luau.
-
 ## Classes
 
 | Class | Status | Note |
@@ -18,13 +16,13 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `UIPadding`, `UIScale`, `UICorner`, `UIFlexItem` | Built | |
 | `UIAspectRatioConstraint`, `UISizeConstraint`, `UITextSizeConstraint` | Built | |
 | `UIStroke`, `UIGradient`, `UIShadow` | Built | |
-| `PlayerGui`, `StarterGui`, `GuiService` | Partial | See below |
+| `PlayerGui`, `StarterGui`, `GuiService` | Built | [Below](#services) |
 | `ViewportFrame` | Built | [Its members](#viewportframe) |
-| `UIDragDetector` | Partial | Drags; its events and functions have no binding |
-| `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Partial | Those a place holds dress its interface; their methods have no binding |
-| `Path2D` | Partial | Drawn; its methods have no binding |
+| `UIDragDetector` | Built | [Its members](#dragging) |
+| `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Partial | All but transitions; [its members](#styles) |
+| `Path2D` | Partial | All but the points a file holds; [its members](#path2d) |
 | `VideoFrame` | Not built | Laid out as a frame. Playing it takes a decoder of video |
-| `AdGui` | Not built | |
+| `AdGui` | Built | There are no ads: it shows its `FallbackImage`, or nothing. `Status` stays `Inactive` and `OnAdEvent` is never called |
 | `ClickDetector`, `ProximityPrompt`, `DragDetector` | Not built | |
 
 ## Every GUI object
@@ -40,7 +38,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `BorderColor3`, `BorderSizePixel`, `BorderMode` | Built | |
 | `Active`, `Interactable` | Built | |
 | `AbsolutePosition`, `AbsoluteSize`, `AbsoluteRotation` | Built | Worked out when read |
-| `GuiState` | Partial | Kept up, and styles go by it; no binding |
+| `GuiState` | Built | |
 | `InputSink`, `Draggable` | Built | |
 | `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Built | |
 | `AutoLocalize`, `RootLocalizationTable` | Built | [How](../design/localization.md#the-interface) |
@@ -52,8 +50,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TweenPosition`, `TweenSize`, `TweenSizeAndPosition` | Built | See [tweens](../design/tweens.md) |
 | `TouchTap`, `TouchPan`, `TouchPinch`, `TouchRotate`, `TouchSwipe`, `TouchLongPress` | Built | |
 | `SelectionGained`, `SelectionLost`, `SelectionChanged` | Built | |
-| `DragBegin`, `DragStopped` | Partial | Of `Draggable`; no binding |
-| `GetStyled` | Partial | No binding |
+| `DragBegin`, `DragStopped` | Built | Of `Draggable` |
+| `GetStyled`, `GetStyledPropertyChangedSignal`, `StyledPropertiesChanged` | Built | |
 
 ## Frames
 
@@ -73,6 +71,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `VerticalScrollBarPosition`, `VerticalScrollBarInset`, `HorizontalScrollBarInset` | Built | |
 | `TopImage`, `MidImage`, `BottomImage`, and their `Content` forms | Built | Those of a new one are our own plain thumb |
 | `ElasticBehavior` | Built | For a finger |
+| `GetScrollVelocity`, `ResetScrollVelocity` | Built | |
 
 ## Text
 
@@ -88,7 +87,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TextColor3`, `TextTransparency`, `TextStrokeColor3`, `TextStrokeTransparency` | Built | |
 | `TextBounds`, `TextFits` | Built | |
 | `OpenTypeFeatures` | Built | [Which](../design/text.md#opentype-features) |
-| `OpenTypeFeaturesError` | Partial | No binding |
+| `OpenTypeFeaturesError` | Built | |
 | `LocalizedText` | Built | |
 
 `TextBox` besides:
@@ -113,7 +112,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `ScaleType` with `SliceCenter`, `SliceScale` and `TileSize` | Built | All five |
 | `ImageRectOffset`, `ImageRectSize`, `ResampleMode` | Built | |
 | `HoverImage`, `PressedImage`, and their `Content` forms | Built | `ImageButton` |
-| `IsLoaded` | Partial | Kept up; no binding |
+| `IsLoaded` | Built | |
 
 ## Buttons
 
@@ -121,11 +120,11 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `AutoButtonColor`, `Modal` | Built | |
 | `Selected` | Built | |
-| `HoverHapticEffect`, `PressHapticEffect` | Partial | The interface tells which is due and nothing plays it |
-| `Activated` | Partial | Clicks are counted; no binding, so a script is always told 1 |
+| `HoverHapticEffect`, `PressHapticEffect` | Built | On gamepads |
+| `Activated` | Built | With the count of clicks: 0 for the first, 1 for a second soon after |
 | `MouseButton1Click`, `MouseButton1Down`, `MouseButton1Up` | Built | |
 | `MouseButton2Click`, `MouseButton2Down`, `MouseButton2Up` | Built | |
-| `SecondaryActivated` | Partial | No binding |
+| `SecondaryActivated` | Built | |
 
 ## Where interfaces lie
 
@@ -141,7 +140,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `BillboardGui`: `Size`, `SizeOffset`, `StudsOffset`, `StudsOffsetWorldSpace`, `ExtentsOffset`, `ExtentsOffsetWorldSpace` | Built | |
 | `BillboardGui`: `DistanceLowerLimit`, `DistanceUpperLimit`, `PlayerToHideFrom` | Built | |
 | `BillboardGui.DistanceStep` | Built | |
-| `BillboardGui.CurrentDistance` | Partial | Kept up; no binding |
+| `BillboardGui.CurrentDistance` | Built | |
+| `GetGuiObjectsAtPosition` | Built | Of a `ScreenGui`, a `SurfaceGui` and a `BillboardGui` |
 
 ## Layouts, constraints and components
 
@@ -152,9 +152,10 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `UITableLayout`: `Padding`, `FillEmptySpaceColumns`, `FillEmptySpaceRows`, `MajorAxis` | Built | |
 | `UIPageLayout`: `Animated`, `Circular`, `Padding`, `TweenTime`, `EasingStyle`, `EasingDirection`, `CurrentPage`, `ScrollWheelInputEnabled` | Built | |
 | `UIPageLayout`: `TouchInputEnabled` | Built | |
-| `UIPageLayout`: `GamepadInputEnabled` | Partial | A page is turned; no gamepad button is given to it yet |
+| `UIPageLayout`: `GamepadInputEnabled` | Built | L1 and R1 turn a page |
 | `UIPageLayout`: `Next`, `Previous`, `JumpTo`, `JumpToIndex`, `PageEnter`, `PageLeave`, `Stopped` | Built | |
 | `AbsoluteContentSize`, `AbsoluteCellSize`, `AbsoluteCellCount`, `ApplyLayout` | Built | |
+| `SetCustomSortFunction`, with `SortOrder` `Custom` | Built | Sorted when a child comes and on `ApplyLayout`, as in Studio |
 | `UIFlexItem`: `FlexMode`, `GrowRatio`, `ShrinkRatio`, `ItemLineAlignment` | Built | |
 | `UIPadding`: its four sides | Built | |
 | `UIScale.Scale` | Built | |
@@ -172,6 +173,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `CurrentCamera` | Built | Its `CFrame` and field of view cross to clients, as a camera itself does not |
 | `Ambient`, `LightColor`, `LightDirection` | Built | |
+| `IsMirrored` | Platform | Refused to scripts, as Roblox does |
 | `ImageColor3`, `ImageTransparency` | Built | With a corner, a stroke, a gradient, a turn and clipping, as an image |
 
 - It shows every part in it, a mesh, a union, a dressed character and what is in a model or a `WorldModel` among them, with their materials, decals and textures.
@@ -188,17 +190,17 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `ResponseStyle`, `BoundingBehavior`, `BoundingUI`, `MinDragTranslation`, `MaxDragTranslation`, `MinDragAngle`, `MaxDragAngle`, `SelectionModeDragSpeed`, `SelectionModeRotateSpeed`, `UIDragSpeedAxisMapping` | Built | |
 | `DragUDim2`, `DragRotation` | Built | |
 | `CursorIcon`, `ActivatedCursorIcon`, and their `Content` forms | Built | In place of the `MouseIcon` |
-| Dragging what is selected with a gamepad or keys | Partial | No key or stick is given to it yet |
-| `DragStart`, `DragContinue`, `DragEnd` | Partial | No binding |
-| `AddConstraintFunction`, `SetDragStyleFunction`, `GetReferencePosition`, `GetReferenceRotation` | Partial | No binding |
+| Dragging what is selected with a gamepad or keys | Built | |
+| `DragStart`, `DragContinue`, `DragEnd` | Built | |
+| `AddConstraintFunction`, `SetDragStyleFunction`, `GetReferencePosition`, `GetReferenceRotation` | Built | A function that waits gives nothing |
 
 ## Path2D
 
 | Member | Status | Note |
 |---|---|---|
 | `Closed`, `Color3`, `Thickness`, `Visible`, `ZIndex` | Built | |
-| The control points and their tangents | Partial | No binding, so nothing can set them; a file's are not read, as how it stores them is on no public page |
-| `GetControlPoint`, `GetControlPoints`, `SetControlPoints`, `InsertControlPoint`, `RemoveControlPoint`, `UpdateControlPoint`, `GetMaxControlPoints`, `GetLength`, `GetBoundingRect`, `GetPositionOnCurve`, `GetPositionOnCurveArcLength`, `GetTangentOnCurve`, `GetTangentOnCurveArcLength`, `ControlPointChanged` | Partial | No binding |
+| The control points and their tangents | Partial | A script's are drawn; a file's are not read, as how it stores them is on no public page |
+| `GetControlPoint`, `GetControlPoints`, `SetControlPoints`, `InsertControlPoint`, `RemoveControlPoint`, `UpdateControlPoint`, `GetMaxControlPoints`, `GetLength`, `GetBoundingRect`, `GetPositionOnCurve`, `GetPositionOnCurveArcLength`, `GetTangentOnCurve`, `GetTangentOnCurveArcLength`, `ControlPointChanged` | Built | |
 
 ## Styles
 
@@ -208,26 +210,32 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `StyleRule.Selector`: classes, tags, names, states, queries, `>`, `>>`, `::` and lists | Built | |
 | `StyleRule.Priority`, the properties of a rule, rules in rules, components made by `::` | Built | |
 | Tokens: attributes of a sheet or a rule, named with `$` | Built | |
-| `StyleQuery` | Partial | One a place holds is not read, as how a file stores its conditions is on no public page |
-| `StyleRule.SelectorError`, `StyleQuery.IsActive` | Partial | Kept up; no binding |
-| `StyleRule:SetProperty`, `SetProperties`, `GetProperty`, `GetProperties`, `StyleSheet:SetDerives`, `GetDerives`, `StyleQuery:SetCondition`, `SetConditions`, `GetCondition`, `GetConditions` | Partial | No binding |
-| Transitions | Not built | How a file stores them is on no public page, and scripts have no binding to set them |
+| `StyleQuery` | Partial | A script's conditions count; one a place holds is not read, as how a file stores its conditions is on no public page |
+| `StyleRule.SelectorError`, `StyleQuery.IsActive` | Built | |
+| `StyleRule:SetProperty`, `SetProperties`, `GetProperty`, `GetProperties` | Built | |
+| `GetStyleRules`, `SetStyleRules`, `InsertStyleRule`, `StyleRulesChanged`, `StyleSheet:SetDerives`, `GetDerives` | Built | |
+| `StyleQuery:SetCondition`, `SetConditions`, `GetCondition`, `GetConditions` | Built | |
+| `GetPropertyResolved`, `GetPropertiesResolved` | Platform | Refused to scripts, as Roblox does |
+| Transitions: `SetPropertyTransition`, `SetPropertyTransitions`, `GetPropertyTransitions`, `SetDefaultPropertyTransition`, `GetDefaultPropertyTransition` | Not built | How a file stores them is on no public page |
 
 ## Services
 
 | Member | Status | Note |
 |---|---|---|
 | `StarterGui` copied to `PlayerGui` | Built | |
-| `StarterGui:SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Partial | `PlayerList` and `Backpack` turn off our [list of players](../design/client-scripts.md#the-list-of-players) and [tool bar](../design/client-scripts.md#the-tool-bar); the rest is remembered |
-| `StarterGui:SetCore` | Partial | Accepted, and does nothing |
-| `StarterGui:GetCore` | Not built | |
-| `StarterGui`: `ScreenOrientation`, `ShowDevelopmentGui`, `VirtualCursorMode` | Not built | |
+| `StarterGui:SetCoreGuiEnabled`, `GetCoreGuiEnabled`, `SetCore`, `GetCore` | Built | [Each by name](services.md) |
+| `StarterGui.ScreenOrientation` | Built | What `PlayerGui`'s follows until it is set |
+| `StarterGui.ShowDevelopmentGui` | Built | Kept. It hides `StarterGui` in Studio's edit view and changes nothing in a game |
+| `StarterGui.VirtualCursorMode` | Built | [The gamepad's pointer](input.md#gamepadservice). A script may not set it, as in Roblox |
+| `StarterGui.ProcessUserInput` | Platform | Refused to scripts, as Roblox does |
 | `PlayerGui:GetGuiObjectsAtPosition` | Built | |
-| `PlayerGui`: `ScreenOrientation`, `CurrentScreenOrientation`, `SelectionImageObject`, `SetTopbarTransparency` | Not built | |
+| `PlayerGui.ScreenOrientation` | Built | A phone's browser is held that way while the page fills the screen, where the browser can |
+| `PlayerGui`: `CurrentScreenOrientation`, `SelectionImageObject` | Built | |
+| `PlayerGui`: `SetTopbarTransparency`, `GetTopbarTransparency`, `TopbarTransparencyChangedSignal` | Built | Kept and told. The bar is always clear |
 | `GuiService:GetGuiInset` | Built | 58 pixels at the top |
 | The rest of `GuiService` | Built | [Its list](input.md#guiservice) |
 | `UserInputService`: `GetFocusedTextBox`, `TextBoxFocused`, `TextBoxFocusReleased` | Built | |
 | `TextService:GetTextSize` | Built | |
 | `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Built | [Every member](services.md#textservice) |
 
-There is no core interface: no chat, health bar or menu. The list of players and the tool bar are default scripts.
+There is no chat. The list of players and the tool bar are default scripts, and the menu is [the engine's](../design/core-menu.md).

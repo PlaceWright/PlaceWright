@@ -514,6 +514,7 @@ fn what_roblox_keeps_from_scripts_says_so() {
         print(pcall(function() return gui.VirtualCursorMode end))
         print(pcall(function() gui.VirtualCursorMode = Enum.VirtualCursorMode.Enabled end))
         print(pcall(function() return gui.ProcessUserInput end))
+        print(pcall(function() return Instance.new("ViewportFrame").IsMirrored end))
         local model = Instance.new("WorldModel")
         print(pcall(model.StepPhysics, model, 0.1))
         print(pcall(model.IKMoveTo, model, Instance.new("Part"), CFrame.identity))
@@ -526,6 +527,7 @@ fn what_roblox_keeps_from_scripts_says_so() {
             "false test:4: The current thread cannot read 'VirtualCursorMode' (lacking capability PluginOrOpenCloud)",
             "false test:5: The current thread cannot write 'VirtualCursorMode' (lacking capability PluginOrOpenCloud)",
             "false test:6: The current thread cannot read 'ProcessUserInput' (lacking capability Plugin)",
+            "false test:7: The current thread cannot read 'IsMirrored' (lacking capability RobloxScript)",
             "false The current thread cannot call 'StepPhysics' (lacking capability Plugin)",
             "false The current thread cannot call 'IKMoveTo' (lacking capability Plugin)",
         ]
@@ -533,7 +535,7 @@ fn what_roblox_keeps_from_scripts_says_so() {
 }
 
 #[test]
-fn an_ad_is_never_shown_and_says_so() {
+fn no_ad_is_ever_served_and_each_shows_its_own_picture() {
     let world = World::played();
     world.run(
         r#"
@@ -550,6 +552,45 @@ fn an_ad_is_never_shown_and_says_so() {
             "false test:5: OnAdEvent is a callback member of AdGui; you can only set the callback value, get is not available",
         ]
     );
+    world.run(
+        r#"
+        local part = Instance.new("Part", workspace)
+        local ad = Instance.new("AdGui")
+        ad.Face = Enum.NormalId.Left
+        ad.Parent = part
+        _G.ad = ad
+        "#,
+    );
+    // What shows it is the engine's own, out of scripts' sight.
+    let shown = || {
+        let model = world.model.borrow();
+        let core = model.service("CoreGui")?;
+        let screen = model.find_first_child(core, "AdGui").unwrap()?;
+        let label = model
+            .find_first_child_of_class(screen, "ImageLabel")
+            .unwrap()?;
+        let on = model.read(screen).instance("Adornee")?;
+        Some((
+            model.read(screen).flag("Enabled", false),
+            model.class_name(on).unwrap().to_string(),
+            model.read(screen).item("Face", 9),
+            model.get(label, "Image").unwrap(),
+        ))
+    };
+    world.frame(&[]);
+    assert_eq!(shown(), None);
+    world.run(r#"_G.ad.FallbackImage = "rbxassetid://5""#);
+    world.frame(&[]);
+    let picture = placewright_core::Value::string("rbxassetid://5");
+    let ours = Some((true, "Part".to_owned(), 3, picture));
+    assert_eq!(shown(), ours);
+    world.run("_G.ad.Enabled = false");
+    world.frame(&[]);
+    assert!(!shown().unwrap().0);
+    world.run("_G.ad:Destroy()");
+    world.frame(&[]);
+    assert_eq!(shown(), None);
+    world.assert_no_errors();
 }
 
 fn pad_button(button: PadButton, value: f32) -> InputEvent {

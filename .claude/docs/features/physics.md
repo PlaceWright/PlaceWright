@@ -17,7 +17,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `Workspace:GetNumAwakeParts`, `GetRealPhysicsFPS`, `GetPhysicsThrottling`, `PGSIsEnabled`, `DistributedGameTime` | Built | Nothing is ever slowed, so the rate is always 60 and the throttling 100 |
 | `Workspace.PhysicsSteppingMethod`, `NextGenerationPhysicsSolver`, `UseFixedSimulation` | Platform only | Every part is stepped at 240 Hz, whichever is asked for |
 | `Workspace.FluidForces`, `AirDensity`, `AirTurbulenceIntensity`, and `GlobalWind` on parts | Built | Off unless the place file turns `FluidForces` on, as on Roblox, which gives scripts no way to. [The law is ours](../design/physics.md#air) |
-| `WorldRoot:StepPhysics`, `IKMoveTo`, `PhysicsSettings` | Platform only | For plugins and Studio |
+| `WorldRoot:StepPhysics`, `IKMoveTo`, `PhysicsSettings` | Platform only | For plugins and Studio: refused to a game's scripts |
 
 ## Part properties
 

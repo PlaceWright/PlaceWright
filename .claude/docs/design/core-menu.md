@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): the menu drawn over a gam
 
 ## What it shows
 
-A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the game's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, **Leave**, **Reset** and **Resume**. Reset takes the player's health, so a new character comes, or fires the `BindableEvent` a script gave `SetCore("ResetButtonCallback")`; given false, it is not there. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
+A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the game's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, a **Graphics quality** row whose arrows step from Automatic through 1 to 10, **Leave**, **Reset** and **Resume**. Reset takes the player's health, so a new character comes, or fires the `BindableEvent` a script gave `SetCore("ResetButtonCallback")`; given false, it is not there. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
 
 It is laid out and styled as Roblox's own core menu is, so players know it. Nothing of Roblox's is in it: no name, logo, icon or image. The mark is drawn from the three pieces of `branding/placewright.svg`.
 
@@ -24,6 +24,10 @@ F11 goes between a window and the whole screen, as in Roblox, on the loading and
 
 A packaged game starts as its [`options.fullscreen`](../packager.md#the-project-file) says. A place file, a run with `--host`, whose join code the window's title shows, and one with `--size` start in a window; `--fullscreen` and `--windowed` override all of these. A `--hidden` run never fills the screen. What a player changes is not kept for the next run. Scripts read it with `UserGameSettings:InFullScreen` and hear `FullscreenChanged`.
 
+## Graphics quality
+
+The row sets the [quality level](rendering.md#quality-levels) the picture is drawn at from the next frame on. It starts as `--quality` says, or Automatic, which starts from the level now drawn. What a player picks is not kept for the next run. Scripts read it as `UserGameSettings.SavedQualityLevel` and hear it change, and may not set it, as in Roblox.
+
 ## In a browser
 
 The page has the menu once a game is joined, and not in the static scene of a pack. It is elements of the page over the canvas, laid out as the native player draws it, and tells the module when it opens (`menu`) and when the page fills the screen (`fullscreen`), which tells the runtime as the native player does. `options.hide-core-menu` leaves it out, and `options.fullscreen` says how the game starts; a pack that holds no game, as in development, starts in the page. What differs:
@@ -37,7 +41,7 @@ The page has the menu once a game is joined, and not in the static scene of a pa
 
 `tests/browser/menu.mjs` plays it in Chrome, but for a teleport, a browser that lets the page have Escape, and the keys a browser keeps, which DevTools cannot press.
 
-**Proposed:** F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours; in a browser, fullscreen at the first press, the menu that opens for an Escape the browser kept, and the words after leaving.
+**Proposed:** one row for the quality, with Automatic below 1; F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours; in a browser, fullscreen at the first press, the menu that opens for an Escape the browser kept, and the words after leaving.
 
 ## Not built
 
