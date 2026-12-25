@@ -44,6 +44,8 @@ pub enum Kind {
     Sound,
     /// How long each sound is, which a server is told in its place. Server only.
     SoundLengths,
+    /// A video: a WebM file of VP8 pictures and Vorbis sound. Client only.
+    Video,
     /// A font file, TrueType or OpenType, or the list of a font family's faces. Client
     /// only.
     Font,
@@ -69,7 +71,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Animation,
         Kind::ClientScript,
         Kind::Font,
@@ -82,6 +84,7 @@ impl Kind {
         Kind::ServerScript,
         Kind::Sound,
         Kind::SoundLengths,
+        Kind::Video,
     ];
 
     /// The kind's name in an index.
@@ -91,6 +94,7 @@ impl Kind {
             Kind::Mesh => "mesh",
             Kind::Sound => "sound",
             Kind::SoundLengths => "sound-lengths",
+            Kind::Video => "video",
             Kind::Font => "font",
             Kind::Model => "model",
             Kind::Rig => "rig",
@@ -110,7 +114,7 @@ impl Kind {
     /// The sides whose pack carries an asset of this kind.
     pub fn sides(self) -> Sides {
         match self {
-            Kind::Image | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
+            Kind::Image | Kind::Sound | Kind::Video | Kind::Font | Kind::PlaceView => Sides::CLIENT,
             Kind::ServerScript | Kind::Place | Kind::Model | Kind::SoundLengths => Sides::SERVER,
             // A server draws no mesh; its parts collide as theirs.
             Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
@@ -120,7 +124,7 @@ impl Kind {
     /// Whether the stored bytes are already compressed, so compressing them again
     /// gains nothing. A sound is a WAV file of plain samples, which may still shrink.
     pub fn is_compressed(self) -> bool {
-        matches!(self, Kind::Image)
+        matches!(self, Kind::Image | Kind::Video)
     }
 }
 

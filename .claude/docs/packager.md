@@ -254,7 +254,8 @@ Such a file goes before what the engine has of its own. **Proposed:** the folder
 | Model file with the parts of a union in it | Yes: the union is [made from them](design/meshes.md#unions). The unions and meshes those parts name are listed with the assets the game needs |
 | Model file with a decal or clothing in it, where an image is wanted | Yes, as the image it names |
 | Any other model file: a model, a package, an accessory, a module | Yes, on a server, as [a model](design/game-models.md) with its unions made and its scripts compiled |
-| Video | No: nothing draws one, and there is no decoder for it |
+| WebM video of VP8 and Vorbis | Yes, as it is, in a `VideoFrame` |
+| Any other video, as MP4 or MOV | No: the engine has [no decoder for its codecs](design/video.md#the-file). The report says how to make a WebM of it |
 | FBX or glTF model | No: an asset's id stands for the mesh or the model file imported from it |
 | KTX or DDS texture | No: it is packed for one kind of graphics card |
 

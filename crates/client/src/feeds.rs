@@ -1,9 +1,9 @@
-//! What the host gives a client to load from the game's pack: fonts, meshes, animations
-//! and sounds. And whether the loading screen may go before they have come.
+//! What the host gives a client to load from the game's pack: fonts, meshes, animations,
+//! sounds and videos. And whether the loading screen may go before they have come.
 
 use placewright_pack::{FetchState, Fetches};
 
-use crate::{limits, AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds};
+use crate::{limits, AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds, Videos};
 
 impl Client {
     /// Gives the client the pack its interface's fonts come from. The host does it at
@@ -118,6 +118,37 @@ impl Client {
     pub fn set_sounds(&mut self, sounds: Sounds) {
         self.runtime.hear_sounds();
         self.sounds = Some(sounds);
+    }
+
+    /// Gives the client the pack its videos come from. The host does it at startup. A
+    /// client given nothing shows none.
+    pub fn set_videos(&mut self, videos: Videos) {
+        self.videos = Some(videos);
+    }
+
+    /// Whether a video something names has not come yet.
+    pub fn waits_for_videos(&self) -> bool {
+        self.videos
+            .as_ref()
+            .is_some_and(|videos| videos.pending() > 0)
+    }
+
+    /// Has each `VideoFrame` go on by `passed` seconds. [`frame`](Self::frame) does it
+    /// before it [plays the sounds](Self::play_sounds), those of videos among them.
+    pub fn play_videos(&mut self, passed: f64) {
+        let Some(videos) = self.videos.as_mut() else {
+            return;
+        };
+        let turn = {
+            let mut model = self.runtime.model().borrow_mut();
+            videos.run(&mut model, self.player, (self.clock)(), passed)
+        };
+        if let Some(sounds) = self.sounds.as_mut() {
+            sounds.hear_videos(turn.clips, turn.heard);
+        }
+        for warning in turn.warnings {
+            self.warn(&warning);
+        }
     }
 
     /// What scripts asked of effects since the last time, for whatever shows them.

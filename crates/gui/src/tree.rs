@@ -363,6 +363,24 @@ fn only_in_view(property: &str) -> bool {
     )
 }
 
+/// The properties of a `VideoFrame` that change only its picture and its sound.
+fn only_in_video(property: &str) -> bool {
+    matches!(
+        property,
+        "IsLoaded"
+            | "Looped"
+            | "Playing"
+            | "Resolution"
+            | "RollOffMaxDistance"
+            | "RollOffMinDistance"
+            | "RollOffMode"
+            | "TimeLength"
+            | "TimePosition"
+            | "VideoContent"
+            | "Volume"
+    )
+}
+
 /// The components that change how their owner looks and not where anything is.
 fn only_looks_component(class: &str) -> bool {
     matches!(class, "UICorner" | "UIStroke" | "UIGradient" | "UIShadow")
@@ -741,7 +759,12 @@ impl Tree {
                 self.disturb(index);
             }
             What::Object(object) => {
-                if object.kind == Kind::Viewport && only_in_view(property) {
+                let only_shown = match object.kind {
+                    Kind::Viewport => only_in_view(property),
+                    Kind::Video => only_in_video(property),
+                    _ => false,
+                };
+                if only_shown {
                     return;
                 }
                 **object = Object::read(read, object.kind);

@@ -60,7 +60,8 @@ What a property holds for Studio alone is passed over: `TexturePack`, a package'
 | Model, package, accessory, body part, module | Partial | In a server's pack with everything it names. No script call or description takes it from there yet: [models of a game's own](../design/game-models.md#not-built) |
 | Decal, clothing | Built | As the image it names |
 | `TexturePack` | Not needed | It lists the images of a `SurfaceAppearance`, which the place names one by one |
-| Video | Not built | Nothing draws a `VideoFrame`, and the engine has no decoder for the MP4 and MOV files uploads take. A video is found, downloaded and reported, and left out of the pack |
+| Video: WebM of VP8 and Vorbis | Built | Packed as it is, for clients. **Proposed:** [the format](../design/video.md#the-file) |
+| Video: MP4, MOV | Not built | Their codecs are patented. One is found, downloaded and reported with how to make a WebM of it, and left out of the pack |
 | FBX, glTF | Not needed | What a mesh or a model was imported from. An asset's id stands for what the import made |
 
 ## Finding them

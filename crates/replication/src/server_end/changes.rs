@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use placewright_core::{humanoid, word};
+use placewright_core::{humanoid, sound, video, word};
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::messages::message::Change;
@@ -44,11 +44,12 @@ fn is_server_source(model: &DataModel, id: InstanceId, property: &str) -> bool {
     )
 }
 
-/// Whether the property says of a sound or a wire what each side finds out for itself.
-fn is_of_this_side(model: &DataModel, id: InstanceId, property: &str) -> bool {
-    model
-        .class_name(id)
-        .is_ok_and(|class| placewright_core::sound::is_of_this_side(&class, property))
+/// Whether the property says of a sound, a wire or a video what each side finds out for
+/// itself.
+fn is_of_this_side(model: &DataModel, id: InstanceId, property: &str, fresh: bool) -> bool {
+    model.class_name(id).is_ok_and(|class| {
+        sound::is_of_this_side(&class, property) || video::is_of_this_side(&class, property, fresh)
+    })
 }
 
 impl Replicator {
@@ -315,7 +316,7 @@ impl Replicator {
         if property == "CurrentCamera" && class_is(model, id, "Workspace") {
             return None;
         }
-        if property == POSE || is_of_this_side(model, id, property) {
+        if property == POSE || is_of_this_side(model, id, property, fresh) {
             return None;
         }
         // The client moves the parts of its own character while it lives, so it is

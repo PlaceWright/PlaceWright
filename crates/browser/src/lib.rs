@@ -36,7 +36,7 @@ mod worklet;
 
 use coordinator::FetchCoordinator;
 use placewright_client::{
-    limits, AnimationFeed, Client, ContentFeed, Departure, FontFeed, MeshFeed, Sounds,
+    limits, AnimationFeed, Client, ContentFeed, Departure, FontFeed, MeshFeed, Sounds, Videos,
 };
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_pack::Index;
@@ -275,6 +275,7 @@ fn client_of(
         if let Some(audio) = audio {
             client.set_sounds(Sounds::new(loader(), Box::new(audio.clone())));
         }
+        client.set_videos(Videos::new(loader()));
         client.set_fonts(FontFeed::new(loader()));
         client.set_animations(AnimationFeed::new(loader()));
         client.set_meshes(MeshFeed::new(loader()));

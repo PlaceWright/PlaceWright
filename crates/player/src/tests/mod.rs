@@ -57,6 +57,7 @@ mod sound;
 mod sound_place;
 mod teleports;
 mod terrain;
+mod videos;
 mod viewports_place;
 mod walking;
 
@@ -227,6 +228,7 @@ impl Pair {
             self.client.runtime.step(Pace::step_length());
             self.client.send().unwrap();
             self.client.runtime.render_step(Pace::step_length());
+            self.client.play_videos(Pace::step_length());
             self.client.play_sounds();
         }
     }

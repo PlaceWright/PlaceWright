@@ -445,3 +445,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 477. Whether `ReturnPressedFromOnScreenKeyboard` fires before `FocusLost`, whether it fires in a `MultiLine` box, and whether Return on a real keyboard fires it while the on-screen one is up.
 478. Whether `ClearTextOnFocus` clears a box whose `TextEditable` is off.
 479. Not against Studio but on real machines: composing Japanese, Chinese and Korean natively on Windows and Linux and in a browser on Windows, a Mac and phones, with the candidates at the caret; and the touch keyboard of Windows on a touch screen scaled past 100%, where the design takes the place it reports to be in the screen's scaled pixels.
+480. Whether a `VideoFrame` whose video ended and is played again starts over, as the design has it, whether `TimePosition` then stays at the end until it is, and whether `Paused` fires at the end too.
+481. Whether naming another video puts a `VideoFrame`'s `TimePosition` back to 0, and whether `Play` on one that plays fires `Played` again.
+482. Whether a `VideoFrame` saved with `Playing` on plays for a player who joins, as the design has it, though the property is not replicated.
+483. Whether a `VideoFrame` with `Visible` off goes on playing and is heard, and whether one under no interface plays.
+484. How loud a `VideoFrame` with `Volume` 1 is beside a `Sound` with `Volume` 1 of the same clip.

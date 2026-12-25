@@ -36,7 +36,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
 | The build id tied in | The index names its build; a loader told its own build refuses another, but for a [game's build](packager.md#the-build-id) of it |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
-| Compression a browser decodes cheaply | Per piece: images are PNG or JPEG, already compressed; text, sounds, fonts and meshes are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
+| Compression a browser decodes cheaply | Per piece: images are PNG or JPEG and videos WebM, already compressed; text, sounds, fonts and meshes are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
 | Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
@@ -101,6 +101,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `font` | A font file, TrueType or OpenType, whole, or [the faces of a game's own family](design/text.md#fonts-of-a-games-own); see [text](design/text.md#fonts-in-the-pack) | Yes | No |
 | `mesh` | A [mesh file](design/meshes.md) as the game was given it; a server's parts [collide as it](design/physics.md#meshes) | Yes | Yes |
 | `sound` | A WAV, an Ogg Vorbis or an MP3 file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
+| `video` | A WebM file of VP8 and Vorbis; see [video](design/video.md#the-file) | Yes | No |
 | `sound-lengths` | How many seconds each sound is, a line each under every name it has; see [sound](design/sound.md#between-the-sides) | No | Yes |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or the instances of a [game's own animation](design/rig-and-animation.md#a-games-own-animations) as the frames of a `place` | Yes | Yes |
@@ -271,5 +272,5 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 [The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`, stamps the [game's build id](packager.md#the-build-id) on all three, and writes the [outputs](packager.md#the-outputs). The server executable reads its server pack's start place. Still to come:
 
-- Assets of the game's own baked to an engine format; [images, sounds and meshes](packager.md#the-games-own-assets) are packed as they are, as `placewright://assets/<id>`.
+- Assets of the game's own baked to an engine format; [images, sounds, videos and meshes](packager.md#the-games-own-assets) are packed as they are, as `placewright://assets/<id>`.
 - Dropping the drawing code from the player, now that the outputs carry a pack.

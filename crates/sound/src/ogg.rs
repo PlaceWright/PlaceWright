@@ -18,7 +18,7 @@ pub(crate) struct Ogg {
 
 /// The order a Vorbis file's channels are taken in, so that they come as every other
 /// file has them: the two sides, the middle, the lowest, the back, then the surround.
-fn order(channels: usize) -> &'static [usize] {
+pub(crate) fn order(channels: usize) -> &'static [usize] {
     match channels {
         3 => &[0, 2, 1],
         5 => &[0, 2, 1, 3, 4],

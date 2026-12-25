@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use placewright_core::made::Made;
 use placewright_core::picture::{Area, Canvas};
+use placewright_core::video::Pictures;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{image, Kind, Loader, Location, MemoryFetch, PackBuilder, Side, Sides};
 use placewright_render::{
@@ -370,4 +371,25 @@ fn an_image_the_game_made_is_read_from_its_tree() {
     assert_eq!(told.images, [name.to_string()]);
     assert!(told.maps[&(name.to_string(), MapKind::Over)]);
     assert_eq!(feed.size_of(&name), Some([2, 2]));
+}
+
+#[test]
+fn the_picture_a_video_shows_is_given_each_time_it_is_another() {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let frame = model.create("VideoFrame").unwrap();
+    let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
+    let shown = Pictures::of(&model);
+    let name = placewright_core::video::name_of(frame).to_string();
+    let key = (name.clone(), None);
+    assert!(drawn(&mut feed, &model).patched.is_empty());
+    for _ in 0..2 {
+        shown.put(frame, [4, 2], vec![255; 32]);
+        // Itself, and copies of 2 by 1 and of one pixel.
+        assert_eq!(drawn(&mut feed, &model).patched[&key], (8 + 2 + 1) * 4);
+        assert!(drawn(&mut feed, &model).patched.is_empty());
+    }
+    shown.put(frame, [2, 2], vec![255; 16]);
+    assert_eq!(drawn(&mut feed, &model).patched[&key], (4 + 1) * 4);
+    shown.remove(frame);
+    assert_eq!(drawn(&mut feed, &model).forgotten, [name]);
 }

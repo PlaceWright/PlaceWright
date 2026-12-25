@@ -491,3 +491,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: line breaks pasted into a single-line text box become spaces, but for one at the end, which is dropped.
 - 2026-12-25: Proposed: what an input method was composing stays as text when its box is left or pressed in.
 - 2026-12-25: Proposed: `ShowNativeInput` changes nothing, since there is no keyboard but the system's.
+- 2026-12-25: Proposed: a game's videos are WebM files of VP8 and Vorbis, decoded with `vp8-decoder` (MIT or Apache-2.0, with BSD-3-Clause) and `lewton` on every client; MP4 and MOV are refused with how to convert them. VP9 and AV1 were passed over for the pool that asks fees for them, and WebCodecs for being a second path.
+- 2026-12-25: Proposed: a client is given a `VideoFrame`'s `Playing` and `TimePosition` once, with the frame, and no change of them; a video that ended starts over when it is played again.

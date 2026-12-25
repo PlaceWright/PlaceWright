@@ -82,6 +82,8 @@ A `ViewportFrame` paints one quad, `GuiPaint::View`, that shows a picture the re
 
 **Proposed:** its light is the ambient plus the light by the angle it falls at, as numbers of linear light with no tone curve and no shadow; `LightDirection` is the way the light goes; neon shows its own colour.
 
+A `VideoFrame` draws the picture `core::video::Pictures` has for it: see [video](video.md).
+
 ## Style sheets
 
 `sheets.rs` reads each `StyleSheet` a `StyleLink` names, with those it derives from, and `wardrobe.rs` dresses what is beside or under the link. A dressed object keeps its own properties in the tree; what the rules say is laid over them as they are read (`DataModel::read_styled`), so layout, painting and input know nothing of styles.
