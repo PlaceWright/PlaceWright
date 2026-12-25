@@ -88,8 +88,15 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   // The button is 44 pixels wide, 12 from the left, with 8 after it.
   await said("bar 64");
   await expect("in a window at first", `!${filled}`);
-  await screenshot("closed.png");
-  await click(...AT);
+  // The first time, the player is asked how it wants to look. The panel is in the middle of
+  // what is under the top bar, 520 by 412 and made to fit, with its button in a corner.
+  const look = "localStorage.getItem('placewright.look')";
+  const done = [561, 414];
+  await sleep(500);
+  await screenshot("look.png");
+  await expect("nothing is chosen yet", `${look} === null`);
+  await click(...done);
+  await expect("what was chosen is kept", `${look} !== null`);
   await said("fullscreen true true");
   await expect("the first press fills the screen", filled);
 
@@ -128,6 +135,18 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await tap("KeyE", "e", 69);
   await said("down E");
   await said("up E");
+
+  // The menu asks again.
+  await press("core-menu-button");
+  await said("opened true");
+  await evaluate("localStorage.removeItem('placewright.look')");
+  await press("core-menu-look");
+  await said("closed false");
+  await sleep(500);
+  await screenshot("look-again.png");
+  await click(...done);
+  await expect("and keeps that", `${look} !== null`);
+  await screenshot("closed.png");
 
   // Escape is the menu's, and a key of its button's does not press it again.
   await escape();

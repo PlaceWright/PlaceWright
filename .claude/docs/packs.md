@@ -106,6 +106,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or the instances of a [game's own animation](design/rig-and-animation.md#a-games-own-animations) as the frames of a `place` | Yes | Yes |
 | `model` | A [game's own model](design/game-models.md), as the frames of a `place` | No | Yes |
+| `details` | [What is known](design/game-models.md#what-a-pack-says-of-assets) of the game's assets, bundles, outfits and users, and what players may choose to look like, as JSON | Yes | Yes |
 | `client-script` | A client script's source; not used, as scripts travel inside their place | Yes | Yes |
 | `server-script` | A server script's source; not used | No | Yes |
 | `place` | A [baked place](packager.md#baking): the whole tree as its game server holds it, scripts as bytecode | No | Yes |

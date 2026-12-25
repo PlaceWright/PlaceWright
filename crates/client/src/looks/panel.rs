@@ -8,6 +8,7 @@ use std::rc::Rc;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_gui::build::{colour, dress, face, pixels, place, put};
+use placewright_gui::INSET;
 use placewright_players::appearance::choice::{Choice, Item, Offer, SIZES, STEP};
 
 /// The sizes of the panel, in pixels: its width, the picture's, a row's height, and the
@@ -339,8 +340,8 @@ impl Panel {
                 dress(model, row.swatch, &[("BackgroundColor3", color)]);
             }
         }
-        // Made smaller where the screen has no room for it.
-        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - 16.0) / self.high);
+        // Made smaller where the screen has no room for it under the top bar.
+        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - INSET - 16.0) / self.high);
         let scale = Value::Number(f64::from(room.clamp(0.3, 1.0)));
         dress(model, self.scale, &[("Scale", scale)]);
         self.picture(model, player);

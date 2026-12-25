@@ -508,3 +508,11 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.
 - 2026-12-25: The packager converts a video that is not WebM of VP8 and Vorbis with the developer's own installed `ffmpeg`, on the PATH or at `assets.ffmpeg`. PlaceWright bundles and downloads none, and the engine has no decoder for the other formats.
 - 2026-12-25: Proposed: a number whose own name says it is the id of the whole game, a badge, a pass or the like is not offered as a place's; and a file named only with plain words, as `game`, is matched by an id whose own name has the same ones.
+- 2026-12-25: Proposed: `InsertService:LoadAsset`, `require` and descriptions take models from the game's own pack alone and wait for them; a version of an asset goes by the asset's id, and `LoadAssetVersion`'s number is not taken for an asset's.
+- 2026-12-25: Proposed: what the platform tells of assets, bundles, outfits and users comes from the folders `details`, `bundles`, `outfits` and `users` in the assets folder, as one list in both packs.
+- 2026-12-25: Proposed: the default character has cages of our own, and a garment is laid on them by where it is and not by its image.
+- 2026-12-25: Proposed: a player's own look: 29 pieces of ours with ids below zero, 14 skin colours, a height and width from 80% to 120%, and one accessory; what the game adds is listed in `[avatar]`; players choose in a packaged game unless `avatar.choose` is false, and never on a bare place.
+- 2026-12-25: Proposed: the choice goes to the server as the client's first word, for which the first character waits 3 seconds at most, and not in the join; each press shows on the character at once, and Done keeps it, with the player's saves or in the browser's storage.
+- 2026-12-25: Proposed: the core menu has a Your look row, and the panel's words, sizes and place are ours.
+- 2026-12-25: Proposed: an image a `WrapTextureTransfer` lays is a second mesh 0.004 studs off the first; `TargetShaping` is how much of its own size a held patch keeps; make-up of several images is a `Decal` of each.
+- 2026-12-25: Proposed: where two parts of an R15 limb meet, clothes show the image's row at the joint on the faces between.

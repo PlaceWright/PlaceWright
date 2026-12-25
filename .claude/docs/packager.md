@@ -61,6 +61,18 @@ ffmpeg = "C:/ffmpeg/bin/ffmpeg.exe"  # what converts videos; default the one on 
 extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
 skipped-ids = [1234567]       # possible assets that are none; no default
 
+[avatar]               # how players look; the defaults are these, and no lists
+choose = true          # players choose how they look
+originals = true       # among our own hair, faces and clothes
+colors = true          # and a colour of skin
+size = true            # and a height and width
+hair = [123458]        # the game's own to choose from, by asset id
+faces = [123459]
+shirts = [123460]
+pants = [123461]
+accessories = [123462]
+everyone = 123463      # the outfit everyone wears, under what is chosen; no default
+
 [options]              # the window of the single-player game and both clients
 hide-core-menu = false # leave the core menu and its button out; default false
 fullscreen = true      # start filling the screen; default true
@@ -80,7 +92,9 @@ The single-player output's key is `standalone` because names that say single pla
 
 `options` is how the window of the single-player game, the Windows client and the browser client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen, which in a browser is [at the first press](design/core-menu.md#in-a-browser). The pack index carries it in its [`options` line](packs.md#the-index).
 
-Kept for a later version, accepted and not acted on: the table `[avatar]`, for [a player's own look](design/appearance.md#a-players-own-look). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
+`avatar` is for [a player's own look](design/appearance.md#a-players-own-look). What its lists name are assets like any other, so they are listed, downloaded and packed. `everyone` is one of [the game's outfits](#what-is-known-of-an-asset); a build whose outfit is not there fails and names the file. **Proposed:** the fields and their names, and that players choose unless `choose` is false.
+
+A field the packager does not know is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
 **Reading and writing.** The file is read with [`toml_edit`](https://crates.io/crates/toml_edit) 0.25 (MIT or Apache-2.0), once with the position of every key and value, for the errors, and once as a document that can be changed. `Project::to_toml` writes the project back into that document: comments, layout, order and every field it does not know are kept; a known field the file gives keeps its place and comment with its new value; a default the file did not give is not added. A file read and written back unchanged is the same text. `toml_edit` was chosen over `toml` with `serde` because `serde` drops what it does not know, which the wizard must keep.
 
@@ -240,6 +254,19 @@ A reference that names no id takes a file in a folder of the assets folder named
 | `rbxthumb://type=GamePass&id=5&w=150&h=150` | `rbxthumb/GamePass-5.png` |
 
 Such a file goes before what the engine has of its own. **Proposed:** the folders and the names.
+
+#### What is known of an asset
+
+Four folders of the assets folder hold what Roblox's platform would tell a game, each file named for its id. What the game answers with them is in [models of a game's own](design/game-models.md#what-a-pack-says-of-assets).
+
+| File | Holds |
+|---|---|
+| `details/<id>.json` | An object whose fields go over those worked out from the asset's own file, its name and type, as `GetProductInfo` gives them. A sound may have `Title`, `Artist` and `AudioType` |
+| `bundles/<id>.json` | An object as `GetBundleDetailsAsync` gives it |
+| `outfits/<id>.rbxm` or `.rbxmx` | A saved `HumanoidDescription`: the outfit of that id |
+| `users/<id>.rbxm` or `.rbxmx` | The same, for how that user looks |
+
+What an outfit or a user wears are assets of the project too. **Proposed:** the folders and their names.
 
 **Into the packs.** A file the engine can use is made into what a pack holds by `placewright_place::supply`, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
 
@@ -441,7 +468,6 @@ A script that several places have, of the same name and source, says nothing of 
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
 - **Ids the scan could tell and does not:** those in a text that is split or decoded (`string.split`, `JSONDecode`), sent through a `BindableEvent`, put in a value by a script (`value.Value = 5`), or given through a framework that finds modules by name.
-- **Giving out models by asset id** in a game: the packs hold them; see [models of a game's own](design/game-models.md#not-built).
 - **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.
 - **Slice 8**, the clean machine run.
 - **A signed runtime:** the resource section is rebuilt for the game's name, version and icon, and the signature no longer holds, so each game exe must be signed again; `sign` runs only on the attached exe.

@@ -238,6 +238,8 @@ impl Body {
             let mut bones_in = Vec::new();
             bones(model, *part, &Transform::IDENTITY, &mut bones_in, 0);
             let root = self.root.and_then(|root| self.seen(*part, root));
+            let maps = MAPS.map(|map| read.content(map).filter(|name| !name.is_empty()));
+            let has_maps = maps.iter().any(Option::is_some);
             let outfit = Outfit {
                 limbs,
                 layers,
@@ -250,7 +252,12 @@ impl Body {
                     0
                 },
                 bones: bones_in.into_iter().map(|(name, _)| name).collect(),
-                maps: MAPS.map(|map| read.content(map).filter(|name| !name.is_empty())),
+                maps,
+                shaping: if has_maps {
+                    read.number("TargetShaping", 0.0)
+                } else {
+                    0.0
+                },
                 axes: evened(root.unwrap_or(CFrame::IDENTITY)).rotation,
             };
             recipes.push((*part, Recipe::Worn(Box::new(outfit)), ids));

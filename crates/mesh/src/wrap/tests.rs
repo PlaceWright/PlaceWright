@@ -98,6 +98,7 @@ fn garment(layer: usize) -> Garment {
         auto_skin: AutoSkin::Off,
         bones: Vec::new(),
         maps: Vec::new(),
+        shaping: 0.0,
     }
 }
 
@@ -322,8 +323,12 @@ fn a_map_has_a_patch_keep_its_shape() {
         Frame::IDENTITY,
         tube(-2.0, 2.0, |y| 1.0 + 0.4 * (y + 2.0)),
     )];
-    let widths = |maps: Vec<FitMap>| {
-        let garment = Garment { maps, ..garment(0) };
+    let widths = |maps: Vec<FitMap>, shaping: f32| {
+        let garment = Garment {
+            maps,
+            shaping,
+            ..garment(0)
+        };
         let made = fit(&body, &[layer(1.0)], &garment).unwrap();
         let of = |row: usize| {
             let [x, _, z] = made.vertices[row * (ROUND + 1)].position;
@@ -331,7 +336,12 @@ fn a_map_has_a_patch_keep_its_shape() {
         };
         (of(5), of(8))
     };
-    let (low, high) = widths(Vec::new());
+    let (low, high) = widths(Vec::new(), 0.0);
+    assert_eq!(
+        widths(Vec::new(), 1.0),
+        (low, high),
+        "it is of the maps alone"
+    );
     assert!(high - low > 0.5, "{low} {high}");
     for keeps in [
         Keeps::RotateUniformScale,
@@ -346,10 +356,21 @@ fn a_map_has_a_patch_keep_its_shape() {
             red: vec![0, 255],
             axes: Frame::IDENTITY.rotation,
         };
-        let (low, high) = widths(vec![map]);
+        let (low, high) = widths(vec![map.clone()], 0.0);
         assert!((high - low).abs() < 0.02, "{keeps:?} {low} {high}");
         // One that grows alike every way is held back by its length, which stays.
         assert!(low > 1.9 && low < 2.7, "{keeps:?} {low}");
+        // Let go of the body, it is as wide as it was made: the seam, which counts twice,
+        // has its middle a little to one side.
+        let (_, own) = widths(vec![map.clone()], 1.0);
+        let [x, _, z] = garment(0).mesh.vertices[8 * (ROUND + 1)].position;
+        assert!(
+            (own - x.hypot(z)).abs() < 0.1,
+            "{keeps:?} {own} {}",
+            x.hypot(z)
+        );
+        let (_, half) = widths(vec![map], 0.5);
+        assert!((half - (own + high) / 2.0).abs() < 0.02, "{keeps:?} {half}");
     }
 }
 

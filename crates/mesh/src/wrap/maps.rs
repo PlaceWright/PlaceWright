@@ -59,8 +59,11 @@ fn root(of: &mut [usize], mut at: usize) -> usize {
 }
 
 /// Moves the fitted points that a map holds. `from` is where each was and how it faced.
+/// `own` is how much of the size it was made at a patch keeps, from 0, where it is as
+/// large as the body has it, to 1.
 pub(super) fn keep_shape(
     maps: &[FitMap],
+    own: f32,
     mesh: &Mesh,
     from: &[(Vector, Vector)],
     out: &mut [Vertex],
@@ -111,7 +114,8 @@ pub(super) fn keep_shape(
         let pairs = points
             .iter()
             .map(|(point, share)| (from[*point].0, out[*point].position, *share));
-        let whole = Whole::of(map, &pairs.collect::<Vec<_>>());
+        let mut whole = Whole::of(map, &pairs.collect::<Vec<_>>());
+        whole.by = whole.by.map(|by| by + own.clamp(0.0, 1.0) * (1.0 - by));
         for (point, share) in points {
             let (at, normal) = whole.carry(from[point]);
             let vertex = &mut out[point];

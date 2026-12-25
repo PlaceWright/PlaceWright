@@ -32,7 +32,7 @@ pub(super) const TRANSFER: &str = "WrapTextureTransfer";
 pub(super) const LAYERED: &str = "LoadCharacterLayeredClothing";
 
 /// The properties a recipe is read from.
-const READ: [&str; 29] = [
+const READ: [&str; 30] = [
     "Attachment0",
     "Attachment1",
     "AutoSkin",
@@ -57,6 +57,7 @@ const READ: [&str; 29] = [
     "RotateUniformScaleContent",
     "ShrinkFactor",
     "Size",
+    "TargetShaping",
     "UVMaxBound",
     "UVMinBound",
     "UniformScaleContent",

@@ -341,6 +341,7 @@ fn dressing(outfit: &Outfit, find: Find<'_>) -> Option<Work> {
                 },
                 bones: outfit.bones.iter().map(|name| name.to_string()).collect(),
                 maps: std::mem::take(&mut maps),
+                shaping: outfit.shaping,
             });
         }
         layers.push(Layer {

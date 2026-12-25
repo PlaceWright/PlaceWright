@@ -260,7 +260,7 @@ fn places(
 /// The sound a call names, by a number, a text of one or a content id.
 fn sound_id(given: &LuaValue) -> mlua::Result<i64> {
     match given {
-        LuaValue::Integer(id) => Ok(*id),
+        LuaValue::Integer(id) => Ok(*id as f64 as i64),
         LuaValue::Number(id) => Ok(*id as i64),
         LuaValue::String(text) => {
             let text = text.to_string_lossy();

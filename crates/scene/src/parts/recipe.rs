@@ -64,6 +64,8 @@ pub(crate) struct Outfit {
     /// The fitting maps, in the order of [`MAPS`].
     pub maps: [Option<Rc<str>>; 3],
     pub axes: [[f32; 3]; 3],
+    /// `TargetShaping`, which only a garment with maps has.
+    pub shaping: f32,
 }
 
 /// The properties that name fitting maps.

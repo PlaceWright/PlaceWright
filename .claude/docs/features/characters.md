@@ -85,13 +85,14 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Instance | Status | Note |
 |---|---|---|
 | `Accessory`, `Hat`, `AttachmentPoint` | Built | Held by a weld on the attachment of the same name |
-| Layered clothing | Partial | [Fitted to the body](#layered-clothing) where the garment and the body have their cages |
+| Layered clothing | Built | [Fitted to the body](#layered-clothing) where the garment has its cages. The default character has a cage on each limb |
 | `BodyColors` | Built | |
 | `Shirt`, `Pants`, `ShirtGraphic` | Built | Drawn from the classic template on blocky limbs. A limb that is a custom mesh shows none |
 | `CharacterMesh` | Built | On an R6 body: its mesh with the overlay image, or else the base one |
 | Faces | Built | A `Decal` on the head |
 | Mood animations | Built | On a head that holds a `FaceControls` |
-| Dynamic heads from a mesh file, makeup | Not built | |
+| Make-up | Built | A `Decal` on the head, laid by the head's cage where it holds a `WrapTextureTransfer` |
+| The face poses in a dynamic head's mesh file | Not built | Their layout is on no official page. A head whose poses a script gave moves |
 
 ## Layered clothing
 
@@ -103,10 +104,13 @@ How a garment is fitted is in [appearance](../design/appearance.md#layered-cloth
 | `WrapLayer`: `ReferenceMeshContent`, `ReferenceMeshId`, `ReferenceOrigin`, `ReferenceOriginWorld`, `BindOffset`, `Enabled`, `Order`, `Puffiness`, `ShrinkFactor` | Built | |
 | `WrapLayer.AutoSkin`, `StarterPlayer.LoadCharacterLayeredClothing` | Built | A garment with no bones, and with `AutoSkin` off, is fitted and then stays rigid |
 | `WrapLayer`: `RotateUniformScaleContent`, `UniformScaleContent`, `NonUniformScaleContent` | Built | By the red of the image, as documented |
-| `WrapLayer.TargetShaping`, `WrapTarget.Stiffness` | Not built | Kept, and change nothing. `Stiffness` is deprecated |
-| `WrapTarget` as the surface clothes lie on | Built | The default character has none, so on it a garment keeps its own shape and only moves with the limbs |
+| `WrapLayer.TargetShaping` | Built | With a fitting map alone. How is [ours](../design/appearance.md#layered-clothing) |
+| `WrapTarget.Stiffness` | Not built | Deprecated. Kept, and changes nothing |
+| `WrapTarget` as the surface clothes lie on | Built | A garment pairs with it by the image coordinates of both. The default character's cages are ours and have none that a garment's could match, so on it a garment is laid [by where it is](../design/appearance.md#on-the-default-character) |
 | `WrapDeformer`: what it draws, `SetCageMeshContent`, `CreateEditableMeshAsync`, `GetDeformedCFrameAsync` | Built | |
-| `WrapTextureTransfer`, `CreateTextureInCageSpaceAsync`, `CreateTextureInTargetSpaceAsync` | Not built | They draw on an `EditableImage` through a cage, which nothing here does |
+| `WrapTextureTransfer`: `ReferenceCageMeshContent`, `UVMinBound`, `UVMaxBound` | Built | In a `Decal` in a `MeshPart` with a `WrapTarget`, it lays the image as the cage has it. Without a cage the decal is drawn on its face as any other |
+| `WrapTextureTransfer:PrepareProjectionMeshDataAsync` | Built | For `DrawImageProjected` and `SampleImageProjected`. What changes the mesh, its size, the cage or the bounds ends it |
+| `WrapTarget:CreateTextureInCageSpaceAsync`, `CreateTextureInTargetSpaceAsync` | Built | The image that comes back is as large as the one given |
 | `Color`, `DebugMode` | Not built | Studio's aids. Scripts may not use them |
 
 ## HumanoidDescription
@@ -115,12 +119,14 @@ How a garment is fitted is in [appearance](../design/appearance.md#layered-cloth
 |---|---|---|
 | Scales and limb colours | Built | A colour that was never set leaves the limb as it is. `BodyTypeScale` and `ProportionScale` only stretch and narrow |
 | `Shirt`, `Pants`, `GraphicTShirt`, `Face` | Built | By an image of the game's with that id, or a model |
-| The accessory lists, `AccessoryDescription`, `GetAccessories`, `SetAccessories` | Partial | One given as an `Instance` always works. One given by id needs the game's model of that id, and [the packager bakes no models](../design/known-gaps.md) |
-| `AccessoryDescription`: `IsLayered`, `Order`, `Puffiness` | Built | Set on the garment's `WrapLayer`. `Position`, `Rotation` and `Scale` move a rigid one only |
-| `Head`, `Torso`, the arms and legs, `BodyPartDescription` | Partial | The same |
+| The accessory lists, `AccessoryDescription`, `GetAccessories`, `SetAccessories` | Built | One given as an `Instance`, or by the id of one of the game's own models |
+| `AccessoryDescription`: `IsLayered`, `Order`, `Puffiness`, `GetAppliedInstance` | Built | Set on the garment's `WrapLayer`. `Position`, `Rotation` and `Scale` move a rigid one only |
+| `Head`, `Torso`, the arms and legs, `BodyPartDescription` | Built | By an `Instance` or an id. An R15 limb is taken from the asset's `R15` folders, an R6 one from its `CharacterMesh` |
+| `BodyPartDescription.HeadShape` | Not built | Held. The shapes it names are Roblox's own |
+| `MakeupDescription`, `GetAppliedInstance` | Built | Each a `Decal` on the head, by `Order` |
 | The animations | Built | The default animation script plays them, and a game's own `Animate` script is given them |
 | `MoodAnimation`, `StaticFacialAnimation` | Built | [Played by the default animation script](../design/client-scripts.md#the-animation-script), if the game holds the animation; a game's own `Animate` script gets it in its `mood` value |
-| `UseAvatarSettings` | Not built | Held |
+| `UseAvatarSettings` | Not built | Held: a game here has no avatar settings |
 | Emotes, equipped emotes and their events | Built | |
 
 ## Controllers
@@ -150,4 +156,13 @@ How they work is in [controllers and sensors](../design/controllers.md).
 
 ## The player's own avatar
 
-Not built. PlaceWright is to have its own choice of appearance when a player first plays; what is there for it is in [appearance](../design/appearance.md#a-players-own-look).
+A player's Roblox avatar is never fetched. In its place is [our own choice of look](../design/appearance.md#a-players-own-look).
+
+| Feature | Status | Note |
+|---|---|---|
+| The panel to choose in | Built | On a first play, in the native player and the browser, and again from the core menu. By mouse and by touch |
+| Hair, faces, shirts and trousers of our own | Built | 29 pieces |
+| Skin colour, height and width | Built | |
+| The game's own hair, faces, clothes and accessories | Built | Listed in the project file by asset id |
+| Turned off, or one look for everyone | Built | `avatar.choose` and `avatar.everyone` in the project file |
+| Kept for the next play | Built | With the player's saves; in the browser's storage for a page |

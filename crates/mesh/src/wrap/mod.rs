@@ -163,6 +163,8 @@ pub struct Garment {
     pub bones: Vec<String>,
     /// Where it may keep its shape.
     pub maps: Vec<FitMap>,
+    /// How much of its own size it keeps there, from 0 to 1.
+    pub shaping: f32,
 }
 
 /// The name a fitted garment's bones have for the limb of that number.
@@ -258,7 +260,13 @@ fn carry(own: &Inner, skins: &Skins, garment: &Garment) -> Mesh {
             ..*vertex
         });
     }
-    maps::keep_shape(&garment.maps, mesh, &from, &mut out.vertices);
+    maps::keep_shape(
+        &garment.maps,
+        garment.shaping,
+        mesh,
+        &from,
+        &mut out.vertices,
+    );
     if transfers {
         skin::follow_leaders(mesh, &mut weights);
     } else if !mesh.bones.is_empty() {

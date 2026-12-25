@@ -478,3 +478,13 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 510. Whether `SendAsync` in `RBXSystem` is refused, and with which `Status`.
 511. How the health bar looks, and whether it goes at once when the character is whole.
 512. How the backpack opens on a touch screen, and how long a finger rests before it drags a tool.
+513. What `TargetShaping` does. The design has a patch that a fitting map holds keep that share of the size it was made at, in place of the size the body gives it.
+514. What the image of a `Decal` with a `WrapTextureTransfer` shows where the part has no `WrapTarget`, and where the transfer cannot be made. The design draws it on its face in the first case and not at all in the second.
+515. How a triangle over a seam of a cage's image is laid by a `WrapTextureTransfer`. The design keeps it whole on the side its middle is on.
+516. How large the image is that `CreateTextureInCageSpaceAsync` or `CreateTextureInTargetSpaceAsync` gives, and what it holds beside the mesh's surface. The design makes it as large as the one given, clear but for two pixels past each edge.
+517. What a `MakeupDescription` whose asset holds several images puts on the head. The design makes a `Decal` of each.
+518. What `require` of an asset id says on a client, and of a model with no `MainModule`. The design raises an error in words of its own.
+519. Whether `LoadAsset` keeps the `Model` it gives out of the tree until a script parents it, and with which name. The design gives a `Model` named `Model` with no parent.
+520. What `GetProductInfo` raises for an asset there is none of, and `GetBundleDetailsAsync` for a bundle.
+521. What `GetCharacterAppearanceAsync` holds for a user who wears nothing, and the order of what `GetCharacterAppearanceInfoAsync` lists.
+522. Where the image of a shirt or trousers shows between two parts of an R15 limb that is bent. The design shows the row of the image at the joint on the faces that touch.
