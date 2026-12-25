@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_gui::build::{colour, dress, face, pixels, place, put};
+use placewright_gui::build::palette::{LIGHT, PANEL, PART, QUIET};
+use placewright_gui::build::{colour, dress, face, place, put, round};
 use placewright_gui::INSET;
 use placewright_players::appearance::choice::{Choice, Item, Offer, SIZES, STEP};
 
@@ -19,11 +20,6 @@ const ROW: f32 = 38.0;
 const EDGE: f32 = 14.0;
 const TITLE: f32 = 40.0;
 const DONE: f32 = 40.0;
-
-const BACK: [u8; 3] = [31, 32, 37];
-const PART: [u8; 3] = [57, 59, 66];
-const LIGHT: [u8; 3] = [247, 247, 248];
-const QUIET: [u8; 3] = [188, 190, 200];
 
 /// What a row chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,11 +155,6 @@ fn says(kind: Kind, offer: &Offer, choice: &mut Choice) -> String {
     format!("{:.0}%", size.unwrap_or(1.0) * 100.0)
 }
 
-fn round(model: &mut DataModel, id: InstanceId, by: f32) {
-    let by = [("CornerRadius", pixels(by))];
-    put(model, Some(id), "UICorner", "Corner", &by);
-}
-
 fn words(text: &str, size: f64, tint: [u8; 3]) -> Vec<(&'static str, Value)> {
     vec![
         ("BackgroundTransparency", Value::Number(1.0)),
@@ -196,7 +187,7 @@ impl Panel {
             ("AnchorPoint", Value::Vector2([0.5; 2])),
             ("Position", place([0.5; 2], [0.0; 2])),
             ("Size", place([0.0; 2], [WIDE, high])),
-            ("BackgroundColor3", colour(BACK)),
+            ("BackgroundColor3", colour(PANEL)),
             ("BackgroundTransparency", Value::Number(0.08)),
             ("BorderSizePixel", Value::Int(0)),
             ("Active", Value::Bool(true)),
@@ -281,7 +272,7 @@ impl Panel {
                 swatch,
             });
         }
-        let mut done = words("Done", 18.0, BACK);
+        let mut done = words("Done", 18.0, PANEL);
         done.extend([
             ("BackgroundTransparency", Value::Number(0.0)),
             ("BackgroundColor3", colour(LIGHT)),

@@ -34,12 +34,9 @@ fn bytes(text: &str, units: usize) -> usize {
 impl BrowserClient {
     /// Makes an edit of the text box that is typed in, in its turn among the keys.
     fn edit(&mut self, edit: Edit) {
-        let Some(client) = &self.client else { return };
-        if self.window.menu_open || !client.runtime.is_typing() {
-            return;
+        if let Some(client) = &self.client {
+            placewright_view::edit(&client.runtime, self.window.menu_open, edit);
         }
-        let due = client.runtime.gui().hand(edit);
-        self.push(due);
     }
 }
 

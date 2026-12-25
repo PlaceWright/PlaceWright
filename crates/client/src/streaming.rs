@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::streaming::{Distant, DistantPart, StreamRequests};
-use placewright_core::value::{UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_gui::build::{place, put, round};
 use placewright_replication::{Area, NetId, ToServer};
 use placewright_transport::{Channel, MessageConnection};
 
@@ -357,32 +357,22 @@ fn show_notice(model: &mut DataModel, shows: bool) -> Option<()> {
     if !shows {
         return None;
     }
-    let number = |n: f64| Value::Number(n);
-    let place = |x: (f32, i32), y: (f32, i32)| {
-        let [x, y] = [x, y].map(|(scale, offset)| UDim { scale, offset });
-        Value::UDim2(UDim2 { x, y })
-    };
-    let screen = model.create("ScreenGui").ok()?;
-    let label = model.create("TextLabel").ok()?;
-    let round = model.create("UICorner").ok()?;
-    for (id, name, value) in [
-        (screen, "Name", Value::string(NOTICE)),
-        (screen, "DisplayOrder", Value::Int(100)),
-        (screen, "ResetOnSpawn", Value::Bool(false)),
-        (label, "Name", Value::string("Words")),
-        (label, "Text", Value::string("Gameplay paused")),
-        (label, "AnchorPoint", Value::Vector2([0.5, 0.5])),
-        (label, "Position", place((0.5, 0), (0.5, 0))),
-        (label, "Size", place((0.0, 220), (0.0, 48))),
-        (label, "TextSize", number(20.0)),
-        (label, "TextColor3", Value::Color3([1.0; 3])),
-        (label, "BackgroundColor3", Value::Color3([0.07; 3])),
-        (label, "BackgroundTransparency", number(0.2)),
-        (label, "BorderSizePixel", Value::Int(0)),
-    ] {
-        model.set(id, name, value).ok()?;
-    }
-    model.set_parent(round, Some(label)).ok()?;
-    model.set_parent(label, Some(screen)).ok()?;
-    model.set_parent(screen, Some(core)).ok()
+    let screen = [
+        ("DisplayOrder", Value::Int(100)),
+        ("ResetOnSpawn", Value::Bool(false)),
+    ];
+    let screen = put(model, Some(core), "ScreenGui", NOTICE, &screen)?;
+    let label = [
+        ("Text", Value::string("Gameplay paused")),
+        ("AnchorPoint", Value::Vector2([0.5, 0.5])),
+        ("Position", place([0.5; 2], [0.0; 2])),
+        ("Size", place([0.0; 2], [220.0, 48.0])),
+        ("TextSize", Value::Number(20.0)),
+        ("TextColor3", Value::Color3([1.0; 3])),
+        ("BackgroundColor3", Value::Color3([0.07; 3])),
+        ("BackgroundTransparency", Value::Number(0.2)),
+        ("BorderSizePixel", Value::Int(0)),
+    ];
+    let label = put(model, Some(screen), "TextLabel", "Words", &label)?;
+    round(model, label, 8.0).map(|_| ())
 }

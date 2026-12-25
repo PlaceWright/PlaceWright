@@ -15,6 +15,7 @@ use std::rc::Rc;
 use placewright_character::Follower;
 use placewright_chat::Chat;
 use placewright_core::ownership::Ownership;
+use placewright_core::players;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_interact::Interact;
 use placewright_pack::{Fetches, GameOptions};
@@ -199,10 +200,10 @@ impl Client {
         let streamed = streaming::Streamed::default();
         let held = streamed.held.clone();
         let mine = move |model: &DataModel, character| {
-            let owner = simulation::player_of(model, character);
+            let owner = players::player_of(model, character);
             match owner {
                 // One that stands still is held where it is, as another player's is.
-                Some(owner) => Some(owner) == simulation::local_player(model) && !held.own.get(),
+                Some(owner) => Some(owner) == players::local_player(model) && !held.own.get(),
                 None => Ownership::of(model).is_some_and(|owners| owners.is_given(character)),
             }
         };

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-client.workspace = true
+placewright-gui.workspace = true
 placewright-pack.workspace = true
 placewright-render.workspace = true
 placewright-roles.workspace = true

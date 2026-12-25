@@ -4,7 +4,7 @@
 use placewright_gui::Edit;
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
-use placewright_script::{InputEvent, MouseBehavior, MouseButton as Button};
+use placewright_script::{InputEvent, MouseButton as Button};
 use placewright_view::{Display, WorldView};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -31,15 +31,10 @@ impl Game {
         }
     }
 
-    /// Makes an edit of the text box that is typed in, in its turn among the keys. While
-    /// the core menu is open nothing is typed.
+    /// Makes an edit of the text box that is typed in.
     pub fn edit(&self, menu: &Option<Menu>, edit: Edit) {
-        let runtime = &self.client.runtime;
-        if menu.as_ref().is_some_and(Menu::is_open) || !runtime.is_typing() {
-            return;
-        }
-        let due = runtime.gui().hand(edit);
-        runtime.push_input(due);
+        let menu_open = menu.as_ref().is_some_and(Menu::is_open);
+        placewright_view::edit(&self.client.runtime, menu_open, edit);
     }
 
     /// After the scripts' frame: asks the system for what the text box that is typed in
@@ -118,11 +113,6 @@ impl Game {
         // The core menu is pressed with a free pointer, whatever the game made of it.
         let free = self.menu_open;
         let runtime = &self.client.runtime;
-        let behavior = if free {
-            MouseBehavior::Default
-        } else {
-            runtime.mouse_behavior()
-        };
         let shown = free || runtime.mouse_icon_enabled();
         let icon = if free {
             String::new()
@@ -130,7 +120,8 @@ impl Game {
             WorldView::icon(&self.client)
         };
         let was_held_at = self.mouse.held_at();
-        let held_at = self.mouse.follow(behavior, view.middle());
+        let behavior = self.mouse.follow_game(runtime, free, view.middle());
+        let held_at = self.mouse.held_at();
         let drawn = if free {
             None
         } else {

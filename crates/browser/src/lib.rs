@@ -35,16 +35,15 @@ mod typing;
 mod worklet;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{
-    limits, AnimationFeed, Client, ContentFeed, Departure, DetailFeed, FontFeed, MeshFeed, Sounds,
-    Videos,
-};
+use placewright_client::{limits, Client, Departure};
+use placewright_core::players;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_pack::Index;
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, ServerAddress};
 use placewright_scene::images::ImageFeed;
 use placewright_script::{Outcome, OutputLevel, Runtime};
+use placewright_sound::Output;
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
 use placewright_view::join::{AnswerWait, Step, Target};
@@ -272,17 +271,9 @@ fn client_of(
     client.set_locale(language.as_deref().unwrap_or_default());
     client.set_look(storage::look());
     if let Some(pack) = pack {
-        let fetches = client.fetches().clone();
-        let loader = || scene::loader(pack).report_to(&fetches);
-        if let Some(audio) = audio {
-            client.set_sounds(Sounds::new(loader(), Box::new(audio.clone())));
-        }
-        client.set_videos(Videos::new(loader()));
-        client.set_fonts(FontFeed::new(loader()));
-        client.set_animations(AnimationFeed::new(loader()));
-        client.set_details(DetailFeed::new(loader()));
-        client.set_meshes(MeshFeed::new(loader()));
-        client.set_content(ContentFeed::new(loader()));
+        let output = audio.map(|audio| Box::new(audio.clone()) as Box<dyn Output>);
+        let open = || Ok::<_, JsError>(scene::loader(pack));
+        client.set_pack(open, output, None)?;
     }
     Ok(client)
 }
@@ -649,12 +640,8 @@ impl BrowserClient {
         };
         let model = client.runtime.model().borrow();
         let local = client.local_player();
-        let players = model
-            .service("Players")
-            .and_then(|players| model.children(players).ok())
-            .unwrap_or_default();
         let mut out = Vec::new();
-        for player in players {
+        for player in players::all(&model) {
             let name = model
                 .name(player)
                 .map(|name| name.to_string())
