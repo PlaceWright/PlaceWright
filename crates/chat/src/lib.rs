@@ -134,6 +134,9 @@ pub type Emote = Rc<dyn Fn(&str) -> bool>;
 /// What scripts do to the chat of their own client, beside its instances.
 #[derive(Default)]
 pub struct Switches {
+    /// Whether the game's developer left the chat out of the game. Messages still go
+    /// from script to script, and nothing is ever shown.
+    pub left_out: Cell<bool>,
     /// Whether `StarterGui:SetCoreGuiEnabled` turned the chat off.
     pub off: Cell<bool>,
     /// `StarterGui:SetCore("ChatActive")`: whether the window is open. None until a

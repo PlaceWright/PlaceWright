@@ -43,7 +43,7 @@ Every member a game's script can use of the smaller services. How they work is i
 
 | Member | State | Notes |
 |---|---|---|
-| `SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Built | For the list of players, the tool bar, the health bar and the [chat](chat.md) |
+| `SetCoreGuiEnabled`, `GetCoreGuiEnabled` | Built | For the list of players, the tool bar, the health bar and the [chat](chat.md). The list and the chat stay off in a game whose [project](../packager.md#the-project-file) leaves them out |
 | `SetCore("SendNotification")` | Built | Up to three cards at the bottom right, with a title, a text, an icon, buttons and a callback, drawn by the default script `DefaultNotifications` |
 | `SetCore("TopbarEnabled")` | Built | Takes away the core menu's button, the list of players, the tool bar and the health bar. Escape still opens the menu |
 | `SetCore("ResetButtonCallback")` | Built | The core menu's **Reset**: false takes it away, and a `BindableEvent` is fired in its place |

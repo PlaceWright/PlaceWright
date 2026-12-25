@@ -826,6 +826,22 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             );
             option(
                 ui,
+                &mut options.chat,
+                "Chat",
+                "Players talk in a chat window and in bubbles, and a button in the top bar opens \
+                 it. Turned off, the game has none of it and no button, and scripts cannot bring \
+                 it back.",
+            );
+            option(
+                ui,
+                &mut options.player_list,
+                "Player list",
+                "Who is in the game, at the top right, with their stats and teams. Tab and a \
+                 button in the top bar open it. Turned off, the game has no list and no button, \
+                 and scripts cannot bring it back.",
+            );
+            option(
+                ui,
                 &mut choose,
                 "Players choose their look",
                 "The first time a player is in the game it asks how they want to look: hair, \

@@ -406,6 +406,42 @@ fn how_the_games_window_is_is_read_and_written() {
 }
 
 #[test]
+fn whether_the_game_has_a_chat_and_a_player_list_is_read_and_written() {
+    let places = "[game]\nname = \"G\"\n\n[[places]]\nfile = \"G.rbxl\"\n";
+    let mut project = parse(places).unwrap();
+    assert!(project.options.chat && project.options.player_list);
+    for (chat, player_list, written) in [
+        (false, true, "[options]\nchat = false\n"),
+        (true, false, "[options]\nplayer-list = false\n"),
+        (
+            false,
+            false,
+            "[options]\nchat = false\nplayer-list = false\n",
+        ),
+    ] {
+        project.options.chat = chat;
+        project.options.player_list = player_list;
+        let text = project.to_toml();
+        assert!(text.ends_with(written), "{text}");
+        let mut back = parse(&text).unwrap();
+        assert_eq!(back.options, project.options);
+        assert!(back.notes.is_empty(), "{:?}", back.notes);
+        assert_eq!(back.to_toml(), text);
+        // Turned on again, a field the file gives keeps its place.
+        back.options.chat = true;
+        back.options.player_list = true;
+        let on = back.to_toml();
+        assert_eq!(on, text.replace("false", "true"));
+        assert_eq!(parse(&on).unwrap().options, back.options);
+    }
+    for field in ["chat", "player-list"] {
+        let wrong = format!("{places}\n[options]\n{field} = 1\n");
+        let says = format!("options.{field} must be true or false");
+        assert!(error(&wrong).contains(&says));
+    }
+}
+
+#[test]
 fn where_players_keep_saves_and_the_version_are_read_written_and_checked() {
     use placewright_pack::Saves;
 

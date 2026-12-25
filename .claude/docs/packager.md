@@ -73,9 +73,11 @@ pants = [123461]
 accessories = [123462]
 everyone = 123463      # the outfit everyone wears, under what is chosen; no default
 
-[options]              # the window of the single-player game and both clients
+[options]              # the single-player game and both clients; the defaults are these
 hide-core-menu = false # leave the core menu and its button out; default false
 fullscreen = true      # start filling the screen; default true
+chat = true            # the chat system; false leaves all of it out
+player-list = true     # the list of players; false leaves it out
 ```
 
 `places.id` is a real place id, up to 2^53 - 1, the largest whole number a script holds exactly. With several places every one needs its own, and the error for one without says to run `check` or open the wizard, which [work the ids out](#which-id-each-place-has). **Proposed:** a game of one place may still say `id = 0`.
@@ -90,7 +92,7 @@ The single-player output's key is `standalone` because names that say single pla
 
 `assets.folder` is where [the game's own assets](#the-games-own-assets) are. `assets.ffmpeg` is the developer's `ffmpeg`, from the project file's folder, which [converts videos](design/video.md#converting). `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
 
-`options` is how the window of the single-player game, the Windows client and the browser client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen, which in a browser is [at the first press](design/core-menu.md#in-a-browser). The pack index carries it in its [`options` line](packs.md#the-index).
+`options` is how the window of the single-player game, the Windows client and the browser client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen, which in a browser is [at the first press](design/core-menu.md#in-a-browser). `chat` and `player-list` say whether the game has the engine's [chat](design/chat.md#a-game-without-a-chat) and [list of players](design/client-scripts.md#the-list-of-players): without one there is nothing of it, its button in the top bar included, and no script brings it back. The pack index carries it in its [`options` line](packs.md#the-index).
 
 `avatar` is for [a player's own look](design/appearance.md#a-players-own-look). What its lists name are assets like any other, so they are listed, downloaded and packed. `everyone` is one of [the game's outfits](#what-is-known-of-an-asset); a build whose outfit is not there fails and names the file. **Proposed:** the fields and their names, and that players choose unless `choose` is false.
 

@@ -38,6 +38,7 @@ mod highlight;
 mod interaction_place;
 mod join;
 mod languages;
+mod left_out;
 mod life;
 mod loading;
 mod looks;
@@ -119,6 +120,7 @@ fn door() -> Door {
     let key = TicketSigner::from_seed(SEED, clock_at(NOW)).key();
     Door {
         max_players: None,
+        player_list: true,
         gate: TicketGate::new(&key, GAME, PLACE, SERVER, clock_at(NOW)).unwrap(),
         notices: Box::new(|_| {}),
         job: "job".to_owned(),
@@ -180,13 +182,22 @@ impl Pair {
         place: DataModel,
         wrap: impl FnOnce(LoopbackConnection) -> Box<dyn Connection>,
     ) -> Pair {
+        Pair::behind(door(), place, wrap)
+    }
+
+    /// The same with a door of its own.
+    fn behind(
+        door: Door,
+        place: DataModel,
+        wrap: impl FnOnce(LoopbackConnection) -> Box<dyn Connection>,
+    ) -> Pair {
         let network = LoopbackNetwork::new();
         let listener = network.listen("game").unwrap();
         let (server_output, server_sink) = recording();
         let server = GameServer::start(
             place,
             Box::new(listener),
-            door(),
+            door,
             stores(),
             server_sink,
             || 0.0,

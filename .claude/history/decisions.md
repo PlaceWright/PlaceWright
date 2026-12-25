@@ -520,3 +520,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the core menu has a Your look row, and the panel's words, sizes and place are ours.
 - 2026-12-25: Proposed: an image a `WrapTextureTransfer` lays is a second mesh 0.004 studs off the first; `TargetShaping` is how much of its own size a held patch keeps; make-up of several images is a `Decal` of each.
 - 2026-12-25: Proposed: where two parts of an R15 limb meet, clothes show the image's row at the joint on the faces between.
+- 2026-12-25: The project file and the wizard can leave the chat system and the list of players out of a game (`options.chat`, `options.player-list`, both on by default); one left out has no button in the top bar either. Proposed: with the chat left out channels still work and messages still reach scripts, and only what is shown is gone.

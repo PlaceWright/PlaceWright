@@ -9,7 +9,7 @@
 //! id <game id>
 //! place <place id> <most players> [start]
 //! saves data|beside <folder>
-//! options [hide-core-menu] [windowed]
+//! options [hide-core-menu] [windowed] [no-chat] [no-player-list]
 //! piece <hash> <stored size> <encoding> <size> [at <offset>]
 //! asset <kind> <hash> <content id>
 //! alias <content id> <reference>
@@ -234,13 +234,18 @@ pub enum Saves {
     Beside(String),
 }
 
-/// What the game's developer chose of the window the game is played in.
+/// What the game's developer chose of the window the game is played in, and of the
+/// engine's own interface in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GameOptions {
     /// Whether the core menu, and its button at the top left, are left out.
     pub hide_core_menu: bool,
     /// Whether the game starts filling the screen rather than in a window.
     pub fullscreen: bool,
+    /// Whether the game has the engine's chat.
+    pub chat: bool,
+    /// Whether the game has the engine's list of players.
+    pub player_list: bool,
 }
 
 impl Default for GameOptions {
@@ -248,12 +253,16 @@ impl Default for GameOptions {
         GameOptions {
             hide_core_menu: false,
             fullscreen: true,
+            chat: true,
+            player_list: true,
         }
     }
 }
 
 const HIDE_CORE_MENU: &str = "hide-core-menu";
 const WINDOWED: &str = "windowed";
+const NO_CHAT: &str = "no-chat";
+const NO_PLAYER_LIST: &str = "no-player-list";
 
 impl GameOptions {
     /// The words that say how these differ from the default.
@@ -261,10 +270,21 @@ impl GameOptions {
         [
             (self.hide_core_menu, HIDE_CORE_MENU),
             (!self.fullscreen, WINDOWED),
+            (!self.chat, NO_CHAT),
+            (!self.player_list, NO_PLAYER_LIST),
         ]
         .into_iter()
         .filter_map(|(said, word)| said.then_some(word))
         .collect()
+    }
+
+    /// Those a server is told: what the game has, and not how its window is.
+    fn of_server(self) -> GameOptions {
+        GameOptions {
+            chat: self.chat,
+            player_list: self.player_list,
+            ..GameOptions::default()
+        }
     }
 
     fn from_words(words: &str) -> Option<GameOptions> {
@@ -273,6 +293,8 @@ impl GameOptions {
             match word {
                 HIDE_CORE_MENU => options.hide_core_menu = true,
                 WINDOWED => options.fullscreen = false,
+                NO_CHAT => options.chat = false,
+                NO_PLAYER_LIST => options.player_list = false,
                 _ => return None,
             }
         }
@@ -563,7 +585,11 @@ impl Index {
                 }
                 "options" => {
                     options = GameOptions::from_words(rest).ok_or_else(|| {
-                        malformed(number, "options are `options [hide-core-menu] [windowed]`")
+                        malformed(
+                            number,
+                            "options are `options [hide-core-menu] [windowed] [no-chat] \
+                             [no-player-list]`",
+                        )
                     })?;
                 }
                 "sides" => {
@@ -656,7 +682,7 @@ impl Index {
             },
             options: match side {
                 Side::Client => self.options,
-                Side::Server => GameOptions::default(),
+                Side::Server => self.options.of_server(),
             },
             pieces: self
                 .pieces

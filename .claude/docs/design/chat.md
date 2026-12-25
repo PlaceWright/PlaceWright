@@ -30,6 +30,12 @@ A bubble stands 1.5 studs over the head, 300 pixels wide at most, over the last,
 
 **Proposed:** those numbers; a flood limit of 7 messages in 15 seconds; 200 characters; colours of names by the player's id, from a palette of our own, or by team; text shown as it was typed, with no rich text, unless a callback gives some; whispers headed "To" and "From"; Backspace in an empty bar, or `/t` again, goes back to everyone; the words that greet a player; this chat for a place that asks for the legacy one; a message that no script may write to; the words of the errors; and one chat group for everyone.
 
+## A game without a chat
+
+With [`options.chat`](../packager.md#the-project-file) false the game has no chat to see: no window, bar, suggestions, bubbles or button in the top bar, and no key opens one. What follows in the bar begins where the button would be. `Runtime::leave_out_chat` says so, through `Client::set_options`, before any script runs, and sets `Switches::left_out`; the client's `CoreGui` then holds nothing of the chat. No script brings it back: `SetCoreGuiEnabled` and `SetCore("ChatActive")` are taken and change nothing, and `GetCoreGuiEnabled` and `GetCore("ChatActive")` give false.
+
+**Proposed:** what `TextChatService` does then. Channels, their sources and the commands are there, `SendAsync` still sends, the filter and `ShouldDeliverCallback` are still asked, and `OnIncomingMessage`, `MessageReceived` and `Chatted` still tell scripts, so a game can have a chat of its own. `DisplayBubble` does nothing, `BubbleDisplayed`, `OnBubbleAdded` and `OnChatWindowAdded` are not called, a place's own `TextChannelWindow` stays empty and its `ChatInputBarConfiguration.TextBox` sends nothing by itself, and nobody is greeted.
+
 ## Not built
 
 - Suggestions of emoji, translation, and the settings of parents and ages, which are the platform's.

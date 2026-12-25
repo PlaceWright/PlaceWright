@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use placewright_pack::GameOptions;
 use placewright_render::{Automatic, Detail};
 use placewright_rig::Clip;
 use placewright_roles::CoordinatorLink;
@@ -58,6 +59,8 @@ pub struct Setup {
     pub unpaced: bool,
     /// Whether the window opens filling the screen.
     pub fullscreen: bool,
+    /// What the game's developer chose.
+    pub options: GameOptions,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
     /// The display's scale, if not what the system says.

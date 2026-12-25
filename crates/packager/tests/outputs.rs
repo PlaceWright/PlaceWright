@@ -579,7 +579,7 @@ fn where_players_keep_saves_goes_in_the_packs_players_read() {
 }
 
 #[test]
-fn how_the_games_window_is_goes_in_the_packs_players_read() {
+fn the_games_options_go_in_the_packs_and_its_window_not_in_the_servers() {
     let dir = folder("options");
     let mut project = project(&dir, "standalone = true", "4288914085");
     let default = placewright_pack::GameOptions::default();
@@ -590,6 +590,13 @@ fn how_the_games_window_is_goes_in_the_packs_players_read() {
     assert_eq!(built.game.index.options, project.options);
     assert_eq!(built.client.index.options, project.options);
     assert_eq!(built.server.index.options, default);
+    project.options.chat = false;
+    project.options.player_list = false;
+    let built = bake(&project);
+    assert_eq!(built.game.index.options, project.options);
+    assert_eq!(built.client.index.options, project.options);
+    let server = built.server.index.options;
+    assert!(!server.chat && !server.player_list && server.fullscreen);
 }
 
 /// A server for many machines: a folder for the coordinator's machine and one for

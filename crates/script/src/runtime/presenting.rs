@@ -180,6 +180,18 @@ impl Runtime {
         self.shared.gui.gui.borrow_mut().taken_of_bar = pixels;
     }
 
+    /// Leaves the chat out of the game, as its developer chose: nothing of it is ever
+    /// shown, and no script turns it on.
+    pub fn leave_out_chat(&self) {
+        crate::interface::core_gui::leave_out_chat(&self.shared);
+    }
+
+    /// Leaves the list of players out of the game: scripts read it as off and cannot turn
+    /// it on. Whoever installs the default scripts leaves out the one that shows it.
+    pub fn leave_out_player_list(&self) {
+        crate::interface::core_gui::leave_out_player_list(&self.shared);
+    }
+
     /// Says which locale the machine is set to, as the system names it: what
     /// `LocalizationService.SystemLocaleId` reads. The host does it at startup.
     pub fn set_locale(&self, locale: &str) {

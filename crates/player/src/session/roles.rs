@@ -94,6 +94,8 @@ pub struct Places {
     pub target: Target,
     /// Each place, and the most players a server of it takes, if its project says.
     pub all: Vec<(PlaceId, Option<usize>)>,
+    /// Whether the game has the engine's list of players.
+    pub player_list: bool,
 }
 
 impl Places {
@@ -108,7 +110,11 @@ impl Places {
         if all.is_empty() {
             all.push((target.place, None));
         }
-        Places { target, all }
+        Places {
+            target,
+            all,
+            player_list: index.is_none_or(|index| index.options.player_list),
+        }
     }
 
     /// The place as a pack names it; `None` where the pack names none and holds one alone.
@@ -634,6 +640,7 @@ fn start_server(
     let door = Door {
         gate,
         max_players: Some(spec.max_players),
+        player_list: setup.places.player_list,
         job: spec.job.clone(),
         private_server: spec.private_server.clone().unwrap_or_default(),
         replies: Some(replies),
