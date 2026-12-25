@@ -4074,6 +4074,13 @@ name = "placewright-core"
 version = "0.0.0"
 
 [[package]]
+name = "placewright-datasql"
+version = "0.0.0"
+dependencies = [
+ "placewright-roles",
+]
+
+[[package]]
 name = "placewright-dev"
 version = "0.0.0"
 
@@ -4126,6 +4133,7 @@ version = "0.0.0"
 name = "placewright-identity"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
  "getrandom 0.4.4",
  "placewright-login",
  "placewright-roles",
@@ -4185,6 +4193,7 @@ name = "placewright-netstore"
 version = "0.0.0"
 dependencies = [
  "futures-util",
+ "placewright-datasql",
  "placewright-native",
  "placewright-roles",
  "redis",
@@ -4454,7 +4463,6 @@ dependencies = [
  "placewright-netstore",
  "placewright-pack",
  "placewright-packager",
- "placewright-place",
  "placewright-quic",
  "placewright-replication",
  "placewright-roles",
@@ -4529,6 +4537,7 @@ name = "placewright-store"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
+ "placewright-datasql",
  "placewright-login",
  "placewright-native",
  "placewright-roles",
@@ -4612,6 +4621,7 @@ name = "placewright-view"
 version = "0.0.0"
 dependencies = [
  "placewright-client",
+ "placewright-gui",
  "placewright-pack",
  "placewright-render",
  "placewright-roles",

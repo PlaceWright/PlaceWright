@@ -8,8 +8,6 @@ use placewright_script::{InputEvent, Key, MouseButton};
 
 use super::*;
 
-const DT: f64 = 1.0 / 60.0;
-
 type Told = Rc<RefCell<Vec<String>>>;
 
 /// Keeps the names of the signals an instance fires, with the numbers and names in them.
@@ -73,7 +71,7 @@ impl Scene {
             model.set(inside, name, value.clone()).unwrap();
         }
         model.set_parent(inside, Some(part)).unwrap();
-        let mut pair = Pair::over(model, |connection| Box::new(connection));
+        let mut pair = Pair::on(model);
         pair.join();
         pair.client.runtime.set_viewport_size([800.0, 600.0]);
         pair.client.start_scripts(Wanted::ALL).unwrap();
@@ -96,10 +94,7 @@ impl Scene {
     }
 
     fn frames(&mut self, count: usize) {
-        for _ in 0..count {
-            self.pair.server.pump_steps(1);
-            self.pair.client.frame(1, DT).unwrap();
-        }
+        self.pair.whole_frames(count);
     }
 
     fn push(&mut self, events: &[InputEvent]) {
@@ -314,25 +309,6 @@ const PROMPTED: &[&str] = &[
     "IndicatorHidden",
 ];
 
-/// The prompt cards the client shows, by the words on them.
-fn cards(scene: &Scene) -> Vec<Vec<String>> {
-    let model = scene.client().borrow();
-    let core = model.service("CoreGui").unwrap();
-    let cards = model.children(core).unwrap().into_iter();
-    let cards = cards.filter(|card| &*model.name(*card).unwrap() == "Prompt");
-    cards
-        .map(|card| {
-            let all = model.descendants(card).unwrap().into_iter();
-            let texts = all.filter(|id| model.read(*id).flag("Visible", false));
-            let texts = texts.filter_map(|id| model.read(id).text("Text"));
-            texts
-                .map(|text| text.to_string())
-                .filter(|text| !text.is_empty())
-                .collect()
-        })
-        .collect()
-}
-
 #[test]
 fn a_prompt_shows_near_it_and_its_key_triggers_it_on_both_sides() {
     let mut scene = Scene::new(
@@ -343,7 +319,7 @@ fn a_prompt_shows_near_it_and_its_key_triggers_it_on_both_sides() {
             ("ObjectText", "Door".into()),
         ],
     );
-    assert_eq!(cards(&scene), [["E", "Door", "Open"]]);
+    assert_eq!(scene.pair.cards(), [["E", "Door", "Open"]]);
     let [server, client] = scene.told(PROMPTED);
     scene.push(&[InputEvent::KeyDown(Key::E)]);
     scene.frames(2);
@@ -354,12 +330,12 @@ fn a_prompt_shows_near_it_and_its_key_triggers_it_on_both_sides() {
     }
     // Something before it hides it, and so does turning it off.
     scene.look_from([0.0, 6.0, -30.0]);
-    assert!(cards(&scene).is_empty());
+    assert!(scene.pair.cards().is_empty());
     scene.look_from([0.0, 6.0, 12.0]);
-    assert_eq!(cards(&scene).len(), 1);
+    assert_eq!(scene.pair.cards().len(), 1);
     scene.set("Enabled", Value::Bool(false));
     scene.frames(3);
-    assert!(cards(&scene).is_empty());
+    assert!(scene.pair.cards().is_empty());
     let last = client.borrow().last().cloned();
     assert_eq!(last.as_deref(), Some("PromptHidden"));
     // A prompt that is not near tells of itself only as far as it says.
@@ -369,7 +345,7 @@ fn a_prompt_shows_near_it_and_its_key_triggers_it_on_both_sides() {
     scene.frames(3);
     let last = client.borrow().last().cloned();
     assert_eq!(last.as_deref(), Some("IndicatorShown"));
-    assert_eq!(cards(&scene), [Vec::<String>::new()]);
+    assert_eq!(scene.pair.cards(), [Vec::<String>::new()]);
 }
 
 #[test]
@@ -438,7 +414,7 @@ fn a_prompt_is_pressed_where_it_shows_unless_it_says_not_to() {
     scene.frames(3);
     scene.set("Enabled", Value::Bool(true));
     scene.frames(3);
-    assert!(cards(&scene).is_empty());
+    assert!(scene.pair.cards().is_empty());
 }
 
 // ----- Drags -----

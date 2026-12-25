@@ -17,7 +17,7 @@ struct Visit {
 
 impl Visit {
     fn new() -> Visit {
-        let mut pair = Pair::over(places::load(PLACE), |connection| Box::new(connection));
+        let mut pair = Pair::on(places::load(PLACE));
         pair.join();
         pair.client.runtime.set_viewport_size([800.0, 600.0]);
         pair.client.start_scripts(Wanted::ALL).unwrap();
@@ -27,10 +27,7 @@ impl Visit {
     }
 
     fn frames(&mut self, count: usize) {
-        for _ in 0..count {
-            self.pair.server.pump_steps(1);
-            self.pair.client.frame(1, 1.0 / 60.0).unwrap();
-        }
+        self.pair.whole_frames(count);
     }
 
     /// Stands by a station with the camera on it, 14 studs from its middle and some above.
@@ -115,17 +112,7 @@ impl Visit {
 
     /// The words on the prompt cards that the client draws.
     fn cards(&self) -> Vec<String> {
-        let model = self.pair.client.runtime.model().borrow();
-        let core = model.service("CoreGui").unwrap();
-        let cards = model.children(core).unwrap().into_iter();
-        let cards = cards.filter(|card| &*model.name(*card).unwrap() == "Prompt");
-        cards
-            .flat_map(|card| model.descendants(card).unwrap())
-            .filter(|id| model.read(*id).flag("Visible", false))
-            .filter_map(|id| model.read(id).text("Text"))
-            .filter(|text| !text.is_empty())
-            .map(|text| text.to_string())
-            .collect()
+        self.pair.cards().concat()
     }
 }
 

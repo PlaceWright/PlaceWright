@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use placewright_netstore::{PostgresDataStore, PostgresUserRecords};
 use placewright_roles::conformance::{key, Blocking, START_MS};
@@ -72,16 +72,16 @@ placewright_roles::data_store_conformance!(maybe fresh_store());
 
 #[test]
 fn a_database_that_cannot_be_reached_is_an_error_of_connect_that_hides_the_password() {
-    let Err(DataError::Failed(why)) =
-        PostgresDataStore::connect("postgres://someone:hunter2@127.0.0.1:1/game")
-    else {
+    // Nothing listens there, and the pool tries again until its time is up.
+    let nothing = "postgres://someone:hunter2@127.0.0.1:1/game";
+    let wait = Duration::from_millis(200);
+    let Err(DataError::Failed(why)) = PostgresDataStore::connect_within(nothing, wait) else {
         panic!("a store connected to nothing");
     };
     assert!(why.contains("cannot reach"), "{why}");
     assert!(why.contains("127.0.0.1:1"), "{why}");
     assert!(!why.contains("hunter2"), "{why}");
-    let Err(why) = PostgresUserRecords::connect("postgres://someone:hunter2@127.0.0.1:1/game")
-    else {
+    let Err(why) = PostgresUserRecords::connect_within(nothing, wait) else {
         panic!("records connected to nothing");
     };
     assert!(

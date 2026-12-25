@@ -41,10 +41,6 @@ const MOST_CHALLENGES: usize = 256;
 /// moment to come.
 const START_WAIT: Duration = Duration::from_secs(75);
 
-fn time_limit() -> Duration {
-    Duration::from_millis(agent::TIME_LIMIT_MS)
-}
-
 /// One agent that has joined.
 struct Joined {
     /// The most game servers it runs at once.
@@ -80,17 +76,25 @@ pub struct Agents {
     /// Told whenever an agent's word arrives, for a start waiting on it.
     heard: Condvar,
     notices: Mutex<mpsc::Sender<ServerNotice>>,
+    /// How long an agent may go unheard before it is taken to be gone.
+    limit: Duration,
 }
 
 impl Agents {
     /// Agents that prove `secret`, whose servers' word for the coordinator goes on
-    /// `notices`.
-    pub fn new(secret: AgentSecret, notices: mpsc::Sender<ServerNotice>) -> Arc<Agents> {
+    /// `notices`. One not heard from within `limit` is gone: at most
+    /// [`agent::TIME_LIMIT_MS`], after which an agent takes itself to be forgotten.
+    pub fn new(
+        secret: AgentSecret,
+        notices: mpsc::Sender<ServerNotice>,
+        limit: Duration,
+    ) -> Arc<Agents> {
         Arc::new(Agents {
             secret,
             hub: Mutex::new(Hub::default()),
             heard: Condvar::new(),
             notices: Mutex::new(notices),
+            limit,
         })
     }
 
@@ -291,7 +295,8 @@ async fn orders(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
         }
         Arc::clone(&joined.wake)
     };
-    let hold = Duration::from_millis(agent::ORDERS_HOLD_MS);
+    // A fifth of a shorter limit, so that an agent is heard from well within it.
+    let hold = Duration::from_millis(agent::ORDERS_HOLD_MS).min(agents.limit / 5);
     let _ = tokio::time::timeout(hold, wake.notified()).await;
     let mut hub = agents.hub();
     let Some((_, joined)) = heard_from(&mut hub, &ask.token) else {
@@ -398,13 +403,13 @@ impl AgentLauncher {
     /// Whether the agent has not been heard from within the time limit, marking it
     /// gone if so: from then on it is told it is not known.
     fn quiet(&self, joined: &mut Joined) -> bool {
-        if !joined.gone && joined.last_heard.elapsed() > time_limit() {
+        if !joined.gone && joined.last_heard.elapsed() > self.agents.limit {
             joined.gone = true;
             eprintln!(
                 "placewright-server: agent {} has not been heard from in {} seconds: its \
                  game servers are dropped",
                 self.number,
-                time_limit().as_secs()
+                self.agents.limit.as_secs()
             );
         }
         joined.gone

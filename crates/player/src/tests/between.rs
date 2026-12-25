@@ -4,11 +4,7 @@
 use super::*;
 
 fn pair() -> Pair {
-    let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.frames(60);
-    pair
+    Pair::playing(60)
 }
 
 impl Pair {

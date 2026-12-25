@@ -23,10 +23,4 @@ pub use game::{host, server, teleports};
 pub use placewright_simulation as simulation;
 pub use placewright_simulation::pace;
 
-/// Locks a mutex, ignoring poisoning: what a thread that panicked held is still used
-/// by the others.
-pub fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+pub use placewright_transport::lock;

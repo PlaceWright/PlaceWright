@@ -4,7 +4,6 @@ use placewright_pack::Side;
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
 use placewright_script::{MouseBehavior, MouseButton};
-use placewright_starter::defaults::Wanted;
 use placewright_view::{Display, Mouse, WorldView};
 
 use super::*;
@@ -12,8 +11,7 @@ use super::*;
 #[test]
 fn a_pointer_of_the_games_is_drawn_by_its_middle_and_ours_only_while_held() {
     let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     let run = |source: &str| pair.client.runtime.run_source("test", source);
     let loader = placewright_assets::built_in(BUILD_ID, Side::Client).unwrap();
     let mut world = WorldView::new(Some(ImageFeed::new(loader)));

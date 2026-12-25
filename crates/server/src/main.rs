@@ -41,6 +41,7 @@ commands:
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)
   coordinator [<place>] [--config <file>] [--agent-secret <file>]
+        [--agent-timeout <seconds>]
         [--game-key <folder>] [--listen <ip:port>] [--plain-http
         [--allow-plain-http-on-network]] [--certificate <file.pem> --private-key
         <file.pem>] [--game-id N] [--place-id N] [--max-players N]
@@ -179,6 +180,9 @@ coordinator:
                        the agents' secret, made there if there is none (default:
                        agent-secret in the save folder). Each agent is given a
                        copy; it is never sent over the network
+  --agent-timeout <seconds>
+                       drop an agent, and its game servers, not heard from in
+                       this long, from 1 to 10 (default: 10)
 
 agent:
   <place>              the place file or server pack its game servers serve.

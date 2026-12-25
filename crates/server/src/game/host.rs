@@ -65,6 +65,9 @@ pub struct Served {
     pub server: GameServer,
     /// When the server started, for its clock.
     pub started: Instant,
+    /// How many steps it runs in all before it is to stop, if it is to stop by itself.
+    /// What it does at its close may take more.
+    pub most_steps: Option<u64>,
 }
 
 impl Served {
@@ -88,7 +91,11 @@ impl Served {
                 failed();
             }
         }
-        Ok(Served { server, started })
+        Ok(Served {
+            server,
+            started,
+            most_steps: None,
+        })
     }
 }
 
@@ -96,11 +103,17 @@ impl Turns for Served {
     /// Takes what the clients sent, runs the steps the real clock says are due, each
     /// polling the stores, and tells each client what changed.
     fn turn(&mut self) -> f64 {
-        self.server.pump(self.started.elapsed().as_secs_f64());
+        let left = self.most_steps.map_or(u32::MAX, |most| {
+            let left = most.saturating_sub(self.server.runtime().step_count());
+            left.try_into().unwrap_or(u32::MAX)
+        });
+        let now = self.started.elapsed().as_secs_f64();
+        self.server.pump_at_most(now, left);
         self.server.until_next_step()
     }
 
     fn begin_close(&mut self) {
+        self.most_steps = None;
         self.server.begin_close();
     }
 

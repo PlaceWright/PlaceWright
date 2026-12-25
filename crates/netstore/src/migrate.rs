@@ -3,12 +3,12 @@
 //! `placewright_schema`, and a store that opens it runs the rest in one transaction.
 //! An advisory lock makes servers that start at once take turns, so a step runs once.
 
+use std::time::Duration;
+
 use placewright_native::worker::Opened;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Connection, PgConnection, Row};
 use tokio::runtime::Runtime;
-
-use crate::NETWORK_TIMEOUT;
 
 /// The advisory lock every migration takes, whatever its part: "placewright" in
 /// ASCII, read as a number.
@@ -77,10 +77,12 @@ pub fn parse_url(url: &str) -> Result<PgConnectOptions, String> {
         .map_err(|_| "the Postgres URL does not read as one: it is `postgres://user:password@host:port/database`".to_owned())
 }
 
-/// A small pool on a database, made at once so that a database that cannot be
-/// reached is an error here, and the part's schema brought up to date.
+/// A small pool on a database, which waits at most `wait` for a connection, made at once
+/// so that a database that cannot be reached is an error here, and the part's schema
+/// brought up to date.
 async fn open_pool(
     options: PgConnectOptions,
+    wait: Duration,
     part: &str,
     steps: &'static [&'static str],
 ) -> Result<PgPool, String> {
@@ -88,18 +90,18 @@ async fn open_pool(
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .min_connections(0)
-        .acquire_timeout(NETWORK_TIMEOUT)
+        .acquire_timeout(wait)
         .test_before_acquire(true)
         .connect_with(options)
         .await
-        .map_err(|error| format!("cannot reach {place}: {}", plain(&error)))?;
+        .map_err(|error| format!("cannot reach {place}: {}", plain(&error, wait)))?;
     let mut connection = pool
         .acquire()
         .await
-        .map_err(|error| format!("cannot reach {place}: {}", plain(&error)))?;
+        .map_err(|error| format!("cannot reach {place}: {}", plain(&error, wait)))?;
     migrate(&mut connection, part, steps)
         .await
-        .map_err(|error| format!("cannot set up {place}: {}", plain(&error)))?;
+        .map_err(|error| format!("cannot set up {place}: {}", plain(&error, wait)))?;
     Ok(pool)
 }
 
@@ -108,13 +110,14 @@ async fn open_pool(
 pub fn run_on_pool(
     name: &str,
     options: PgConnectOptions,
+    wait: Duration,
     part: &str,
     steps: &'static [&'static str],
     opened: &Opened,
     serve: impl FnOnce(&Runtime, &PgPool),
 ) {
     crate::with_runtime(name, |runtime| {
-        let pool = match runtime.block_on(open_pool(options, part, steps)) {
+        let pool = match runtime.block_on(open_pool(options, wait, part, steps)) {
             Ok(pool) => pool,
             Err(why) => return opened.tell(Err(why)),
         };
@@ -124,12 +127,18 @@ pub fn run_on_pool(
     });
 }
 
-/// An error in words. `sqlx`'s own words name no password.
-pub fn plain(error: &sqlx::Error) -> String {
+/// How long a pool waits for a connection, which is also how long a request waits for
+/// the database's answer.
+pub fn wait_of(pool: &PgPool) -> Duration {
+    pool.options().get_acquire_timeout()
+}
+
+/// An error in words, of a pool that waits `wait`. `sqlx`'s own words name no password.
+pub fn plain(error: &sqlx::Error, wait: Duration) -> String {
     match error {
         sqlx::Error::PoolTimedOut => format!(
             "no connection within {} seconds: the database is down or unreachable",
-            NETWORK_TIMEOUT.as_secs()
+            wait.as_secs_f64()
         ),
         other => other.to_string(),
     }

@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use placewright_transport::close::{HANDSHAKE_FAILED, PROTOCOL};
 use placewright_transport::stream::PREAMBLE;
-use placewright_transport::{Connection, ConnectionState, ListenError, Listener, QuicAddress};
+use placewright_transport::{
+    lock, Connection, ConnectionState, ListenError, Listener, QuicAddress,
+};
 use quinn::VarInt;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 use tokio::task::JoinSet;
@@ -15,7 +17,7 @@ use tokio::task::JoinSet;
 use crate::certificate::{provider, CertificateHash, ServerIdentity};
 use crate::connection::{run, transport, Command, Link, QuicConnection, RecvHalf, SendHalf};
 use crate::connection::{Shared, SharedRef};
-use crate::driver::{lock, Driver};
+use crate::driver::Driver;
 use crate::{webtransport, QuicConfig, ALPN, WEBTRANSPORT_ALPN};
 
 /// A connection whose handshake is done and whose stream has arrived, waiting for

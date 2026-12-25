@@ -4,11 +4,7 @@
 use super::*;
 
 fn pair() -> Pair {
-    let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.frames(1);
-    pair
+    Pair::playing(1)
 }
 
 /// Runs `source` on the server and gives what the client printed of it.
@@ -223,8 +219,7 @@ fn a_sound_a_client_plays_is_the_servers_too_only_where_the_place_says_so() {
 #[test]
 fn a_tag_the_server_adds_and_removes_reaches_the_client() {
     let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.client.runtime.run_source(
         "listen",
         r#"

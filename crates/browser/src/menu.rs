@@ -5,6 +5,7 @@
 //! reaches the game but what lets go.
 
 use placewright_client::Client;
+use placewright_gui::bar::TAKEN_BY_MENU;
 use placewright_pack::{GameOptions, Index};
 use placewright_script::{InputEvent, Runtime};
 use wasm_bindgen::prelude::*;
@@ -19,10 +20,6 @@ pub(crate) const NO_GAME: GameOptions = GameOptions {
     chat: true,
     player_list: true,
 };
-
-/// How much of the top bar the menu's button takes, from the left, in the game's pixels:
-/// it is 44 wide and 12 from the corner, as the page's style has it, with 8 after it.
-const TAKEN_OF_BAR: f32 = 64.0;
 
 /// What the developer of a pack's game chose of its window.
 pub(crate) fn options_of(index: &Index) -> GameOptions {
@@ -66,7 +63,7 @@ impl PageWindow {
         // The page hears of copying, cutting and pasting by itself: see `typing`.
         runtime.gui().clipboard = None;
         if self.has_menu() {
-            runtime.take_of_bar(TAKEN_OF_BAR);
+            runtime.take_of_bar(TAKEN_BY_MENU);
         }
         if self.fullscreen {
             runtime.push_input(InputEvent::Fullscreen(true));

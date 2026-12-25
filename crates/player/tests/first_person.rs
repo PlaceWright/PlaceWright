@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use placewright_pack::image::decode_png;
+use placewright_pack::image::Rgba;
 use placewright_testkit::{places, process};
 
 /// Draws the character that the camera hid as it would look, on P, and takes it out of
@@ -48,39 +48,32 @@ fn nothing_of_the_players_own_character_shows_in_first_person() {
     let shot = |name: &str| picture(name).to_str().unwrap().replace('\\', "/");
     // Looking down, which is where its body is.
     let input = format!(
-        "1.0 wheel 20\n2.0 move 0 400\n3.0 screenshot {}\n3.1 key down P\n3.5 screenshot {}\n\
-         3.6 key down L\n4.0 screenshot {}\n4.1 close\n",
+        "0.2 wheel 20\n1.4 move 0 400\n2.0 screenshot {}\n2.1 key down P\n2.3 screenshot {}\n\
+         2.4 key down L\n2.6 screenshot {}\n2.7 close\n",
         shot("hidden"),
         shot("shown"),
         shot("gone")
     );
     let recorded = dir.join("input.txt");
     std::fs::write(&recorded, input).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-player"))
+    let mut player = Command::new(env!("CARGO_BIN_EXE_placewright-player"));
+    player
         .arg(places::path(places::BASEPLATE))
         .args(["--hidden", "--size", "640x400", "--save"])
         .arg(dir.join("save"))
         .arg("--script")
         .arg(&script)
         .arg("--input")
-        .arg(&recorded)
-        .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr);
-    if said.contains("no graphics adapter")
-        || said.contains("cannot open a window")
-        || said.contains("cannot start")
-        || said.contains("cannot draw to the window")
-    {
-        process::no_graphics(std::env::var_os(process::REQUIRE_VARIABLE), &said);
+        .arg(&recorded);
+    let Some(output) = process::drawn(&mut player, std::env::var_os) else {
         return;
-    }
+    };
+    let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{said}");
-    let read = |name: &str| decode_png(&std::fs::read(picture(name)).unwrap()).unwrap();
+    let read = |name: &str| process::picture(&picture(name));
     let [hidden, shown, gone] = ["hidden", "shown", "gone"].map(read);
     let pixels = gone.rgba.chunks_exact(4);
-    let differ = |image: &placewright_pack::image::Rgba| {
+    let differ = |image: &Rgba| {
         let both = image.rgba.chunks_exact(4).zip(pixels.clone());
         both.filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 6))
             .count()

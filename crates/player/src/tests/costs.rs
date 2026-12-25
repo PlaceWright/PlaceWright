@@ -60,8 +60,7 @@ fn the_cost_of_walking() {
             })
         })
     };
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.frames(60);
     *counts.borrow_mut() = (0, 0, 0);
     pair.client.runtime.push_input(InputEvent::KeyDown(Key::W));

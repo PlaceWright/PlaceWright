@@ -11,7 +11,7 @@
 //! the delta. The page asks for pointer lock while it is held; if the browser does
 //! not grant it, the pointer still moves, and its movement is reported all the same.
 
-use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
+use placewright_script::{InputEvent, Key, MouseButton};
 use wasm_bindgen::prelude::*;
 
 use crate::{page_display, BrowserClient};
@@ -31,18 +31,13 @@ impl BrowserClient {
         }
     }
 
-    /// Holds or frees the pointer as scripts last asked, after a frame. The core menu is
-    /// pressed with a free pointer, whatever the game made of it.
+    /// Holds or frees the pointer as scripts last asked, after a frame.
     pub(crate) fn hold_pointer(&mut self) {
         let Some(client) = &self.client else { return };
         let size = page_display().to_game(self.size.map(|side| side as f32));
         let middle = size.map(|side| side / 2.0);
-        let behavior = if self.window.menu_open {
-            MouseBehavior::Default
-        } else {
-            client.runtime.mouse_behavior()
-        };
-        self.mouse.follow(behavior, middle);
+        self.mouse
+            .follow_game(&client.runtime, self.window.menu_open, middle);
     }
 }
 

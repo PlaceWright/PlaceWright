@@ -24,5 +24,4 @@ js-sys.workspace = true
 workspace = true
 
 [dev-dependencies]
-crc32fast.workspace = true
 placewright-transport = { path = ".", features = ["conformance"] }

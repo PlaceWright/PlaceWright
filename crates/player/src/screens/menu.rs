@@ -11,6 +11,7 @@ use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use placewright_core::input::TouchPhase;
+use placewright_gui::bar::{BUTTON, BUTTON_TOP, EDGE as BAR_EDGE};
 use placewright_render::Quality;
 use placewright_script::{InputEvent, Key};
 
@@ -31,13 +32,8 @@ pub enum Choice {
     Quality(Quality),
 }
 
-/// The button's corner and its side, in points, which are the game's pixels: it is in
-/// the top bar, which is 58 of them high.
-const BUTTON_AT: [f32; 2] = [12.0, 7.0];
-const BUTTON_SIDE: f32 = 44.0;
-
-/// How much of the top bar the button takes, from the left, in pixels.
-pub const TAKEN_OF_BAR: f32 = BUTTON_AT[0] + BUTTON_SIDE + 8.0;
+/// The button's corner, in points, which are the game's pixels.
+const BUTTON_AT: [f32; 2] = [BAR_EDGE, BUTTON_TOP];
 
 /// The mark's height on the button, in points.
 const MARK_HIGH: f32 = 26.0;
@@ -308,7 +304,7 @@ impl Menu {
     fn button(&mut self, ui: &mut egui::Ui) -> bool {
         let pixel = 1.0 / ui.ctx().pixels_per_point();
         let [left, top] = BUTTON_AT;
-        let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(BUTTON_SIDE));
+        let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(BUTTON));
         let (clicked, lit) = pressable(ui, rect, "core-menu-button");
         // A pixel of the mark is a pixel of the picture, so its edges stay sharp.
         let high = (MARK_HIGH / pixel).round() as usize;
@@ -327,8 +323,8 @@ impl Menu {
         let [wide, high] = mark.resolution().map(|side| side as f32 * pixel);
         let whole = |n: f32| (n / pixel).round() * pixel;
         let corner = Pos2::new(
-            whole(left + (BUTTON_SIDE - wide) / 2.0),
-            whole(top + (BUTTON_SIDE - high) / 2.0),
+            whole(left + (BUTTON - wide) / 2.0),
+            whole(top + (BUTTON - high) / 2.0),
         );
         let at = Rect::from_min_size(corner, Vec2::new(wide, high));
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
@@ -348,7 +344,7 @@ fn arrow(painter: &egui::Painter, value: Pos2, side: f32, k: f32, colour: Color3
 
 /// Whether a place in the picture is on the button.
 fn on_button(at: [f32; 2]) -> bool {
-    (0..2).all(|i| (BUTTON_AT[i]..BUTTON_AT[i] + BUTTON_SIDE).contains(&at[i]))
+    (0..2).all(|i| (BUTTON_AT[i]..BUTTON_AT[i] + BUTTON).contains(&at[i]))
 }
 
 /// A place to press: whether it was clicked, and how much brighter it is for the

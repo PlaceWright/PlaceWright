@@ -43,21 +43,14 @@ fn play(chat: bool, player_list: bool, taken: f32) -> Pair {
     // A page runs a frame before it starts the player's scripts.
     pair.client.frame(1, DT).unwrap();
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    whole_frames(&mut pair, 20);
+    pair.whole_frames(20);
     pair
-}
-
-fn whole_frames(pair: &mut Pair, count: usize) {
-    for _ in 0..count {
-        pair.server.pump_steps(1);
-        pair.client.frame(1, DT).unwrap();
-    }
 }
 
 fn press(pair: &mut Pair, key: Key) {
     pair.client.runtime.push_input(InputEvent::KeyDown(key));
     pair.client.runtime.push_input(InputEvent::KeyUp(key));
-    whole_frames(pair, 8);
+    pair.whole_frames(8);
 }
 
 fn is_there(pair: &Pair, path: &str) -> bool {
@@ -74,7 +67,7 @@ fn left_of(pair: &Pair, path: &str) -> f32 {
 fn asked(pair: &mut Pair) -> Vec<String> {
     pair.output.borrow_mut().clear();
     pair.client.runtime.run_source("asks", ASKS);
-    whole_frames(pair, 8);
+    pair.whole_frames(8);
     pair.printed()
 }
 
@@ -120,7 +113,7 @@ fn a_game_without_a_chat_shows_nothing_of_it() {
         local sent = Chat.TextChannels.RBXGeneral:SendAsync("hello")
         print("sent", sent.Status.Name)"#,
     );
-    whole_frames(&mut pair, 10);
+    pair.whole_frames(10);
     let mut printed = pair.printed();
     printed.sort();
     assert_eq!(printed, ["heard hello", "sent Success"]);

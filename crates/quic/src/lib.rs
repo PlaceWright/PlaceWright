@@ -99,3 +99,11 @@ impl Default for QuicConfig {
         }
     }
 }
+
+// The game server and the client may each hold theirs on a thread of its own.
+const _: () = {
+    const fn is_send<T: Send>() {}
+    is_send::<QuicConnection>();
+    is_send::<QuicListener>();
+    is_send::<QuicConnector>();
+};

@@ -34,11 +34,10 @@ fn a_ball_lies_in_a_concave_mesh_and_on_its_box() {
             .set_unchecked(part, "CollisionFidelity", fidelity)
             .unwrap();
     }
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.server.set_meshes(MeshFeed::new(troughs(Side::Server)));
     pair.client.set_meshes(MeshFeed::new(troughs(Side::Client)));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.enter();
     pair.frames(10);
     pair.server.run_source(
         "balls",
@@ -103,7 +102,7 @@ fn a_ball_lies_in_what_was_cut_from_a_union() {
             Location::Folder("pack".to_owned()),
         ))
     };
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.server.set_meshes(feed(Side::Server));
     pair.client.set_meshes(feed(Side::Client));
     pair.join();

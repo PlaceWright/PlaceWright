@@ -1,7 +1,6 @@
 //! A player's own look: chosen in the client's panel, worn on the server, and kept.
 
 use placewright_pack::{ids, Kind, Loader, Location, MemoryFetch, Sides};
-use placewright_script::MouseButton;
 use placewright_simulation::details::DetailFeed;
 use placewright_simulation::models::ModelFeed;
 
@@ -9,8 +8,6 @@ use super::*;
 use crate::client::{ContentFeed, FontFeed, MeshFeed};
 
 const PANEL: &str = "CoreGui.Look.Panel";
-/// How far under the window's top a point of the interface's is.
-const INSET: f32 = 58.0;
 
 /// A game that offers our own things and a red shirt of its own, over an outfit
 /// everyone has.
@@ -27,7 +24,7 @@ fn offering(place: DataModel, details: &str) -> Pair {
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder("pack", pack.folder());
     let loader = || Loader::new(Box::new(fetch.clone()), Location::Folder("pack".into()));
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.server.set_details(DetailFeed::new(loader()));
     pair.server.set_models(ModelFeed::new(loader()));
     pair.client.set_details(DetailFeed::new(loader()));
@@ -37,18 +34,11 @@ fn offering(place: DataModel, details: &str) -> Pair {
     pair
 }
 
-fn frames(pair: &mut Pair, count: usize) {
-    for _ in 0..count {
-        pair.frames(1);
-        pair.client.frame(0, 0.0).unwrap();
-    }
-}
-
 fn enter(pair: &mut Pair) -> InstanceId {
     let player = pair.join();
     pair.client.runtime.set_viewport_size([1280.0, 720.0]);
     pair.client.start_scripts(Wanted::ALL).unwrap();
-    frames(pair, 30);
+    pair.fed_frames(30);
     player
 }
 
@@ -60,27 +50,8 @@ fn is_open(pair: &Pair) -> bool {
 }
 
 fn press(pair: &mut Pair, button: &str) {
-    let centre = {
-        let model = pair.client.runtime.model().borrow();
-        let path = format!("{PANEL}.{button}");
-        let id = find(&model, &path).unwrap_or_else(|| panic!("there is no {path}"));
-        let read = model.read(id);
-        let [at, size] = ["AbsolutePosition", "AbsoluteSize"].map(|p| read.pair(p).unwrap());
-        [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0 + INSET]
-    };
-    pair.client.runtime.push_input(InputEvent::MouseMove {
-        position: centre,
-        delta: [0.0; 2],
-    });
-    frames(pair, 1);
-    for event in [
-        InputEvent::MouseButtonDown(MouseButton::Left),
-        InputEvent::MouseButtonUp(MouseButton::Left),
-    ] {
-        pair.client.runtime.push_input(event);
-        frames(pair, 1);
-    }
-    frames(pair, 10);
+    pair.click(&format!("{PANEL}.{button}"));
+    pair.fed_frames(10);
 }
 
 /// What the description the server's character has on says of a property.
@@ -150,7 +121,7 @@ fn a_first_play_asks_and_what_is_pressed_is_worn_at_once() {
 
     // The menu opens it again, as it was left.
     pair.client.choose_look();
-    frames(&mut pair, 2);
+    pair.fed_frames(2);
     assert!(is_open(&pair));
     press(&mut pair, "Hair.Previous");
     assert_eq!(wears(&pair, "HairAccessory"), Value::string(""));
@@ -181,7 +152,7 @@ fn a_game_with_nothing_to_choose_asks_nobody() {
     enter(&mut pair);
     assert!(!pair.client.offers_look() && !is_open(&pair));
     pair.client.choose_look();
-    frames(&mut pair, 2);
+    pair.fed_frames(2);
     assert!(!is_open(&pair));
 }
 
@@ -196,7 +167,7 @@ fn a_hosted_game_loads_a_model_of_its_pack_by_its_id() {
     fetch.insert_folder("pack", built.server.folder());
     let loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()));
     let place = places::load("13-assets/Assets.rbxlx");
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    let mut pair = Pair::on(place);
     pair.server.set_models(ModelFeed::new(loader));
     pair.join();
     pair.frames(20);

@@ -5,9 +5,11 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use placewright_pack::image::{decode_png, Rgba};
 
 /// The longest any wait for a process takes: a server loads its place first, and an
 /// agent that stops answering is dropped after 10 seconds.
@@ -46,6 +48,47 @@ pub fn no_graphics(required: Option<OsString>, why: &str) {
         "no window or graphics adapter here: {why}"
     );
     println!("SKIPPED: no window or graphics adapter here: {why}");
+}
+
+/// Runs a player to its end, with the graphics [`SOFTWARE_VARIABLE`] asks for. `None`,
+/// [noted](no_graphics), where it can have no window or graphics adapter. `variable` reads
+/// one of the environment's: a test passes `std::env::var_os`.
+#[track_caller]
+pub fn drawn(
+    player: &mut Command,
+    variable: impl Fn(&'static str) -> Option<OsString>,
+) -> Option<Output> {
+    let output = player
+        .args(gpu(variable(SOFTWARE_VARIABLE)))
+        .output()
+        .unwrap_or_else(|error| panic!("cannot start {player:?}: {error}"));
+    let said = String::from_utf8_lossy(&output.stderr);
+    let without = [
+        "no graphics adapter",
+        "cannot open a window",
+        "cannot start",
+        "cannot draw to the window",
+    ];
+    if without.iter().any(|words| said.contains(words)) {
+        no_graphics(variable(REQUIRE_VARIABLE), &said);
+        return None;
+    }
+    Some(output)
+}
+
+/// A picture a player wrote.
+///
+/// # Panics
+/// If there is none there.
+pub fn picture(path: &Path) -> Rgba {
+    let png = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    decode_png(&png).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The colour of a picture's pixel, from its top left.
+pub fn pixel(picture: &Rgba, x: u32, y: u32) -> [u8; 3] {
+    let at = ((y * picture.width + x) * 4) as usize;
+    [0, 1, 2].map(|channel| picture.rgba[at + channel])
 }
 
 /// The folder this build's programs are in, `target/<profile>`, for a test inside a

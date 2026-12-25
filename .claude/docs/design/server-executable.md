@@ -14,7 +14,7 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 - `--max-players` is what scripts read as `Players.MaxPlayers`, and the server refuses one more. With none it takes whoever holds a ticket.
 - `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
 - A server's word for the coordinator, `ServerNotice`, is written to standard error when it was started by hand.
-- It runs until it is asked to stop, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
+- It runs until it is asked to stop, or once `--steps` steps have run or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
 - **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, runs what the game [bound to its close](instance-tree.md#the-end-of-a-game) for up to 30 seconds, and dropping the server closes its stores; the data store carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
 - **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
 
@@ -68,7 +68,7 @@ http-allow-private = false
 
 The last three are what a game server's scripts may [reach outside the game](web-services.md#what-is-outside-the-game); `run` and `agent` hand them to each game server they start in its environment.
 
-`allow-origin` is one origin or a list, each given as its own `--allow-origin`. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `coordinator` (an address) and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. `command` is read only by the [start with no command](#started-with-no-command); every command leaves it out. **Proposed:** the file, its name and fields, and flags over fields.
+`allow-origin` is one origin or a list, each given as its own `--allow-origin`. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `agent-timeout`, `coordinator` (an address) and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. `command` is read only by the [start with no command](#started-with-no-command); every command leaves it out. **Proposed:** the file, its name and fields, and flags over fields.
 
 ### Started with no command
 
@@ -95,15 +95,16 @@ The pipes belong to the two processes, so nothing else can speak on them and no 
 
 ## The `coordinator` command
 
-`placewright-server coordinator [<place | server pack>] [--config <file>] [--agent-secret <file>]` and the coordinator's flags of `run` (`--game-key`, `--listen`, `--plain-http`, `--allow-plain-http-on-network`, `--certificate`, `--private-key`, `--game-id`, `--place-id`, `--max-players`, `--keep-empty-servers`, `--ready-server`, `--allow-origin`, `--save`, `--users-url`, `--web-root`) is the coordinator of `run` with no launcher of its own: its launchers are the [agents](#the-agent-command) that join it. Its startup is `coordinator` in `crates/server/src/commands/run.rs`, which shares `run`'s coordinator, identity, API and loop.
+`placewright-server coordinator [<place | server pack>] [--config <file>] [--agent-secret <file>] [--agent-timeout <seconds>]` and the coordinator's flags of `run` (`--game-key`, `--listen`, `--plain-http`, `--allow-plain-http-on-network`, `--certificate`, `--private-key`, `--game-id`, `--place-id`, `--max-players`, `--keep-empty-servers`, `--ready-server`, `--allow-origin`, `--save`, `--users-url`, `--web-root`) is the coordinator of `run` with no launcher of its own: its launchers are the [agents](#the-agent-command) that join it. Its startup is `coordinator` in `crates/server/src/commands/run.rs`, which shares `run`'s coordinator, identity, API and loop.
 
 - A pack, given or named by the config file, gives the game's build, its id and its places; a place file gives nothing but the default save folder's name, and with neither the build is the runtime's and the save folder `PlaceWright/coordinator`. With no place and no config file it runs as it is.
 - **The agents' secret** is 32 random bytes as 64 hex digits, in `--agent-secret`'s file or `agent-secret` in the save folder, made there the first time (written so that two starts at once cannot keep two, and readable by its owner alone on Unix). The log names the file and never its contents. Each agent is given a copy, as a file; it never crosses the network.
 - The API serves the [agents' paths](http-api.md#agents) beside the clients', answered on the API's own thread by `placewright_server::agents::Agents`, so an agent is heard while the main thread waits on another to start a server. Between requests the main thread takes each agent that has joined and gives it to the coordinator as a launcher.
+- An agent not heard from in 10 seconds is dropped with its game servers. `--agent-timeout` makes that shorter, from 1 second.
 - With no agent a join is refused with `no machine can host a server of the game yet: try again later`, after the guest has logged in. With `--ready-server`, a server is made ready once a machine can host one.
 - **Stopping**, it forgets every agent, which each hears at once and stops its servers, then stops as `run` does.
 
-**Proposed:** the command, the secret's form and file, and that an agent's servers stop when the coordinator stops.
+**Proposed:** the command, `--agent-timeout`, the secret's form and file, and that an agent's servers stop when the coordinator stops.
 
 ## The `agent` command
 

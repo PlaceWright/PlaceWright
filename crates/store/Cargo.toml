@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+placewright-datasql.workspace = true
 placewright-native.workspace = true
 placewright-roles.workspace = true
 placewright-login.workspace = true
@@ -19,10 +20,7 @@ getrandom.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-placewright-login.workspace = true
 placewright-roles = { workspace = true, features = ["conformance"] }
-sqlx.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

@@ -6,23 +6,7 @@ use placewright_replication::close;
 use super::*;
 
 fn pair() -> Pair {
-    let mut pair = Pair::new();
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
-    pair.frames(30);
-    pair
-}
-
-fn on_server(pair: &mut Pair, source: &str) -> Vec<String> {
-    pair.server_output.borrow_mut().clear();
-    pair.server.run_source("server", source);
-    pair.server_printed()
-}
-
-fn on_client(pair: &mut Pair, source: &str) -> Vec<String> {
-    pair.output.borrow_mut().clear();
-    pair.client.runtime.run_source("client", source);
-    pair.printed()
+    Pair::playing(30)
 }
 
 fn height(pair: &Pair, path: &str) -> [f32; 2] {
@@ -49,14 +33,11 @@ const SIT: &str = r#"
 #[test]
 fn who_sits_in_a_loose_seat_simulates_it() {
     let mut pair = pair();
-    on_server(&mut pair, SIT);
+    pair.on_server(SIT);
     pair.frames(60);
     let whose = "print(workspace.Cart.Occupant.Parent, workspace.Cart:GetNetworkOwner())";
-    assert_eq!(on_server(&mut pair, whose), ["Ada Ada"]);
-    on_client(
-        &mut pair,
-        "workspace.Cart.AssemblyLinearVelocity = Vector3.new(0, 40, 0)",
-    );
+    assert_eq!(pair.on_server(whose), ["Ada Ada"]);
+    pair.on_client("workspace.Cart.AssemblyLinearVelocity = Vector3.new(0, 40, 0)");
     pair.frames(12);
     let [cart, _] = height(&pair, "Workspace.Cart");
     let [root, shown] = height(&pair, "Workspace.Ada.HumanoidRootPart");
@@ -65,14 +46,14 @@ fn who_sits_in_a_loose_seat_simulates_it() {
     assert!(root - cart > 1.0 && root - cart < 4.0, "{root} {cart}");
     assert!(shown > 3.0, "{shown}");
     pair.frames(120);
-    on_server(&mut pair, "workspace.Ada.Humanoid.Sit = false");
+    pair.on_server("workspace.Ada.Humanoid.Sit = false");
     pair.frames(60);
     let there = r#"
         local ada = workspace.Ada
         print(workspace.Cart.Occupant, ada.Humanoid.Sit, ada.HumanoidRootPart.Position.X > 50)
     "#;
-    assert_eq!(on_server(&mut pair, there), ["nil false true"]);
-    assert_eq!(on_client(&mut pair, there), ["nil false true"]);
+    assert_eq!(pair.on_server(there), ["nil false true"]);
+    assert_eq!(pair.on_client(there), ["nil false true"]);
 }
 
 /// A display faster than the steps shows a vehicle part of the way through one, with
@@ -80,12 +61,9 @@ fn who_sits_in_a_loose_seat_simulates_it() {
 #[test]
 fn a_vehicle_and_who_drives_it_are_drawn_between_steps() {
     let mut pair = pair();
-    on_server(&mut pair, SIT);
+    pair.on_server(SIT);
     pair.frames(60);
-    on_client(
-        &mut pair,
-        "workspace.Cart.AssemblyLinearVelocity = Vector3.new(0, 60, 0)",
-    );
+    pair.on_client("workspace.Cart.AssemblyLinearVelocity = Vector3.new(0, 60, 0)");
     pair.client.frame(1, 1.0 / 60.0).unwrap();
     let mut shown = |steps: u32, into_next: f64| {
         pair.client.set_into_next(into_next);
@@ -119,7 +97,7 @@ fn a_seated_player_and_one_with_a_tool_can_be_kicked() {
     "#;
     for before in [SIT, armed] {
         let mut pair = pair();
-        on_server(&mut pair, before);
+        pair.on_server(before);
         pair.frames(30);
         let kick = r#"
             game.Players.PlayerRemoving:Connect(function(player)
@@ -127,7 +105,7 @@ fn a_seated_player_and_one_with_a_tool_can_be_kicked() {
             end)
             game.Players.Ada:Kick("Enough")
         "#;
-        on_server(&mut pair, kick);
+        pair.on_server(kick);
         pair.server.pump_steps(1);
         assert_eq!(pair.server_printed(), ["left Ada true"]);
         let why = (0..5).find_map(|_| pair.client.receive().err()).unwrap();
@@ -138,15 +116,14 @@ fn a_seated_player_and_one_with_a_tool_can_be_kicked() {
             print(#game.Players:GetPlayers(), workspace:FindFirstChild("Ada"), cart and cart.Occupant,
                 cart and cart:GetNetworkOwner())
         "#;
-        assert_eq!(on_server(&mut pair, after), ["0 nil nil nil"]);
+        assert_eq!(pair.on_server(after), ["0 nil nil nil"]);
     }
 }
 
 #[test]
 fn a_players_team_reaches_the_client() {
     let mut pair = pair();
-    on_server(
-        &mut pair,
+    pair.on_server(
         r#"
         local red = Instance.new("Team")
         red.Name, red.TeamColor = "Red", BrickColor.new("Bright red")
@@ -159,7 +136,7 @@ fn a_players_team_reaches_the_client() {
         local ada = game.Players.Ada
         print(ada.Team, ada.TeamColor, ada.Neutral, #game:GetService("Teams").Red:GetPlayers())
     "#;
-    assert_eq!(on_client(&mut pair, team), ["Red Bright red false 1"]);
+    assert_eq!(pair.on_client(team), ["Red Bright red false 1"]);
 }
 
 /// A place says how many it takes, and the one too many is told so.
@@ -217,7 +194,7 @@ const DROP: &str = r#"
 #[test]
 fn both_sides_are_told_what_a_part_touches_whichever_moves_it() {
     let mut pair = pair();
-    on_server(&mut pair, DROP);
+    pair.on_server(DROP);
     pair.frames(3);
     let listen = r#"
         for _, name in { "Near", "Far" } do
@@ -226,8 +203,8 @@ fn both_sides_are_told_what_a_part_touches_whichever_moves_it() {
             end)
         end
     "#;
-    on_server(&mut pair, listen);
-    on_client(&mut pair, listen);
+    pair.on_server(listen);
+    pair.on_client(listen);
     pair.frames(120);
     for printed in [pair.server_printed(), pair.printed()] {
         for line in ["touched Near", "touched Far"] {
@@ -239,7 +216,7 @@ fn both_sides_are_told_what_a_part_touches_whichever_moves_it() {
 #[test]
 fn a_push_counts_on_the_side_that_moves_the_part() {
     let mut pair = pair();
-    on_server(&mut pair, DROP);
+    pair.on_server(DROP);
     pair.frames(150);
     let rest = [
         height(&pair, "Workspace.Near")[0],
@@ -251,9 +228,9 @@ fn a_push_counts_on_the_side_that_moves_the_part() {
     let risen = |pair: &mut Pair, server: bool, name: &str| {
         let source = push(name);
         if server {
-            on_server(pair, &source);
+            pair.on_server(&source);
         } else {
-            on_client(pair, &source);
+            pair.on_client(&source);
         }
         pair.frames(12);
         let up = height(pair, &format!("Workspace.{name}"))[0];
@@ -266,16 +243,12 @@ fn a_push_counts_on_the_side_that_moves_the_part() {
     // The server pushes what is its own, and what is a player's only for being near.
     assert!(risen(&mut pair, true, "Far"));
     assert!(risen(&mut pair, true, "Near"));
-    on_server(
-        &mut pair,
-        "workspace.Near:SetNetworkOwner(game.Players.Ada)",
-    );
+    pair.on_server("workspace.Near:SetNetworkOwner(game.Players.Ada)");
     pair.frames(3);
     assert!(!risen(&mut pair, true, "Near"));
     assert!(risen(&mut pair, false, "Near"));
     // And an older mover a client's own script gives it works.
-    on_client(
-        &mut pair,
+    pair.on_client(
         r#"
         local lift = Instance.new("BodyVelocity")
         lift.MaxForce, lift.Velocity = Vector3.one * 1e6, Vector3.new(0, 10, 0)
@@ -289,7 +262,7 @@ fn a_push_counts_on_the_side_that_moves_the_part() {
 #[test]
 fn a_rocket_the_server_fires_flies_on_the_side_that_moves_it() {
     let mut pair = pair();
-    on_server(&mut pair, DROP);
+    pair.on_server(DROP);
     pair.frames(120);
     let fire = |body: &str| {
         format!(
@@ -311,7 +284,7 @@ fn a_rocket_the_server_fires_flies_on_the_side_that_moves_it() {
         ),
     ] {
         let before = height(&pair, path)[0];
-        on_server(&mut pair, &fire(body));
+        pair.on_server(&fire(body));
         pair.frames(60);
         let [server, client] = height(&pair, path);
         assert!(server > before + 3.0, "{path}: {before} to {server}");
@@ -337,9 +310,8 @@ fn a_server_script_of_a_tool_runs_from_the_backpack_and_from_the_hand() {
     place.set(script, "Source", Value::string(source)).unwrap();
     place.set_parent(script, Some(tool)).unwrap();
     place.set_parent(tool, Some(pack)).unwrap();
-    let mut pair = Pair::over(place, |connection| Box::new(connection));
-    pair.join();
-    pair.client.start_scripts(Wanted::ALL).unwrap();
+    let mut pair = Pair::on(place);
+    pair.enter();
     pair.frames(30);
     pair.server.run_source(
         "equip",
@@ -353,8 +325,7 @@ fn a_server_script_of_a_tool_runs_from_the_backpack_and_from_the_hand() {
 fn a_dead_character_whose_joints_hold_goes_limp() {
     let mut pair = pair();
     // It dies as it walks, so an animation is moving its limbs.
-    on_client(
-        &mut pair,
+    pair.on_client(
         r#"
         game:GetService("RunService"):BindToRenderStep("Walk", 1000, function()
             workspace.Ada.Humanoid:Move(Vector3.new(0, 0, -1))
@@ -362,8 +333,7 @@ fn a_dead_character_whose_joints_hold_goes_limp() {
         "#,
     );
     pair.frames(30);
-    on_server(
-        &mut pair,
+    pair.on_server(
         r#"
         game.Players.RespawnTime = 60
         local humanoid = workspace.Ada.Humanoid
@@ -388,24 +358,23 @@ fn a_dead_character_whose_joints_hold_goes_limp() {
         end
         print(off, low, held, turned >= 3)
     "#;
-    assert_eq!(on_server(&mut pair, lies), ["true true true true"]);
-    assert_eq!(on_client(&mut pair, lies), ["true true true true"]);
+    assert_eq!(pair.on_server(lies), ["true true true true"]);
+    assert_eq!(pair.on_client(lies), ["true true true true"]);
     // It has come to rest, on the client as on the server.
     let was = "_G.Was = workspace.Ada.Head.Position";
-    on_server(&mut pair, was);
-    on_client(&mut pair, was);
+    pair.on_server(was);
+    pair.on_client(was);
     pair.frames(60);
     let rests = "print((workspace.Ada.Head.Position - _G.Was).Magnitude < 0.1)";
-    assert_eq!(on_server(&mut pair, rests), ["true"]);
-    assert_eq!(on_client(&mut pair, rests), ["true"]);
+    assert_eq!(pair.on_server(rests), ["true"]);
+    assert_eq!(pair.on_client(rests), ["true"]);
 }
 
 /// One that is not of the engine's own rig: here an R6 one, whose joints hold on Roblox.
 #[test]
 fn a_dead_character_that_does_not_go_limp_falls_over_as_one() {
     let mut pair = pair();
-    on_server(
-        &mut pair,
+    pair.on_server(
         r#"
         game.Players.RespawnTime = 60
         local humanoid = workspace.Ada.Humanoid
@@ -422,8 +391,8 @@ fn a_dead_character_that_does_not_go_limp_falls_over_as_one() {
             root.Position.Y > 0.3 and root.Position.Y < 2.1,
             math.abs((head.Position - root.Position).Magnitude - 1.5) < 0.5)
     "#;
-    assert_eq!(on_server(&mut pair, lies), ["true true true true"]);
-    assert_eq!(on_client(&mut pair, lies), ["true true true true"]);
+    assert_eq!(pair.on_server(lies), ["true true true true"]);
+    assert_eq!(pair.on_client(lies), ["true true true true"]);
 }
 
 /// A plank half over a ledge, which a player who walks out on it tips: near the player,
@@ -432,10 +401,8 @@ fn a_dead_character_that_does_not_go_limp_falls_over_as_one() {
 fn a_player_tips_a_plank_whichever_side_moves_it() {
     for servers in [false, true] {
         let mut pair = pair();
-        on_server(
-            &mut pair,
-            &format!(
-                r#"
+        pair.on_server(&format!(
+            r#"
                 local block = Instance.new("Part")
                 block.Anchored, block.Size = true, Vector3.new(10, 8, 10)
                 block.Position = Vector3.new(40, 4, 0)
@@ -446,17 +413,13 @@ fn a_player_tips_a_plank_whichever_side_moves_it() {
                 plank.Parent = workspace
                 if {servers} then plank:SetNetworkOwner(nil) end
                 "#
-            ),
-        );
+        ));
         pair.frames(60);
         let up = "print(workspace.Plank.CFrame.UpVector.Y > 0.99)";
-        assert_eq!(on_server(&mut pair, up), ["true"]);
-        on_client(
-            &mut pair,
-            "workspace.Ada.HumanoidRootPart.CFrame = CFrame.new(51, 12.5, 0)",
-        );
+        assert_eq!(pair.on_server(up), ["true"]);
+        pair.on_client("workspace.Ada.HumanoidRootPart.CFrame = CFrame.new(51, 12.5, 0)");
         pair.frames(90);
-        assert_eq!(on_server(&mut pair, up), ["false"], "{servers}");
-        assert_eq!(on_client(&mut pair, up), ["false"], "{servers}");
+        assert_eq!(pair.on_server(up), ["false"], "{servers}");
+        assert_eq!(pair.on_client(up), ["false"], "{servers}");
     }
 }

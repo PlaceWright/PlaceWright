@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
+use placewright_gui::bar::TAKEN_BY_MENU;
 use placewright_scene::images::ImageFeed;
 use placewright_script::{terminal_output, InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
@@ -12,14 +13,12 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{
-    AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed, Sounds, Videos,
-};
+use crate::client::Client;
 use crate::dev::fly_camera::FlyCamera;
+use crate::dev::replay::FrameClock;
 use crate::host::give_real_time;
 use crate::machine::typing::TextEntry;
 use crate::machine::{audio, graphics, input};
-use crate::screens::menu;
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
 use crate::session::saves;
@@ -136,31 +135,21 @@ impl App {
             return Err("the game's files have not come".to_owned());
         };
         let found = self.setup.found.as_ref();
-        // What each fetches is told to one place, for the scripts that ask.
-        let fetches = client.fetches().clone();
-        let open = || content.open(found).map(|loader| loader.report_to(&fetches));
-        let mut images = ImageFeed::new(open()?);
+        let open = || content.open(found);
+        // A hidden window opens no audio device.
+        let output = audio::output(self.setup.hidden);
+        client.set_pack(open, Some(output), Some(graphics::runner()))?;
+        let mut images = ImageFeed::new(open()?.report_to(client.fetches()));
         // Images are decoded on threads of their own, leaving some for the game.
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
         images.set_runner(graphics::runner(), (threads / 2).clamp(1, 8));
-        // A hidden window opens no audio device.
-        let sounds = open()?;
-        client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
-        let mut videos = Videos::new(open()?);
-        videos.set_runner(graphics::runner());
-        client.set_videos(videos);
-        client.set_fonts(FontFeed::new(open()?));
-        client.set_animations(AnimationFeed::new(open()?));
-        client.set_details(DetailFeed::new(open()?));
-        client.set_meshes(MeshFeed::new(open()?));
-        client.set_content(ContentFeed::new(open()?));
         let typing = TextEntry::new(self.setup.hidden);
         if let Some(clipboard) = typing.clipboard() {
             client.runtime.gui().clipboard = Some(clipboard);
         }
         // Before any script asks where the top bar begins.
         if self.menu.is_some() {
-            client.runtime.take_of_bar(menu::TAKEN_OF_BAR);
+            client.runtime.take_of_bar(TAKEN_BY_MENU);
         }
         client.runtime.set_quality(self.automatic.chosen().number());
         // The free camera takes the place of the default control and camera scripts.
@@ -193,17 +182,21 @@ impl App {
         if let Some(gamepads) = &mut self.gamepads {
             gamepads.tell_all(&mut |event| runtime.push_input(event));
         }
+        let replay = self.setup.replay.take();
+        let even = replay.is_some() && self.setup.hidden && !self.setup.unpaced;
         Ok(Game {
             client,
             server,
             user,
             world,
             started: self.client_started,
+            clock: FrameClock::new(even),
             // The client's own camera starts with nothing to look at, so the free one
             // starts above the middle of the place.
             camera: FlyCamera::looking_at(START.0, START.1),
             fly,
-            replay: self.setup.replay.take(),
+            replay,
+            shown_at: 0.0,
             mouse: Mouse::default(),
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (

@@ -49,6 +49,10 @@ const MAX_PLAYERS: usize = 50;
 /// `--server-ports` says otherwise.
 const MAX_SERVERS: usize = 20;
 
+/// How long a coordinator waits to hear from an agent unless `--agent-timeout` says
+/// less. An agent stops its own servers after as long without its coordinator.
+const AGENT_TIMEOUT: Duration = Duration::from_millis(agent_wire::TIME_LIMIT_MS);
+
 /// The command whose options are read: each takes the flags that apply to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -102,10 +106,18 @@ impl Command {
             | "--text-filter"
             | "--http-allow-private" => self != Command::Coordinator,
             "--agent-secret" => self != Command::Run,
+            "--agent-timeout" => self == Command::Coordinator,
             "--coordinator" | "--max-servers" => self == Command::Agent,
             "--config" | "--save" | "--game-key" => true,
             _ => false,
         }
+    }
+
+    /// Whether a flag is any command's.
+    fn any_takes(flag: &str) -> bool {
+        [Command::Run, Command::Coordinator, Command::Agent]
+            .into_iter()
+            .any(|command| command.takes(flag))
     }
 }
 
@@ -147,6 +159,8 @@ pub struct Options {
     server_scripts: Vec<String>,
     web_root: Option<String>,
     agent_secret: Option<String>,
+    /// How long the coordinator waits to hear from an agent.
+    agent_timeout: Duration,
     coordinator: Option<String>,
     max_servers: Option<usize>,
 }
@@ -216,7 +230,7 @@ fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
         };
         let file = || text().map(|text| folder.join(text).display().to_string());
         let flag = format!("--{field}");
-        let known = field == "pack" || Command::Run.takes(&flag) || Command::Agent.takes(&flag);
+        let known = field == "pack" || Command::any_takes(&flag);
         if known && field != "pack" && !command.takes(&flag) {
             continue;
         }
@@ -236,7 +250,7 @@ fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
                 let is_url = given.contains("://");
                 args.extend([flag, if is_url { given } else { file()? }]);
             }
-            "max-players" | "game-id" | "place-id" | "max-servers" => {
+            "max-players" | "game-id" | "place-id" | "max-servers" | "agent-timeout" => {
                 let n = item.as_integer().ok_or_else(|| wrong("a whole number"))?;
                 args.extend([flag, n.to_string()]);
             }
@@ -306,13 +320,14 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
     let mut server_scripts = Vec::new();
     let mut web_root = None;
     let mut agent_secret = None;
+    let mut agent_timeout = AGENT_TIMEOUT;
     let mut coordinator = None;
     let mut max_servers = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |what: &str| flags::value(&mut rest, arg, what);
         if arg.starts_with('-') && !command.takes(arg) {
-            let whose = if Command::Run.takes(arg) || Command::Agent.takes(arg) {
+            let whose = if Command::any_takes(arg) {
                 format!("`{arg}` is not an option of `{}`", command.name())
             } else {
                 format!("unknown option `{arg}`")
@@ -354,6 +369,14 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
             "--server-script" => server_scripts.push(value("a file")?),
             "--web-root" => web_root = Some(value("a folder")?),
             "--agent-secret" => agent_secret = Some(value("a file")?),
+            "--agent-timeout" => {
+                let most = AGENT_TIMEOUT.as_secs();
+                let seconds: u64 = flags::number(arg, &value("a number")?)?;
+                if !(1..=most).contains(&seconds) {
+                    return Err(format!("`--agent-timeout` is from 1 to {most} seconds"));
+                }
+                agent_timeout = Duration::from_secs(seconds);
+            }
             "--coordinator" => coordinator = Some(value("an address")?),
             "--max-servers" => {
                 let most: usize = flags::number(arg, &value("a number")?)?;
@@ -405,6 +428,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
         server_scripts,
         web_root,
         agent_secret,
+        agent_timeout,
         coordinator,
         max_servers,
     });
@@ -727,7 +751,7 @@ fn coordinator(options: &Options) -> Result<(), String> {
     let places = side.places.clone();
     let stop = Stop::listen(false)?;
     let (tell, notices) = mpsc::channel();
-    let agents = Agents::new(secret_key, tell);
+    let agents = Agents::new(secret_key, tell, options.agent_timeout);
     let mut coordinator = Hearing::new(coordinator, notices);
     // Whether a server is still to be made ready, once a machine can host it.
     let mut to_ready = options.ready_server;
@@ -898,7 +922,7 @@ mod tests {
             &config,
             "pack = \"server-pack\"\nlisten = \"0.0.0.0:50000\"\n\
              server-ports = \"50001-50004\"\ncoordinator = \"https://a.example:50000\"\n\
-             agent-secret = \"agent-secret\"\nmax-servers = 3\nmax-players = 8\n\
+             agent-secret = \"agent-secret\"\nagent-timeout = 4\nmax-servers = 3\nmax-players = 8\n\
              redis-url = \"redis://shared:6379\"\nsecrets = \"secrets.toml\"\n\
              text-filter = \"words.txt\"\nhttp-allow-private = true\n",
         )
@@ -922,6 +946,7 @@ mod tests {
         assert!(run.agent_secret.is_none() && run.max_servers.is_none());
         let coordinator = given(Command::Coordinator).unwrap();
         assert_eq!(coordinator.max_players, Some(8));
+        assert_eq!(coordinator.agent_timeout, Duration::from_secs(4));
         assert!(coordinator.redis_url.is_none() && coordinator.outside.secrets.is_none());
         assert!(coordinator.server_ports.is_none());
         assert_eq!(
@@ -939,6 +964,10 @@ mod tests {
         // A flag of another command is refused by name; the coordinator needs no place.
         let why = parse(Command::Run, &args("a.rbxl --coordinator https://x")).err();
         assert!(why.unwrap().contains("not an option of `run`"));
+        for wrong in ["0", "11", "x"] {
+            let given = args(&format!("--agent-timeout {wrong}"));
+            assert!(parse(Command::Coordinator, &given).is_err(), "{wrong}");
+        }
         let why = parse(Command::Agent, &args("a.rbxl --listen 0.0.0.0:1")).err();
         assert!(why.unwrap().contains("not an option of `agent`"));
         let alone = parse(Command::Coordinator, &args("--config nowhere.toml")).unwrap();

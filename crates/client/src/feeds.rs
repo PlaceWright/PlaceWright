@@ -1,12 +1,47 @@
 //! What the host gives a client to load from the game's pack: fonts, meshes, animations,
 //! sounds and videos. And whether the loading screen may go before they have come.
 
-use placewright_pack::{FetchState, Fetches};
+use placewright_pack::{FetchState, Fetches, Loader};
+use placewright_sound::Output;
 
 use crate::{limits, AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed};
-use crate::{Sounds, Videos};
+use crate::{video, Sounds, Videos};
 
 impl Client {
+    /// Gives the client everything it loads from the game's pack: its sounds and videos,
+    /// the interface's fonts, the game's own animations, what the pack says of its assets,
+    /// the meshes parts collide as, and what scripts preload. The host does it at startup,
+    /// before the client's scripts start; what a client lacks without each is said at the
+    /// method that gives it.
+    ///
+    /// `open` makes a loader of the pack, once for each of them, and each tells
+    /// [`fetches`](Self::fetches) what it fetches. The sounds are heard through `output`;
+    /// with none the client has no sounds to hear. `runner` decodes the videos, if the
+    /// host has somewhere to do that between the frames.
+    pub fn set_pack<E>(
+        &mut self,
+        open: impl Fn() -> Result<Loader, E>,
+        output: Option<Box<dyn Output>>,
+        runner: Option<video::Runner>,
+    ) -> Result<(), E> {
+        let fetches = self.fetches.clone();
+        let open = || open().map(|loader| loader.report_to(&fetches));
+        if let Some(output) = output {
+            self.set_sounds(Sounds::new(open()?, output));
+        }
+        let mut videos = Videos::new(open()?);
+        if let Some(runner) = runner {
+            videos.set_runner(runner);
+        }
+        self.set_videos(videos);
+        self.set_fonts(FontFeed::new(open()?));
+        self.set_animations(AnimationFeed::new(open()?));
+        self.set_details(DetailFeed::new(open()?));
+        self.set_meshes(MeshFeed::new(open()?));
+        self.set_content(ContentFeed::new(open()?));
+        Ok(())
+    }
+
     /// Gives the client the pack its interface's fonts come from. The host does it at
     /// startup. A client given nothing lays words out and has no letters to draw.
     pub fn set_fonts(&mut self, fonts: FontFeed) {
@@ -114,11 +149,6 @@ impl Client {
         self.runtime.set_content_queue(self.fetches.pending());
     }
 
-    /// Whether a font the interface needs has not come yet.
-    pub fn waits_for_fonts(&self) -> bool {
-        self.fonts.as_ref().is_some_and(|fonts| fonts.pending() > 0)
-    }
-
     /// Gives the client what its sounds are heard through: the clips come from the
     /// game's pack and play on the host's output. The host does it at startup, before
     /// the client's scripts start. A client given nothing keeps its sounds' state and
@@ -132,13 +162,6 @@ impl Client {
     /// client given nothing shows none.
     pub fn set_videos(&mut self, videos: Videos) {
         self.videos = Some(videos);
-    }
-
-    /// Whether a video something names has not come yet.
-    pub fn waits_for_videos(&self) -> bool {
-        self.videos
-            .as_ref()
-            .is_some_and(|videos| videos.pending() > 0)
     }
 
     /// Has each `VideoFrame` go on by `passed` seconds. [`frame`](Self::frame) does it

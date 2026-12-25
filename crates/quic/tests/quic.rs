@@ -259,11 +259,3 @@ fn dropping_a_connection_does_not_hold_up_the_caller() {
     );
     assert_eq!(closed_wait(&server).code, 0);
 }
-
-#[test]
-fn a_connection_moves_to_another_thread() {
-    fn is_send<T: Send>() {}
-    is_send::<QuicConnection>();
-    is_send::<QuicListener>();
-    is_send::<QuicConnector>();
-}

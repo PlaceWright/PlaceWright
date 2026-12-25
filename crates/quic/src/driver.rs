@@ -1,18 +1,11 @@
 //! The thread an endpoint's `tokio` runtime runs on.
 
 use std::future::Future;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::thread::JoinHandle;
 
+use placewright_transport::lock;
 use tokio::sync::oneshot;
-
-/// Locks a mutex, ignoring poisoning: each critical section is a single push, pop or
-/// assignment, so the data stays consistent after any panic.
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// One thread, `placewright-quic`, running a current-thread runtime until its work is
 /// done. Dropping the driver tells the work to stop and waits for the thread to end.

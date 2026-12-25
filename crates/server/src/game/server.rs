@@ -271,7 +271,12 @@ impl GameServer {
     /// the clients sent, runs the steps that are due, and tells each client what
     /// changed.
     pub fn pump(&mut self, now: f64) {
-        let steps = self.pace.steps_due(now);
+        self.pump_at_most(now, u32::MAX);
+    }
+
+    /// As [`pump`](Self::pump), running no more than `most` of the steps that are due.
+    pub fn pump_at_most(&mut self, now: f64, most: u32) {
+        let steps = self.pace.steps_due(now).min(most);
         self.pump_steps(steps);
     }
 

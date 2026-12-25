@@ -1,6 +1,6 @@
 //! Where the pointer is, and where it is held while scripts ask for it to be.
 
-use placewright_script::MouseBehavior;
+use placewright_script::{MouseBehavior, Runtime};
 
 /// The pointer as the game is told of it, in the game's pixels from the picture's top
 /// left. The
@@ -37,8 +37,25 @@ impl Mouse {
         }
     }
 
-    /// Holds or frees the pointer as scripts last asked, once a frame; `middle` is the
-    /// picture's. Returns where it is held.
+    /// Holds or frees the pointer as the game's scripts last asked, once a frame, and says
+    /// how; `middle` is the picture's. The core menu is pressed with a free pointer,
+    /// whatever the game made of it.
+    pub fn follow_game(
+        &mut self,
+        runtime: &Runtime,
+        menu_open: bool,
+        middle: [f32; 2],
+    ) -> MouseBehavior {
+        let behavior = if menu_open {
+            MouseBehavior::Default
+        } else {
+            runtime.mouse_behavior()
+        };
+        self.follow(behavior, middle);
+        behavior
+    }
+
+    /// Holds or frees the pointer as asked. Returns where it is held.
     pub fn follow(&mut self, behavior: MouseBehavior, middle: [f32; 2]) -> Option<[f32; 2]> {
         self.centred = behavior == MouseBehavior::LockCenter;
         self.held_at = match behavior {

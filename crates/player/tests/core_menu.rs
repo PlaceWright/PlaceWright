@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use placewright_pack::image::decode_png;
+use placewright_pack::image::Rgba;
 use placewright_testkit::{places, process};
 
 const SCRIPT: &str = r#"
@@ -33,32 +33,25 @@ fn escape_opens_the_menu_over_the_game_and_leave_ends_it() {
          1.0 key down E\n1.0 key up E\n1.3 screenshot {}\n\
          1.4 key down Escape\n1.4 key up Escape\n1.6 key down Q\n1.6 key up Q\n\
          1.7 move 30 30\n1.8 button down Left\n1.9 button up Left\n\
-         2.1 move 400 460\n2.3 button down Left\n2.4 button up Left\n3.0 key down Escape\n60 close\n",
+         2.1 move 400 460\n2.3 button down Left\n2.4 button up Left\n3.0 key down Escape\n10 close\n",
         shot("closed"),
         shot("open"),
     );
     let recorded = dir.join("input.txt");
     std::fs::write(&recorded, input).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-player"))
+    let mut player = Command::new(env!("CARGO_BIN_EXE_placewright-player"));
+    player
         .arg(places::path(places::BASEPLATE))
         .args(["--hidden", "--size", "1280x720", "--save"])
         .arg(dir.join("save"))
         .arg("--script")
         .arg(&script)
         .arg("--input")
-        .arg(&recorded)
-        .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
-        .output()
-        .unwrap();
-    let errors = String::from_utf8_lossy(&output.stderr);
-    if errors.contains("no graphics adapter")
-        || errors.contains("cannot open a window")
-        || errors.contains("cannot start")
-        || errors.contains("cannot draw to the window")
-    {
-        process::no_graphics(std::env::var_os(process::REQUIRE_VARIABLE), &errors);
+        .arg(&recorded);
+    let Some(output) = process::drawn(&mut player, std::env::var_os) else {
         return;
-    }
+    };
+    let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
     let text = String::from_utf8_lossy(&output.stdout);
     let said: Vec<&str> = text
@@ -82,12 +75,9 @@ fn escape_opens_the_menu_over_the_game_and_leave_ends_it() {
         "{errors}"
     );
 
-    let read = |name: &str| decode_png(&std::fs::read(picture(name)).unwrap()).unwrap();
+    let read = |name: &str| process::picture(&picture(name));
     let (closed, open) = (read("closed"), read("open"));
-    let at = |image: &placewright_pack::image::Rgba, x: u32, y: u32| {
-        let start = ((y * image.width + x) * 4) as usize;
-        [0, 1, 2].map(|i| i32::from(image.rgba[start + i]))
-    };
+    let at = |image: &Rgba, x, y| process::pixel(image, x, y).map(i32::from);
     // The stem of the mark is white and the button round it dark. The chat's button is
     // beside it, then the player list's, and then the sky.
     assert_eq!(at(&closed, 28, 32), [255; 3]);
