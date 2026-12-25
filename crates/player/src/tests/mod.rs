@@ -55,6 +55,7 @@ mod sound;
 mod sound_place;
 mod teleports;
 mod terrain;
+mod viewports_place;
 mod walking;
 
 /// A place like the Baseplate, with a short respawn time and something in each of

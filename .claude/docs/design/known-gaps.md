@@ -13,11 +13,11 @@ These are not built. Each is needed by the milestone named.
 10. **See-through blocks are sorted by their centres,** so two that cross, or a large one round a small one, can blend in the wrong order.
 11. **An image is drawn only if the pack holds it:** nothing is fetched by id as the game runs, and a surface naming any other is not drawn.
 12. **The whole scene is re-read every frame,** and only custom meshes and terrain are left out where they are out of view. It moves to change signals when place size makes that cost matter.
-13. **Input the interface takes is only marked.** `gameProcessedEvent` is true for it; `GuiObject.InputSink` and a layer's `InputSinkEnabled` are not read.
+13. **Input the interface takes is only marked.** `gameProcessedEvent` is true for it. A layer's `InputSinkEnabled`, which no public page describes, is not read.
 14. **Some input falls short.** Keys are named as on a US keyboard, there is no input method editor on a desktop, a trackpad's pan is a wheel, the motors in triggers do not run, a phone does not shake, and a browser hears only gamepads of the standard layout. [The input list](../features/input.md) has every member.
 17. **The default player module has no `GetCameras`.** [Pathfinding](pathfinding.md) takes every part that collides to be in the way, whatever its collision group.
 19. **A `Humanoid` falls over only when told to,** as one box and not limb by limb. It does not trip, and a swimmer's or climber's capsule stays upright while its body leans.
-20. **A character is a capsule** with its colliding limbs beside it, so an arm that a script has collide is a box or a hull and the torso is round. In a seat it hits nothing. `CollisionType` is not read. One moved by a [`ControllerManager`](controllers.md) is a box about the head and the trunk.
+20. **A character is a capsule** with its colliding limbs beside it, so an arm that a script has collide is a box or a hull and the torso is round. `CollisionType` is not read. One moved by a [`ControllerManager`](controllers.md) is a box about the head and the trunk.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
 24. **A hidden character casts no shadow,** because no see-through block does.
@@ -44,8 +44,8 @@ These are not built. Each is needed by the milestone named.
 50. **The coordinator's API is the first cut.** A join that starts a server holds every request behind it until that server is up; a native client cannot check a public authority's certificate against the system's roots; a game server that hangs but does not exit is not told from a healthy one; and the windowed player cannot play alone and let others join in one run.
 51. **Walls that muffle and echo are our own guess.** What `AcousticSimulationEnabled` does to a sound was not compared with Studio by ear. See [sound](sound.md#where-it-is-heard-from).
 52. **A character pushes loose parts by a rule of ours,** with a set force and not by a contact. A part another side simulates is pushed after the time the word takes to cross.
-54. **Part of the interface does nothing yet.** No `Draggable` or `UIDragDetector`, no bounce at the end of a scrolling canvas; the clipboard is not the system's; and there is no core interface, so `SetCore` does nothing. [The GUI list](../features/gui.md) has every member.
-55. **Part of the interface is drawn simply.** Every `UIGradient` is linear, `UIStroke.ZIndex` and the images of a scroll bar are not read, strokes on text are round, a turned `CanvasGroup` keeps upright corners, `Frame.Style` is not drawn, and words in the world have no mipmaps, so they shimmer far away. Shadows do not fall on a GUI.
+54. **Part of the interface is out of scripts' reach.** The events and functions of a `UIDragDetector`, the points of a `Path2D`, the methods of style sheets, `SecondaryActivated` and a few properties work in the engine and are not given to Luau; the clipboard is not the system's; and there is no core interface, so `SetCore` does nothing. [The GUI list](../features/gui.md) has every member.
+55. **Words in the world have no mipmaps,** so they shimmer far away, and shadows do not fall on a GUI.
 56. **A layer of the interface is painted whole** when anything in it changes: 2.7 ms for 3,000 labels.
 57. **A respawn clears only what was copied.** An interface a script made in `PlayerGui` on the client stays.
 58. **Highlights are ordered whole.** Which of two overlapping highlights draws its outline over the other goes by the nearest point of each, so one round a long wall that passes the camera counts as nearer than a figure standing before its far end. A `Highlight` does not mark a `ForceField`'s ball. [Highlights](highlight.md) lists what is guessed.
@@ -62,3 +62,4 @@ These are not built. Each is needed by the milestone named.
 70. **A pointer in the way of handles goes by what physics sees.** A part with both `CanQuery` and `CanCollide` off hides a handle in the picture and not from the pointer, and a clear part of an `ImageHandleAdornment`'s image is pressed as the rest.
 71. **A mesh has the levels of detail its file holds.** None is made for a file or a union that has only one, so that is drawn in full at any distance.
 72. **A coordinator that stops forgets its reserved servers.** An access code a game saved is then no longer good, where Roblox keeps it for good. Reserving again gives a new one.
+73. **What files hold of paths and styles is partly unknown.** How a file stores the points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` is on no public page, so a place's own are not read.

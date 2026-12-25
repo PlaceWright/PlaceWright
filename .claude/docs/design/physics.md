@@ -23,7 +23,7 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `add_force(id, force, point, torque)` | Pushes a body in the next step only |
 | `center_of_mass`, `turned_by(id, axis)` | A body's centre of mass, and how readily it turns |
 | `set_limbs(id, limbs)`, `set_collides(id, collides)`, `set_mass(id, mass)` | What a character's body carries besides its own shape, whether that shape collides, and what the whole weighs |
-| `set_riders(riders)` | The masses that ride on bodies, each a box somewhere on one |
+| `set_riders(riders)` | What rides on bodies, each with its mass, as a box somewhere on one, and its solids. A solid's part answers for the body that carries it |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
 | `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |

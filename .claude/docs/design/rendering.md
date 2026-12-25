@@ -107,9 +107,9 @@ What a level gives particles, lights and post effects is in [effects](effects.md
 `gui` draws a frame's interfaces from `GuiLayer`s: plain rectangles, already laid out, with no knowledge of instances, fonts or buttons; [the interface](gui.md#painting) makes them. **Proposed:** all of this section; the public documentation says what an interface's properties do, not how they are drawn.
 
 - A layer is a `GuiPlace` and an `Rc<GuiShapes>`. `Screen` is over the finished picture, moved by an offset in pixels. `World` is a plane: the pixel (x, y) is at `origin + x * right + y * down`, seen from both sides, its colours times `light` in linear light, hidden by what is before it unless `on_top`. The same `Rc` as the last frame's says the shapes have not changed, and nothing of them is sent again; a layer that only moves costs its place.
-- A `GuiQuad` is a centre, half a size and a turn in degrees clockwise; a clip, which does not turn; a colour in sRGB with straight alpha; a paint; four corner radii; an optional band, which draws only what lies between two distances outside the edge, as an outline with a round, bevelled or mitred join; and an optional gradient. Paint is solid, a glyph of the atlas, a part of an image, repeated or not, smooth or pixelated, or a group.
+- A `GuiQuad` is a centre, half a size and a turn in degrees clockwise; a clip, which does not turn; a colour in sRGB with straight alpha; a paint; four corner radii; an optional band, which draws only what lies between two distances outside the edge, as an outline with a round, bevelled or mitred join; and an optional gradient. Paint is solid, a glyph of the atlas, a part of an image, repeated or not, smooth or pixelated, a group, [a viewport](#pictures-within-the-picture), or a shadow: a rounded box blurred by a bell curve, whole, only outside another box, or falling into one.
 - A rounded corner's outline is round whatever its join.
-- A `GuiGradient` has colour stops and alpha stops of their own, and gives t for a point of the layer's plane. Past its ends it is held, repeated or mirrored.
+- A `GuiGradient` has colour stops and alpha stops of their own, and gives t for a point of the layer's plane, along a line, by the distance from a point as a circle or an ellipse, or by the angle about it. Past its ends it is held, repeated or mirrored.
 - A `GuiGroup` is quads drawn into a texture of their own, premultiplied, at one texel a pixel, which one quad then shows with its own colour, alpha, corners and turn, so what overlaps inside it does not show through. It is drawn again only when its shapes, an image or the atlas change. Inner groups come before those that show them.
 - The glyph atlas is one byte a texel, given in patches with `set_gui_glyphs`; a new size starts it empty. Images are those of `set_image`, and a quad whose image has not come is not drawn.
 - Every quad is one instance, and its shader works out how much of each pixel it covers from the distance to its edge, over one pixel of the picture whatever the turn, the scale or the slant. An edge on a whole pixel is exactly crisp. Quads in a row that read the same image, with any solid ones and glyphs among them, are one draw.
@@ -119,6 +119,10 @@ What a level gives particles, lights and post effects is in [effects](effects.md
 - Where a glyph or a group is seen smaller than it is, up to 16 reads are spread over the pixel; it has no mipmaps.
 - An outline beside its own fill lets a little of what is behind through where both fade, on a turned or rounded edge. Drawn beneath an opaque fill, with its band starting a pixel inside the edge, it does not.
 - `Graphics::off_screen` readies a device with no window, which the tests in `crates/render/tests/gui.rs` take pictures with. Two more there are run by hand: one writes a sheet of everything a layer can hold, one says what 5,000 quads cost.
+
+### Pictures within the picture
+
+A `Viewport` of the frame is a whole `Frame` of its own with a name and a size. It is drawn, with four samples a pixel, into a texture before the world is, over nothing, and `GuiPaint::View` shows it by that name with its colour, alpha, corners and turn. Its lighting is `plain`: an ambient and one light with no shadow, haze or tone curve, and its sky only what shiny things mirror. It is drawn again only when it is another `Frame`, or an image or mesh has come.
 
 ## Light, shadow and sky
 

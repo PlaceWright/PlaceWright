@@ -22,6 +22,7 @@ PlaceWright is a Roblox-compatible game engine. It runs a Roblox game's places a
 | [terrain-place.md](.claude/docs/terrain-place.md) | Comparing our terrain with Studio's, or adding a terrain test: the place in `fixtures/places/04-terrain`, and the record of what Studio reads and ray casts there. |
 | [meshes-place.md](.claude/docs/meshes-place.md) | Working on the asset step, mesh loading or drawing meshes: the place in `fixtures/places/05-meshes`, with models that use custom meshes and images. |
 | [gui-place.md](.claude/docs/gui-place.md) | Working on the interface, or comparing it with Studio's: the place in `fixtures/places/06-gui`, page by page, with every element's path. |
+| [viewports-place.md](.claude/docs/viewports-place.md) | Working on `ViewportFrame`, gradients, shadows, drag detectors or style sheets: the place in `fixtures/places/15-viewports`, cell by cell. |
 | [highlight-place.md](.claude/docs/highlight-place.md) | Working on highlights, or comparing them with Studio's: the place in `fixtures/places/07-highlight`, station by station. |
 | [constraints-place.md](.claude/docs/constraints-place.md) | Working on constraints, movers or welds: the place in `fixtures/places/08-constraints`, what each of its 30 stations should do, and which constraint classes are built. |
 | [effects-place.md](.claude/docs/effects-place.md) | Working on particles, beams, trails, local lights or explosions, or comparing them with Studio's: the place in `fixtures/places/09-effects`, row by row, with a camera position for each. |

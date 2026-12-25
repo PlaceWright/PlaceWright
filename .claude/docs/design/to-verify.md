@@ -413,3 +413,14 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 445. What a slot shows once the `MaterialVariant` it names is deleted and one of that name is made again. The public page says the slot loses the name; the design finds the new one by it.
 446. Which material a corner of terrain takes where three or more meet as equals. The design's rule gives another than Studio's at five cells of the terrain place, and no simple change of the rule gives all five.
 447. How the stations of [the materials place](../materials-place.md) look in Studio, with their images uploaded: metal, glow and relief on terrain beside the same on parts.
+448. How bright a `ViewportFrame` is beside the same parts in `Workspace`: whether its light goes through the tone curve, whether neon and `Reflectance` differ, and whether `LightDirection` is the way the light goes. The design has no tone curve, and takes it for the way it goes.
+449. How far a `UIShadow` of a given `BlurRadius` reaches, and whether `Spread` is for each side or for both together. The design blurs by half the radius as a deviation, and spreads each side.
+450. How the six `FrameStyle`s and five `ButtonStyle`s look and how far each pads what is in it. The design's are our own drawing.
+451. Where a radial gradient ends in a box that is not square, and where a conical one begins. The design ends it at half the mean of the two sides, and begins at the right, clockwise.
+452. Whether the limits of a `UIDragDetector` are of one drag or of all of them together. The design takes all.
+453. How soon a second click must follow for `Activated` to count 2. The design says half a second.
+454. How far past its end a finger takes an elastic canvas, and how fast it springs back.
+455. What a `StyleRule` in a rule matches when its selector begins with a class, a tag or a name; which of two sheets' tokens of one name counts; and whether a property set by a script to its class's own default holds against a style.
+456. How a file stores the points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule`. A place saved with one of each would tell.
+457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
+458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.

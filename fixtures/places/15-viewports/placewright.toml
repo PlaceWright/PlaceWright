@@ -1,0 +1,6 @@
+[game]
+name = "Viewports"
+
+[[places]]
+id = 1
+file = "Viewports.rbxlx"

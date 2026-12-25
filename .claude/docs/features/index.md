@@ -40,7 +40,7 @@ Most games use several of these.
 
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
-| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse, keyboard, touch and the selection of a gamepad. No `ViewportFrame`, or core interface such as the player list and chat | [gui](gui.md) |
+| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse, keyboard, touch and the selection of a gamepad; `ViewportFrame`, drag detectors, paths, shadows and style sheets. Scripts cannot yet reach the events and methods of the last few, and there is no core interface such as chat | [gui](gui.md) |
 | Touch events and spatial queries | Built | `Touched`, `TouchEnded` and `Humanoid.Touched`, `CanTouch` and `CanQuery`, and every query of `Workspace` and a `WorldModel`: rays, sent shapes, overlaps, their params, and the older calls | [physics](physics.md#queries) |
 | Welds and constraints | Built | Welds of every kind, attachments, and every constraint: joints with their motors, servos and limits, springs, ropes with winches, rods, and the mover constraints, read and set from scripts, and drawn when `Visible`. The older body movers and motors too | [physics](physics.md#joints-and-constraints), [constraints](../design/constraints.md) |
 | Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
@@ -66,7 +66,7 @@ Some games need one or two of these.
 |---|---|---|---|
 | Terrain | Partial | A place's terrain is read, shaped as Studio shapes it, collided with and drawn with an image for each material and water that shows its depth and mirrors the sky. Scripts read and write its voxels, and a change collides and crosses to clients chunk by chunk. Parts float and characters swim. Far terrain is drawn with less detail, streamed in or not, and grass grows blades that sway in the wind. Everything drawn, shaped and collided with is built; of the script API `CopyRegion`, `PasteRegion`, the methods from before voxels and `AddReplicationFocus` are missing, and four methods are not wholly compared | [terrain](terrain.md) |
 | Memory stores and messaging | Partial | `MemoryStoreService` hash maps and `MessagingService` topics. No sorted maps, queues or limits | [store-services](../design/store-services.md) |
-| Seats and vehicles | Partial | `Seat` and `VehicleSeat`: sitting by touch or script, jumping out, `Occupant`, and the pedals. A `VehicleSeat` turns the hinges it finds and shows its speed. A rider hits nothing | [characters](characters.md#seats) |
+| Seats and vehicles | Built | `Seat` and `VehicleSeat`: sitting by touch or script, jumping out, `Occupant`, and the pedals. A `VehicleSeat` turns the hinges it finds and shows its speed. A rider weighs on what it sits in and is solid with it | [characters](characters.md#seats) |
 | Avatars | Partial | A character is dressed from a `HumanoidDescription`, a `StarterHumanoidDescription`, accessories, clothing and body colours of the game's own. Models named by asset id are in the game's pack, and nothing takes them from it yet. Layered clothing is [fitted](characters.md#layered-clothing) to a body that has its cages, which the default character has not. Our own choice of look when a player first plays, which the developer can turn off or customise when packaging, is not built; a chosen look can already be given to the server, which wears it at every spawn. A player's Roblox avatar is never fetched | [characters](characters.md), [appearance](../design/appearance.md#a-players-own-look) |
 | Instance streaming | Not built | The setting is read; the whole place goes to every client | |
 | Pathfinding | Built | `PathfindingService` over parts, slopes, steps, trusses and terrain, with jumps, costs, modifiers, links and `Blocked`. Collision groups do not count | [pathfinding](pathfinding.md) |
@@ -84,6 +84,6 @@ Few games need these, and some stand on Roblox's own platform.
 |---|---|---|---|
 | Platform services | Not built | Badges, groups, friends, `SocialService`, `PolicyService`, `AnalyticsService`, `InsertService`, `AssetService` | |
 | Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
-| Viewports and video | Not built | `ViewportFrame`, `VideoFrame`. `EditableMesh` and `EditableImage` are with [parts](parts.md#editablemesh) | |
+| Viewports and video | Partial | `ViewportFrame` is built. `VideoFrame` is not. `EditableMesh` and `EditableImage` are with [parts](parts.md#editablemesh) | [gui](gui.md#viewportframe) |
 | Faces and inverse kinematics | Partial | A face moves with [animation](animation.md) where a script gave its poses. `IKControl` is not built | |
 | Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | |

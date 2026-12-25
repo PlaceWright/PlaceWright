@@ -1,6 +1,6 @@
 # The interface
 
-Part of the [headless core design](../core-design.md): GUI objects from the tree to the picture. What each class and property does is in the [feature list](../features/gui.md); the place that shows all of it is [the GUI place](../gui-place.md). Text is laid out by [the text crate](text.md), and quads are drawn by [the renderer](rendering.md#gui).
+Part of the [headless core design](../core-design.md): GUI objects from the tree to the picture. What each class and property does is in the [feature list](../features/gui.md); the places that show it are [the GUI place](../gui-place.md) and [the viewports place](../viewports-place.md). Text is laid out by [the text crate](text.md), and quads are drawn by [the renderer](rendering.md#gui).
 
 **Proposed:** all of this. The public documentation says what properties are for, and seldom exact numbers or order; what to check in Studio is in [to-verify](to-verify.md), from 153 on.
 
@@ -9,9 +9,10 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 | Piece | Does |
 |---|---|
 | `crates/starter/src/interface.rs` | Copies `StarterGui` into `PlayerGui` |
-| `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, lays it out, finds what is under the pointer, and types in text boxes. It draws nothing and knows no Luau |
+| `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, dresses it by its style sheets, lays it out, finds what is under the pointer, drags, and types in text boxes. It draws nothing and knows no Luau |
 | `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
 | `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
+| `crates/scene/src/viewports.rs` | What each `ViewportFrame` shows, as a frame of the renderer's own |
 | `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
 
 All of it is client-safe, and the native player and the browser client run the same code. A runtime with no local player has no interface: `start_client_scripts` attaches it.
@@ -60,12 +61,39 @@ Each object is worked out from its parent's box:
 
 `Gui::steps` gives a layer's objects in the order to draw. Under `Sibling` an object is above its parent and, among siblings, goes by `ZIndex` and then by tree order. Under `Global` `ZIndex` counts over the whole layer. A `CanvasGroup` is drawn as one picture.
 
-Within an object: outline that a solid fill hides, background, border, image, words, then the outlines over them; the bars of a `ScrollingFrame` go over what is in it.
+Within an object: outline that a solid fill hides, background, border, image or viewport, words, then the outlines over them; the bars of a `ScrollingFrame` go over what is in it.
 
+- A `UIStroke` or `UIShadow` with a `ZIndex` of its own goes among those of its kind by that. A shadow is under its object's background, or with `Inset` over it.
 - A `UICorner` does away with `BorderSizePixel`'s border, and a border fades with `BackgroundTransparency`.
 - `TextStrokeTransparency` draws an outline 1 pixel wide. A half-clear outline is drawn as one picture, so where letters meet it does not show twice.
 - A button with `AutoButtonColor` keeps 0.8 of its colour under the pointer and 0.65 pressed.
-- A scroll bar is a rounded thumb with no track.
+- A scroll bar is a rounded thumb with no track. With an image of the game's own at either end or in the middle it is the three of them, the ends as long as the bar is thick.
+- **Shadows.** A `UIShadow` is blurred by a bell curve whose deviation is half its `BlurRadius`, and `Spread` makes it larger on each side. On words each glyph casts it.
+- **Ready-made looks.** Each `FrameStyle` and `ButtonStyle` but `Custom` is colours, a border, corners and a shadow of our own, after what the public reference shows, in place of the object's background and border, and pads what is in it.
+- **Paths.** A `Path2D` is cut into straight pieces no further than 0.1 pixels from the curve, with round joints.
+
+## Viewports
+
+A `ViewportFrame` paints one quad, `GuiPaint::View`, that shows a picture the renderer draws of [a world of its own](rendering.md#pictures-within-the-picture). `viewports` in the scene crate makes that world for each one that shows: every part in it, through what is a model, a folder or a `WorldModel`, seen by its `CurrentCamera`, in the plain light its `Ambient`, `LightColor` and `LightDirection` say. The picture is as many pixels as the quad covers of the window, and at most 2,048 a side.
+
+- A client is told no camera. So the server keeps the `CFrame` and `FieldOfView` of each frame's `CurrentCamera` in two hidden properties of the frame, `CameraCFrame` and `CameraFieldOfView`, which cross as any do; `keep_viewport_cameras` in the simulation does it each step. A camera that is there on the client counts before them.
+- Joints and `Animator`s in a `WorldModel` place its parts, as `crates/rig` does those in `Workspace`. No physics looks at them.
+- It is drawn again only when what it shows, its light, its camera or its size is another.
+
+**Proposed:** its light is the ambient plus the light by the angle it falls at, as numbers of linear light with no tone curve and no shadow; `LightDirection` is the way the light goes; neon shows its own colour.
+
+## Style sheets
+
+`sheets.rs` reads each `StyleSheet` a `StyleLink` names, with those it derives from, and `wardrobe.rs` dresses what is beside or under the link. A dressed object keeps its own properties in the tree; what the rules say is laid over them as they are read (`DataModel::read_styled`), so layout, painting and input know nothing of styles.
+
+- **What a selector says.** `Class`, `.Tag`, `#Name`, `:State` of the `GuiState`, `@Query`, several of them together, `>` for a child, `>>` for anything within, `::Class` for a component that only the style gives, and commas between several. One that cannot be read says so in `SelectorError` and matches nothing.
+- **Which counts.** The rule with the greater `Priority`, then the later. What a sheet derives from counts less than its own rules.
+- **Tokens.** A value that is the text `$Name` is that attribute of the rule, the rules it is in, the sheet a link names, or those that sheet derives from, the first that has it.
+- **Queries.** A `StyleQuery` in a sheet holds while all its conditions do. The sizes are those of the object the query is asked of. What a player's device and settings are, `Gui::surroundings` is told by the host. The conditions are kept as properties of the `StyleQuery` by their names.
+- `Gui::styled` gives a property with its style, for `GetStyled`.
+- A change to a sheet dresses everything again; a change to an object, its name, tags, state or place in the tree, that object and what is in it.
+
+**Proposed:** a rule in a rule goes on from it where it begins with a state, a query or `::`, and else is for what is within what the outer one matches; an object's own value counts before a style's only where it is not the class's default, so a script that sets the default itself is overruled, as the tree does not know that it did; and where a size a query goes by depends on what the query says, the layout is tried at most 4 times.
 
 ## Painting
 
@@ -84,12 +112,28 @@ Each event goes to the interface first. The objects under the pointer are found 
 - A button with `Interactable` off takes no press.
 - The wheel scrolls the uppermost `ScrollingFrame` that has room, by 100 pixels a notch, down before across, or else turns a `UIPageLayout`. The thumb can be dragged.
 - A press on a layer in the world goes along the camera's ray. What physics holds hides it when it is nearer, unless `AlwaysOnTop`. Only a layer whose `Active` is on takes input.
+- **`InputSink`** says what of the input over an object stops at it: presses alone, or the wheel and movement too. An `Active` object takes all, whatever it says.
+- Clicks on one button within half a second of each other are counted, for the second value of `Activated`.
+- The second mouse button, or holding a finger, fires `SecondaryActivated`.
+- With a tool in hand, a click on a `SurfaceGui` further from the character than its `ToolPunchThroughDistance` is the tool's.
 - After each frame the pointer is looked at again, so a dialog that opened under a pointer at rest is noticed.
 - While the camera holds the mouse, the interface has no pointer. A `Modal` button that shows frees it.
 
-- A finger presses, drags and lets go as the first mouse button does. One on a `ScrollingFrame` or a `UIPageLayout` that moves more than 10 pixels scrolls it instead and presses nothing, and the canvas glides on when it leaves. Each finger is followed by itself.
+- A finger presses, drags and lets go as the first mouse button does. One on a `ScrollingFrame` or a `UIPageLayout` that moves more than 10 pixels scrolls it instead and presses nothing, and the canvas glides on when it leaves. Where `ElasticBehavior` lets it, the canvas follows a finger past its end by less and less and springs back. Each finger is followed by itself.
 
 Positions a script is given, `InputObject.Position` and the numbers of the mouse signals, count from below the top bar, as `AbsolutePosition` does. `UserInputService:GetMouseLocation` counts from the window's corner.
+
+## Dragging
+
+`drag.rs` moves what has a `UIDragDetector`, or `Draggable` set. A press on the object, or on a child that does not sink it, takes hold; the object then follows the pointer wherever it goes until it is let go.
+
+- `DragStyle` is a plane, a line along `DragAxis`, a turn about the object's middle, or a script's. `DragSpace` and `ReferenceUIInstance` say in which axes, and `ResponseStyle` whether the pixels or the scale of `Position` change, or nothing but `DragUDim2` and `DragRotation`, for a script to use.
+- `BoundingUI` keeps the object in another: all of it, or the point it is held by, as `BoundingBehavior` says. `Automatic` is all of it once it has been wholly inside.
+- With a gamepad or keys the selected object is moved by `push_choice`, at `SelectionModeDragSpeed` and `SelectionModeRotateSpeed`.
+- A detector with functions of a script's is handed over as a `Proposal` before each move: `take_proposals`, and `make_proposed` with what the script made of it.
+- A finger on something that is dragged does not scroll what it is in.
+
+**Proposed:** the limits, `MinDragTranslation` and its kin, are of all the drags together, from where the object was made.
 
 ## The selection
 
@@ -114,5 +158,7 @@ A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and
 ## Tests
 
 - `crates/gui/tests` holds layout, hits and sinking, with no window and no Luau.
+- `crates/gui/tests/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
+- `crates/simulation/tests/viewports.rs` holds that a viewport's camera and rig reach a client.
 - `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
-- `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part.
+- `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part. `viewports_place.rs` beside it does the viewports place.

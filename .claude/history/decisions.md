@@ -467,3 +467,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: on terrain, a `MaterialVariant` with maps but no `ColorMap` is its slot's colour under them, and one with no image leaves the base material as it is.
 - 2026-12-25: Proposed: `Use2022Materials` has no effect. No script may set it, and our one set of images stands for the newer of Studio's two.
 - 2026-12-25: Proposed: `Terrain.PhysicsGrid` is kept as stored and read by nothing; collision is made from the voxels.
+- 2026-12-25: Proposed: a `ViewportFrame` is drawn in linear light with no tone curve and no shadow, neon in its own colour, and the server keeps its camera's place in hidden properties of the frame, since a client is told no camera.
+- 2026-12-25: Proposed: a `UIShadow` is blurred by half its `BlurRadius` as a deviation, and `Spread` is for each side.
+- 2026-12-25: Proposed: `Frame.Style` and `GuiButton.Style` are drawn by us from the public reference's words and pictures, with none of Roblox's images.
+- 2026-12-25: Proposed: the limits of a `UIDragDetector` are of all its drags together, and clicks within half a second of each other are counted as one run.
+- 2026-12-25: Proposed: a `Path2D` stores its points in a form of our own, as Roblox's is on no public page.
+- 2026-12-25: Proposed: a style rule in a rule goes on from it by a state, a query or `::` and else is for what is within; an object's own value counts before a style's only where it is not the class's default.
+- 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
