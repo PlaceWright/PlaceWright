@@ -33,7 +33,7 @@ PlaceWright is a Roblox-compatible game engine. It runs a Roblox game's places a
 | [interaction-place.md](.claude/docs/interaction-place.md) | Working on click detectors, prompts, drag detectors or the chat, or trying them by hand: the place in `fixtures/places/17-interaction`, station by station. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh`, the release workflow, and CI with how to run its jobs locally. Proposed, not decided. |
-| [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |
+| [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents, or on a machine new to the repo: the setup script, the pool of built worktrees a subagent is given, how to split work, and which model they run on. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.
 
