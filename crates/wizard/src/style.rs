@@ -143,9 +143,9 @@ pub fn help_mark(ui: &mut Ui, help: &str) -> Response {
         egui::FontId::proportional(12.0),
         palette.text,
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Help"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Help"));
     // A click shows it with no wait, until the pointer leaves the mark.
-    let clicked = egui::Id::new("help mark clicked");
+    let clicked = egui::Id::unique("help mark clicked");
     if response.clicked() {
         ui.data_mut(|data| data.insert_temp(clicked, response.id));
     }
