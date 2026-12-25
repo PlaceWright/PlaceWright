@@ -99,6 +99,18 @@ fn a_side_that_shows_nothing_has_every_asset_at_once() {
 }
 
 #[test]
+fn nothing_is_fetched_from_a_site() {
+    check(
+        &world(),
+        r#"
+        local provider = game:GetService("ContentProvider")
+        assert(provider.BaseUrl == "" and provider.RequestQueueSize == 0)
+        print("done")
+        "#,
+    );
+}
+
+#[test]
 fn keys_are_noted() {
     check(
         &world(),

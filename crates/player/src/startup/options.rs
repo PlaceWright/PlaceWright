@@ -333,7 +333,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         scale,
         locale: locale.unwrap_or_else(|| match hidden {
             true => "en-us".to_owned(),
-            false => crate::machine::locale::system(),
+            false => crate::startup::locale::system(),
         }),
         gpu,
         // A run no one sees is a check, whose pictures are the same on any machine.

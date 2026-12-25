@@ -54,6 +54,11 @@ const STARTUP: &[Allow] = &[
         why: "startup: turns the command line into options",
     },
     Allow {
+        path: "crates/player/src/startup/locale.rs",
+        item: Some("fn of_environment"),
+        why: "startup: the language the system is set to, handed on as an option",
+    },
+    Allow {
         path: "crates/player/src/startup/run.rs",
         item: Some("fn run"),
         why: "startup: wires the roles and hands them to the window, which joins through them",

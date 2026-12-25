@@ -1,9 +1,16 @@
 //! The language and country the machine is set to.
 
 /// As the system names it, such as `de-AT` or `de_AT.UTF-8`; empty if it says none.
+pub fn system() -> String {
+    #[cfg(windows)]
+    return asked();
+    #[cfg(not(windows))]
+    return of_environment();
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn system() -> String {
+fn asked() -> String {
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
     const MOST: usize = 85;
     let mut name = [0u16; MOST];
@@ -16,7 +23,7 @@ pub fn system() -> String {
 
 /// As the environment names it: the first of those that say it that is set.
 #[cfg(not(windows))]
-pub fn system() -> String {
+fn of_environment() -> String {
     let set = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
     let mut names = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter();
     names.find_map(set).unwrap_or_default()

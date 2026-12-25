@@ -11,6 +11,8 @@ pub(crate) fn add(builder: &mut ClassDbBuilder) {
         style: FontStyle::Normal,
     };
     builder
+        .add_default("ContentProvider", "BaseUrl", Value::string(""))
+        .add_default("ContentProvider", "RequestQueueSize", Value::Int(0))
         .add_default("DataStoreOptions", "AllScopes", Value::Bool(false))
         .add_default("DataStoreGetOptions", "UseCache", Value::Bool(true))
         .add_default("GetTextBoundsParams", "Font", Value::Font(font))

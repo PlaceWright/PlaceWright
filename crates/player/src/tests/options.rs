@@ -44,7 +44,7 @@ fn the_locale_is_the_systems_unless_given_or_hidden() {
     assert_eq!(locale(&[place, "--hidden"]).as_deref(), Ok("en-us"));
     let given = locale(&[place, "--hidden", "--locale", "de-at"]);
     assert_eq!(given.as_deref(), Ok("de-at"));
-    assert_eq!(locale(&[place]), Ok(crate::machine::locale::system()));
+    assert_eq!(locale(&[place]), Ok(crate::startup::locale::system()));
     assert!(locale(&[place, "--locale"]).is_err());
 }
 
