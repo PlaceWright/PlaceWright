@@ -4,7 +4,7 @@
 use placewright_core::constraint::seat;
 use placewright_core::value::vector::{add, cross, dot, length, scale, sub};
 use placewright_core::value::{CFrame, UDim2};
-use placewright_core::{DataModel, InstanceId};
+use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::solve::lengths;
 use crate::tree::{Layer, LayerKind, Where};
@@ -158,6 +158,79 @@ pub(crate) fn locate(
     found.unwrap_or((layer.size, Where::Nowhere, 0.0))
 }
 
+/// Where the player's character is while it holds a tool.
+pub(crate) fn held_tool(model: &DataModel, player: Option<InstanceId>) -> Option<[f32; 3]> {
+    let character = model.read(player?).instance("Character")?;
+    model.find_first_child_of_class(character, "Tool").ok()??;
+    let root = model
+        .find_first_child(character, "HumanoidRootPart")
+        .ok()??;
+    Some(model.read(root).cframe("CFrame")?.position)
+}
+
+/// Whether a click on a layer is the held tool's: it is on a part, further from the
+/// character than its `ToolPunchThroughDistance`.
+pub(crate) fn is_past_reach(
+    kind: &LayerKind,
+    place: &Where,
+    size: [f32; 2],
+    hand: Option<[f32; 3]>,
+) -> bool {
+    let (
+        LayerKind::Surface { punch, .. },
+        Where::World {
+            origin,
+            right,
+            down,
+            ..
+        },
+        Some(hand),
+    ) = (kind, place, hand)
+    else {
+        return false;
+    };
+    // To the nearest point of its rectangle.
+    let from = sub(hand, *origin);
+    let on = |axis: [f32; 3], most: f32| {
+        let along = dot(from, axis) / dot(axis, axis).max(f32::MIN_POSITIVE);
+        scale(axis, along.clamp(0.0, most))
+    };
+    let nearest = add(on(*right, size[0]), on(*down, size[1]));
+    length(sub(from, nearest)) > *punch
+}
+
+/// What a `BillboardGui`'s `CurrentDistance` is, and whether its change is told: it is
+/// where it goes in steps.
+pub(crate) fn told_distance(
+    model: &DataModel,
+    id: InstanceId,
+    layer: &Layer,
+    view: &View,
+) -> Option<(f32, bool)> {
+    let LayerKind::Billboard { step, .. } = &layer.kind else {
+        return None;
+    };
+    let on = layer.adornee.or_else(|| model.parent(id).ok().flatten())?;
+    let (at, _) = adornee(model, on)?;
+    let away = length(sub(view.camera?.cframe.position, at.position));
+    if *step > 0.0 {
+        return Some(((away / step).floor() * step, true));
+    }
+    Some((away, false))
+}
+
+pub(crate) fn tell_distance(model: &mut DataModel, id: InstanceId, away: Option<(f32, bool)>) {
+    let Some((away, told)) = away else {
+        return;
+    };
+    let value = Value::Number(f64::from(away));
+    let _ = if told {
+        model.set_unchecked(id, "CurrentDistance", value)
+    } else {
+        model.set_unchecked_quietly(id, "CurrentDistance", value)
+    };
+}
+
 fn screen(insets: u32, view: &View) -> Located {
     let [width, height] = view.size;
     // Every one counts its pixels from below the top bar.
@@ -178,6 +251,7 @@ fn surface(model: &DataModel, id: InstanceId, layer: &Layer, view: &View) -> Opt
         canvas,
         pixels_per_stud,
         z_offset,
+        ..
     } = &layer.kind
     else {
         return None;
@@ -244,6 +318,7 @@ fn billboard(
         nearest,
         farthest,
         hidden_from,
+        ..
     } = &layer.kind
     else {
         return None;

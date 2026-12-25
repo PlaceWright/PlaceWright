@@ -5,9 +5,10 @@ use placewright_core::input::MouseButton;
 use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::drag::{told, Hand, Haul, Proposal};
 use crate::paging::Turn;
-use crate::style::{Kind, LayoutKind};
-use crate::touch::{Finger, Glide};
+use crate::style::{Kind, LayoutKind, Sink};
+use crate::touch::{Finger, Glide, Spring};
 use crate::tree::{State, Where};
 use crate::world::meet;
 use crate::{turn, Gui, Step, INSET};
@@ -17,6 +18,9 @@ const NOTCH: f32 = 100.0;
 
 /// How much nearer than a layer in the world something must be to hide it, in studs.
 const HIDES: f32 = 0.05;
+
+/// How soon a click must follow another to count with it, in seconds.
+const AGAIN: f32 = 0.5;
 
 /// How far along a ray, given by where it starts and its direction, something in the
 /// world stands in its way, as a multiple of the direction.
@@ -79,7 +83,7 @@ pub(crate) struct Input {
     /// In the window's pixels, once it has been anywhere.
     pointer: Option<[f32; 2]>,
     /// What is under the pointer.
-    over: Vec<InstanceId>,
+    pub(crate) over: Vec<InstanceId>,
     /// The button each mouse button went down on.
     pressed: [Option<InstanceId>; 4],
     /// Whether each press was the interface's.
@@ -89,6 +93,22 @@ pub(crate) struct Input {
     drag: Option<Drag>,
     pub(crate) fingers: Vec<Finger>,
     pub(crate) glides: Vec<Glide>,
+    pub(crate) springs: Vec<Spring>,
+    /// What is being dragged, the detectors whose motion scripts have their say on, and
+    /// the motion that waits for them.
+    pub(crate) hauls: Vec<Haul>,
+    pub(crate) scripted: Vec<InstanceId>,
+    pub(crate) proposals: Vec<Proposal>,
+    /// What the left button went down on, and what else than a button shows that the
+    /// pointer is on it.
+    held_on: Vec<InstanceId>,
+    minded: Vec<InstanceId>,
+    /// The button last activated, how many times in a row before, and how long ago.
+    clicks: Option<(InstanceId, i64, f32)>,
+    /// The haptic effects to play.
+    haptics: Vec<InstanceId>,
+    /// What came of something other than an input, to be told at the next moment.
+    pub(crate) waiting: Vec<Fire>,
     /// The button held down by something that is no pointer.
     pub(crate) chosen: Option<InstanceId>,
 }
@@ -182,16 +202,31 @@ impl Gui {
 
     /// The targets down to the first that takes a press for itself, and whether one
     /// does.
-    pub(crate) fn reached(&self, mut targets: Vec<Target>) -> (Vec<Target>, bool) {
+    pub(crate) fn reached(&self, targets: Vec<Target>) -> (Vec<Target>, bool) {
+        self.reached_by(targets, Sink::Press)
+    }
+
+    /// The same of input that stops at objects whose sink takes at least `sink`.
+    fn reached_by(&self, mut targets: Vec<Target>, sink: Sink) -> (Vec<Target>, bool) {
         let sink = targets.iter().position(|target| {
             self.tree
                 .object(target.index)
-                .is_some_and(|object| object.active)
+                .is_some_and(|object| object.active || object.sink >= sink)
         });
         if let Some(sink) = sink {
             targets.truncate(sink + 1);
         }
         (targets, sink.is_some())
+    }
+
+    /// The targets a click acts on: one on a `SurfaceGui` too far away is the held
+    /// tool's.
+    pub(crate) fn past_tools(&self, mut targets: Vec<Target>) -> Vec<Target> {
+        targets.retain(|target| {
+            let layer = self.tree.get(target.index).layer;
+            !self.tree.layer(layer).yields
+        });
+        targets
     }
 
     /// The first button among the targets.
@@ -206,8 +241,73 @@ impl Gui {
         if let Some(index) = self.tree.find(id) {
             if self.tree.get(index).state != state {
                 self.tree.get_mut(index).state = state;
+                self.tree.moods.push(id);
+                let object = self.tree.object(index);
+                let Some(object) = object.filter(|object| object.kind == Kind::Button) else {
+                    return;
+                };
+                let effect = match state {
+                    State::Idle => None,
+                    State::Hover => object.haptics[0],
+                    State::Press => object.haptics[1],
+                };
+                self.input.haptics.extend(effect);
                 self.tree.repaint(index);
             }
+        }
+    }
+
+    /// The `HapticEffect`s that buttons call for since the last call.
+    pub fn take_haptics(&mut self) -> Vec<InstanceId> {
+        std::mem::take(&mut self.input.haptics)
+    }
+
+    /// Tells that a button was activated, and counts it.
+    pub(crate) fn activate(&mut self, id: InstanceId, fires: &mut Vec<Fire>) {
+        let count = match self.input.clicks {
+            Some((last, count, age)) if last == id && age <= AGAIN => count + 1,
+            _ => 0,
+        };
+        self.input.clicks = Some((id, count, 0.0));
+        fires.push(fire(id, "Activated", Carries::Activated));
+    }
+
+    /// How many times in quick succession the button last activated had been before:
+    /// what its `Activated` tells beside the input.
+    pub fn click_count(&self) -> i64 {
+        self.input.clicks.map_or(0, |(_, count, _)| count)
+    }
+
+    /// What waited to be told, as time goes on.
+    pub(crate) fn pass(&mut self, seconds: f32) -> Vec<Fire> {
+        if let Some((_, _, age)) = &mut self.input.clicks {
+            *age += seconds;
+        }
+        std::mem::take(&mut self.input.waiting)
+    }
+
+    /// Shows, for scripts, that the pointer is on what is no button.
+    fn mind(&mut self, targets: &[Target]) {
+        let now: Vec<InstanceId> = targets
+            .iter()
+            .filter(|target| {
+                self.tree
+                    .object(target.index)
+                    .is_some_and(|object| object.kind != Kind::Button)
+            })
+            .map(|target| target.id)
+            .collect();
+        let before = std::mem::replace(&mut self.input.minded, now.clone());
+        for old in before.into_iter().filter(|old| !now.contains(old)) {
+            self.set_state(old, State::Idle);
+        }
+        for id in now {
+            let state = if self.input.held_on.contains(&id) {
+                State::Press
+            } else {
+                State::Hover
+            };
+            self.set_state(id, state);
         }
     }
 
@@ -218,6 +318,7 @@ impl Gui {
 
     /// Shows which button the pointer is on.
     fn light(&mut self, targets: &[Target]) {
+        self.mind(targets);
         let button = self.button(targets).map(|(target, _)| target.id);
         let held = self.input.pressed[0];
         // While a button is held no other lights up.
@@ -290,6 +391,10 @@ impl Gui {
             self.drag(model, drag);
             response.sunk = true;
         }
+        if self.hauls(Hand::Mouse) {
+            response.sunk = true;
+            self.haul_mouse(model, &mut response.fires);
+        }
         let point = self.point();
         self.cross(&targets, point, &mut response.fires);
         for target in &targets {
@@ -298,8 +403,8 @@ impl Gui {
             fires.push(fire(target.id, "InputChanged", Carries::Input));
         }
         self.select_to();
-        let (reached, sunk) = self.reached(targets);
-        response.sunk |= sunk;
+        response.sunk |= self.reached_by(targets.clone(), Sink::All).1;
+        let (reached, _) = self.reached(targets);
         self.light(&reached);
         response
     }
@@ -309,6 +414,7 @@ impl Gui {
         let mut fires = Vec::new();
         self.cross(&[], self.point(), &mut fires);
         self.light(&[]);
+        self.let_loose(Hand::Mouse, self.point(), &mut fires);
         self.input.pointer = None;
         fires
     }
@@ -326,7 +432,10 @@ impl Gui {
             return response;
         };
         let nth = number(button);
-        let targets = self.under(pixel, blocked);
+        let mut targets = self.under(pixel, blocked);
+        if button == MouseButton::Left {
+            targets = self.past_tools(targets);
+        }
         if button == MouseButton::Left && self.grab(model, &targets) {
             self.leave(false, &mut response.fires);
             self.input.sunk[nth] = true;
@@ -347,6 +456,15 @@ impl Gui {
                     .object(target.index)
                     .is_some_and(|object| object.kind == Kind::Box && object.active)
             });
+            self.input.held_on = reached.iter().map(|target| target.id).collect();
+            if let Some(index) = self.draggable(&reached, false) {
+                if let Some(point) = self.point_in(self.tree.get(index).layer) {
+                    let hand = Hand::Mouse;
+                    self.take_hold(hand, index, point, told(pixel), &mut response.fires);
+                    self.input.sunk[nth] = true;
+                    response.sunk = true;
+                }
+            }
             match typed.copied() {
                 Some(target) => self.press_box(model, target, shift, &mut response.fires),
                 None => self.leave(false, &mut response.fires),
@@ -377,6 +495,8 @@ impl Gui {
         };
         if button == MouseButton::Left {
             self.end_select();
+            self.input.held_on.clear();
+            self.let_loose(Hand::Mouse, self.point(), &mut response.fires);
             if self.input.drag.take().is_some() {
                 return response;
             }
@@ -385,7 +505,10 @@ impl Gui {
         let Some(pixel) = self.input.pointer else {
             return response;
         };
-        let targets = self.under(pixel, blocked);
+        let mut targets = self.under(pixel, blocked);
+        if button == MouseButton::Left {
+            targets = self.past_tools(targets);
+        }
         let (reached, sunk) = self.reached(targets);
         response.sunk |= sunk;
         for target in &reached {
@@ -408,10 +531,15 @@ impl Gui {
                 response
                     .fires
                     .push(fire(target.id, click, Carries::Nothing));
-                if button == MouseButton::Left && active {
-                    response
-                        .fires
-                        .push(fire(target.id, "Activated", Carries::Activated));
+                match button {
+                    MouseButton::Left if active => {
+                        self.activate(target.id, &mut response.fires);
+                    }
+                    MouseButton::Right if active => {
+                        let second = fire(target.id, "SecondaryActivated", Carries::Input);
+                        response.fires.push(second);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -437,8 +565,7 @@ impl Gui {
             fires.push(fire(target.id, signal, point));
             fires.push(fire(target.id, "InputChanged", Carries::Input));
         }
-        let (_, sunk) = self.reached(targets.clone());
-        response.sunk = sunk;
+        response.sunk = self.reached_by(targets.clone(), Sink::All).1;
         for target in &targets {
             let Some(object) = self.tree.object(target.index) else {
                 continue;
@@ -471,11 +598,21 @@ impl Gui {
                     break;
                 }
             }
-            if object.active {
+            if object.active || object.sink == Sink::All {
                 break;
             }
         }
         response
+    }
+
+    /// The mouse goes on dragging what it holds.
+    fn haul_mouse(&mut self, model: &mut DataModel, fires: &mut Vec<Fire>) {
+        let Some(layer) = self.haul_layer(Hand::Mouse) else {
+            return;
+        };
+        if let Some(point) = self.point_in(layer) {
+            self.haul_to(model, Hand::Mouse, point, self.point(), fires);
+        }
     }
 
     /// Scrolls a frame, no further than its canvas reaches.
@@ -562,7 +699,11 @@ impl Gui {
 
     /// The pointer in the pixels of a layer, whether or not it is on it.
     pub(crate) fn point_in(&self, layer: usize) -> Option<[f32; 2]> {
-        let pixel = self.input.pointer?;
+        self.pixel_in(self.input.pointer?, layer)
+    }
+
+    /// A pixel of the window in the pixels of a layer.
+    pub(crate) fn pixel_in(&self, pixel: [f32; 2], layer: usize) -> Option<[f32; 2]> {
         match self.tree.layer(layer).place {
             Where::Screen { offset } => Some([pixel[0] - offset[0], pixel[1] - offset[1]]),
             Where::Nowhere => None,

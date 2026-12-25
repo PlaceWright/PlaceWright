@@ -44,6 +44,8 @@ pub struct Canvas {
     pub left: f32,
     pub canvas: [f32; 2],
     pub position: [f32; 2],
+    /// How far a finger has drawn it past its ends.
+    pub stretch: [f32; 2],
 }
 
 impl Canvas {
@@ -85,6 +87,8 @@ pub(crate) enum LayerKind {
         extents_world: [f32; 3],
         nearest: f32,
         farthest: f32,
+        /// The steps `CurrentDistance` goes in.
+        step: f32,
         hidden_from: Option<InstanceId>,
     },
     Surface {
@@ -92,6 +96,9 @@ pub(crate) enum LayerKind {
         canvas: [f32; 2],
         pixels_per_stud: Option<f32>,
         z_offset: f32,
+        /// How near the character is when a click is the interface's and not the held
+        /// tool's.
+        punch: f32,
     },
 }
 
@@ -111,6 +118,8 @@ pub(crate) struct Layer {
     pub place: Where,
     /// How far from the camera a layer in the world is, in studs.
     pub distance: f32,
+    /// Whether a click on it is the held tool's.
+    pub yields: bool,
     /// Rises whenever something in the layer looks different.
     pub version: u64,
 }
@@ -127,6 +136,7 @@ impl Layer {
                 extents_world: read.vector("ExtentsOffsetWorldSpace").unwrap_or_default(),
                 nearest: read.number_or_infinite("DistanceLowerLimit", 0.0),
                 farthest: read.number_or_infinite("DistanceUpperLimit", -1.0),
+                step: read.number_or_infinite("DistanceStep", 0.0),
                 hidden_from: read.instance("PlayerToHideFrom"),
             }
         } else if read.is("SurfaceGuiBase") {
@@ -136,6 +146,7 @@ impl Layer {
                 pixels_per_stud: (read.item("SizingMode", 0) == 1)
                     .then(|| read.number("PixelsPerStud", 50.0).max(0.1)),
                 z_offset: read.number("ZOffset", 0.0),
+                punch: read.number_or_infinite("ToolPunchThroughDistance", 0.0),
             }
         } else {
             LayerKind::Screen {
@@ -167,6 +178,7 @@ impl Layer {
             size: [0.0; 2],
             place: Where::Nowhere,
             distance: 0.0,
+            yields: false,
             version: 0,
         }
     }
@@ -228,6 +240,10 @@ pub(crate) struct Node {
     /// How far left a text box's words are moved so that its caret shows.
     pub shift: f32,
     pub state: State,
+    /// How far a scrolling frame's canvas is drawn past its ends.
+    pub stretch: [f32; 2],
+    /// The `GuiState` scripts were last told.
+    pub mood: u32,
     /// Where scripts were last told it is.
     pub told: Option<Placed>,
 }
@@ -244,6 +260,10 @@ pub(crate) struct Tree {
     pub places: Vec<InstanceId>,
     /// The last version given to a layer. No two are ever given the same.
     versions: u64,
+    /// What may have another `GuiState` than scripts were told.
+    pub moods: Vec<InstanceId>,
+    /// The detectors a script may have moved, and how far each had moved until then.
+    pub nudged: Vec<(InstanceId, UDim2, f32)>,
 }
 
 /// The properties of an object that change how it looks and not where anything is.
@@ -277,6 +297,12 @@ fn only_looks(property: &str) -> bool {
             | "GroupColor3"
             | "GroupTransparency"
             | "Active"
+            | "Sink"
+            | "InputSink"
+            | "Draggable"
+            | "ElasticBehavior"
+            | "HoverHapticEffect"
+            | "PressHapticEffect"
             | "Interactable"
             | "AutoButtonColor"
             | "Modal"
@@ -455,6 +481,8 @@ impl Tree {
             words: None,
             shift: 0.0,
             state: State::Idle,
+            stretch: [0.0; 2],
+            mood: 0,
             told: None,
         };
         if index == self.nodes.len() {
@@ -463,6 +491,12 @@ impl Tree {
             *slot = Some(node);
         }
         self.by_id.insert(id, index);
+        if self
+            .object(index)
+            .is_some_and(|object| !object.interactable)
+        {
+            self.moods.push(id);
+        }
         if parent.is_none() {
             self.repaint(index);
         }
@@ -602,6 +636,7 @@ impl Tree {
                     size: layer.size,
                     place: layer.place,
                     distance: layer.distance,
+                    yields: layer.yields,
                     version: layer.version,
                     ..new
                 };
@@ -612,6 +647,10 @@ impl Tree {
                     return;
                 }
                 **object = Object::read(read, object.kind);
+                if property == "Interactable" {
+                    self.moods.push(id);
+                }
+                let node = self.get_mut(index);
                 if only_looks(property) {
                     self.repaint(index);
                 } else {
@@ -625,8 +664,17 @@ impl Tree {
                 let Some(owner) = self.owner(index) else {
                     return;
                 };
+                let before = self.get(owner).parts.drag.clone();
                 self.reread_parts(model, owner);
                 let class = model.class_name(id).ok();
+                if class.as_deref() == Some("UIDragDetector") {
+                    if let Some(before) = before.filter(|before| before.id == id) {
+                        if matches!(property, "DragUDim2" | "DragRotation") {
+                            self.nudged.push((id, before.moved, before.turned));
+                        }
+                    }
+                    return;
+                }
                 if class.is_some_and(|class| only_looks_component(&class)) {
                     self.repaint(owner);
                 } else {

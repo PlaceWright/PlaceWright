@@ -36,7 +36,11 @@ pub struct Object {
     pub border_pixels: f32,
     pub clips: bool,
     pub active: bool,
+    /// How much of the input over it stops at it, besides what `Active` says.
+    pub sink: Sink,
     pub interactable: bool,
+    /// The older way to let a pointer drag it: `Draggable`.
+    pub draggable: bool,
     pub layout_order: i64,
     pub position: UDim2,
     pub rotation: f32,
@@ -49,6 +53,9 @@ pub struct Object {
     pub colours_itself: bool,
     /// Whether it is a button that frees the mouse while it shows.
     pub modal: bool,
+    /// What a button makes a gamepad play as the pointer comes onto it, and as it is
+    /// pressed.
+    pub haptics: [Option<InstanceId>; 2],
     pub text: Option<Box<TextStyle>>,
     pub image: Option<Box<ImageStyle>>,
     pub scroll: Option<Box<ScrollStyle>>,
@@ -56,6 +63,16 @@ pub struct Object {
     pub group: Option<(Colour, f32)>,
     /// A `ViewportFrame`'s `ImageColor3` and `ImageTransparency`.
     pub view: Option<(Colour, f32)>,
+}
+
+/// How much of the input over an object stops at it: `InputSink`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Sink {
+    #[default]
+    None,
+    /// The presses of a mouse button or a finger.
+    Press,
+    All,
 }
 
 #[derive(Clone, Debug)]
@@ -119,6 +136,9 @@ pub struct ScrollStyle {
     /// How the bar across and the bar down take room: 0 none, 1 when shown, 2 always.
     pub insets: [u32; 2],
     pub bar_left: bool,
+    /// When a finger may draw the canvas past its ends: while there is something to
+    /// scroll, always or never.
+    pub elastic: u32,
 }
 
 fn axes(automatic: u32) -> [bool; 2] {
@@ -164,7 +184,13 @@ impl Object {
             border_pixels: read.number_or_infinite("BorderSizePixel", 0.0).max(0.0),
             clips: kind == Kind::Canvas || read.flag("ClipsDescendants", false),
             active: read.flag("Active", takes),
+            sink: match read.item("Sink", u32::from(kind == Kind::Button)) {
+                0 => Sink::None,
+                1 => Sink::Press,
+                _ => Sink::All,
+            },
             interactable: read.flag("Interactable", true),
+            draggable: read.flag("Draggable", false),
             layout_order: read.whole("LayoutOrder", 0),
             position: read.udim2("Position").unwrap_or_default(),
             rotation: read.number("Rotation", 0.0),
@@ -175,6 +201,8 @@ impl Object {
             name: read.model.name(read.id).unwrap_or_else(|_| "".into()),
             colours_itself: kind == Kind::Button && read.flag("AutoButtonColor", true),
             modal: kind == Kind::Button && read.flag("Modal", false),
+            haptics: ["HoverHapticEffect", "PressHapticEffect"]
+                .map(|name| read.instance(name).filter(|_| kind == Kind::Button)),
             text: (read.is("TextLabel") || read.is("TextButton") || kind == Kind::Box)
                 .then(|| Box::new(TextStyle::read(read, kind))),
             image: (read.is("ImageLabel") || read.is("ImageButton"))
@@ -292,6 +320,7 @@ impl ScrollStyle {
                 read.item("VerticalScrollBarInset", 0),
             ],
             bar_left: read.item("VerticalScrollBarPosition", 0) == 1,
+            elastic: read.item("ElasticBehavior", 0),
         }
     }
 }
@@ -312,6 +341,73 @@ pub struct Parts {
     pub text_limits: Option<(f32, f32)>,
     pub layout: Option<(InstanceId, Layout)>,
     pub flex: Option<Flex>,
+    /// The `UIDragDetector` that lets it be dragged.
+    pub drag: Option<Rc<Dragging>>,
+}
+
+/// What a `UIDragDetector` says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dragging {
+    pub id: InstanceId,
+    pub enabled: bool,
+    /// In the plane, along a line, round its middle, or as a script says.
+    pub style: u32,
+    pub axis: [f32; 2],
+    /// Whether it moves by offset or by scale, or, two more, only tells what it would.
+    pub response: u32,
+    /// Whether scripts are told of motion since the last moment, and not of all of it.
+    pub relative: bool,
+    /// The space scripts are told of motion in: the parent's, the layer's or the
+    /// reference's.
+    pub space: u32,
+    pub reference: Option<InstanceId>,
+    pub bounds: Option<InstanceId>,
+    /// What is kept within the bounds: as is fit, all of it, or where it is held.
+    pub bounding: u32,
+    /// The least and the most it may be moved and turned, where the most is more.
+    pub reach: [UDim2; 2],
+    pub angles: [f32; 2],
+    /// How far it has been moved and turned.
+    pub moved: UDim2,
+    pub turned: f32,
+    /// How fast something that is no pointer moves it, by share and pixels of the layer
+    /// a second, and turns it, in degrees.
+    pub speed: UDim2,
+    pub turn_speed: f32,
+    /// Whose share of the layer that is: each its own, both its width, both its height.
+    pub speed_by: u32,
+    /// The cursor while the pointer is on it, and while it is dragged.
+    pub cursors: [Option<Rc<str>>; 2],
+}
+
+impl Dragging {
+    fn read(read: Reader<'_>) -> Dragging {
+        let area = |name: &str| read.udim2(name).unwrap_or_default();
+        Dragging {
+            id: read.id,
+            enabled: read.flag("Enabled", true),
+            style: read.item("DragStyle", 0),
+            axis: read.pair("DragAxis").unwrap_or([1.0, 0.0]),
+            response: read.item("ResponseStyle", 0),
+            relative: read.item("DragRelativity", 0) == 1,
+            space: read.item("DragSpace", 0),
+            reference: read.instance("ReferenceUIInstance"),
+            bounds: read.instance("BoundingUI"),
+            bounding: read.item("BoundingBehavior", 0),
+            reach: [area("MinDragTranslation"), area("MaxDragTranslation")],
+            angles: [
+                read.number("MinDragAngle", 0.0),
+                read.number("MaxDragAngle", 0.0),
+            ],
+            moved: area("DragUDim2"),
+            turned: read.number("DragRotation", 0.0),
+            speed: area("SelectionModeDragSpeed"),
+            turn_speed: read.number("SelectionModeRotateSpeed", 90.0).max(0.0),
+            speed_by: read.item("UIDragSpeedAxisMapping", 0),
+            cursors: ["CursorIconContent", "ActivatedCursorIconContent"]
+                .map(|name| read.content(name)),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -398,6 +494,7 @@ pub enum LayoutKind {
         direction: u32,
         wheel: bool,
         touch: bool,
+        pad: bool,
     },
 }
 
@@ -465,6 +562,7 @@ fn layout(read: Reader<'_>) -> Layout {
             direction: read.item("EasingDirection", 0),
             wheel: read.flag("ScrollWheelInputEnabled", true),
             touch: read.flag("TouchInputEnabled", true),
+            pad: read.flag("GamepadInputEnabled", true),
         }
     } else {
         LayoutKind::List {
@@ -574,6 +672,9 @@ impl Parts {
                         shrink,
                         align: read.item("ItemLineAlignment", 0),
                     });
+                }
+                "UIDragDetector" if parts.drag.is_none() => {
+                    parts.drag = Some(Rc::new(Dragging::read(read)));
                 }
                 "UIListLayout" | "UIGridLayout" | "UITableLayout" | "UIPageLayout"
                     if parts.layout.is_none() =>

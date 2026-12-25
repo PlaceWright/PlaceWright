@@ -9,6 +9,7 @@
 //! This crate is client-safe: no files, threads, sockets or clock.
 
 mod arrange;
+mod drag;
 pub mod gesture;
 mod input;
 mod navigate;
@@ -26,13 +27,14 @@ use std::rc::Rc;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_text::{Fonts, TextLayout};
 
+pub use drag::Proposal;
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
 pub use navigate::Way;
 pub use paging::Turn;
 pub use solve::turn;
 pub use style::{
-    Aspect, Colour, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Stroke,
-    TextStyle, Typing,
+    Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Sink,
+    Stroke, TextStyle, Typing,
 };
 pub use tree::{Canvas, Placed, State, Where};
 pub use typing::Held;
@@ -197,7 +199,9 @@ impl Gui {
             return;
         }
         self.follow(model);
+        self.follow_nudges(model);
         self.view = *view;
+        let hand = world::held_tool(model, self.player);
         if self.generation != self.fonts.generation() {
             self.generation = self.fonts.generation();
             self.tree.fonts_came();
@@ -217,6 +221,8 @@ impl Gui {
             let layer = solver.tree.layer(index);
             let (mut size, place, distance) =
                 world::locate(model, node.id, layer, view, self.scale, self.player);
+            let yields = world::is_past_reach(&layer.kind, &place, size, hand);
+            let away = world::told_distance(model, node.id, layer, view);
             let origin = match layer.kind {
                 LayerKind::Screen { insets: 2, .. } => [0.0; 2],
                 // Beside the bar's own buttons.
@@ -229,12 +235,15 @@ impl Gui {
                 _ => [0.0; 2],
             };
             let clips = layer.clips;
+            let id = node.id;
             let in_world = !matches!(layer.kind, LayerKind::Screen { .. });
             let resized = layer.size != size;
             let layer = solver.tree.layer_mut(index);
             layer.size = size;
             layer.place = place;
             layer.distance = distance;
+            layer.yields = yields;
+            world::tell_distance(model, id, away);
             if resized {
                 solver.tree.disturb(index);
             }
@@ -271,8 +280,30 @@ impl Gui {
         let placed = solver.placed;
         self.follow_caret();
         self.tell(model, placed);
+        self.tell_moods(model);
         // What was just written is this module's own.
         model.take_changes();
+    }
+
+    /// Writes what the pointer does to each object into the tree: its `GuiState`.
+    fn tell_moods(&mut self, model: &mut DataModel) {
+        for id in std::mem::take(&mut self.tree.moods) {
+            let Some(index) = self.tree.find(id) else {
+                continue;
+            };
+            let able = self.tree.object(index).is_some_and(|o| o.interactable);
+            let node = self.tree.get_mut(index);
+            let mood = match node.state {
+                _ if !able => 3,
+                State::Idle => 0,
+                State::Hover => 1,
+                State::Press => 2,
+            };
+            if node.mood != mood {
+                node.mood = mood;
+                let _ = model.set_unchecked(id, "GuiState", Value::enum_item("GuiState", mood));
+            }
+        }
     }
 
     /// Writes where things are into the tree.

@@ -291,8 +291,8 @@ impl Solver<'_> {
             let whole = [0, 1].map(|axis| canvas.canvas[axis].max(canvas.window[axis]));
             let edges = padding(&self.tree.get(index).parts, canvas.window, scale);
             origin = [
-                left + edges[0] - canvas.position[0],
-                position[1] + edges[1] - canvas.position[1],
+                left + edges[0] - canvas.position[0] - canvas.stretch[0],
+                position[1] + edges[1] - canvas.position[1] - canvas.stretch[1],
             ];
             room = within(whole, edges);
         } else if clips {
@@ -401,6 +401,7 @@ impl Solver<'_> {
             left: if bars[1] && style.bar_left { bar } else { 0.0 },
             canvas,
             position: [0.0; 2],
+            stretch: self.tree.get(index).stretch,
         };
         let reach = lies.reach();
         lies.position = [0, 1].map(|axis| style.position[axis].clamp(0.0, reach[axis]));

@@ -5,9 +5,10 @@ use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId};
 
 use crate::input::fire;
-use crate::style::Kind;
+use crate::paging::Turn;
+use crate::style::{Kind, LayoutKind};
 use crate::tree::{State, Where};
-use crate::{Carries, Gui, Response, Step};
+use crate::{Carries, Fire, Gui, Response, Step};
 
 /// Which way the selection goes, with the name its properties end in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +105,15 @@ impl Gui {
         within: Option<InstanceId>,
     ) -> Option<InstanceId> {
         let choices = self.choices(model);
+        self.first_in(&choices, model, within)
+    }
+
+    fn first_in(
+        &self,
+        choices: &[Choice],
+        model: &DataModel,
+        within: Option<InstanceId>,
+    ) -> Option<InstanceId> {
         let inside = |choice: &&Choice| {
             within.is_none_or(|within| {
                 choice.id == within || model.is_descendant_of(choice.id, within) == Ok(true)
@@ -143,6 +153,14 @@ impl Gui {
         way: Way,
     ) -> Option<InstanceId> {
         let choices = self.choices(model);
+        // A page is left for the page beside it, whatever it says itself.
+        let index = self.tree.find(from)?;
+        let paged = self.page_round(index);
+        if let Some((_, _, page)) = paged.filter(|(_, _, page)| *page == from) {
+            if let Some(next) = self.page_beside(&choices, model, page, way) {
+                return Some(next);
+            }
+        }
         let told = model
             .read(from)
             .instance(&format!("NextSelection{}", way.name()));
@@ -151,6 +169,14 @@ impl Gui {
             return choices.iter().find(|c| c.id == told).map(|c| c.id);
         }
         let here = choices.iter().find(|choice| choice.id == from)?;
+        if let Some((_, _, page)) = paged {
+            let inside = |choice: &&Choice| model.is_descendant_of(choice.id, page) == Ok(true);
+            let own: Vec<Choice> = choices.iter().filter(inside).copied().collect();
+            let next = nearest(here, &own, way);
+            if let Some(next) = next.or_else(|| self.page_beside(&choices, model, page, way)) {
+                return Some(next);
+            }
+        }
         // Within the innermost group first; a group that stops the selection is where it
         // ends.
         for group in self.groups(model, from) {
@@ -165,6 +191,60 @@ impl Gui {
             }
         }
         nearest(here, &choices, way)
+    }
+
+    /// The page something is in or is, the layout that turns it, if a gamepad may, and
+    /// the way that goes: across or down.
+    fn page_round(&self, index: usize) -> Option<(InstanceId, usize, InstanceId)> {
+        let mut page = index;
+        while let Some(owner) = self.tree.owner(page) {
+            if let Some((id, layout)) = &self.tree.get(owner).parts.layout {
+                if matches!(layout.what, LayoutKind::Page { pad: true, .. }) {
+                    return Some((*id, layout.axis, self.tree.get(page).id));
+                }
+            }
+            page = owner;
+        }
+        None
+    }
+
+    /// What to select on the page beside another, if that way leads to one.
+    fn page_beside(
+        &self,
+        choices: &[Choice],
+        model: &DataModel,
+        page: InstanceId,
+        way: Way,
+    ) -> Option<InstanceId> {
+        let index = self.tree.find(page)?;
+        let (layout, axis, _) = self.page_round(index)?;
+        let along = way.along()[axis];
+        if along == 0.0 {
+            return None;
+        }
+        let to = if along > 0.0 {
+            Turn::Next
+        } else {
+            Turn::Previous
+        };
+        let next = self.page_after(layout, page, to)?;
+        self.first_in(choices, model, Some(next))
+    }
+
+    /// Turns the pages what is selected is on, as a gamepad's bumpers do, and says what
+    /// to select there. None if it is on none.
+    pub fn turn_choice(
+        &mut self,
+        model: &mut DataModel,
+        id: InstanceId,
+        next: bool,
+    ) -> Option<(Vec<Fire>, Option<InstanceId>)> {
+        let (layout, _, page) = self.page_round(self.tree.find(id)?)?;
+        let to = if next { Turn::Next } else { Turn::Previous };
+        let choices = self.choices(model);
+        let page = self.page_after(layout, page, to);
+        let choice = page.and_then(|page| self.first_in(&choices, model, Some(page)));
+        Some((self.turn_page(model, layout, to), choice))
     }
 
     /// The middle of an object, as scripts are told places.
@@ -196,7 +276,7 @@ impl Gui {
                     fires.push(fire(id, "MouseButton1Up", middle));
                     fires.push(fire(id, "MouseButton1Click", Carries::Nothing));
                     if active {
-                        fires.push(fire(id, "Activated", Carries::Activated));
+                        self.activate(id, &mut fires);
                     }
                 }
             }
@@ -206,11 +286,26 @@ impl Gui {
         Response { fires, sunk: true }
     }
 
-    /// Scrolls whatever it is in so that it shows.
+    /// What is selected is given its second use: a stick pressed in, or Enter with Alt.
+    pub fn press_choice_again(&mut self, id: InstanceId) -> Vec<Fire> {
+        let object = self.tree.find(id).and_then(|index| self.tree.object(index));
+        let able = object.is_some_and(|object| {
+            object.kind == Kind::Button && object.interactable && object.active
+        });
+        able.then(|| fire(id, "SecondaryActivated", Carries::Input))
+            .into_iter()
+            .collect()
+    }
+
+    /// Turns to the page it is on, and scrolls whatever it is in so that it shows.
     pub fn show_choice(&mut self, model: &mut DataModel, id: InstanceId) {
         let Some(mut inner) = self.tree.find(id) else {
             return;
         };
+        if let Some((layout, _, page)) = self.page_round(inner) {
+            let fires = self.turn_page(model, layout, Turn::To(page));
+            self.input.waiting.extend(fires);
+        }
         while let Some(owner) = self.tree.owner(inner) {
             if self.scroll_of(owner) {
                 let (inside, frame) = (self.tree.get(inner).place, self.tree.get(owner));
