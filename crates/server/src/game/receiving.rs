@@ -89,6 +89,7 @@ impl GameServer {
                 build_id,
                 ticket,
                 data,
+                locale,
             } => {
                 if self.clients[index].view.player().is_some() {
                     return;
@@ -151,7 +152,7 @@ impl GameServer {
                 };
                 let joined = self
                     .runtime
-                    .add_arriving_player(&user, arrival)
+                    .add_arriving_player(&user, arrival, &locale)
                     .map_err(|error| error.to_string())
                     .and_then(|player| {
                         // The player's settings, and the starter scripts into its

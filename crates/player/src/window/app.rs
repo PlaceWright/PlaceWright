@@ -103,6 +103,8 @@ pub struct App {
     pub content: Coming,
     /// The gamepads, but in a hidden run, which takes only recorded input.
     pub gamepads: Option<Gamepads>,
+    /// The language and country the player has.
+    pub locale: String,
     /// The window's own clock, for what moves on the loading screen.
     pub opened: Instant,
     /// When the client being joined started its clock.

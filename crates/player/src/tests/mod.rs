@@ -36,6 +36,7 @@ mod friends;
 mod gui;
 mod highlight;
 mod join;
+mod languages;
 mod life;
 mod loading;
 mod meshes;

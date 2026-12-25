@@ -74,6 +74,9 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     let project =
         project::read_unfinished(&path).map_err(|error| CliError::failed(error.to_string()))?;
     let mut text = describe(&project);
+    if let Some(path) = project.translations_path() {
+        placewright_packager::translations::read(&path).map_err(CliError::failed)?;
+    }
     let mut reports = Vec::new();
     for place in &project.places {
         let (_, report) =
@@ -204,6 +207,9 @@ fn describe(project: &Project) -> String {
             .as_ref()
             .map_or_else(|| "none".to_owned(), |icon| icon.display().to_string())
     );
+    if let Some(file) = &project.translations {
+        let _ = writeln!(text, "translations: {}", file.display());
+    }
     let _ = writeln!(text, "version: {}", project.version());
     let player_saves = match &project.player_saves {
         None => format!(

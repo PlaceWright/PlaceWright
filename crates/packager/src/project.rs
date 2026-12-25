@@ -82,6 +82,9 @@ pub struct Project {
     /// The game's icon, a square PNG, from the project file's folder: on the
     /// executables built and on the game's window.
     pub icon: Option<PathBuf>,
+    /// The game's translations, a CSV file as the site's localisation page exports,
+    /// from the project file's folder: a table in every place.
+    pub translations: Option<PathBuf>,
     /// Where the hosted game's server keeps its saved data, from the server's own
     /// folder; `save` when the project does not say.
     pub saves: Option<String>,
@@ -222,11 +225,12 @@ impl std::error::Error for ProjectError {}
 
 /// Every field, by table: whether this version reads it (`true`) or keeps it for a
 /// later one (`false`).
-const GAME_FIELDS: [(&str, bool); 7] = [
+const GAME_FIELDS: [(&str, bool); 8] = [
     ("name", true),
     ("id", true),
     ("key", true),
     ("icon", true),
+    ("translations", true),
     ("saves", true),
     ("player-saves", true),
     ("version", true),
@@ -297,7 +301,11 @@ fn read_with(path: &Path, needs_ids: bool) -> Result<Project, ProjectError> {
         })
     };
     if let (Some(given), Some(icon)) = (&project.icon, project.icon_path()) {
-        there("icon", given, &icon, icon_line(&text))?;
+        there("icon", given, &icon, game_line(&text, "icon"))?;
+    }
+    if let (Some(given), Some(file)) = (&project.translations, project.translations_path()) {
+        let line = game_line(&text, "translations");
+        there("translations file", given, &file, line)?;
     }
     for (entry, line) in project.places.iter().zip(place_lines(&text)) {
         let file = project.place_path(entry);
@@ -306,12 +314,12 @@ fn read_with(path: &Path, needs_ids: bool) -> Result<Project, ProjectError> {
     Ok(project)
 }
 
-/// The line of `game.icon`, for the errors of [`read`].
-fn icon_line(text: &str) -> Option<usize> {
+/// The line of a field of `[game]`, for the errors of [`read`].
+fn game_line(text: &str, field: &str) -> Option<usize> {
     let document = toml_edit::Document::parse(text).ok()?;
     let game = document.as_table().get("game")?.as_table_like()?;
     let path = Path::new("");
-    Checker { path, text }.value_line(game, "icon")
+    Checker { path, text }.value_line(game, field)
 }
 
 /// The line of each `[[places]]` entry, for the errors of [`read`].
@@ -405,6 +413,9 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         &icon,
         "a square PNG image, as icon = \"icon.png\"",
     )?;
+    let sheet = "a CSV file, as translations = \"translations.csv\"";
+    let translations = checker.string(game, "game", "translations", sheet)?;
+    checker.not_empty(game, "game", "translations", &translations, sheet)?;
     let saves = checker.string(game, "game", "saves", "a folder, as saves = \"save\"")?;
     checker.not_empty(
         game,
@@ -537,6 +548,7 @@ fn parse_with(path: &Path, text: &str, needs_ids: bool) -> Result<Project, Proje
         game_id,
         key: PathBuf::from(key),
         icon: icon.map(PathBuf::from),
+        translations: translations.map(PathBuf::from),
         saves,
         player_saves,
         version,
@@ -708,6 +720,7 @@ impl Project {
             game_id: 0,
             key: PathBuf::from(DEFAULT_KEY_FOLDER),
             icon: None,
+            translations: None,
             saves: None,
             player_saves: None,
             version: None,
@@ -749,6 +762,12 @@ impl Project {
     /// Where the game's icon is, if it has one.
     pub fn icon_path(&self) -> Option<PathBuf> {
         self.icon.as_ref().map(|icon| self.folder().join(icon))
+    }
+
+    /// Where the game's translations are, if it has any.
+    pub fn translations_path(&self) -> Option<PathBuf> {
+        let file = self.translations.as_ref();
+        file.map(|file| self.folder().join(file))
     }
 
     /// Where the server output keeps the game's saved data, from its own folder.
@@ -796,6 +815,8 @@ impl Project {
             let key = path_text(&self.key);
             put(game, "key", key == DEFAULT_KEY_FOLDER, key.as_str().into());
             put_text(game, "icon", self.icon.as_deref().map(path_text).as_deref());
+            let translations = self.translations.as_deref().map(path_text);
+            put_text(game, "translations", translations.as_deref());
             put_text(game, "saves", self.saves.as_deref());
             let player_saves = self.player_saves.as_ref().map(player_saves_text);
             put_text(game, "player-saves", player_saves.as_deref());

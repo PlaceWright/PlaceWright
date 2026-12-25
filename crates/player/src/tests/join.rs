@@ -469,6 +469,7 @@ fn a_client_of_another_build_is_refused_with_words_for_the_player() {
         build_id: "old-build".to_owned(),
         ticket: ticket(&user()).0,
         data: Vec::new(),
+        locale: String::new(),
     };
     connection.send_message(Channel::Reliable, &join).unwrap();
     let (code, reason) = closed_by(&mut server, &connection);
@@ -511,6 +512,7 @@ fn a_join_without_a_build_id_is_refused_and_not_misread() {
         build_id: placewright_roles::BUILD_ID.to_owned(),
         ticket: ticket(&user()).0,
         data: Vec::new(),
+        locale: String::new(),
     })
     .unwrap();
     frame[0] = 2;
@@ -525,6 +527,7 @@ fn an_unreadable_message_after_joining_is_only_dropped() {
         build_id: placewright_roles::BUILD_ID.to_owned(),
         ticket: ticket(&user()).0,
         data: Vec::new(),
+        locale: String::new(),
     };
     connection.send_message(Channel::Reliable, &join).unwrap();
     server.pump_steps(0);

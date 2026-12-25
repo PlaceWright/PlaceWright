@@ -580,13 +580,16 @@ impl Runtime {
 
     /// As [`add_player`](Self::add_player), for one who was teleported here: from where
     /// is known before `PlayerAdded` fires, and the first character appears at the
-    /// `SpawnLocation` the teleport named.
+    /// `SpawnLocation` the teleport named. `locale` is what the player's machine is set
+    /// to, as [`set_player_locale`](Self::set_player_locale) takes it.
     pub fn add_arriving_player(
         &self,
         user: &placewright_players::User,
         arrival: Option<(Arrival, Option<Argument>)>,
+        locale: &str,
     ) -> Result<InstanceId, placewright_players::Error> {
         self.join(user, false, |shared, player| {
+            crate::localization::set_player(shared, player, locale);
             let Some((arrival, data)) = arrival else {
                 return;
             };

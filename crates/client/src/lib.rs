@@ -121,6 +121,8 @@ pub struct Client {
     luggage: Option<teleports::Luggage>,
     /// Where the server has said the player goes next.
     departure: Option<Departure>,
+    /// What the machine's language and country are set to; empty if nothing said.
+    locale: String,
 }
 
 /// Gives the tree the client's own camera, as `Workspace.CurrentCamera`. A server
@@ -209,7 +211,18 @@ impl Client {
             sounds: None,
             luggage: None,
             departure: None,
+            locale: String::new(),
         })
+    }
+
+    /// Says what the machine's language and country are set to, as the system names them,
+    /// such as `de-AT` or `de_AT.UTF-8`. The host does it before the client joins.
+    pub fn set_locale(&mut self, locale: &str) {
+        // A name longer than any locale's is none.
+        if locale.len() <= 64 {
+            self.locale = locale.to_owned();
+        }
+        self.runtime.set_locale(&self.locale);
     }
 
     /// Asks the server to let in whoever the coordinator's ticket names. The answer
@@ -229,6 +242,7 @@ impl Client {
                 .luggage
                 .as_ref()
                 .map_or_else(Vec::new, |luggage| luggage.data.clone()),
+            locale: self.locale.clone(),
         };
         self.join_sent = Some((self.clock)());
         self.connection
@@ -320,6 +334,8 @@ impl Client {
             .map_err(|error| fail(&error))?;
         starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
         attach_interface(runtime.model(), player).map_err(|error| fail(&error))?;
+        // The server tells the language of no player.
+        runtime.set_player_locale(player, &self.locale);
         runtime.start_client_scripts(player);
         Ok(())
     }

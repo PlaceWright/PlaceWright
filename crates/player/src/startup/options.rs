@@ -6,7 +6,7 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>]
-                          [--scale <number>]
+                          [--scale <number>] [--locale <id>]
                           [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10]
                           [--save <folder>]
@@ -77,6 +77,9 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
   --windowed           open in a window. Without either a packaged game opens as
                        its developer chose, and anything else in a window, as does
                        a run with --host or --size. F11 goes from one to the other
+  --locale <id>        the player's language and country, such as de-at, instead of
+                       what the system is set to. A hidden run without it is
+                       en-us, so its pictures are the same on any machine
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --animation <id>=<file>
@@ -140,6 +143,8 @@ pub struct Options {
     pub size: Option<(u32, u32)>,
     /// The display's scale, if not what the system says.
     pub scale: Option<f64>,
+    /// The player's locale.
+    pub locale: String,
     /// Which graphics adapter draws.
     pub gpu: Gpu,
     /// How much detail is drawn.
@@ -171,6 +176,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut unpaced = false;
     let mut size = None;
     let mut scale = None;
+    let mut locale = None;
     let mut fullscreen = None;
     let mut gpu = Gpu::Best;
     let mut quality = None;
@@ -227,6 +233,9 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 const WORDS: &str = "`--scale` needs a number from 0.5 to 8, such as 1.5";
                 let given = rest.next().and_then(|given| given.parse::<f64>().ok());
                 scale = Some(given.filter(|n| (0.5..=8.0).contains(n)).ok_or(WORDS)?);
+            }
+            "--locale" => {
+                locale = Some(rest.next().ok_or("`--locale` needs a locale's id")?.clone());
             }
             "--size" => {
                 let given = rest
@@ -322,6 +331,10 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         fullscreen,
         size,
         scale,
+        locale: locale.unwrap_or_else(|| match hidden {
+            true => "en-us".to_owned(),
+            false => crate::machine::locale::system(),
+        }),
         gpu,
         // A run no one sees is a check, whose pictures are the same on any machine.
         quality: quality.unwrap_or(if hidden {

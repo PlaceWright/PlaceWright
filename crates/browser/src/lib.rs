@@ -266,6 +266,8 @@ fn client_of(
         Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
     give_page_time(&client.runtime)?;
     page_display().tell(&client.runtime, [width, height]);
+    let language = web_sys::window().and_then(|window| window.navigator().language());
+    client.set_locale(language.as_deref().unwrap_or_default());
     if let Some(pack) = pack {
         let fetches = client.fetches().clone();
         let loader = || scene::loader(pack).report_to(&fetches);

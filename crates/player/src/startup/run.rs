@@ -275,6 +275,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         } else {
             Gamepads::open()
         },
+        locale: options.locale.clone(),
         opened: Instant::now(),
         client_started: Instant::now(),
         focused: false,

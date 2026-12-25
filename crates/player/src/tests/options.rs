@@ -32,6 +32,22 @@ fn the_quality_is_automatic_unless_fixed_or_hidden() {
     assert!(quality(&[place, "--quality"]).is_err());
 }
 
+/// `--locale` says the player's language. A hidden run without it is in English, so its
+/// pictures are the same on any machine.
+#[test]
+fn the_locale_is_the_systems_unless_given_or_hidden() {
+    let locale = |list: &[&str]| {
+        let args: Vec<String> = list.iter().map(|arg| arg.to_string()).collect();
+        parse(&args).map(|options| options.locale)
+    };
+    let place = "place.rbxlx";
+    assert_eq!(locale(&[place, "--hidden"]).as_deref(), Ok("en-us"));
+    let given = locale(&[place, "--hidden", "--locale", "de-at"]);
+    assert_eq!(given.as_deref(), Ok("de-at"));
+    assert_eq!(locale(&[place]), Ok(crate::machine::locale::system()));
+    assert!(locale(&[place, "--locale"]).is_err());
+}
+
 /// `--scale` shows the interface as a display set to that scale does.
 #[test]
 fn the_displays_scale_can_be_given() {

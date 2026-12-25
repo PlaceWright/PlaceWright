@@ -34,18 +34,20 @@ impl App {
                 connector,
                 failed,
                 client_started,
+                locale,
                 ..
             } = self;
             let mut make = |connection: Box<dyn Connection>| {
                 let started = Instant::now();
                 *client_started = started;
                 let failed = Rc::clone(failed);
-                let client = Client::new(
+                let mut client = Client::new(
                     connection,
                     terminal_output(move || failed.set(true)),
                     move || started.elapsed().as_secs_f64(),
                 )?;
                 give_real_time(&client.runtime);
+                client.set_locale(locale);
                 Ok(client)
             };
             self.timings.part("join", || {

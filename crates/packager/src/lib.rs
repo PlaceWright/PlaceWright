@@ -21,6 +21,7 @@ pub mod project;
 pub mod report;
 pub mod scripts;
 mod shipping;
+pub mod translations;
 
 pub use asset_refs::{assets, ids, references};
 pub use shipping::{icon, outputs, version};
