@@ -4,12 +4,14 @@
 use std::rc::Rc;
 
 use placewright_core::input::MouseButton;
-use placewright_core::value::{EnumValue, UDim, UDim2};
+use placewright_core::value::{CFrame, EnumValue, UDim, UDim2};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::{Gui, View};
 use placewright_pack::image::encode_png;
 use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
-use placewright_render::{GuiLayer, GuiPaint, GuiPlace, GuiQuad, Lighting};
+use placewright_render::{
+    GuiGradient, GuiGradientShape, GuiLayer, GuiPaint, GuiPlace, GuiQuad, Lighting,
+};
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 
@@ -264,4 +266,161 @@ fn a_larger_display_scale_paints_it_larger_and_lays_it_out_alike() {
     assert_eq!(offset, [0.0, 102.0]);
     let size = w.model.get(frame, "AbsoluteSize").unwrap();
     assert_eq!(size, Value::Vector2([100.0, 41.0]));
+}
+
+fn views(layers: &[GuiLayer]) -> Vec<(GuiQuad, Rc<str>)> {
+    let quads = layers.iter().flat_map(|layer| &layer.shapes.quads);
+    quads
+        .filter_map(|quad| match &quad.paint {
+            GuiPaint::View(name) => Some((quad.clone(), name.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn at(x: f32, y: f32, z: f32) -> Value {
+    Value::CFrame(CFrame::from_position([x, y, z]))
+}
+
+#[test]
+fn a_viewport_frame_shows_what_is_in_it_as_its_camera_sees_it() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let set = [
+        ("Size", px(120, 80)),
+        ("ImageColor3", Value::Color3([1.0, 0.5, 0.0])),
+        ("ImageTransparency", Value::Number(0.25)),
+        ("Ambient", Value::Color3([0.5, 0.25, 1.0])),
+        ("LightDirection", Value::Vector3([0.0, -2.0, 0.0])),
+    ];
+    let frame = w.put(screen, "ViewportFrame", &set);
+    w.put(frame, "UICorner", &[]);
+    let part = w.put(frame, "Part", &[("CFrame", at(1.0, 0.0, 0.0))]);
+    let inner = w.put(frame, "WorldModel", &[]);
+    let model = w.put(inner, "Model", &[]);
+    w.put(model, "WedgePart", &[]);
+    let painted = w.paint();
+    let shown = views(&painted);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0.half, [60.0, 40.0]);
+    assert_eq!(shown[0].0.colour, [1.0, 0.5, 0.0, 0.75]);
+    assert_eq!(shown[0].0.corners, [8.0; 4]);
+
+    // With no camera it is seen from the place saved with it.
+    let seen = placewright_scene::viewports(&w.model, &w.painter.views());
+    assert_eq!(seen.len(), 1);
+    assert_eq!((&seen[0].name, seen[0].size), (&shown[0].1, [120, 80]));
+    assert_eq!(seen[0].frame.blocks.len(), 2);
+    assert_eq!(seen[0].frame.camera.transform.position, [0.0; 3]);
+    assert!((seen[0].frame.camera.field_of_view - 70.0).abs() < 1e-3);
+    let light = seen[0].frame.lighting.plain.unwrap();
+    assert_eq!(light.direction, [0.0, -2.0, 0.0]);
+    assert_eq!(
+        light.ambient,
+        placewright_render::Color::new(0.5, 0.25, 1.0)
+    );
+    assert!(seen[0].frame.lighting.sky.is_none());
+
+    // What moves in it, and its camera, change the picture and not the interface.
+    let painted = w.painter.painted();
+    let view = [
+        ("CFrame", at(0.0, 0.0, 9.0)),
+        ("FieldOfView", Value::Number(30.0)),
+    ];
+    let camera = w.put(frame, "Camera", &view);
+    w.model
+        .set(frame, "CurrentCamera", Value::Instance(Some(camera)))
+        .unwrap();
+    w.put(frame, "Sky", &[]);
+    w.paint();
+    let once = w.painter.painted();
+    w.model.set(part, "CFrame", at(4.0, 0.0, 0.0)).unwrap();
+    w.model.set(camera, "CFrame", at(0.0, 0.0, 5.0)).unwrap();
+    w.model
+        .set(frame, "LightColor", Value::Color3([0.0; 3]))
+        .unwrap();
+    w.paint();
+    assert_eq!(w.painter.painted(), once);
+    assert!(once > painted);
+    let seen = placewright_scene::viewports(&w.model, &w.painter.views());
+    assert_eq!(seen[0].frame.blocks[0].transform.position, [4.0, 0.0, 0.0]);
+    assert_eq!(seen[0].frame.camera.transform.position, [0.0, 0.0, 5.0]);
+    assert_eq!(seen[0].frame.camera.field_of_view, 30.0);
+    let sky = seen[0].frame.lighting.sky.as_ref().unwrap();
+    assert!(!sky.celestial_bodies_shown && sky.sun.is_none());
+
+    // One that cannot be seen is not drawn at all.
+    w.model.set(frame, "Visible", Value::Bool(false)).unwrap();
+    w.paint();
+    assert!(w.painter.views().is_empty());
+}
+
+#[test]
+fn an_interface_on_a_part_in_a_viewport_is_no_layer() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let frame = w.put(screen, "ViewportFrame", &[("Size", px(50, 50))]);
+    let part = w.put(frame, "Part", &[]);
+    let sign = w.put(part, "SurfaceGui", &[]);
+    w.put(sign, "Frame", &[("Size", px(50, 50))]);
+    let painted = w.paint();
+    assert_eq!(painted.len(), 1);
+    // Nor does an object there lie in the frame.
+    w.put(part, "TextLabel", &[("Size", px(50, 50))]);
+    assert_eq!(w.paint()[0].shapes.quads, painted[0].shapes.quads);
+}
+
+#[test]
+fn a_display_that_shows_more_pixels_draws_a_viewport_with_more() {
+    let mut w = World::new();
+    let screen = w.screen;
+    w.put(screen, "ViewportFrame", &[("Size", px(100, 50))]);
+    w.gui.scale = 1.5;
+    w.paint();
+    assert_eq!(w.painter.views()[0].size, [150, 75]);
+}
+
+#[test]
+fn a_gradient_runs_from_the_middle_to_the_edge_as_its_type_says() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let frame = w.put(screen, "Frame", &[("Size", px(200, 100))]);
+    let kind = |value| {
+        Value::Enum(EnumValue {
+            enum_name: "GradientType".into(),
+            value,
+        })
+    };
+    let gradient = w.put(frame, "UIGradient", &[("Type", kind(1))]);
+    let read = |w: &mut World, value| {
+        w.model.set(gradient, "Type", kind(value)).unwrap();
+        w.paint()[0].shapes.gradients[0].clone()
+    };
+    // u and v at a point of the frame.
+    let across = |g: &GuiGradient, [x, y]: [f32; 2]| {
+        let (across, start) = g.across;
+        [
+            g.along[0] * x + g.along[1] * y + g.start,
+            across[0] * x + across[1] * y + start,
+        ]
+    };
+    let near = |got: [f32; 2], wanted: [f32; 2]| {
+        assert!(
+            (got[0] - wanted[0]).abs() < 1e-4 && (got[1] - wanted[1]).abs() < 1e-4,
+            "{got:?}"
+        );
+    };
+    // A radius of a quarter of the width and the height together.
+    let radial = read(&mut w, 1);
+    assert_eq!(radial.shape, GuiGradientShape::Round);
+    near(across(&radial, [100.0, 50.0]), [0.0, 0.0]);
+    near(across(&radial, [175.0, 50.0]), [1.0, 0.0]);
+    near(across(&radial, [100.0, 125.0]), [0.0, 1.0]);
+    let elliptical = read(&mut w, 3);
+    near(across(&elliptical, [200.0, 100.0]), [1.0, 1.0]);
+    let conical = read(&mut w, 2);
+    assert_eq!(conical.shape, GuiGradientShape::Sweep(1.0));
+    let linear = read(&mut w, 0);
+    assert_eq!(linear.shape, GuiGradientShape::Line);
+    near([across(&linear, [200.0, 0.0])[0], 0.0], [1.0, 0.0]);
 }

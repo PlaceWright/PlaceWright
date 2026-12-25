@@ -244,11 +244,10 @@ impl State {
 
     /// Finds what each wrap is on, as things have moved in the tree.
     fn find_wearers(&mut self, model: &DataModel, dirty: &mut HashSet<InstanceId>) {
-        let workspace = model.service("Workspace");
         let mut now = HashMap::new();
         for class in [LAYER, DEFORMER] {
             for wrap in model.instances_of(class) {
-                if let Some(wearer) = workspace.and_then(|top| wearer_of(model, wrap, top)) {
+                if let Some(wearer) = wearer_of(model, wrap) {
                     now.insert(wrap, wearer);
                 }
             }
@@ -329,13 +328,20 @@ impl Fit {
 
 /// The model a wrap is worn in: the first it is under, but for what is itself worn. One
 /// in no model is of its own part. `None` for one that is not under `top`.
-fn wearer_of(model: &DataModel, wrap: InstanceId, top: InstanceId) -> Option<InstanceId> {
+fn wearer_of(model: &DataModel, wrap: InstanceId) -> Option<InstanceId> {
+    // What is drawn is in the world or in a viewport.
+    let is_top = |id: InstanceId| {
+        ["Workspace", "ViewportFrame"]
+            .iter()
+            .any(|class| model.is_a(id, class) == Ok(true))
+    };
     let up = |id: InstanceId| model.parent(id).ok().flatten();
     let part = up(wrap)?;
     let mut wearer = None;
     let mut at = part;
-    while at != top {
-        if wearer.is_none() && model.is_a(at, "Model") == Ok(true) {
+    while !is_top(at) {
+        let holds = |class| model.is_a(at, class) == Ok(true);
+        if wearer.is_none() && holds("Model") && !holds("WorldRoot") {
             wearer = Some(at);
         }
         at = up(at)?;

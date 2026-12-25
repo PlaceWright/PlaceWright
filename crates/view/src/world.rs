@@ -247,6 +247,10 @@ impl WorldView {
                 self.gui.deliver(renderer);
                 layers
             });
+            frame.viewports = meter.part("viewports", || {
+                let model = client.runtime.model().borrow();
+                placewright_scene::viewports(&model, &self.gui.views())
+            });
         }
         self.adornments.deliver(renderer);
         let feeding = self.may(client, Work::Images);

@@ -19,6 +19,8 @@ pub enum Kind {
     Label,
     Button,
     Box,
+    /// It shows a world of its own.
+    Viewport,
 }
 
 /// The properties every GUI object has, and those of its own class.
@@ -52,6 +54,8 @@ pub struct Object {
     pub scroll: Option<Box<ScrollStyle>>,
     /// A `CanvasGroup`'s colour and transparency.
     pub group: Option<(Colour, f32)>,
+    /// A `ViewportFrame`'s `ImageColor3` and `ImageTransparency`.
+    pub view: Option<(Colour, f32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +143,8 @@ pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
         Kind::Box
     } else if read.is("GuiLabel") {
         Kind::Label
+    } else if read.is("ViewportFrame") {
+        Kind::Viewport
     } else {
         Kind::Frame
     })
@@ -178,6 +184,12 @@ impl Object {
                 (
                     read.color("GroupColor3", [1.0; 3]),
                     read.number_or_infinite("GroupTransparency", 0.0),
+                )
+            }),
+            view: (kind == Kind::Viewport).then(|| {
+                (
+                    read.color("ImageColor3", [1.0; 3]),
+                    read.number_or_infinite("ImageTransparency", 0.0),
                 )
             }),
         }

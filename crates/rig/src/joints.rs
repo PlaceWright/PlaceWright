@@ -111,13 +111,21 @@ pub fn assemble_under(model: &mut DataModel, ancestor: InstanceId) -> usize {
     moved
 }
 
-/// Places every jointed part under `Workspace`; see [`assemble_under`]. The host does
-/// this once a step, after the simulation has moved the root parts.
+/// Places every jointed part under `Workspace`, and under each `WorldModel` outside it,
+/// such as one a `ViewportFrame` shows; see [`assemble_under`]. The host does this once a
+/// step, after the simulation has moved the root parts.
 pub fn assemble(model: &mut DataModel) -> usize {
-    match model.service("Workspace") {
-        Some(workspace) => assemble_under(model, workspace),
-        None => 0,
-    }
+    let workspace = model.service("Workspace");
+    let within =
+        |id: &InstanceId| workspace.is_some_and(|top| model.is_descendant_of(*id, top) == Ok(true));
+    let apart = model
+        .instances_of("WorldModel")
+        .filter(|id| !within(id) && model.is_descendant_of(*id, model.root()) == Ok(true));
+    let worlds: Vec<InstanceId> = workspace.into_iter().chain(apart).collect();
+    worlds
+        .into_iter()
+        .map(|world| assemble_under(model, world))
+        .sum()
 }
 
 /// Lets the part of a joint go on as an animation was moving it: gives `Part1` the

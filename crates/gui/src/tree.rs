@@ -8,7 +8,7 @@ use placewright_core::value::UDim2;
 use placewright_core::{DataModel, InstanceId, Reader, TreeChange};
 use placewright_text::TextLayout;
 
-use crate::style::{kind_of, Object, Parts};
+use crate::style::{kind_of, Kind, Object, Parts};
 
 /// Where something is, in its layer's pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -179,6 +179,9 @@ pub(crate) enum What {
     Component,
     /// A folder or a script: what is in it lies as if it were not there.
     Passage,
+    /// A part or a model that a `ViewportFrame` shows, or its camera: nothing in it is
+    /// of the interface.
+    World,
 }
 
 /// How a button looks.
@@ -280,6 +283,20 @@ fn only_looks(property: &str) -> bool {
             | "ZIndex"
             | "ClearTextOnFocus"
             | "TextEditable"
+    )
+}
+
+/// The properties of a `ViewportFrame` that change only the picture in it, which is no
+/// part of the interface.
+fn only_in_view(property: &str) -> bool {
+    matches!(
+        property,
+        "Ambient"
+            | "LightColor"
+            | "LightDirection"
+            | "CurrentCamera"
+            | "CameraCFrame"
+            | "CameraFieldOfView"
     )
 }
 
@@ -403,8 +420,17 @@ impl Tree {
             What::Object(Box::new(Object::read(read, kind)))
         } else if read.is("UIBase") {
             What::Component
+        } else if ["PVInstance", "Camera", "Sky"]
+            .iter()
+            .any(|class| read.is(class))
+        {
+            What::World
         } else {
             What::Passage
+        };
+        let inner = match what {
+            What::World => Vec::new(),
+            _ => model.children(id).unwrap_or_default(),
         };
         let parts = match what {
             What::Layer(_) | What::Object(_) => Parts::read(model, id),
@@ -440,7 +466,7 @@ impl Tree {
         if parent.is_none() {
             self.repaint(index);
         }
-        for child in model.children(id).unwrap_or_default() {
+        for child in inner {
             if !self.by_id.contains_key(&child) {
                 let child = self.add(model, child, Some(index));
                 self.get_mut(index).children.push(child);
@@ -471,6 +497,10 @@ impl Tree {
         while let Some(up) = at {
             if self.places.contains(&up) {
                 return true;
+            }
+            // One in another shows nothing, nor does one in what a viewport shows.
+            if model.is_a(up, "LayerCollector") == Ok(true) {
+                return false;
             }
             at = model.parent(up).ok().flatten();
         }
@@ -530,6 +560,9 @@ impl Tree {
             return;
         };
         if let Some(parent) = self.find(parent) {
+            if matches!(self.get(parent).what, What::World) {
+                return;
+            }
             let index = self.add(model, id, Some(parent));
             self.get_mut(parent).children.push(index);
             self.disturb(index);
@@ -575,6 +608,9 @@ impl Tree {
                 self.disturb(index);
             }
             What::Object(object) => {
+                if object.kind == Kind::Viewport && only_in_view(property) {
+                    return;
+                }
                 **object = Object::read(read, object.kind);
                 if only_looks(property) {
                     self.repaint(index);
@@ -598,7 +634,7 @@ impl Tree {
                     self.disturb(owner);
                 }
             }
-            What::Passage => {}
+            What::Passage | What::World => {}
         }
     }
 }

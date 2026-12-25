@@ -256,7 +256,8 @@ impl Lit {
         }
     }
 
-    /// A viewport's light. With a sky, things mirror it as they do outdoors.
+    /// A viewport's light. With a sky, things mirror it and are lit by it as they are
+    /// outdoors with the whole of it.
     fn plain(plain: &PlainLight, sky: Option<&Sky>) -> Lit {
         let lights = math::length(plain.direction) > 0.0;
         let turn = sky.map_or(Transform::IDENTITY.rotation, |sky| sky.turn);
@@ -271,7 +272,7 @@ impl Lit {
             roughness: ROUGHNESS,
             shadow: 0.0,
             ambient: plain.ambient.linear(),
-            sky_light: 0.0,
+            sky_light: SKY_LIGHT * mirrors,
             mirror: MIRROR * mirrors,
             mirror_at_a_glance: MIRROR_AT_A_GLANCE * mirrors,
             day: 1.0,

@@ -14,6 +14,7 @@ mod lighting;
 mod parts;
 mod pictures;
 pub mod terrain;
+mod viewports;
 
 pub use pictures::{avatar, cursors, images, placeholders};
 
@@ -23,6 +24,7 @@ pub use lighting::lighting;
 pub use lighting::post::post;
 pub use placewright_core::lighting::{moon_direction, sun_direction};
 pub use terrain::TerrainCache;
+pub use viewports::{viewports, Shown};
 
 use std::rc::Rc;
 

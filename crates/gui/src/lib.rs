@@ -75,6 +75,7 @@ pub struct LayerLook {
 
 /// Everything there is to know of an object to draw it.
 pub struct Look<'a> {
+    pub id: InstanceId,
     pub object: &'a Object,
     pub parts: &'a Parts,
     pub place: Placed,
@@ -463,6 +464,7 @@ impl Gui {
         let inside = solve::within(node.place.size, edges);
         let at = node.place.position;
         Some(Look {
+            id: node.id,
             object,
             parts: &node.parts,
             place: node.place,

@@ -17,6 +17,7 @@ use placewright_render::{
 use placewright_text::{Fonts, GlyphKey, RectKind};
 
 use crate::pictures::images::ImageFeed;
+use crate::viewports::{name_of, Shown};
 
 /// The sides of the atlas's texture, at first and at most.
 const ATLAS: u32 = 1024;
@@ -138,6 +139,8 @@ struct Held {
     /// The images that had come then, if one it shows had not.
     waits: Option<u64>,
     shapes: Rc<GuiShapes>,
+    /// The `ViewportFrame`s in it that show.
+    views: Vec<Shown>,
 }
 
 /// Paints the interface.
@@ -268,12 +271,14 @@ impl GuiPainter {
                         done: Vec::new(),
                         groups: Vec::new(),
                         gradients: Vec::new(),
+                        views: Vec::new(),
                         waits: false,
                     };
                     for step in steps.iter() {
                         brush.step(*step);
                     }
                     let waits = brush.waits;
+                    let views = std::mem::take(&mut brush.views);
                     let shapes = Rc::new(brush.finish());
                     self.held.insert(
                         layer.id,
@@ -281,6 +286,7 @@ impl GuiPainter {
                             version: layer.version,
                             waits: waits.then(|| images.came()),
                             shapes: shapes.clone(),
+                            views,
                         },
                     );
                     shapes
@@ -292,6 +298,18 @@ impl GuiPainter {
         }
         gui.fonts = fonts;
         layers
+    }
+
+    /// The `ViewportFrame`s in the interface as it was last painted, whose
+    /// [pictures](crate::viewports) the frame is to hold too.
+    pub fn views(&self) -> Vec<Shown> {
+        let mut views: Vec<Shown> = self
+            .held
+            .values()
+            .flat_map(|held| held.views.clone())
+            .collect();
+        views.sort_by_key(|view| view.id);
+        views
     }
 
     /// Gives the renderer the letters first drawn since the last call.
@@ -344,6 +362,7 @@ struct Brush<'a> {
     done: Vec<GuiQuad>,
     groups: Vec<GuiGroup>,
     gradients: Vec<GuiGradient>,
+    views: Vec<Shown>,
     waits: bool,
 }
 
@@ -461,7 +480,8 @@ fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
 }
 
 impl<'a> Brush<'a> {
-    fn push(&mut self, quad: GuiQuad) {
+    /// Draws a quad, and says whether any of it could show.
+    fn push(&mut self, quad: GuiQuad) -> bool {
         let [left, top, right, bottom] = quad.clip;
         let shows = shown(quad.colour)
             && left < right
@@ -471,6 +491,7 @@ impl<'a> Brush<'a> {
         if let Some(level) = self.levels.last_mut().filter(|_| shows) {
             level.push(quad);
         }
+        shows
     }
 
     /// An object with its place in the pixels it is painted in. Its words keep the
@@ -613,13 +634,15 @@ impl<'a> Brush<'a> {
         }
         let paint = self.keep(quads, bounds);
         let (colour, transparency) = look.object.group.unwrap_or(([1.0; 3], 0.0));
-        let mut quad = GuiQuad::filled(bounds, alpha(colour, transparency));
-        quad.paint = paint;
-        quad.clip = place.clip;
-        quad.gradient = self.gradient(look.parts.gradient.as_deref(), look);
-        if !turned {
-            quad.corners = corners(look);
-        }
+        let lie = Lie {
+            centre: place.centre(),
+            rotation: place.rotation,
+            clip: place.clip,
+            gradient: self.gradient(look.parts.gradient.as_deref(), look),
+        };
+        // Its own box, turned as it is, is a window on what was painted in it.
+        let mut quad = lie.quad(edges, alpha(colour, transparency), paint);
+        quad.corners = corners(look);
         self.push(quad);
         for stroke in &look.parts.strokes {
             self.outline(look, stroke, edges, false);
@@ -672,6 +695,9 @@ impl<'a> Brush<'a> {
         }
         if let Some(image) = object.image.as_deref() {
             self.picture(look, image, &lie, edges, dim);
+        }
+        if let Some((colour, transparency)) = object.view {
+            self.view(look, alpha(colour, transparency), &lie, edges);
         }
         self.words(look, &lie, edges);
         for stroke in look.parts.strokes.iter().filter(outlines) {
@@ -825,6 +851,19 @@ impl<'a> Brush<'a> {
                 show(edges, part, [1.0; 2], round);
             }
             _ => show(edges, part, [1.0; 2], round),
+        }
+    }
+
+    /// The picture of a `ViewportFrame`'s world.
+    fn view(&mut self, look: &Look, colour: [f32; 4], lie: &Lie, edges: [f32; 4]) {
+        let mut quad = lie.quad(edges, colour, GuiPaint::View(name_of(look.id)));
+        quad.corners = corners(look);
+        if self.push(quad) {
+            let side = |from: f32, to: f32| (to - from).round().max(1.0) as u32;
+            self.views.push(Shown {
+                id: look.id,
+                size: [side(edges[0], edges[2]), side(edges[1], edges[3])],
+            });
         }
     }
 
