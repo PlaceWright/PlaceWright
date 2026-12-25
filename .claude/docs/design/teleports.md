@@ -57,6 +57,6 @@ The data of a teleport is plain values, encoded as a [remote's arguments](remote
 | `placewright-server` | `game/teleports.rs`: the game server's side |
 | `placewright-client` | `teleports.rs`: `Departure` and joining from one |
 
-The tests are `crates/script/tests/all/teleports.rs`, `crates/player/src/tests/teleports.rs` (alone, with friends, and with server processes), `crates/player/tests/packaged.rs` (a packaged game) and one of the [browser checks](browser-client.md).
+The tests are `crates/script/tests/all/teleports.rs`, `crates/player/src/tests/teleports.rs` (alone, with friends, and with server processes), `crates/player/tests/all/packaged.rs` (a packaged game) and one of the [browser checks](browser-client.md).
 
 **Proposed:** the 1 MiB, the 30 seconds, the loading screen between the two servers, and a coordinator that forgets its reserved servers when it stops.

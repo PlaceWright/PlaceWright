@@ -1,6 +1,6 @@
 //! The outputs: M8 slices 5 and 6, as files. Each output is laid out as players and
 //! hosts are given it, from runtimes made up here (the checks that they play and
-//! connect are `crates/player/tests/packaged.rs` and `scripts/outputs-check.sh`); an
+//! connect are `crates/player/tests/all/packaged.rs` and `scripts/outputs-check.py`); an
 //! output whose runtime is missing is skipped and said so; every pack of one build
 //! carries one build id, and a changed place another; the game key is made once and
 //! kept.
