@@ -16,8 +16,9 @@ use placewright_pack::{
 
 const BUILD: &str = "test-build";
 
+/// The engine's own pack, compressed quickly.
 fn pack() -> Pack {
-    content::engine()
+    content::engine_with(image::Effort::Quick)
         .unwrap()
         .build(BUILD, Sides::BOTH)
         .unwrap()
@@ -63,7 +64,11 @@ fn every_id(pack: &Pack) -> Vec<&str> {
 
 #[test]
 fn over_http_and_from_disk_a_pack_reads_the_same_as_a_folder_and_as_a_bundle() {
-    let pack = pack();
+    // Compressed as a release's is.
+    let pack = content::engine()
+        .unwrap()
+        .build(BUILD, Sides::BOTH)
+        .unwrap();
     let folder = scratch("same");
     write_folder(&pack, &folder.join("game")).unwrap();
     write_bundle(&pack, &folder.join("game.pwpack")).unwrap();

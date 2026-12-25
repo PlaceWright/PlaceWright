@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 
 use placewright_assets::disk;
 use placewright_http::{GameKey, PRIVATE_FILE, PUBLIC_FILE};
+use placewright_pack::image::Effort;
 use placewright_pack::Pack;
 
 use crate::build::Built;
@@ -261,7 +262,7 @@ pub fn write(
             ));
             let zip = out.join(format!("{name} client.zip"));
             let what = "the client's folder, zipped, for players";
-            zip_folder(&folder, name, zip, what, &mut written)?;
+            zip_folder(&folder, name, zip, what, built.effort, &mut written)?;
         }
     }
 
@@ -391,7 +392,7 @@ fn run_folder(
     let prefix = format!("{name} server");
     let zip = out.join(format!("{prefix}.zip"));
     let what = "the server's folder, zipped, for the host: it holds the game key";
-    zip_folder(&folder, &prefix, zip, what, written)
+    zip_folder(&folder, &prefix, zip, what, built.effort, written)
 }
 
 /// The server for many machines: a folder for the coordinator's machine, which runs
@@ -430,7 +431,7 @@ fn agents_folders(
     let prefix = format!("{name} coordinator");
     let zip = out.join(format!("{prefix}.zip"));
     let what = "the coordinator's folder, zipped, for its machine: it holds the game key";
-    zip_folder(&folder, &prefix, zip, what, written)?;
+    zip_folder(&folder, &prefix, zip, what, built.effort, written)?;
 
     let folder = root.join(HOST_FOLDER);
     server_folder(&folder, programs, built, key, &[PUBLIC_FILE])?;
@@ -444,7 +445,7 @@ fn agents_folders(
     let prefix = format!("{name} host");
     let zip = out.join(format!("{prefix}.zip"));
     let what = "the host's folder, zipped, for each host machine: the game key's public half alone";
-    zip_folder(&folder, &prefix, zip, what, written)
+    zip_folder(&folder, &prefix, zip, what, built.effort, written)
 }
 
 /// The single-player game: each player present, renamed, with its pack, and the
@@ -484,7 +485,7 @@ fn standalone(
     ));
     let zip = out.join(format!("{name}.zip"));
     let what = "the single-player game's folder, zipped";
-    zip_folder(&folder, name, zip, what, written)
+    zip_folder(&folder, name, zip, what, built.effort, written)
 }
 
 /// Each player present, renamed for the game, in `folder`, with `pack`; gives each
@@ -998,9 +999,10 @@ fn zip_folder(
     prefix: &str,
     zip: PathBuf,
     what: &str,
+    effort: Effort,
     written: &mut Written,
 ) -> Result<(), String> {
-    let bytes = zip::write(&zip::entries(folder, prefix)?)?;
+    let bytes = zip::write(&zip::entries(folder, prefix)?, effort)?;
     disk::write(&zip, &bytes)?;
     written.made.push((zip, what.into()));
     Ok(())

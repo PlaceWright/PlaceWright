@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread::JoinHandle;
 
+use placewright_pack::image::Effort;
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::Project;
 
@@ -30,15 +31,17 @@ pub struct Report {
 }
 
 /// Builds a project's outputs into `out` from the runtimes, saying each step to
-/// `say`. The whole build, on whatever thread calls it.
+/// `say`, its packs compressed with the given effort. The whole build, on whatever
+/// thread calls it.
 pub fn run(
     project: &Project,
     runtimes: &Runtimes,
     out: &Path,
+    effort: Effort,
     say: &mut dyn FnMut(String),
 ) -> Result<Report, String> {
     runtimes.check(BUILD_ID)?;
-    let built = placewright_packager::build(project, BUILD_ID, &mut |progress| {
+    let built = placewright_packager::build_with(project, BUILD_ID, effort, &mut |progress| {
         say(progress.to_string());
     })?;
     say(format!("writing the outputs to {}", out.display()));
@@ -66,7 +69,7 @@ pub struct Running {
 
 impl Running {
     /// Starts building `project` on a new thread.
-    pub fn start(project: Project, runtimes: PathBuf, out: PathBuf) -> Running {
+    pub fn start(project: Project, runtimes: PathBuf, out: PathBuf, effort: Effort) -> Running {
         let (send, messages) = channel();
         let thread = std::thread::Builder::new()
             .name("build".to_owned())
@@ -76,6 +79,7 @@ impl Running {
                     &project,
                     &Runtimes { folder: runtimes },
                     &out,
+                    effort,
                     &mut |line| {
                         let _ = lines.send(Message::Line(line));
                     },

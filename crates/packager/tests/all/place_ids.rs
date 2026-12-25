@@ -1,7 +1,7 @@
 //! Which id each place of a game has, worked out from the scripts of places built in
 //! code. Every id is made up.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

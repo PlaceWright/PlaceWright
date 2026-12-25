@@ -10,6 +10,7 @@ mod place_ids;
 
 use std::path::{Path, PathBuf};
 
+use placewright_pack::image::Effort;
 use placewright_packager::assets::{id_of_file, Status};
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{
@@ -138,6 +139,8 @@ pub struct Wizard {
     runtimes: PathBuf,
     /// Where the outputs go, if not `build` beside the project file.
     out: Option<PathBuf>,
+    /// How hard a build compresses its packs.
+    effort: Effort,
     /// The build running now, if one is.
     running: Option<Running>,
     /// What the last build said, step by step.
@@ -168,6 +171,7 @@ impl Wizard {
             icon_problem: None,
             runtimes: Runtimes::beside_this_program().folder,
             out: None,
+            effort: Effort::Small,
             running: None,
             log: Vec::new(),
             report: None,
@@ -216,8 +220,10 @@ impl Wizard {
         let runtimes = std::mem::take(&mut self.runtimes);
         let mut assets = std::mem::take(&mut self.assets);
         assets.start_again();
+        let effort = self.effort;
         *self = Wizard::new();
         self.runtimes = runtimes;
+        self.effort = effort;
         self.assets = assets;
         self.step = Step::Places;
     }
@@ -801,6 +807,12 @@ impl Wizard {
             .all(|&before| self.problem(before).is_none())
     }
 
+    /// Has builds compress with this effort: a test builds quickly. The packs are made
+    /// as small as they go unless this says otherwise.
+    pub fn set_effort(&mut self, effort: Effort) {
+        self.effort = effort;
+    }
+
     /// Starts the build of the project as it is saved, on a thread of its own, so
     /// that it builds what `placewright-cli build` would from the same file.
     pub fn start_build(&mut self) -> Result<(), String> {
@@ -823,6 +835,7 @@ impl Wizard {
             self.project.clone(),
             self.runtimes.clone(),
             self.out_folder(),
+            self.effort,
         ));
         Ok(())
     }

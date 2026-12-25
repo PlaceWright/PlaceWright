@@ -1,7 +1,7 @@
 //! The ids of the places in the wizard, with no window: filled in from what the scripts
 //! say, typed over, checked and written to the project file.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 

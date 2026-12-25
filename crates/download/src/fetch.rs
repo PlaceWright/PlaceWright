@@ -1,14 +1,15 @@
 //! Fetching a project's assets: from the cache, then from the downloader, a few at a
 //! time, waiting where it is told to and trying again what may pass.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use placewright_packager::assets::{self, FileType, Files, Seen};
+use placewright_native::asset_folder;
+use placewright_pack::FileType;
 
 use crate::owners::Keys;
 use crate::{Cache, Downloader, Failure, NamedKey};
@@ -94,20 +95,20 @@ pub fn fetch(
     say: &(dyn Fn(Event) + Sync),
 ) {
     let had = if job.again {
-        Files::default()
+        BTreeSet::new()
     } else {
-        Files::read(&job.folder, &mut Seen::default()).unwrap_or_default()
+        asset_folder::ids(&job.folder)
     };
     let mut queue = VecDeque::new();
     for &id in &job.ids {
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        if had.by_id.contains_key(&id) || queue.contains(&id) {
+        if had.contains(&id) || queue.contains(&id) {
             continue;
         }
         match (!job.again).then(|| job.cache.get(id)).flatten() {
-            Some(bytes) => match assets::store(&job.folder, id, &bytes, None) {
+            Some(bytes) => match asset_folder::store(&job.folder, id, &bytes, None) {
                 Ok(_) => say(Event::Cached(id)),
                 Err(why) => say(Event::Failed(id, Failure::Disk(why))),
             },
@@ -228,7 +229,7 @@ impl Shared<'_> {
             return Err(Failure::Refused("what came is not an asset".to_owned()));
         }
         self.job.cache.put(id, bytes).map_err(Failure::Disk)?;
-        assets::store(&self.job.folder, id, bytes, None).map_err(Failure::Disk)?;
+        asset_folder::store(&self.job.folder, id, bytes, None).map_err(Failure::Disk)?;
         Ok(())
     }
 

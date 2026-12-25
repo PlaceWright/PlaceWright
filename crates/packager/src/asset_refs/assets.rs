@@ -17,6 +17,8 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use placewright_core::ClassDb;
+pub use placewright_native::asset_folder::id_of_file;
+use placewright_native::asset_folder::{self, is_set_aside, store};
 use placewright_native::details;
 use placewright_pack::ids::{self as content_ids, Thumbnail};
 pub use placewright_pack::FileType;
@@ -28,10 +30,6 @@ use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::asset_refs::videos::{self, Conversion, Programs};
 use crate::project::{Avatar, Project, FILE_NAME};
 use crate::report::{self, MadeId, PlaceReport, Use};
-
-/// What is added to the name of a file another has taken the place of. Such a file is
-/// no longer read.
-pub const REPLACED: &str = "replaced";
 
 /// The kinds of asset a file of a type can be; empty when that is not known.
 fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
@@ -224,16 +222,6 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The asset id a file is named for: its name, less one extension, is the id's digits.
-pub fn id_of_file(path: &Path) -> Option<u64> {
-    let stem = path.file_stem()?.to_str()?;
-    if path.extension().is_some_and(|e| e == REPLACED) || !stem.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    ids::check(stem, Sure::Meant).ok()
-}
-
 /// What each file held when it was last read, by its size and time, so that looking at
 /// the folder again reads only what is new.
 #[derive(Clone, Debug, Default)]
@@ -357,7 +345,7 @@ impl Files {
                 .iter()
                 .any(|looks| name.starts_with(&format!("{looks}/")));
             let id = id_of_file(&path).filter(|_| of_look || !name.contains('/'));
-            let set_aside = path.extension().is_some_and(|e| e == REPLACED);
+            let set_aside = is_set_aside(&path);
             let reference = content_ids::reference_of(&name).filter(|_| !set_aside);
             if id.is_none() && reference.is_none() {
                 if !set_aside && !file_name(&path).starts_with('.') {
@@ -443,68 +431,6 @@ fn files_under(folder: &Path, found: &mut Found) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Puts an asset's bytes in the folder, named for its id and its type, whole or not at
-/// all. A file the asset had is kept, `.replaced` added to its name. `extension` names
-/// the file when its contents do not tell its type.
-pub fn store(
-    folder: &Path,
-    id: u64,
-    bytes: &[u8],
-    extension: Option<&str>,
-) -> Result<PathBuf, String> {
-    let same = |old: &Path| id_of_file(old) == Some(id);
-    put(folder, &id.to_string(), bytes, extension, &same)
-}
-
-/// Puts bytes in a folder as `stem` and the extension of their type. Every file there
-/// that is for the `same` asset is set aside.
-fn put(
-    folder: &Path,
-    stem: &str,
-    bytes: &[u8],
-    extension: Option<&str>,
-    same: &dyn Fn(&Path) -> bool,
-) -> Result<PathBuf, String> {
-    let failed =
-        |path: &Path, error: std::io::Error| format!("cannot write {}: {error}", path.display());
-    std::fs::create_dir_all(folder).map_err(|error| failed(folder, error))?;
-    let name = match FileType::of(bytes).extension().or(extension) {
-        Some(extension) => format!("{stem}.{extension}"),
-        None => stem.to_owned(),
-    };
-    let path = folder.join(name);
-    let part = folder.join(format!(".{stem}.part"));
-    std::fs::write(&part, bytes).map_err(|error| failed(&part, error))?;
-    let had: Vec<PathBuf> = std::fs::read_dir(folder)
-        .map_err(|error| failed(folder, error))?
-        .flatten()
-        .map(|item| item.path())
-        .filter(|old| same(old) && old.is_file())
-        .collect();
-    for old in had {
-        if old == path && std::fs::read(&old).is_ok_and(|old| old == bytes) {
-            continue;
-        }
-        let aside = free_name(&old);
-        std::fs::rename(&old, &aside).map_err(|error| failed(&aside, error))?;
-    }
-    std::fs::rename(&part, &path).map_err(|error| failed(&path, error))?;
-    Ok(path)
-}
-
-/// `<name>.replaced`, or `<name>.2.replaced` and on when that is taken.
-fn free_name(old: &Path) -> PathBuf {
-    let name = file_name(old);
-    (1..)
-        .map(|n| match n {
-            1 => format!("{name}.{REPLACED}"),
-            n => format!("{name}.{n}.{REPLACED}"),
-        })
-        .map(|name| old.with_file_name(name))
-        .find(|path| !path.exists())
-        .expect("a name is free")
-}
-
 /// Copies a file the developer chose into the folder as an asset's.
 pub fn attach(folder: &Path, id: u64, file: &Path) -> Result<PathBuf, String> {
     let reference = references::reference_to(id);
@@ -551,11 +477,11 @@ pub fn attach_named(folder: &Path, reference: &str, file: &Path) -> Result<PathB
     };
     let extension = file.extension().and_then(|extension| extension.to_str());
     let same = |old: &Path| {
-        let set_aside = old.extension().is_some_and(|e| e == REPLACED);
+        let set_aside = is_set_aside(old);
         let of = content_ids::reference_of(&within(folder, old));
         !set_aside && of.and_then(|of| file_key(&of)) == file_key(reference)
     };
-    put(parent, &stem.to_string_lossy(), &bytes, extension, &same)
+    asset_folder::store_as(parent, &stem.to_string_lossy(), &bytes, extension, &same)
 }
 
 /// What an asset is known by.
@@ -1111,27 +1037,4 @@ pub fn report(assets: &[Asset]) -> Vec<String> {
         lines.push(format!("assets: {packed} of the project's own in the pack"));
     }
     lines
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_is_named_for_an_id_by_its_digits_alone() {
-        for (name, id) in [
-            ("123.png", Some(123)),
-            ("123", Some(123)),
-            ("123.PNG", Some(123)),
-            ("0.png", None),
-            ("logo.png", None),
-            ("123a.png", None),
-            ("123.png.replaced", None),
-            ("123.replaced", None),
-            (".123.part", None),
-            ("99999999999999999999999.png", None),
-        ] {
-            assert_eq!(id_of_file(Path::new(name)), id, "{name}");
-        }
-    }
 }

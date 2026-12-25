@@ -28,6 +28,6 @@ pub use asset_refs::{assets, ids, references, videos};
 pub use shipping::{icon, outputs, version};
 
 pub use asset_refs::references::{AssetKind, Resolution};
-pub use build::{build, Built, Progress};
+pub use build::{build, build_with, Built, Progress};
 pub use project::{read, Avatar, Hosting, Outputs, PlaceEntry, Project, ProjectError};
 pub use report::{inspect, MadeId, PlaceReport, Reference, Use};

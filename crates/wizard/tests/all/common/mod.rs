@@ -1,7 +1,5 @@
 //! What the wizard's tests share: a folder of their own and a small place of our own.
 
-#![allow(dead_code)]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -49,7 +47,7 @@ pub fn place_with_script(folder: &Path, name: &str, source: &str) -> PathBuf {
 /// A runtimes folder of this program's build, as `scripts/fill-runtimes.sh` lays one
 /// out. The servers and the browser client's files are a few bytes each: which are
 /// there is what matters. The players are a few bytes too, or, with `real_player` on
-/// Windows, the Windows one is this test program, a real executable the game's icon can be put on.
+/// Windows, the Windows one is a small real executable the game's icon can be put on.
 pub fn runtimes(folder: &Path, real_player: bool) -> PathBuf {
     use placewright_packager::outputs::{BUILD_FILE, LINUX, WINDOWS};
     let runtimes = folder.join("runtimes");
@@ -58,7 +56,11 @@ pub fn runtimes(folder: &Path, real_player: bool) -> PathBuf {
     std::fs::create_dir_all(runtimes.join("web/pkg")).unwrap();
     let player = runtimes.join(WINDOWS).join("placewright-player.exe");
     if real_player && cfg!(windows) {
-        std::fs::copy(std::env::current_exe().unwrap(), &player).unwrap();
+        std::fs::copy(
+            placewright_testkit::process::small_program(std::env::var_os("SystemRoot")),
+            &player,
+        )
+        .unwrap();
     } else {
         std::fs::write(&player, b"MZ a runtime").unwrap();
     }

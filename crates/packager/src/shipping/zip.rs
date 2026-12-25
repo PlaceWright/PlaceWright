@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use placewright_assets::disk;
+use placewright_pack::image::Effort;
 
 /// One file to put in a zip: its path inside it, with `/`, its bytes, and whether it
 /// is a program to run.
@@ -47,11 +48,15 @@ fn walk(folder: &Path, prefix: &str, found: &mut Vec<Entry>) -> Result<(), Strin
 }
 
 /// The bytes of a zip holding `entries`, each compressed with DEFLATE.
-pub fn write(entries: &[Entry]) -> Result<Vec<u8>, String> {
+pub fn write(entries: &[Entry], effort: Effort) -> Result<Vec<u8>, String> {
+    let level = match effort {
+        Effort::Small => 6,
+        Effort::Quick => 1,
+    };
     let mut out = Vec::new();
     let mut central = Vec::new();
     for entry in entries {
-        let packed = miniz_oxide::deflate::compress_to_vec(&entry.bytes, 6);
+        let packed = miniz_oxide::deflate::compress_to_vec(&entry.bytes, level);
         let crc = crc32fast::hash(&entry.bytes);
         let offset = small(out.len(), &entry.name)?;
         let name = entry.name.as_bytes();

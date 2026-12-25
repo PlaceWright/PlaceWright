@@ -13,6 +13,7 @@ use placewright_render::{
 };
 use placewright_scene::images::ImageFeed;
 use placewright_scene::{avatar, blocks, lighting, placeholders};
+use placewright_testkit::tree;
 
 #[derive(Default)]
 struct Kept(HashMap<String, Image>);
@@ -34,8 +35,7 @@ impl Renderer for Kept {
 }
 
 fn decal(model: &mut DataModel, part: InstanceId, image: &str) {
-    let decal = model.create("Decal").unwrap();
-    model.set_parent(decal, Some(part)).unwrap();
+    let decal = tree::child(model, "Decal", part);
     model
         .set(decal, "TextureContent", Value::Content(Some(image.into())))
         .unwrap();
@@ -44,10 +44,9 @@ fn decal(model: &mut DataModel, part: InstanceId, image: &str) {
 /// A part with three decals, one naming an image no pack has, and a feed from the
 /// engine's own pack.
 fn three_decals() -> (DataModel, ImageFeed) {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
-    let part = model.create("Part").unwrap();
-    model.set_parent(part, Some(workspace)).unwrap();
+    let part = tree::child(&mut model, "Part", workspace);
     decal(&mut model, part, placeholders::GRID);
     decal(&mut model, part, avatar::FACE);
     decal(&mut model, part, "rbxassetid://404");
@@ -166,17 +165,15 @@ const MESH: &[u8] =
 
 #[test]
 fn a_mesh_and_the_images_over_it_come_and_one_that_cannot_is_told() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let content = |name: &str| Value::Content(Some(name.into()));
     for (mesh, paint) in [("mesh", "paint"), ("mesh", "gone"), ("damaged", "paint")] {
-        let part = model.create("MeshPart").unwrap();
-        model.set_parent(part, Some(workspace)).unwrap();
+        let part = tree::child(&mut model, "MeshPart", workspace);
         model
             .set_unchecked(part, "MeshContent", content(mesh))
             .unwrap();
-        let look = model.create("SurfaceAppearance").unwrap();
-        model.set_parent(look, Some(part)).unwrap();
+        let look = tree::child(&mut model, "SurfaceAppearance", part);
         model
             .set_unchecked(look, "ColorMapContent", content(paint))
             .unwrap();
@@ -239,12 +236,11 @@ fn a_mesh_and_the_images_over_it_come_and_one_that_cannot_is_told() {
 
 #[test]
 fn a_mesh_the_game_makes_is_read_from_its_tree_and_let_go_with_it() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let made = Made::of(&model);
     let name = made.add(MESH.to_vec());
-    let part = model.create("MeshPart").unwrap();
-    model.set_parent(part, Some(workspace)).unwrap();
+    let part = tree::child(&mut model, "MeshPart", workspace);
     let content = Value::Content(Some(name.clone()));
     model.set_unchecked(part, "MeshContent", content).unwrap();
 
@@ -270,7 +266,7 @@ fn a_mesh_the_game_makes_is_read_from_its_tree_and_let_go_with_it() {
 
 /// A part with a decal, and a mesh with a texture, each showing the image of a name.
 fn showing(name: &str) -> DataModel {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let workspace = model.create_service("Workspace").unwrap();
     let part = model.create("Part").unwrap();
     decal(&mut model, part, name);
@@ -335,7 +331,7 @@ fn an_image_a_script_draws_on_is_given_whole_and_then_by_what_changed() {
 
 #[test]
 fn an_image_the_sky_shows_is_given_whole_each_time() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let place = model.create_service("Lighting").unwrap();
     let canvas = Rc::new(Canvas::new([8, 8], vec![255; 256]).unwrap());
     let name = Made::of(&model).keep_canvas(Rc::clone(&canvas), model.root());
@@ -358,7 +354,7 @@ fn an_image_the_sky_shows_is_given_whole_each_time() {
 fn an_image_the_game_made_is_read_from_its_tree() {
     let bytes = image::encode_png(2, 2, &[200; 16]).unwrap();
     let name = {
-        let model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let model = tree::model();
         Made::of(&model).add(bytes.clone())
     };
     let model = showing(&name);
@@ -375,7 +371,7 @@ fn an_image_the_game_made_is_read_from_its_tree() {
 
 #[test]
 fn the_picture_a_video_shows_is_given_each_time_it_is_another() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = tree::model();
     let frame = model.create("VideoFrame").unwrap();
     let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
     let shown = Pictures::of(&model);

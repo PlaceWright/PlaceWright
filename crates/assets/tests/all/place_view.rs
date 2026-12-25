@@ -1,21 +1,12 @@
 //! A place as a client is first told of it, kept in a pack and shown from it.
 
 use placewright_assets::content;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, Value};
+use placewright_pack::image::Effort;
 use placewright_pack::{Kind, Side, Sides};
 use placewright_replication::snapshot;
 use placewright_testkit::places::{self, find, BASEPLATE};
-
-fn model() -> DataModel {
-    DataModel::new(places::classes())
-}
-
-fn child(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create_unchecked(class).unwrap();
-    model.set(id, "Name", Value::string(name)).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
-}
+use placewright_testkit::tree;
 
 fn shown(bytes: &[u8]) -> DataModel {
     content::read_place(bytes, &places::classes()).unwrap()
@@ -23,22 +14,20 @@ fn shown(bytes: &[u8]) -> DataModel {
 
 #[test]
 fn a_client_shows_a_place_from_its_view_in_the_pack_without_its_server_scripts() {
-    let mut server = model();
+    let mut server = tree::model();
     let root = server.root();
-    let workspace = server.create_unchecked("Workspace").unwrap();
-    server.set_parent(workspace, Some(root)).unwrap();
-    let storage = server.create_unchecked("ServerScriptService").unwrap();
-    server.set_parent(storage, Some(root)).unwrap();
-    let part = child(&mut server, "Part", "Floor", workspace);
+    let workspace = tree::child(&mut server, "Workspace", root);
+    tree::child(&mut server, "ServerScriptService", root);
+    let part = tree::named(&mut server, "Part", "Floor", workspace);
     server
         .set(part, "Size", Value::Vector3([64.0, 1.0, 64.0]))
         .unwrap();
-    let script = child(&mut server, "Script", "Secret", workspace);
+    let script = tree::named(&mut server, "Script", "Secret", workspace);
     server
         .set(script, "Source", Value::string("print('server only')"))
         .unwrap();
 
-    let mut pack = content::engine().unwrap();
+    let mut pack = content::engine_with(Effort::Quick).unwrap();
     content::add_place_view(&mut pack, 0, &mut server).unwrap();
     let whole = pack.build("test", Sides::BOTH).unwrap();
     let id = content::place_view_id(0);

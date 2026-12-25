@@ -1,17 +1,27 @@
 //! Compressing a piece, and getting it back.
 
+use crate::image::Effort;
 use crate::index::Encoding;
 
-/// How hard pieces are compressed. Packing is done once, ahead of time.
-const LEVEL: u8 = 9;
+/// The deflate level of each effort.
+fn level(effort: Effort) -> u8 {
+    match effort {
+        Effort::Small => 9,
+        Effort::Quick => 1,
+    }
+}
 
 /// A piece is compressed only if that saves at least an eighth of it.
 const WORTH: usize = 8;
 
 /// The bytes to store for a piece, and how they are stored.
-pub(crate) fn encode(bytes: &[u8], already_compressed: bool) -> (Vec<u8>, Encoding) {
+pub(crate) fn encode(
+    bytes: &[u8],
+    already_compressed: bool,
+    effort: Effort,
+) -> (Vec<u8>, Encoding) {
     if !already_compressed {
-        let packed = miniz_oxide::deflate::compress_to_vec(bytes, LEVEL);
+        let packed = miniz_oxide::deflate::compress_to_vec(bytes, level(effort));
         if packed.len() + bytes.len() / WORTH < bytes.len() {
             return (packed, Encoding::Deflate);
         }

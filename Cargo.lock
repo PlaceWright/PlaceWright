@@ -4086,8 +4086,8 @@ name = "placewright-download"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "placewright-native",
  "placewright-pack",
- "placewright-packager",
  "placewright-testkit",
  "rustls",
  "serde_json",
@@ -4224,9 +4224,7 @@ dependencies = [
  "placewright-native",
  "placewright-pack",
  "placewright-place",
- "placewright-replication",
  "placewright-rig",
- "placewright-roles",
  "placewright-script",
  "placewright-simulation",
  "placewright-sound",
@@ -4650,7 +4648,6 @@ dependencies = [
  "placewright-packager",
  "placewright-roles",
  "placewright-testkit",
- "png",
  "rfd",
 ]
 

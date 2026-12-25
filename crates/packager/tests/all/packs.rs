@@ -2,11 +2,11 @@
 //! place file does, Roblox's defaults are mapped to our originals, and each side's
 //! pack holds only what that side may.
 
-mod common;
+use crate::common;
 
 use std::path::{Path, PathBuf};
 
-use common::{bake, load, BUILD};
+use common::{bake, load, load_all, BUILD};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Kind, Pack, Side};
 use placewright_packager::{project, Resolution};
@@ -270,6 +270,33 @@ fn the_games_translations_are_a_table_in_each_place() {
     std::fs::write(&file, "nothing here").unwrap();
     let error = placewright_packager::build(&project, BUILD, &mut |_| {}).unwrap_err();
     assert!(error.contains("no column named Key or Source"), "{error}");
+}
+
+/// The other tests bake quickly: a build for players is the same game, made smaller.
+#[test]
+fn a_build_for_players_is_a_quick_bake_made_smaller() {
+    let project = project_for(&test_place("small"), "small");
+    let quick = bake(&project);
+    let small = placewright_packager::build(&project, BUILD, &mut |_| {}).unwrap();
+    for (small, quick, side) in [
+        (&small.client, &quick.client, Side::Client),
+        (&small.server, &quick.server, Side::Server),
+    ] {
+        let (index, other) = (&small.index, &quick.index);
+        assert_eq!(index.aliases, other.aliases);
+        assert!(index.assets.keys().eq(other.assets.keys()));
+        let size = |pack: &Pack| pack.pieces.values().map(Vec::len).sum::<usize>();
+        assert!(size(small) < size(quick), "{side:?}");
+        let (small, quick) = (load_all(small, side), load_all(quick, side));
+        for ((id, asset), (small, quick)) in index.assets.iter().zip(small.iter().zip(&quick)) {
+            if asset.kind == Kind::Image {
+                let decode = |bytes: &[u8]| placewright_pack::image::decode(bytes).unwrap();
+                assert!(decode(small) == decode(quick), "{id}");
+            } else {
+                assert!(small == quick, "{id}");
+            }
+        }
+    }
 }
 
 #[test]

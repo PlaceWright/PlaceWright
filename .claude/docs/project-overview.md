@@ -306,7 +306,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-text` | [Text](design/text.md): the fonts a game is given, rich text, shaping and laying out lines, carets, and glyphs as coverage | Yes |
 | `placewright-gui` | [The interface](design/gui.md): GUI objects laid out, what is under the pointer and what it does, and typing in text boxes | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and its renewal, and WebTransport for browsers on the same endpoint through `wtransport` | No |
-| `placewright-native` | What the native implementations of the roles share: a store's thread and the caller's side of it, files read and written with each failure in words, and secrets kept in new files | No |
+| `placewright-native` | What the native implementations of the roles share: a store's thread and the caller's side of it, files read and written with each failure in words, a project's asset files named and put in their folder, and secrets kept in new files | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-web` | What a game server's scripts reach outside the game: requests to the web through `ureq`, the file of secrets, and the developer's text filter | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |

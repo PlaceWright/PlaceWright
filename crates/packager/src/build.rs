@@ -7,6 +7,7 @@ use std::fmt;
 
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
+use placewright_pack::image::Effort;
 use placewright_pack::{Hash, Index, Kind, Pack, Place, Side, Sides};
 
 use crate::asset_refs::assets::{self, Asset, Files, Seen};
@@ -47,6 +48,8 @@ pub struct Built {
     pub boxes: Vec<String>,
     /// The game's icon as the packs hold it, a PNG, if the project gives one.
     pub icon: Option<Vec<u8>>,
+    /// How hard the packs are compressed, and the outputs' zips are to be.
+    pub effort: Effort,
 }
 
 /// The id every content id the packager writes starts with. An asset under any
@@ -54,10 +57,20 @@ pub struct Built {
 pub const OWN_SCHEME: &str = placewright_pack::ids::SCHEME;
 
 /// Bakes a project into packs, stamped with `build_id`, saying each step to
-/// `progress` before it is taken.
+/// `progress` before it is taken. The packs are compressed as small as they go.
 pub fn build(
     project: &Project,
     build_id: &str,
+    progress: &mut dyn FnMut(Progress<'_>),
+) -> Result<Built, String> {
+    build_with(project, build_id, Effort::Small, progress)
+}
+
+/// [`build`], compressing with the given effort: a test bakes quickly.
+pub fn build_with(
+    project: &Project,
+    build_id: &str,
+    effort: Effort,
     progress: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Built, String> {
     let icon_path = project.icon_path();
@@ -76,7 +89,7 @@ pub fn build(
     };
 
     say("the engine's own images, rig and animations");
-    let mut builder = content::engine()?;
+    let mut builder = content::engine_with(effort)?;
 
     let icon = match &icon_path {
         Some(path) => {
@@ -182,6 +195,7 @@ pub fn build(
         assets,
         boxes,
         icon,
+        effort,
     })
 }
 

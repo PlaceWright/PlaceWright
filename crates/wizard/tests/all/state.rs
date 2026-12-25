@@ -1,6 +1,6 @@
 //! The wizard's logic, with no window: steps, places, saving and opening.
 
-mod common;
+use crate::common;
 
 use placewright_packager::{inspect, project};
 use placewright_testkit::places;

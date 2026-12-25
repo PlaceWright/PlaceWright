@@ -4,6 +4,7 @@
 //! crate the browser client links may depend on it. It touches only the files and
 //! folders it is given.
 //!
+//! - [`asset_folder`] names a project's asset files and puts one in their folder.
 //! - [`details`] is what a pack says of the game's assets and of how people look.
 //! - [`files`] makes folders and keeps a secret in a new file.
 //! - [`loose`] takes the assets folder beside a place played with no pack.
@@ -11,6 +12,7 @@
 //!
 //! The design is in `.claude/docs/design/roles.md`.
 
+pub mod asset_folder;
 pub mod details;
 pub mod files;
 pub mod loose;

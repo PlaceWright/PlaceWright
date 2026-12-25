@@ -2,7 +2,7 @@
 //! may have none, as those that check this code do: what needs a real one says that it
 //! was left out.
 
-mod common;
+use crate::common;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -11,37 +11,32 @@ use std::sync::Arc;
 use common::{bake, load};
 use placewright_pack::Side;
 use placewright_packager::assets::{self, Asset, Seen, Status};
-use placewright_packager::{inspect, project, videos, Project};
+use placewright_packager::{videos, Project};
 
-const MP4: &[u8] = include_bytes!("../../video/tests/clips/h264.mp4");
-const VP9: &[u8] = include_bytes!("../../video/tests/clips/vp9.webm");
-const PLAYS: &[u8] = include_bytes!("../../video/tests/clips/colours.webm");
+const MP4: &[u8] = include_bytes!("../../../video/tests/clips/h264.mp4");
+const VP9: &[u8] = include_bytes!("../../../video/tests/clips/vp9.webm");
+const PLAYS: &[u8] = include_bytes!("../../../video/tests/clips/colours.webm");
 
 /// A project whose place plays video 60, with these files and a line of `[assets]`.
 fn project_with(name: &str, files: &[(&str, &[u8])], assets: &str) -> Project {
-    let folder = common::folder("videos", name);
     let place = "<roblox version=\"4\"><Item class=\"Workspace\" referent=\"W\"><Properties>\
          <string name=\"Name\">Workspace</string></Properties><Item class=\"VideoFrame\" \
          referent=\"V\"><Properties><Content name=\"Video\"><url>rbxassetid://60</url></Content>\
          </Properties></Item></Item></roblox>";
-    std::fs::write(folder.join("Test.rbxlx"), place).unwrap();
-    std::fs::create_dir_all(folder.join("assets")).unwrap();
-    for (name, bytes) in files {
-        std::fs::write(folder.join("assets").join(name), bytes).unwrap();
-    }
-    let text = format!(
-        "[game]\nname = \"Test\"\n\n[[places]]\nid = 1\nfile = \"Test.rbxlx\"\n\n[assets]\n{assets}\n"
+    let project = common::project_in(
+        &common::folder("videos", name),
+        place,
+        "",
+        &format!("\n[assets]\n{assets}\n"),
     );
-    let file = folder.join(project::FILE_NAME);
-    std::fs::write(&file, text).unwrap();
-    project::read(&file).unwrap()
+    for (name, bytes) in files {
+        common::supply(&project, name, bytes);
+    }
+    project
 }
 
 fn look(project: &Project) -> Asset {
-    let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
-    let looked = assets::of_project(project, &[report], &mut Seen::default());
-    let id = |asset: &Asset| asset.id() == Some(60);
-    looked.unwrap().0.into_iter().find(id).unwrap()
+    common::find(&common::look(project), 60).clone()
 }
 
 /// This machine's `ffmpeg`, if it has one with what is needed.

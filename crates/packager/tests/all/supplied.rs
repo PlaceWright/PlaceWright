@@ -1,36 +1,31 @@
 //! Files of every type an asset may be, supplied to a project and read back from its packs
 //! as the game reads them. Every id and file is made up.
 
-mod common;
+use crate::common;
 
 use std::path::Path;
 use std::rc::Rc;
 
-use common::{bake, load};
+use common::{bake, find, load, look, supply};
 use placewright_core::Value;
 use placewright_pack::{image, FileType, Kind, Side};
 use placewright_packager::assets::{self, Asset, Key, Seen, Status};
-use placewright_packager::{inspect, project, AssetKind, Project};
+use placewright_packager::{project, AssetKind, Project};
 use placewright_simulation::models::GameModel;
 use placewright_testkit::{files, unions};
 
-const FONT: &[u8] = include_bytes!("../../../assets/fonts/AmaticSC-Bold.ttf");
+const FONT: &[u8] = include_bytes!("../../../../assets/fonts/AmaticSC-Bold.ttf");
 
 /// A project of one place with `inside` its workspace.
 fn project_with(name: &str, inside: &str, more: &str) -> Project {
-    let folder = common::folder("supplied", name);
     let place = format!(
         "<roblox version=\"4\"><Item class=\"Workspace\" referent=\"W\"><Properties>\
          <string name=\"Name\">Workspace</string></Properties>{inside}</Item></roblox>"
     );
-    std::fs::write(folder.join("Test.rbxlx"), place).unwrap();
     let icon = image::encode_png(256, 256, &[90; 256 * 256 * 4]).unwrap();
+    let folder = common::folder("supplied", name);
     std::fs::write(folder.join("icon.png"), icon).unwrap();
-    let file = folder.join(project::FILE_NAME);
-    let text =
-        format!("[game]\nname = \"Test\"\n{more}\n[[places]]\nid = 1\nfile = \"Test.rbxlx\"\n");
-    std::fs::write(&file, text).unwrap();
-    project::read(&file).unwrap()
+    common::project_in(&folder, &place, more, "")
 }
 
 /// An instance with one property.
@@ -48,22 +43,6 @@ fn content(property: &str, reference: &str) -> String {
 
 fn image_label(name: &str, reference: &str) -> String {
     item("ImageLabel", name, &content("Image", reference))
-}
-
-fn supply(project: &Project, name: &str, bytes: &[u8]) {
-    let path = project.assets_folder().join(name);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, bytes).unwrap();
-}
-
-fn look(project: &Project) -> Vec<Asset> {
-    let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
-    let looked = assets::of_project(project, &[report], &mut Seen::default());
-    looked.unwrap().0
-}
-
-fn find(list: &[Asset], id: u64) -> &Asset {
-    list.iter().find(|a| a.key == Key::Id(id)).unwrap()
 }
 
 fn other<'a>(list: &'a [Asset], reference: &str) -> &'a Asset {
@@ -485,7 +464,7 @@ fn what_cannot_be_used_says_exactly_why() {
 fn a_video_goes_to_the_clients_as_it_is() {
     let frame = item("VideoFrame", "V", &content("Video", "rbxassetid://60"));
     let project = project_with("video", &frame, "");
-    let clip = include_bytes!("../../video/tests/clips/colours.webm");
+    let clip = include_bytes!("../../../video/tests/clips/colours.webm");
     supply(&project, "60.webm", clip);
     let built = bake(&project);
     let id = "rbxassetid://60";
