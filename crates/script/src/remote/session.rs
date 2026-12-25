@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use mlua::{Lua, Table};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{players, InstanceId, Value};
 use placewright_players::Ping;
 
 use crate::playback::sound::PlayedAs;
@@ -73,14 +73,7 @@ pub(crate) fn sound_played(shared: &Shared, sound: InstanceId, done: PlayedAs) {
 
 /// The local player, if the tree has one.
 pub(crate) fn local_player(shared: &Shared) -> Option<InstanceId> {
-    local_player_in(&shared.model.borrow())
-}
-
-/// As [`local_player`], in a tree that is borrowed already.
-pub(crate) fn local_player_in(model: &DataModel) -> Option<InstanceId> {
-    model
-        .read(model.service("Players")?)
-        .instance("LocalPlayer")
+    players::local_player(&shared.model.borrow())
 }
 
 /// Whether the player is still in the game.

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, Table, Thread, Value as LuaValue};
-use placewright_core::Value;
+use placewright_core::{players, Value};
 
 use crate::runtime::call::{fail, guard};
 use crate::runtime::{signal, Shared};
@@ -45,13 +45,7 @@ pub(crate) fn begin(shared: &Shared, lua: &Lua) {
     }
     let (root, is_empty) = {
         let model = shared.model.borrow();
-        let players = model.service("Players");
-        let of = players.and_then(|players| model.children(players).ok());
-        let anyone = of.is_some_and(|all| {
-            all.into_iter()
-                .any(|child| model.is_a(child, "Player") == Ok(true))
-        });
-        (model.root(), !anyone)
+        (model.root(), players::all(&model).is_empty())
     };
     signal::fire(shared, root, "Close", &[]);
     let reason = if is_empty {

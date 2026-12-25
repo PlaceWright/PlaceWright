@@ -9,7 +9,7 @@ use mlua::thread::ThreadStatus;
 use mlua::Thread;
 use placewright_core::world::PartWorld;
 use placewright_core::{DataModel, InstanceId, Signal};
-use placewright_path::{Agent, Climb, Costs, Found, Link, Outcome, Request, Search};
+use placewright_path::{Agent, Climb, Costs, Found, Link, Request, Search};
 use placewright_path::{Waypoint, World};
 
 use super::feed::{climbs, links, Feed, Place};
@@ -65,18 +65,10 @@ impl Kept {
     fn new(making: Making) -> Kept {
         Kept {
             making,
-            found: nothing(),
+            found: Found::nothing(),
             closed: BTreeSet::new(),
             stirred: BTreeSet::new(),
         }
-    }
-}
-
-fn nothing() -> Found {
-    Found {
-        outcome: Outcome::None,
-        points: Vec::new(),
-        legs: Vec::new(),
     }
 }
 
@@ -139,7 +131,7 @@ pub(super) struct Answer {
 impl Answer {
     pub(super) fn none() -> Answer {
         Answer {
-            found: nothing(),
+            found: Found::nothing(),
             is_cut: false,
             closed: None,
         }

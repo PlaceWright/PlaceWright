@@ -6,10 +6,10 @@ use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
 use placewright_core::mover::{self, Moving};
 use placewright_core::{InstanceId, Value};
 
-use crate::runtime::call::{add_methods, or_fail, Args, Method};
+use crate::runtime::call::{add_methods, listed, or_fail, Args, Methods};
 use crate::runtime::Shared;
 
-const ALL: [(&str, &[(&str, Method)]); 4] = [
+const ALL: [Methods; 4] = [
     (
         "BodyPosition",
         &[("GetLastForce", last_force), ("lastForce", last_force)],
@@ -28,11 +28,7 @@ const ALL: [(&str, &[(&str, Method)]); 4] = [
 
 /// The methods this module adds, and the class each belongs to.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let of = |(class, list): &(&'static str, &'static [(&'static str, Method)])| {
-        let class = *class;
-        list.iter().map(move |(name, _)| (*name, class))
-    };
-    ALL.iter().flat_map(of)
+    listed(&ALL)
 }
 
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {

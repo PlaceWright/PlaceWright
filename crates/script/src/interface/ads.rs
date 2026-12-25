@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::value::{UDim, UDim2};
-use placewright_core::{DataModel, Error, InstanceId, Listener, Signal, Value};
+use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use crate::instance::set_if_changed;
 use crate::runtime::Shared;
+use crate::world::on_arrival;
 
 const CLASS: &str = "AdGui";
 
@@ -21,25 +22,9 @@ pub(crate) struct AdState(RefCell<HashMap<InstanceId, Option<[InstanceId; 2]>>>)
 
 /// Starts listening for each `AdGui` that enters `Workspace`, and takes those in it.
 pub(crate) fn watch(shared: &Rc<Shared>) {
-    let mut model = shared.model.borrow_mut();
-    let Some(workspace) = model.service("Workspace") else {
-        return;
-    };
-    for id in model.descendants(workspace).unwrap_or_default() {
-        if model.is_a(id, CLASS) == Ok(true) {
-            shared.ads.0.borrow_mut().insert(id, None);
-        }
-    }
-    let weak = Rc::downgrade(shared);
-    let arrived: Listener = Rc::new(move |args: &[Value]| {
-        let (Some(shared), Some(Value::Instance(Some(id)))) = (weak.upgrade(), args.first()) else {
-            return;
-        };
-        if shared.model.borrow().is_a(*id, CLASS) == Ok(true) {
-            shared.ads.0.borrow_mut().entry(*id).or_default();
-        }
+    on_arrival(shared, CLASS, |shared, id| {
+        shared.ads.0.borrow_mut().entry(id).or_default();
     });
-    let _ = model.connect(workspace, Signal::DescendantAdded, arrived);
 }
 
 /// The part and the face an ad is over and its picture, if it is to be seen.

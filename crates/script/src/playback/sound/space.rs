@@ -8,6 +8,7 @@ use placewright_core::value::vector::{dot, length, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{constraint, model, DataModel, InstanceId, Value};
 use placewright_sound::mix::Place;
+use placewright_sound::spread;
 
 use super::{is, SOUND};
 use crate::runtime::Shared;
@@ -201,15 +202,6 @@ impl Source {
             spread,
             muffled: None,
         }
-    }
-}
-
-/// How wide a sound so near is, in degrees to each side.
-pub(super) fn spread(away: f32) -> f32 {
-    if away <= 0.0 {
-        180.0
-    } else {
-        2.0 * (1.0 / away).atan().to_degrees()
     }
 }
 

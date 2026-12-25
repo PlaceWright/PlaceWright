@@ -80,7 +80,8 @@ pub struct Found {
 }
 
 impl Found {
-    pub(crate) fn nothing() -> Found {
+    /// That there is no way.
+    pub fn nothing() -> Found {
         Found {
             outcome: Outcome::None,
             points: Vec::new(),

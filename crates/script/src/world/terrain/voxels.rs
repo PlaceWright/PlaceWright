@@ -7,7 +7,7 @@ use placewright_terrain::{Grid, Material, Slots, Voxel, SLOTS};
 
 use super::amounts::{ceiling_amount, channel_amount, floor_amount, read_amount};
 use super::{live, nothing, region, resolution, Cells, MATERIAL_ENUM};
-use crate::runtime::call::{cannot_cast, fail, missing, Args};
+use crate::runtime::call::{cannot_cast, fail, missing, number_of, Args};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
@@ -119,14 +119,6 @@ fn material_element(value: &LuaValue) -> Option<Material> {
         Ok(Value::Enum(item)) if &*item.enum_name == MATERIAL_ENUM => {
             Some(Material::from_enum_value(item.value).unwrap_or(Material::GRASS))
         }
-        _ => None,
-    }
-}
-
-fn number_element(value: &LuaValue) -> Option<f64> {
-    match value {
-        LuaValue::Integer(i) => Some(*i as f64),
-        LuaValue::Number(x) => Some(*x),
         _ => None,
     }
 }
@@ -260,7 +252,7 @@ pub(super) fn write_voxels(
         "occupancy",
         NAME,
         "number",
-        number_element,
+        number_of,
     )?;
     if cells.is_empty() {
         return nothing(lua);
@@ -399,7 +391,7 @@ pub(super) fn write_voxel_channels(
                     &name,
                     NAME,
                     "number",
-                    number_element,
+                    number_of,
                 )?)
             }
             "LiquidOccupancy" => {
@@ -409,7 +401,7 @@ pub(super) fn write_voxel_channels(
                     &name,
                     NAME,
                     "number",
-                    number_element,
+                    number_of,
                 )?)
             }
             _ => return unknown_channel(&name),

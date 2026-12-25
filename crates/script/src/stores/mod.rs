@@ -46,6 +46,11 @@ pub(crate) const METHODS: [&[ServiceMethod]; 6] = [
     messaging::METHODS,
 ];
 
+/// The runtime's own seconds, which allowances and waits are counted in.
+fn now(shared: &Shared) -> f64 {
+    shared.scheduler.borrow().time()
+}
+
 /// What is to happen with the answer to a request.
 type Then<R> = Box<dyn FnOnce(&Rc<Shared>, &Lua, R)>;
 

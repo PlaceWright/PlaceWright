@@ -7,6 +7,7 @@ use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::constraint;
 use placewright_core::{DataModel, InstanceId};
 
+use crate::remote::session::local_player;
 use crate::runtime::call::{fail, guard, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
@@ -43,13 +44,6 @@ fn clone(shared: &Shared, id: InstanceId) -> mlua::Result<Option<InstanceId>> {
         return fail(format!("{class} cannot be cloned"));
     }
     or_fail(model.clone_archivable(id))
-}
-
-/// Whether this runtime plays a game for a player at this machine.
-fn has_local_player(shared: &Shared) -> bool {
-    let model = shared.model.borrow();
-    let players = model.service("Players");
-    players.is_some_and(|players| model.read(players).instance("LocalPlayer").is_some())
 }
 
 /// Adds the methods to the method table the glue wraps.
@@ -161,7 +155,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         // A runtime that plays a whole game by itself is both sides of it.
         ("IsServer", |s, _, _| Ok(!s.players.borrow().follows())),
         ("IsClient", |s, _, _| {
-            Ok(s.players.borrow().follows() || has_local_player(s))
+            Ok(s.players.borrow().follows() || local_player(s).is_some())
         }),
         ("IsStudio", |_, _, _| Ok(false)),
         ("IsRunning", |_, _, _| Ok(true)),

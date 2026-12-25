@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 
 use mlua::{Lua, MultiValue, Value as LuaValue};
 use placewright_core::input::{Devices, InputEvent, Motion, PadKind, Stick, PADS, PAD_BUTTONS};
+use placewright_core::players::local_player;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
@@ -250,12 +251,6 @@ pub(crate) fn idle(shared: &Shared, seconds: f64) {
     if let Some(player) = player {
         fire(shared, player, "Idled", &[Value::Number(idle)]);
     }
-}
-
-/// `Players.LocalPlayer`.
-pub(crate) fn local_player(model: &DataModel) -> Option<InstanceId> {
-    let players = model.service("Players")?;
-    model.read(players).instance("LocalPlayer")
 }
 
 /// The local player's character.

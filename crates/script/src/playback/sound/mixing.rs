@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use placewright_core::players::local_player;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId};
 use placewright_sound::mix::{Effect, Input, Kind, Link, Node, Place, Voice, Window};
@@ -16,7 +17,6 @@ use placewright_sound::{Layout, Level, Mix, NodeId, Speaker};
 use super::obstacles::{Obstacles, Rays, Simulated};
 use super::playing::{self, Record, Regions};
 use super::{effects, is, service, space, wiring, SoundState, PLAYER, SOUND};
-use crate::remote::session;
 use crate::runtime::Shared;
 
 const GROUP: &str = "SoundGroup";
@@ -203,8 +203,8 @@ impl<'a> Making<'a> {
     ) -> impl Fn(InstanceId) -> bool + 'a {
         let model = self.model;
         let own = listener.and_then(|listener| space::part_of(model, listener));
-        let character = session::local_player_in(model)
-            .and_then(|player| model.read(player).instance("Character"));
+        let character =
+            local_player(model).and_then(|player| model.read(player).instance("Character"));
         move |id| {
             Some(id) == part
                 || Some(id) == own
@@ -468,7 +468,7 @@ impl<'a> Making<'a> {
         if wires.0.is_empty() {
             return;
         }
-        let me = session::local_player_in(self.model);
+        let me = local_player(self.model);
         for joined in wires.0.values() {
             for id in [joined.source, joined.target] {
                 self.instance(id, me);

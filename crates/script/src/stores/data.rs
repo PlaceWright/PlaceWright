@@ -15,6 +15,7 @@ use placewright_roles::{
 };
 
 use super::budget::{self, Bucket, Budgets};
+use super::now;
 use super::{call_later, call_transform, make_instance, notes, reachable, Then};
 use crate::runtime::call::{fail, missing, number_of, or_fail, Args};
 use crate::runtime::running::RunId;
@@ -157,10 +158,6 @@ pub(crate) struct DataState {
     cache: RefCell<HashMap<(InstanceId, DataKey), Cached>>,
     watchers: RefCell<Vec<Watcher>>,
     tidy_at: Cell<f64>,
-}
-
-fn now(shared: &Shared) -> f64 {
-    shared.scheduler.borrow().time()
 }
 
 /// The budgets, brought up to date.

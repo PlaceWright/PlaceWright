@@ -8,7 +8,7 @@ use placewright_core::value::vector::{between, cross, dot, length};
 use placewright_core::value::{CFrame, RotationOrder};
 use placewright_core::Value;
 
-use crate::runtime::call::{fail, guard, not_its_method, Args};
+use crate::runtime::call::{fail, guard, not_its_method, number_of, Args};
 use crate::runtime::Shared;
 use crate::services::secret;
 use crate::values::value_types::enum_arg;
@@ -104,10 +104,9 @@ impl Call<'_> {
     }
 
     pub(crate) fn number(&self, index: usize) -> mlua::Result<f64> {
-        match self.args.get(index + 1) {
-            LuaValue::Integer(n) => Ok(*n as f64),
-            LuaValue::Number(n) => Ok(*n),
-            _ => self.wrong(index, "number"),
+        match number_of(self.args.get(index + 1)) {
+            Some(number) => Ok(number),
+            None => self.wrong(index, "number"),
         }
     }
 

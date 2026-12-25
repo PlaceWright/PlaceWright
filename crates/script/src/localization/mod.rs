@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use mlua::{Lua, MultiValue, Thread, Value as LuaValue};
+use placewright_core::players::local_player;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::runtime::call::{cannot_cast, fail, instance_of, missing, or_fail, Args};
@@ -392,7 +393,7 @@ pub(crate) fn follow_interface(shared: &Rc<Shared>) {
             let sources = sources.unwrap_or_else(|| DEFAULT.into());
             (table, contents(&model, table), sources)
         };
-        let locale = super::interface::devices::local_player(&model)
+        let locale = local_player(&model)
             .and_then(|player| model.read(player).text("LocaleId"))
             .unwrap_or_else(|| DEFAULT.into());
         (locale, tables.into_iter().map(look).collect::<Vec<_>>())
@@ -446,7 +447,7 @@ fn shown(
     if tables.is_empty() {
         return None;
     }
-    let locale = super::interface::devices::local_player(model)
+    let locale = local_player(model)
         .and_then(|player| model.read(player).text("LocaleId"))
         .unwrap_or_else(|| DEFAULT.into());
     let place = model.full_name(id).unwrap_or_default();

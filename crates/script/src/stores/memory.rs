@@ -17,6 +17,7 @@ use placewright_roles::{
 };
 
 use super::budget::Bucket;
+use super::now;
 use super::pages::{show, Page, Target};
 use super::{call_transform, make_instance, reachable, Then};
 use crate::runtime::call::{fail, missing, number_of, Args};
@@ -105,10 +106,6 @@ pub(crate) struct MemoryState {
     units: Cell<Option<Bucket>>,
     /// The reads that found nothing, with when each looks again.
     reading: RefCell<Vec<(f64, Reading)>>,
-}
-
-fn now(shared: &Shared) -> f64 {
-    shared.scheduler.borrow().time()
 }
 
 // ----- Asking -----

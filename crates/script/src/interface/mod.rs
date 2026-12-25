@@ -30,12 +30,10 @@ use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::adorn::HANDLE_SIGNALS;
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{add_methods, cannot_cast, missing, Args, Method};
+use crate::runtime::call::{add_methods, cannot_cast, listed, missing, Args, Methods};
+use crate::runtime::services::nothing;
 use crate::runtime::Shared;
 use crate::values::from_lua;
-
-/// The methods of one class: each with what it does.
-type Methods = (&'static str, &'static [(&'static str, Method)]);
 
 const METHODS: &[Methods] = &[
     devices::METHODS,
@@ -85,8 +83,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
 
 /// Each method only some classes have, with the class.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let listed = METHODS.iter();
-    listed.flat_map(|(class, list)| list.iter().map(|(name, _)| (*name, *class)))
+    listed(METHODS)
 }
 
 /// Adds every method here to the method table the glue wraps.
@@ -135,11 +132,6 @@ pub(crate) fn end_input(shared: &Shared, seconds: f64) {
     handles::look_again(shared);
     mouse::frame(shared);
     devices::idle(shared, seconds);
-}
-
-/// The result of a method that gives nothing.
-fn nothing() -> mlua::Result<MultiValue> {
-    Ok(MultiValue::new())
 }
 
 /// The result of a method that gives one value.
