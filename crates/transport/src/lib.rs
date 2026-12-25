@@ -31,6 +31,14 @@ pub use frame::{FRAME_OVERHEAD, HEADER_LEN, MAX_PAYLOAD, PROTOCOL_VERSION};
 pub use loopback::LOOPBACK_MAX_DATAGRAM;
 pub use loopback::{LoopbackConnection, LoopbackConnector, LoopbackListener, LoopbackNetwork};
 
+/// Locks a mutex, ignoring poisoning: for data that is whole after a panic of whoever
+/// held it, as a queue is that is only ever pushed to or popped from.
+pub fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The largest unreliable message over the network, QUIC's or WebTransport's, in
 /// bytes. It is fixed, so a message that fits once always fits; `placewright-quic`
 /// says why it is this.

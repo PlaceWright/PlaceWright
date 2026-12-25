@@ -1,9 +1,9 @@
 //! The loopback through the transport interface: the checks every transport passes,
-//! and what is the loopback's own: names for addresses, and threads.
+//! and what is the loopback's own: names for addresses.
 
 use placewright_transport::{
     Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, Control, ListenError,
-    Listener, LoopbackConnection, LoopbackNetwork, MessageConnection, Side, LOOPBACK_MAX_DATAGRAM,
+    Listener, LoopbackNetwork, MessageConnection, Side, LOOPBACK_MAX_DATAGRAM,
 };
 
 /// A listener at "server", one client connected through the trait objects, and the
@@ -94,12 +94,4 @@ fn a_listener_dropped_before_accepting_closes_the_waiting_client() {
             ..
         })
     ));
-}
-
-#[test]
-fn a_loopback_connection_can_move_to_another_thread() {
-    fn is_send<T: Send>() {}
-    is_send::<LoopbackConnection>();
-    is_send::<placewright_transport::LoopbackListener>();
-    is_send::<LoopbackNetwork>();
 }

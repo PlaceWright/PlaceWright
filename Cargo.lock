@@ -4133,6 +4133,7 @@ version = "0.0.0"
 name = "placewright-identity"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
  "getrandom 0.4.4",
  "placewright-login",
  "placewright-roles",
@@ -4462,7 +4463,6 @@ dependencies = [
  "placewright-netstore",
  "placewright-pack",
  "placewright-packager",
- "placewright-place",
  "placewright-quic",
  "placewright-replication",
  "placewright-roles",

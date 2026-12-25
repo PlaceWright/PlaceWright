@@ -17,6 +17,7 @@ placewright-testkit.workspace = true
 placewright-store.workspace = true
 placewright-ticket.workspace = true
 placewright-transport.workspace = true
+crc32fast.workspace = true
 
 [lints]
 workspace = true

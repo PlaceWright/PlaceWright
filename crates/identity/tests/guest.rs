@@ -381,7 +381,7 @@ fn a_request_this_build_cannot_read_is_refused_as_another_build() {
     let payload = [GAME.0.to_le_bytes(), PLACE.0.to_le_bytes()].concat();
     older.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     older.extend_from_slice(&payload);
-    let checksum = crc32(&older);
+    let checksum = crc32fast::hash(&older);
     older.extend_from_slice(&checksum.to_le_bytes());
     let mut other_version = good.clone();
     other_version[0] = 9;
@@ -412,20 +412,4 @@ fn a_bad_login_is_refused_with_the_login_code() {
     let request = join_request(&key(1), GAME, PlaceId(99), &challenge);
     refused(&mut identity, &mut coordinator, &request, refusal::JOIN);
     assert_eq!(started.load(Ordering::Relaxed), 0);
-}
-
-/// CRC-32 (IEEE), as the frame's checksum is.
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
 }

@@ -6,23 +6,24 @@
 //! and keep order on both channels; the unreliable channel still enforces its size.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use crate::connection::{Channel, CloseInfo, ConnectError, Connection, ConnectionState};
 use crate::connection::{Connector, ListenError, Listener, SendError, Side};
 use crate::frame::{FRAME_OVERHEAD, MAX_PAYLOAD};
+use crate::lock;
 
 /// The largest unreliable message the loopback takes: QUIC's smallest packet size. A
 /// real transport reports its own, which can be smaller.
 pub const LOOPBACK_MAX_DATAGRAM: usize = 1200;
 
-/// Locks a mutex, ignoring poisoning: the queues stay consistent after any panic,
-/// because each operation is a single push or pop.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+// A network and its ends may each be on a thread of its own.
+const _: () = {
+    const fn is_send<T: Send>() {}
+    is_send::<LoopbackNetwork>();
+    is_send::<LoopbackListener>();
+    is_send::<LoopbackConnection>();
+};
 
 type Pending = Arc<Mutex<VecDeque<LoopbackConnection>>>;
 

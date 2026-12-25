@@ -11,7 +11,7 @@ use placewright_transport::stream::{
     close_record, message_header, Piece, StreamDecoder, MAX_MESSAGE, PREAMBLE,
 };
 use placewright_transport::{
-    Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, QuicAddress,
+    lock, Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, QuicAddress,
     SendError, Side,
 };
 use quinn::{ConnectionError, RecvStream, SendStream, TransportErrorCode, VarInt};
@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::certificate::{provider, CertificateHash, PinnedCertificate};
 use crate::client::{self, resolve, Endpoint, Established};
-use crate::driver::{lock, Driver};
+use crate::driver::Driver;
 use crate::{QuicConfig, ALPN, QUIC_MAX_DATAGRAM};
 
 /// The code HTTP/3 closes with when nothing went wrong, `H3_NO_ERROR`.

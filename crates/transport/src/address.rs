@@ -24,13 +24,14 @@ pub struct CertificateHash(pub [u8; 32]);
 impl CertificateHash {
     /// Reads 64 hexadecimal digits, in either case.
     pub fn from_hex(text: &str) -> Option<CertificateHash> {
-        if text.len() != 64 || !text.is_ascii() {
+        if text.len() != 64 {
             return None;
         }
         let mut hash = [0; 32];
+        // Digit by digit: the standard library's own reading of a number takes a sign.
+        let digit = |byte: u8| char::from(byte).to_digit(16);
         for (byte, pair) in hash.iter_mut().zip(text.as_bytes().chunks(2)) {
-            let pair = std::str::from_utf8(pair).ok()?;
-            *byte = u8::from_str_radix(pair, 16).ok()?;
+            *byte = (digit(pair[0])? * 16 + digit(pair[1])?) as u8;
         }
         Some(CertificateHash(hash))
     }
@@ -121,6 +122,18 @@ impl fmt::Display for QuicAddress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hash_is_hexadecimal_digits_and_nothing_else() {
+        let rest = "0".repeat(62);
+        let read = |pair: &str| CertificateHash::from_hex(&format!("{pair}{rest}"));
+        for pair in ["ff", "FF", "fF"] {
+            assert_eq!(read(pair).unwrap().0[..2], [0xff, 0], "{pair}");
+        }
+        for pair in ["+f", "-1", " f", "f ", "0x", "fg", "é", "f", "fff"] {
+            assert_eq!(read(pair), None, "{pair:?}");
+        }
+    }
 
     #[test]
     fn a_browser_reaches_the_same_host_and_port() {
