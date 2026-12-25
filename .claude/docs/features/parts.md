@@ -188,3 +188,22 @@ Shown under `Workspace`, a `PlayerGui` or the `CoreGui`, on the `Adornee`, unles
 | `SelectionPartLasso`, `SelectionPointLasso` | Built | Deprecated. A line of 3 pixels from the `Humanoid`'s torso to the `Part` or the `Point`; `Transparency` does nothing, as documented |
 | `FloorWire` | Not built | Deprecated, and its page does not say which way it goes |
 
+## `Highlight`
+
+How it is drawn is in [highlight](../design/highlight.md).
+
+| Member | State |
+|---|---|
+| `Adornee`, or else its parent; `Enabled` | Built |
+| `FillColor`, `FillTransparency`, `OutlineColor`, `OutlineTransparency` | Built |
+| `DepthMode` | Built |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `FormFactorPart`, `TriangleMeshPart`, `DataModelMesh`, `BevelMesh`, `FaceInstance` | Built | What parts, their meshes and their images are, for `IsA` |
+| `GuiBase3d`, `InstanceAdornment`, `PVAdornment`, `PartAdornment`, `HandleAdornment`, `HandlesBase`, `SelectionLasso` | Built | What the adornments are |
+| `Hole`, `MotorFeature` | Not built | Of parts long before terrain. Kept, and do nothing |
+| `Dragger`, `AdvancedDragger` | Not built | Move parts by hand in tools for building. A [`DragDetector`](interaction.md#dragdetector) does it in a game |
+| `MeshPart:GetSurfaceSlotsAsync` | Not built | On no public page |

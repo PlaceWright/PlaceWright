@@ -1,6 +1,6 @@
-# Web requests, content, clean-up and text services
+# Web requests, content, clean-up, text, encoding and reflection services
 
-Part of the [headless core design](../core-design.md): `HttpService`, `ContentProvider`, `Debris` and `TextService`, in `script/src/services/`. Every member is in [features/services.md](../features/services.md). They follow Roblox's public reference pages and guides and what Studio was seen to do.
+Part of the [headless core design](../core-design.md): `HttpService`, `ContentProvider`, `Debris`, `TextService`, `EncodingService`, `SerializationService` and `ReflectionService`, in `script/src/services/`. Every member is in [features/services.md](../features/services.md). They follow Roblox's public reference pages and guides and what Studio was seen to do.
 
 ## What is outside the game
 
@@ -54,3 +54,15 @@ Encryption keys are kept and read by nothing: a pack is not encrypted.
 - **A file of words**, one a line. Each is shown as `#`s wherever it stands as a word. It is a start, not moderation.
 
 **Without either, every text is shown as it was written** (**Proposed**). Roblox filters by its own service, which no other engine can use, and a game that raised an error instead would lose its signs and pet names. A developer whose players can write to each other should give one.
+
+## Encoding and serialization
+
+`EncodingService` works on buffers and waits for nothing. Hashes and Base64 are Rust crates and Zstandard is the C library, built into the browser client with the WASI SDK. Data may become 1 GB at most when decompressed. The words of its errors for text that is no Base64, a level out of range and data that is not Zstandard are ours (**Proposed**).
+
+`SerializationService:SerializeValue` makes [the bytes Studio makes](values-and-class-data.md#serialized-values). A table with something at 1 is a list, as an empty one is; any other is one with keys, written in the order of their names so that the same table gives the same bytes (**Proposed**). The limits are Roblox's: 100 tables deep, 250,000 entries, 4 MiB. The methods that take instances raise, as they do for a game's script on Roblox.
+
+## ReflectionService
+
+It answers from [the table of the script API](values-and-class-data.md#the-table-of-the-script-api). A list and all in it are frozen. A class or member is told of if the filter's `Security` holds all it needs; without one, that is what a script of a game holds.
+
+**Proposed:** the `Context` of some methods is left out. It is Roblox's own prose, which only `ReflectionService` in Studio gives, so it cannot be copied here.

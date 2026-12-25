@@ -8,7 +8,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 
 | File | Read when |
 |---|---|
-| [values-and-class-data.md](design/values-and-class-data.md) | Working with `Value`, linked properties or what the reflection database leaves out |
+| [values-and-class-data.md](design/values-and-class-data.md) | Working with `Value`, linked properties, what the reflection database leaves out, the table of the script API or the bytes of `SerializeValue` |
 | [instance-tree.md](design/instance-tree.md) | Working on the tree, its journal, signals, deferred and immediate events, or the observed order of events |
 | [scheduler-and-luau.md](design/scheduler-and-luau.md) | Working on the task scheduler, resumption points, the Luau binding or setting properties from scripts |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
@@ -48,7 +48,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [data-store.md](design/data-store.md) | Working on the data store, the SQLite store or the Postgres store |
 | [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on the messaging and memory store roles or Redis |
 | [store-services.md](design/store-services.md) | Working on `DataStoreService`, `MemoryStoreService` or `MessagingService` in Luau, the encoding of their values, or which stores a game server is given |
-| [web-services.md](design/web-services.md) | Working on `HttpService`, `ContentProvider`, `Debris`, `TextService`, secrets, the text filter, or what a game server may reach outside the game |
+| [web-services.md](design/web-services.md) | Working on `HttpService`, `ContentProvider`, `Debris`, `TextService`, `EncodingService`, `SerializationService`, `ReflectionService`, secrets, the text filter, or what a game server may reach outside the game |
 | [localization.md](design/localization.md) | Working on `LocalizationService`, tables, translators, the interface's words in the player's language, or how that language is known |
 | [identity.md](design/identity.md) | Working on guests, guest keys, login or the login wire |
 | [server-executable.md](design/server-executable.md) | Working on `placewright-server`, its `run` command or the launcher's control lines |
@@ -67,7 +67,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
-| `placewright-script` | core, classdata, rig, gui, interact, chat, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types` | Yes |
+| `placewright-script` | core, classdata, rig, gui, interact, chat, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types`, `base64`, `blake2`, `blake3`, `md-5`, `sha1`, `sha2`, `zstd` | Yes |
 | `placewright-place` | core, classdata, rig, replication, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |

@@ -48,3 +48,7 @@ What crosses between the server and its clients. In Roblox's client–server mod
 | `DataModel:IsLoaded`, `Loaded` | Built | The tree arrives whole, before any client script runs; see [loading](../design/remotes.md#loading) |
 | `ReplicatedFirst:RemoveDefaultLoadingScreen` | Built | |
 | `DataModel:BindToClose` | Built | The players are still there; see [the end of a game](../design/instance-tree.md#the-end-of-a-game) |
+
+## The classes behind them
+
+`NetworkPeer`, `NetworkReplicator`, `ClientReplicator`, `ServerReplicator` and `NetworkMarker` are what Roblox's own connection is made of. None is made here, so a script finds none.

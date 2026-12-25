@@ -167,3 +167,12 @@ Each is on `Workspace` and on a `WorldModel`, which sees only its own parts. The
 | A character pushing loose parts | Built | The way it walks or is thrown, up to 8 bodies at once. One that another side simulates moves after the time the word takes to cross, as on Roblox |
 | A character carried by a moving floor | Built | A loose part, a conveyor or a turntable; not an anchored part a script moves, as on Roblox |
 | Network ownership of loose parts | Built | See [replication](replication.md#network-ownership) |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `Constraint`, `SlidingBallConstraint`, `BodyMover`, `DynamicRotate`, `ManualSurfaceJointInstance` | Built | What the joints and movers are, for `IsA` |
+| `Plane` | Built | The older name of `PlaneConstraint` |
+| `JointsService` | Not built | Joins made by dragging parts together, for tools that build. `SetJoinAfterMoveInstance` and its kin are not there |
+| `PhysicsActivitySensor` | Not built | On no public page |

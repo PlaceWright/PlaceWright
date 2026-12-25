@@ -520,3 +520,9 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the core menu has a Your look row, and the panel's words, sizes and place are ours.
 - 2026-12-25: Proposed: an image a `WrapTextureTransfer` lays is a second mesh 0.004 studs off the first; `TargetShaping` is how much of its own size a held patch keeps; make-up of several images is a `Decal` of each.
 - 2026-12-25: Proposed: where two parts of an R15 limb meet, clothes show the image's row at the joint on the faces between.
+- 2026-12-25: Proposed: `ReflectionService` leaves out the `Context` of the methods that have one, since it is Roblox's own prose; its table is in the client's program too, some 670 KB.
+- 2026-12-25: Proposed: `EncodingService`'s errors for invalid input are in our own words until Studio's are seen.
+- 2026-12-25: Proposed: `SerializeValue` writes a table's keys in the order of their names, so the same table gives the same bytes.
+- 2026-12-25: Proposed: `SmoothDamp` with no time given goes by the length of the step or frame that runs.
+- 2026-12-25: Proposed: each side has its own `CoreGuiConfiguration`, which is not replicated.
+- 2026-12-25: Proposed: `scripts/check.sh` fails if a class a game's script can come by is named in no feature detail file.

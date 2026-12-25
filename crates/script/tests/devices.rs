@@ -173,7 +173,7 @@ fn what_a_phone_has_is_said_and_its_sensors_are_read() {
         r#"
         _G.UIS = game:GetService("UserInputService")
         _G.UIS.DeviceGravityChanged:Connect(function(g) print("gravity", g.Position, g.UserInputType.Name) end)
-        print(_G.UIS.TouchEnabled, _G.UIS.KeyboardEnabled, _G.UIS.AccelerometerEnabled, _G.UIS.VREnabled)
+        print(_G.UIS.TouchEnabled, _G.UIS.KeyboardEnabled, _G.UIS.AccelerometerEnabled, _G.UIS.VREnabled, game:GetService("VRService").VREnabled)
         "#,
     );
     world.frame(&[
@@ -198,7 +198,7 @@ fn what_a_phone_has_is_said_and_its_sensors_are_read() {
     assert_eq!(
         world.lines(),
         [
-            "false true false false",
+            "false true false false false",
             "gravity 0, -9.75, 0.5 Accelerometer",
             "true false true Touch",
             "true 800, 200 0, 400",

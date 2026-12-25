@@ -37,3 +37,12 @@ Everything here is Built unless its note says otherwise. What is a guess is in [
 | `HttpService`, `ContentProvider`, `Debris`, `TextService`, `LocalizationService` | In [services](services.md) |
 
 Parallel Luau (`Actor`, `ConnectParallel`, `SharedTable`) is [a row of its own](index.md#niche).
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `LuaSourceContainer`, `BaseScript` | Built | What every script is, for `IsA` |
+| `Logger` | Built | From `GetLogger`: `Name`, `FullPath`, `GetLogger`, `Output`, `Info`, `Warn`, `Error`, `Log` and `MessageOut`, which each logger above it hears too |
+| `Actor`: `SendMessage`, `BindToMessage`, `BindToMessageParallel` | Not built | With parallel Luau. An `Actor` is a `Model`, and scripts in it run |
+| `SharedTableRegistry` | Not built | With parallel Luau |

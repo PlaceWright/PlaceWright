@@ -127,3 +127,15 @@ An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation
 | `SetFingerTip` | Built | As near as the finger comes |
 | `GetFingerTip` | Built | Always `Vector3.zero`, as the reference says |
 | Each finger's `Range` and `Size` | Partial | Kept. What the solver does with them is not documented |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `AnimationClip`, `PoseBase` | Built | What animations and poses are, for `IsA` |
+| `CompositeValueCurve` | Built | `CurveType`, `GetComponentCurves`, which makes the curves that are not there, and `GetValueAtTime`. Like a `ValueCurve`, it drives nothing in an animation |
+| `AnimationNodeDefinition`, `AnimationValueNodeDefinition`, `AnimationValueOutputDefinition` | Built | The nodes of a [graph](#animation-graphs) |
+| `StateMachineTransitionDefinition`, `AnimationNode` | Not built | On no public page. The transitions of a graph are read from its nodes |
+| `IKControl` | Not built | Kept, and moves no joint. `GetChainLength` and its other methods are not there |
+| `AnimationPlayer`, and the animated images of `AnimationClipProvider` | Not built | Plays an animated image |
+| `AnimationTrack`: `GetTargetInstance`, `SetTargetInstance`, `GetTargetNames` | Not built | On no public page |

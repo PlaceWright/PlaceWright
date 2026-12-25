@@ -120,3 +120,7 @@ Under `Lighting` or the current `Camera`.
 | Property | Status | Note |
 |---|---|---|
 | `Clouds`: `Cover`, `Density`, `Color`, `Enabled` | Built | Under `Terrain`. They drift with `GlobalWind`, and an `Atmosphere` hazes them |
+
+## The classes behind them
+
+`PostEffect` is what every post effect is, for `IsA`. `ParticleEmitter2D` is [not built](gui.md#not-built).

@@ -166,3 +166,13 @@ A player's Roblox avatar is never fetched. In its place is [our own choice of lo
 | The game's own hair, faces, clothes and accessories | Built | Listed in the project file by asset id |
 | Turned off, or one look for everyone | Built | `avatar.choose` and `avatar.everyone` in the project file |
 | Kept for the next play | Built | With the player's saves; in the browser's storage for a page |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `Accoutrement`, `CharacterAppearance`, `Clothing` | Built | What is worn, for `IsA` |
+| `ControllerSensor` | Built | What the sensors of a [`ControllerManager`](#controllers) are |
+| `ControllerPartSensor:GetExtents` | Not built | On no public page |
+| `Humanoid`: `AddStatus`, `HasStatus`, `GetStatuses`, `RemoveStatus`, `AddCustomStatus` and their kin | Not built | Deprecated |
+| `AvatarRules` and what goes in it, `AvatarEditorService` | Not built | With [the platform's](platform.md#avatars) |

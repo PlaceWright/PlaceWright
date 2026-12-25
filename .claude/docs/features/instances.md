@@ -73,3 +73,11 @@ The queries are in [physics](physics.md#queries), the camera in [camera](camera.
 ## Value objects
 
 `BoolValue`, `BrickColorValue`, `CFrameValue`, `Color3Value`, `IntValue`, `NumberValue`, `ObjectValue`, `RayValue`, `StringValue`, `Vector3Value`, `IntConstrainedValue` and `DoubleConstrainedValue`. `Changed` gives the new value and fires for `Value` alone. A constrained value stays between `MinValue` and `MaxValue`.
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `Object`, `ServiceProvider`, `ValueBase` | Built | What instances, the root and the value objects are, for `IsA` |
+| `BinaryStringValue` | Built | Kept. A script reads no `Value` of it, as on Roblox |
+| `ProceduralModel`, `GeneratedFolder` | Not built | A model made by a script as the game is edited. What it had made when the place was saved is there; `Generator` makes nothing, and `ForceGeneration` and `WaitForGenerationAsync` are not there |

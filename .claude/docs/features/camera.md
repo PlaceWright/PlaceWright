@@ -34,3 +34,10 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Mouse, keyboard, touch, trackpad and gamepad | Built | |
 | Following a vehicle | Built | |
 | `Player:GetCameraState` | Platform | It needs Server Authority |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `ViewportCamera` | Built | A `Camera` that is saved and replicates |
+| `PlayerViewService` | Not built | `GetDeviceCameraCFrame` |

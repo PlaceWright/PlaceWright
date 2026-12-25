@@ -494,3 +494,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 528. What `GetProductInfo` raises for an asset there is none of, and `GetBundleDetailsAsync` for a bundle.
 529. What `GetCharacterAppearanceAsync` holds for a user who wears nothing, and the order of what `GetCharacterAppearanceInfoAsync` lists.
 530. Where the image of a shirt or trousers shows between two parts of an R15 limb that is bent. The design shows the row of the image at the joint on the faces that touch.
+531. What `SecurityCapabilities.fromCurrent()` and a filter without `Security` hold in a `Script` and in a `LocalScript` of a running game. The design gives both what a game's script may use; Studio was asked from its command bar alone.
+532. What `ReflectionService` says of a method that waits: the documented `CanYield` is not in what Studio gives, and is left out here. And what it does when given an instance in place of a class's name.
+533. The errors of `EncodingService` for text that is no Base64, a level out of range and data that is not Zstandard, and what it makes of two frames in one buffer. Studio stopped answering when asked with such input, so ask in a place that may be lost.
+534. The order in which `SerializeValue` writes a table's keys. The design writes them in the order of their names.
+535. The default `dt` of `SmoothDamp` in a `Heartbeat` and in a bound render step, and where a rotation that passes its target stops.
+536. How `PlayerListConfiguration`'s `Enabled` and `Open` go with `SetCoreGuiEnabled`, Tab and a client's own change of them, and whether the server's reach the client.
+537. What `CompositeValueCurve:GetValueAtTime` gives where a component has no curve or an empty one, and how it rounds an `Offset`. The design gives 0 for it.

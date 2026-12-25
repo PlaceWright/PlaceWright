@@ -86,3 +86,20 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | Team spawns, `AllowTeamChangeOnTouch` | Built | |
 | `AutoColorCharacters`, `Score` | Not built | Held; Roblox no longer uses them |
 | The list of players on the screen | Built | [A default script](../design/client-scripts.md#the-list-of-players) of our own: names, `leaderstats` in columns, `IsPrimary` and `Priority`, teams, Tab. The Friends and Global views need the platform |
+
+## Teleports
+
+How they work is in [teleports](../design/teleports.md).
+
+| Member | State | Notes |
+|---|---|---|
+| `TeleportService`: every method and event | Built | What needs the platform answers as a game without one |
+| `TeleportOptions` | Built | `ShouldReserveServer`, `ServerInstanceId`, `ReservedServerAccessCode`, `SetTeleportData`, `GetTeleportData` |
+| `TeleportAsyncResult` | Built | `PrivateServerId`, `ReservedServerAccessCode` |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `BackpackItem` | Built | What a `Tool` is, for `IsA` |
+| `HopperBin`, `Flag` | Not built | The tools and flags from before `Tool`. A `HopperBin` cannot be taken in hand; a `Flag` is a `Tool`, and a `FlagStand` never fires `FlagCaptured` |

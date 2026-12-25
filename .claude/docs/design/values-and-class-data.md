@@ -70,7 +70,22 @@ A **spread** is a property that stands for several stored ones: setting it sets 
 
 A place file that stores an older name (`Font`, `IgnoreGuiInset`, `CornerRadius`) loads to the newer one: the file readers migrate some, and the links take the rest.
 
-The database has no methods or events. Those are listed by hand in the script crate for now and will come from the public API dump when the script API widens.
+The database has no methods or events. The script crate registers each it has, by hand.
+
+### The table of the script API
+
+What `ReflectionService` answers is in `classdata/data/api.txt`, which `classdata/src/api.rs` reads the first time a script asks: every class with its members in Studio's order, their types, parameters, capabilities and deprecations. It tells what Roblox has and not what is built here. `scripts/api-table.py` writes it from two sources:
+
+- the public API dump, of the same version as the reflection database: `python3 scripts/api-table.py Full-API-Dump.json 0.751.0`;
+- `classdata/data/observed.txt`, for what the dump leaves out or has otherwise, seen by asking `ReflectionService` in Studio.
+
+It is some 670 KB of text and is in the client's program too, since a `LocalScript` may ask (**Proposed**). `scripts/check-features.py` goes by the same table: it fails if the [feature list](../features/index.md) names a class a game's script can come by nowhere.
+
+A capability's bit in a `SecurityCapabilities` is the one place files store, which is not its number in `Enum.SecurityCapability`: `Basic` is item 7 and bit 20.
+
+### Serialized values
+
+`classdata/src/serialized.rs` has the bytes of `SerializationService:SerializeValue`: a byte for the type, then the value, little-endian. The types are [those of attributes](#values) with more beside them, such as a list, a table with keys and a `buffer`. A `Font`'s cached face is written empty, where Studio writes a path of its own.
 
 ### What the database leaves out
 

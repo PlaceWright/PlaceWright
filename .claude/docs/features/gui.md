@@ -238,6 +238,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `StarterGui` copied to `PlayerGui` | Built | |
 | `StarterGui:SetCoreGuiEnabled`, `GetCoreGuiEnabled`, `SetCore`, `GetCore` | Built | [Each by name](services.md) |
+| `CoreGuiConfiguration`, `PlayerListConfiguration` | Built | [The list of players](services.md#startergui-and-playergui), opened and taken away |
 | `StarterGui.ScreenOrientation` | Built | What `PlayerGui`'s follows until it is set |
 | `StarterGui.ShowDevelopmentGui` | Built | Kept. It hides `StarterGui` in Studio's edit view and changes nothing in a game |
 | `StarterGui.VirtualCursorMode` | Built | [The gamepad's pointer](input.md#gamepadservice). A script may not set it, as in Roblox |
@@ -253,3 +254,24 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Built | [Every member](services.md#textservice) |
 
 The list of players, the tool bar and the health bar are default scripts; the [chat](chat.md) and the menu are [the engine's](../design/core-menu.md).
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `GuiBase`, `LayerCollector`, `SurfaceGuiBase`, `BasePlayerGui`, `GuiLabel` | Built | What interfaces are, for `IsA` |
+| `UIBase`, `UIComponent`, `UIConstraint`, `UILayout`, `UIGridStyleLayout`, `StyleBase` | Built | |
+| `GuiMain` | Built | The older name of `ScreenGui` |
+
+## Not built
+
+Each loads, replicates and keeps its properties, and shows nothing.
+
+| Class | What it is |
+|---|---|
+| `Message`, `Hint` | A text over the whole screen, and in a bar at its top. Deprecated |
+| `Dialog`, `DialogChoice` | A talk with a character, by choices |
+| `InputActionLabel` | Shows the key or button of an `InputAction` |
+| `UIBlur` | Blurs what is behind an object |
+| `ParticleEmitter2D` | Particles in the interface |
+| `VideoPlayer`, `VideoDisplay`, `VideoSampler`, `VideoService` | Video by wires, and its frames read by a script. A [`VideoFrame`](#videoframe) plays |

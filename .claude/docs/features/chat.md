@@ -60,3 +60,7 @@ Part of the [feature index](index.md). How it works is in the [design](../design
 | `Chat.BubbleChatEnabled` | Built | Whether there are bubbles in a place with `LegacyChatService`; it says nothing in another |
 | `Chat:SetBubbleChatSettings` | Built | Sets what `BubbleChatConfiguration` has under the same names, with its `UICorner` and `UIPadding` |
 | `Chat:RegisterChatCallback`, `InvokeChatCallback` | Built | For a chat system the place brings. The chat here asks none of them, as Roblox's newer one does not |
+
+## The classes behind them
+
+`TextChatConfigurations` is what each configuration is, for `IsA`.

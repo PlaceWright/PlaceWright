@@ -10,7 +10,7 @@ Every member a game's script can use of the smaller services. How they work is i
 | `GetSecret`, and the `Secret` type with `AddPrefix` and `AddSuffix` | Built | From the server's `--secrets` file |
 | `JSONEncode`, `JSONDecode`, `UrlEncode`, `GenerateGUID` | Built | On both sides |
 | `HttpEnabled` | Built | As the place has it; no script sets it |
-| `CreateWebStreamClient` | Refused | For Studio alone on Roblox |
+| `CreateWebStreamClient`, `WebStreamClient` | Refused | For Studio alone on Roblox |
 
 ## ContentProvider
 
@@ -28,6 +28,31 @@ Every member a game's script can use of the smaller services. How they work is i
 |---|---|---|
 | `AddItem`, `MaxItems` | Built | |
 | `SetLegacyMaxItems` | Built | Taken, and changes nothing |
+
+## ReflectionService
+
+Every member. What it knows is [the table of the script API](../design/values-and-class-data.md#the-table-of-the-script-api).
+
+| Member | State | Notes |
+|---|---|---|
+| `GetClasses`, `GetClass` | Built | `Name`, `Superclass`, `Subclasses`, `Serialized`, `Permits` and `Display`. A class nobody has heard of is nil |
+| `GetPropertiesOfClass`, `GetMethodsOfClass`, `GetEventsOfClass` | Built | Each member with its `Owner`, types, parameters, `Permits` and `Display`, in Studio's order. What is told of an unusual member by Roblox's own words alone, the `Context` of some methods, is left out |
+| A filter: `Security` and `ExcludeDisplay`, `IsA` for classes, `ExcludeInherited` and `ExcludeEphemeral` for members | Built | Without `Security`, what a game's script may use |
+
+## EncodingService
+
+| Member | State | Notes |
+|---|---|---|
+| `Base64Encode`, `Base64Decode` | Built | |
+| `ComputeBufferHash`, `ComputeStringHash` | Built | Every `HashAlgorithm`: BLAKE2b, BLAKE3, MD5, SHA-1 and SHA-256 |
+| `CompressBuffer`, `DecompressBuffer`, `GetDecompressedBufferSize` | Built | Zstandard, at every level from -7 to 22 |
+
+## SerializationService
+
+| Member | State | Notes |
+|---|---|---|
+| `SerializeValue`, `DeserializeValue` | Built | Every type Roblox takes, in the bytes Studio makes, with its limits |
+| `SerializeInstancesAsync`, `DeserializeInstancesAsync` | Refused | For plugins and Open Cloud alone on Roblox |
 
 ## RunService, beyond its signals
 
@@ -47,6 +72,8 @@ Every member a game's script can use of the smaller services. How they work is i
 | `SetCore("SendNotification")` | Built | Up to three cards at the bottom right, with a title, a text, an icon, buttons and a callback, drawn by the default script `DefaultNotifications` |
 | `SetCore("TopbarEnabled")` | Built | Takes away the core menu's button, the list of players, the tool bar and the health bar. Escape still opens the menu |
 | `SetCore("ResetButtonCallback")` | Built | The core menu's **Reset**: false takes it away, and a `BindableEvent` is fired in its place |
+| `CoreGuiConfiguration.PlayerListConfiguration`: `Enabled`, `Open` | Built | `Enabled` is of `BaseCoreGuiConfiguration`. Takes the list of players away, and opens and closes it. `Open` follows Tab and the cross |
+| `CoreGuiConfiguration`: `CapturesViewConfiguration`, `SelfViewConfiguration` | Built | Kept. What they would show is not here |
 | `ChatActive`, `ChatMakeSystemMessage` | Built | Open and close the [chat](chat.md), and write a line in it |
 | `ChatWindowSize`, `ChatWindowPosition`, `PointsNotificationsActive`, `BadgesNotificationsActive`, `AvatarContextMenuEnabled`, `DevConsoleVisible` | Built | Kept and given back. What they would show is not here |
 | `GetBlockedUserIds`, `PlayerBlockedEvent` and its kin | Built | Nobody is blocked, muted or a friend |
@@ -59,7 +86,7 @@ Every member a game's script can use of the smaller services. How they work is i
 |---|---|---|
 | `GuiService`: selection, insets, the menu, what is paused | Built | In [the GUI list](gui.md) |
 | `GuiService:SendNotification`, `DismissNotification` | Refused | Not yet turned on for any game on Roblox; the errors are Studio's |
-| `Stats` | Built | `InstanceCount` counts; every other number is 0, as nothing measures it |
+| `Stats`, with its `StatsItem`s | Built | `InstanceCount` counts; every other number is 0, as nothing measures it. `RunningAverageItemInt`, `RunningAverageItemDouble`, `RunningAverageTimeIntervalItem` and `TotalCountTimeIntervalItem` are kinds of item |
 | `UserGameSettings` | Built | What a script may set is kept for the run |
 | `TestService` | Not here | For tests in Studio |
 

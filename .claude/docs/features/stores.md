@@ -31,3 +31,11 @@ Every member a script can use of `DataStoreService`, `MemoryStoreService`, `Mess
 | Versions kept 30 days, one an hour, and marks of removed keys | Built |
 | Limits of a whole game's requests and storage | The platform's: [why](../design/store-services.md#left-to-the-platform) |
 | The number of user ids a key may have | No limit; Roblox's is not documented |
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `StandardPages`, `DataStorePages`, `DataStoreKeyPages`, `DataStoreListingPages`, `DataStoreVersionPages`, `MemoryStoreHashMapPages` | Built | What the calls that list give |
+| `MemoryStoreService:GetDistributedCounter`, `MemoryStoreDistributedCounter` | Not built | On no public page |
+| `QueueService`, `StandardQueue`, `QueueMessage` | Not built | On no public page |

@@ -33,8 +33,9 @@ for candidate in python3 python py; do
 done
 if [[ -n "$PYTHON" ]]; then
     "$PYTHON" scripts/check-links.py
+    "$PYTHON" scripts/check-features.py
 else
-    echo "check: Python 3 missing, skipping the link check" >&2
+    echo "check: Python 3 missing, skipping the checks of links and features" >&2
 fi
 
 # --quick is the loop while working on native code: format, lint and tests, with no

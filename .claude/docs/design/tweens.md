@@ -63,6 +63,11 @@ Each value goes through the tree's `set`, so change signals fire and a server's 
 
 Inside the script crate, `tween::start(shared, target, info, goals, done)` plays a tween with no script, `done` being told at the end whether it got there, and `tween::is_tweening(shared, target)` says whether one acts on an instance.
 
-## Not built
+## SmoothDamp
 
-`TweenService:SmoothDamp`.
+`SmoothDamp(current, target, velocity, smoothTime, maxSpeed, dt)` gives the next value and the next velocity of a value drawn to its target as by a critically damped spring. The step is in `core/src/motion/damp.rs`: the formula published in "Game Programming Gems 4", which gives Studio's numbers.
+
+- It takes numbers, `Vector2`, `Vector3` and `CFrame`. `maxSpeed` bounds the length of a vector and not each axis; its sign does not matter.
+- A `smoothTime` under 0.0001 seconds is there at once, with no velocity left. A `dt` of zero or less changes nothing. A step that would pass the target stops on it.
+- A `CFrame` turns about one axis, the turn from the target to it. Its velocity is a `CFrame` too, whose position is that of the position and whose first row of the rotation is the turn in radians a second about the world's axes.
+- **Proposed:** with no `dt` it is the length of the step or frame that runs.

@@ -118,3 +118,11 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `require(PlayerScripts.PlayerModule):GetControls()`: `Enable`, `Disable`, `GetMoveVector` | Built | No `GetCameras` |
 
 A gamepad is used through `gilrs` on a desktop and the Gamepad API in a browser, where only one with the standard layout is heard.
+
+## The classes behind them
+
+| Class | State | Notes |
+|---|---|---|
+| `PlayerMouse` | Built | What `Player:GetMouse` gives |
+| `Controller`, `HumanoidController`, `VehicleController`, `SkateboardController`, `ControllerService` | Not built | The controls from before the default scripts |
+| `VRService` | Not built | [What of it answers](platform.md#virtual-reality-and-voice) |

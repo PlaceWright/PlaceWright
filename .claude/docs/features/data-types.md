@@ -25,7 +25,7 @@ Every type listed is Built: its constructors, properties, methods, operators and
 | `DateTime` | `now`, `fromUnixTimestamp`, `fromUnixTimestampMillis`, `fromUniversalTime`, `fromLocalTime`, `fromIsoDate` | `ToUniversalTime`, `ToLocalTime`, `ToIsoDate`, `FormatUniversalTime`, `FormatLocalTime` |
 | `Content` | `fromUri`, `fromAssetId`, `fromObject` | `none`. One of an [`EditableImage`](parts.md#editableimage) is taken wherever an image is |
 | `PathWaypoint`, `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey`, `Path2DControlPoint` | `new` | |
-| `SecurityCapabilities` | `new`, `fromCurrent` | Kept, and does nothing |
+| `SecurityCapabilities` | `new`, `fromCurrent`, `Add`, `Remove`, `Contains`; written as the names of what it holds | `ReflectionService` goes by it. On an instance it is kept, and holds no script back |
 | `Secret` | `HttpService:GetSecret` | `AddPrefix`, `AddSuffix`. It never shows what it holds |
 | `Enum`, `Enums`, `EnumItem` | | `GetEnums`, `GetEnumItems`, `FromName`, `FromValue`, `IsA`, `Name`, `Value`, `EnumType` |
 

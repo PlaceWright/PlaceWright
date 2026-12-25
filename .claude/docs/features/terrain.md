@@ -132,3 +132,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | Feature | Status | Note |
 |---|---|---|
 | Importing a heightmap or colormap, generating biomes, sea level, the brushes | Not built | Studio's editor does these, not a running game; a place brings their result as voxels |
+
+## Voxels a block at a time
+
+`TerrainReadOperation`, `TerrainWriteOperation`, `TerrainModifyOperation` and `TerrainIterateOperation`, and the methods that give them, `ReadVoxelsAsync_beta` and its kin, are not built: they are on no public page.

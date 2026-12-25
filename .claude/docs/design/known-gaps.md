@@ -5,7 +5,7 @@ Part of the [headless core design](../core-design.md): what is not built yet, ac
 These are not built. Each is needed by the milestone named.
 
 2. **Hostile place files.** `rbx-dom`'s binary reader panics on some malformed input and sizes allocations from the file's own counts. The loader checks the framing first and catches panics, so truncated and corrupted copies of the Baseplate return errors, but a crafted file can still abort the process. Acceptable while the packager reads only the developer's own files.
-4. **The script API's methods and events are listed by hand.** They move to the public API dump when the script API widens (rung 2).
+4. **The script API's methods and events are registered by hand.** [The table of the script API](values-and-class-data.md#the-table-of-the-script-api) knows them all, but a member that is not built reads as one that does not exist and is not told of as missing.
 5. **Part of what is solid is only a box.** A union that [cannot be made](meshes.md#unions) from its parts is its box. The rough terrain materials, slate, rock, basalt, cracked lava and ice, are rough by a noise of our own, as Studio's cannot be known from its results, so a point of their ground is up to a stud from where Studio has it.
 7. **Physics is not yet Studio's to the last part.** [The physics places](../physics-places.md#where-we-differ) list what differs. The furthest off are parts that only friction makes roll, and welded balls and wheels on a ramp. [Air](physics.md#air) has never been compared.
 8. **The sync walks every instance under `Workspace` each step.** It moves to change signals when place size makes that cost matter.
