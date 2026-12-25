@@ -8,6 +8,7 @@ use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_text::{Align, Direction, Face, Truncate};
 
 use crate::path::PathStyle;
+use crate::sheets::{Dress, Made};
 
 /// A colour as red, green and blue, each from 0 to 1.
 pub type Colour = [f32; 3];
@@ -273,8 +274,8 @@ impl Object {
 
 impl TextStyle {
     fn read(read: Reader<'_>, kind: Kind) -> TextStyle {
-        let face = match read.model.get(read.id, "FontFace") {
-            Ok(Value::Font(font)) => Face {
+        let face = match read.value("FontFace") {
+            Some(Value::Font(font)) => Face {
                 family: font.family,
                 weight: font.weight,
                 italic: font.style == FontStyle::Italic,
@@ -329,8 +330,8 @@ impl TextStyle {
 impl ImageStyle {
     fn read(read: Reader<'_>, kind: Kind) -> ImageStyle {
         let button = kind == Kind::Button;
-        let slice = match read.model.get(read.id, "SliceCenter") {
-            Ok(Value::Rect(rect)) => [rect.min[0], rect.min[1], rect.max[0], rect.max[1]],
+        let slice = match read.value("SliceCenter") {
+            Some(Value::Rect(rect)) => [rect.min[0], rect.min[1], rect.max[0], rect.max[1]],
             _ => [0.0; 4],
         };
         let other = |name: &str| button.then(|| read.content(name)).flatten();
@@ -583,16 +584,25 @@ pub enum LayoutKind {
     },
 }
 
+fn aspect(read: Reader<'_>) -> Option<Aspect> {
+    let ratio = read.number_or_infinite("AspectRatio", 1.0);
+    (ratio > 0.0).then(|| Aspect {
+        ratio,
+        with_parent: read.item("AspectType", 0) == 1,
+        by_height: read.item("DominantAxis", 0) == 1,
+    })
+}
+
 fn gradient(read: Reader<'_>) -> Option<Rc<Gradient>> {
     if !read.flag("Enabled", true) {
         return None;
     }
-    let colours = match read.model.get(read.id, "Color") {
-        Ok(Value::ColorSequence(points)) => points.iter().map(|p| (p.time, p.color)).collect(),
+    let colours = match read.value("Color") {
+        Some(Value::ColorSequence(points)) => points.iter().map(|p| (p.time, p.color)).collect(),
         _ => Vec::new(),
     };
-    let alphas = match read.model.get(read.id, "Transparency") {
-        Ok(Value::NumberSequence(points)) => {
+    let alphas = match read.value("Transparency") {
+        Some(Value::NumberSequence(points)) => {
             points.iter().map(|p| (p.time, 1.0 - p.value)).collect()
         }
         _ => Vec::new(),
@@ -608,7 +618,7 @@ fn gradient(read: Reader<'_>) -> Option<Rc<Gradient>> {
     }))
 }
 
-fn layout(read: Reader<'_>) -> Layout {
+fn layout(read: Reader<'_>, aspect: Option<Aspect>) -> Layout {
     let across = match read.item("HorizontalAlignment", 0) {
         1 => -1,
         2 => 1,
@@ -626,7 +636,7 @@ fn layout(read: Reader<'_>) -> Layout {
             padding: read.udim2("CellPadding").unwrap_or_default(),
             most: read.whole("FillDirectionMaxCells", 0),
             from_end: [corner == 1 || corner == 3, corner >= 2],
-            aspect: Parts::read(read.model, read.id).aspect,
+            aspect,
         }
     } else if read.is("UITableLayout") {
         LayoutKind::Table {
@@ -667,9 +677,15 @@ fn layout(read: Reader<'_>) -> Layout {
 
 impl Parts {
     /// Reads the components among an instance's children. Of two that do the same, the
-    /// first counts, except that every stroke is drawn.
-    pub(crate) fn read(model: &DataModel, id: InstanceId) -> Parts {
-        let own = model.read(id);
+    /// first counts, except that every stroke is drawn. Those a style gives it come after
+    /// those in the tree. `styled` is what a style says of a component in the tree.
+    pub(crate) fn read<'a>(
+        model: &'a DataModel,
+        id: InstanceId,
+        dress: &'a Dress,
+        styled: &dyn Fn(InstanceId) -> Option<&'a Dress>,
+    ) -> Parts {
+        let own = model.read_styled(id, &dress.own);
         let mut parts = Parts {
             scale: 1.0,
             inset: match own.item("Style", 0) {
@@ -681,18 +697,38 @@ impl Parts {
             },
             ..Parts::default()
         };
-        let inner = |child| {
-            let inner = model.children(child).unwrap_or_default();
-            inner
-                .into_iter()
-                .map(|id| model.read(id))
-                .find(|inner| inner.is("UIGradient"))
-                .and_then(gradient)
+        // Each component, with what is in it.
+        let made = |made: &'a [Made]| {
+            let read = move |made: &'a Made| model.read_styled(id, &made.own);
+            made.iter().map(read)
         };
-        let mut scaled = false;
+        let of = |child: InstanceId| match styled(child) {
+            Some(dress) => model.read_styled(child, &dress.own),
+            None => model.read(child),
+        };
+        let mut all: Vec<(Reader<'a>, Vec<Reader<'a>>)> = Vec::new();
         for child in model.children(id).unwrap_or_default() {
-            let read = model.read(child);
-            let Ok(class) = model.class_name(child) else {
+            let read = of(child);
+            if !read.is("UIBase") {
+                continue;
+            }
+            let inner = model.children(child).unwrap_or_default().into_iter();
+            let mut inner: Vec<Reader<'a>> = inner.map(of).collect();
+            inner.extend(styled(child).into_iter().flat_map(|own| made(&own.made)));
+            all.push((read, inner));
+        }
+        for one in &dress.made {
+            // One that is only in a style has nowhere to keep how far it was dragged.
+            if one.own.class.as_deref() != Some("UIDragDetector") {
+                let read = model.read_styled(id, &one.own);
+                all.push((read, made(&one.inner).collect()));
+            }
+        }
+        let mut scaled = false;
+        for (read, inner) in all {
+            let child = read.id;
+            let inner = |class: &str| inner.iter().find(|inner| inner.is(class)).copied();
+            let Some(class) = read.class() else {
                 continue;
             };
             match &*class {
@@ -714,7 +750,7 @@ impl Parts {
                         join: read.item("LineJoinMode", 0),
                         position: read.item("BorderStrokePosition", 0),
                         offset: read.udim("BorderOffset").unwrap_or_default(),
-                        gradient: inner(child),
+                        gradient: inner("UIGradient").and_then(gradient),
                         z: read.whole("ZIndex", 1),
                     });
                 }
@@ -728,7 +764,7 @@ impl Parts {
                         blur: read.udim("BlurRadius").unwrap_or_default(),
                         offset: read.udim2("Offset").unwrap_or_default(),
                         spread: read.udim2("Spread").unwrap_or_default(),
-                        gradient: inner(child),
+                        gradient: inner("UIGradient").and_then(gradient),
                         z: read.whole("ZIndex", -1),
                     });
                 }
@@ -746,14 +782,7 @@ impl Parts {
                     parts.scale = read.number("Scale", 1.0).max(0.0);
                 }
                 "UIAspectRatioConstraint" if parts.aspect.is_none() => {
-                    let ratio = read.number_or_infinite("AspectRatio", 1.0);
-                    if ratio > 0.0 {
-                        parts.aspect = Some(Aspect {
-                            ratio,
-                            with_parent: read.item("AspectType", 0) == 1,
-                            by_height: read.item("DominantAxis", 0) == 1,
-                        });
-                    }
+                    parts.aspect = aspect(read);
                 }
                 "UISizeConstraint" if parts.limits.is_none() => {
                     parts.limits = Some((
@@ -790,7 +819,8 @@ impl Parts {
                 "UIListLayout" | "UIGridLayout" | "UITableLayout" | "UIPageLayout"
                     if parts.layout.is_none() =>
                 {
-                    parts.layout = Some((child, layout(read)));
+                    let square = inner("UIAspectRatioConstraint").and_then(aspect);
+                    parts.layout = Some((child, layout(read, square)));
                 }
                 _ => {}
             }

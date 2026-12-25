@@ -8,7 +8,9 @@ use placewright_core::value::UDim2;
 use placewright_core::{DataModel, InstanceId, Reader, TreeChange};
 use placewright_text::TextLayout;
 
+use crate::sheets::Dress;
 use crate::style::{kind_of, Kind, Object, Parts};
+use crate::wardrobe::Wardrobe;
 
 /// Where something is, in its layer's pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -225,6 +227,8 @@ pub(crate) struct Node {
     pub children: Vec<usize>,
     pub what: What,
     pub parts: Parts,
+    /// What a style makes of it.
+    pub dress: Dress,
     /// Whether it must be placed again, and whether something in it must.
     pub stale: bool,
     pub below: bool,
@@ -269,6 +273,8 @@ pub(crate) struct Tree {
     pub moods: Vec<InstanceId>,
     /// The detectors a script may have moved, and how far each had moved until then.
     pub nudged: Vec<(InstanceId, UDim2, f32)>,
+    /// The style sheets, and what is to be dressed by them.
+    pub wardrobe: Wardrobe,
 }
 
 /// The properties of an object that change how it looks and not where anything is.
@@ -351,6 +357,11 @@ impl Tree {
             Some(Some(node)) => node,
             _ => unreachable!("a node is asked for only while it is in the tree"),
         }
+    }
+
+    /// The node of a number that may no longer be in the tree.
+    pub fn held(&self, index: usize) -> Option<&Node> {
+        self.nodes.get(index)?.as_ref()
     }
 
     pub fn get_mut(&mut self, index: usize) -> &mut Node {
@@ -476,7 +487,9 @@ impl Tree {
             _ => model.children(id).unwrap_or_default(),
         };
         let parts = match what {
-            What::Layer(_) | What::Object(_) => Parts::read(model, id),
+            What::Layer(_) | What::Object(_) => {
+                Parts::read(model, id, &Dress::default(), &|_| None)
+            }
             _ => Parts::default(),
         };
         let index = self.free.pop().unwrap_or(self.nodes.len());
@@ -488,6 +501,7 @@ impl Tree {
             children: Vec::new(),
             what,
             parts,
+            dress: Dress::default(),
             stale: true,
             below: true,
             measured: None,
@@ -583,12 +597,14 @@ impl Tree {
         for change in changes {
             match change {
                 TreeChange::Property { id, property } => {
+                    self.wardrobe.property_changed(model, id, &property);
                     if let Some(index) = self.find(id) {
                         self.changed(model, index, &property);
                     }
                 }
                 TreeChange::Parent { id, .. } => {
                     moved = true;
+                    self.wardrobe.moved(model, id);
                     self.moved(model, id);
                 }
             }
@@ -637,18 +653,19 @@ impl Tree {
         }
     }
 
-    fn reread_parts(&mut self, model: &DataModel, index: usize) {
+    pub(crate) fn reread_parts(&mut self, model: &DataModel, index: usize) {
         let node = self.get(index);
         if matches!(node.what, What::Object(_) | What::Layer(_)) {
-            let parts = Parts::read(model, node.id);
+            let styled = |id| Some(&self.get(self.find(id)?).dress);
+            let parts = Parts::read(model, node.id, &node.dress, &styled);
             self.get_mut(index).parts = parts;
         }
     }
 
-    fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
+    pub(crate) fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
         let node = self.get_mut(index);
         let id = node.id;
-        let read = model.read(id);
+        let read = model.read_styled(id, &node.dress.own);
         match &mut node.what {
             What::Layer(layer) => {
                 let new = Layer::read(read);

@@ -15,11 +15,13 @@ mod input;
 mod navigate;
 mod paging;
 pub mod path;
+mod sheets;
 mod solve;
 mod style;
 mod touch;
 mod tree;
 mod typing;
+mod wardrobe;
 mod world;
 
 use std::collections::HashMap;
@@ -32,6 +34,7 @@ pub use drag::Proposal;
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
 pub use navigate::Way;
 pub use paging::Turn;
+pub use sheets::{selector_error, Surroundings};
 pub use solve::turn;
 pub use style::{
     Aspect, Colour, Dragging, Flex, Gradient, ImageStyle, Kind, Object, Parts, ScrollStyle, Shadow,
@@ -47,6 +50,18 @@ use tree::{LayerKind, Tree, What};
 
 /// The height of the bar along the top that a `ScreenGui` keeps clear of, in pixels.
 pub const INSET: f32 = 58.0;
+
+/// How often one refresh lays out again for styles that go by sizes.
+const MOST_FITTINGS: usize = 4;
+
+/// The number of the `DisplaySize` of a screen, by its shorter side, as phones have it.
+fn display([wide, high]: [f32; 2]) -> u32 {
+    match wide.min(high) {
+        side if side < 600.0 => 0,
+        side if side >= 2000.0 => 2,
+        _ => 1,
+    }
+}
 
 /// One thing to draw, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +134,8 @@ pub struct Gui {
     /// How many of the window's pixels a pixel of the interface is, across and down: the
     /// display's scale.
     pub scale: f32,
+    /// What of the player's device and settings a style may go by.
+    pub surroundings: Surroundings,
     tree: Tree,
     pages: Pages,
     player: Option<InstanceId>,
@@ -136,6 +153,7 @@ impl Default for Gui {
             fonts: Fonts::new(),
             taken_of_bar: 0.0,
             scale: 1.0,
+            surroundings: Surroundings::default(),
             tree: Tree::default(),
             pages: Pages::default(),
             player: None,
@@ -202,6 +220,25 @@ impl Gui {
         self.follow(model);
         self.follow_nudges(model);
         self.view = *view;
+        // A style may go by how large something is, which may then be another size.
+        for _ in 0..MOST_FITTINGS {
+            let place = sheets::Place {
+                around: self.surroundings,
+                display: display(view.size),
+            };
+            self.tree.dress(model, place);
+            self.arrange(model, view);
+            if !self.tree.sizes_matter() {
+                break;
+            }
+        }
+        self.tell_moods(model);
+        // What was just written is this module's own.
+        model.take_changes();
+    }
+
+    /// Lays out what changed.
+    fn arrange(&mut self, model: &mut DataModel, view: &View) {
         let hand = world::held_tool(model, self.player);
         if self.generation != self.fonts.generation() {
             self.generation = self.fonts.generation();
@@ -281,9 +318,22 @@ impl Gui {
         let placed = solver.placed;
         self.follow_caret();
         self.tell(model, placed);
-        self.tell_moods(model);
-        // What was just written is this module's own.
-        model.take_changes();
+    }
+
+    /// What a property of an object is with what its style says of it, as `GetStyled` has
+    /// it. None for what is in no interface.
+    pub fn styled(&self, model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
+        let node = self.tree.get(self.tree.find(id)?);
+        let class = model.class_name(id).ok()?;
+        let link = model.class_db().link(&class, property);
+        let read = model.read_styled(id, &node.dress.own);
+        match link.and_then(|link| Some((link, link.view(property)?))) {
+            Some((link, view)) => read.value(&link.stored).map(|value| (view.get)(&value)),
+            None => match model.class_db().spread(&class, property) {
+                Some(spread) => read.value(spread.over.first()?),
+                None => read.value(property),
+            },
+        }
     }
 
     /// Notes that the image of an object has come: whoever draws it says so. Scripts are

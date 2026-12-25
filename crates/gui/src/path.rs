@@ -117,7 +117,7 @@ impl Spline {
     }
 
     fn of(read: Reader<'_>) -> Spline {
-        let points = read.model.get(read.id, POINTS).unwrap_or(Value::Nil);
+        let points = read.value(POINTS).unwrap_or(Value::Nil);
         Spline {
             points: read_points(&points),
             closed: read.flag("Closed", false),

@@ -216,3 +216,29 @@ pub fn convert(
         None => value,
     }
 }
+
+/// What a value of a file's kind of attributes holds, by name: `Attributes` of an
+/// instance, and `StyleRule.Properties`. Nothing for a value of another kind.
+pub fn attributes_of(value: &Value) -> Vec<(Rc<str>, Value)> {
+    let held = match value {
+        Value::Other(other) => other_variant(other),
+        _ => None,
+    };
+    let Some(Variant::Attributes(attributes)) = held else {
+        return Vec::new();
+    };
+    attributes
+        .iter()
+        .map(|(name, value)| {
+            // A file keeps their text as bytes.
+            let value = match convert(value, None, &|_| None) {
+                Value::Bytes(bytes) => match std::str::from_utf8(&bytes) {
+                    Ok(text) => Value::string(text),
+                    Err(_) => Value::Bytes(bytes),
+                },
+                value => value,
+            };
+            (name.as_str().into(), value)
+        })
+        .collect()
+}

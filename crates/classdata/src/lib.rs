@@ -30,7 +30,7 @@ use rbx_reflection::{
 
 pub use attributes::attributes;
 pub use bricks::{brick_color_rgb, brick_rgb, nearest_brick_color, palette_brick_color};
-pub use convert::{convert, opaque, other_variant, value_type, variant_type};
+pub use convert::{attributes_of, convert, opaque, other_variant, value_type, variant_type};
 pub use fonts::{font_family, font_of_item, item_of_font, UNKNOWN_FONT};
 pub use names::script_name;
 pub use records::{CurveKey, Record};

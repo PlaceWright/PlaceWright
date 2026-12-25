@@ -198,6 +198,8 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default("GuiObject", "GuiState", Value::enum_item("GuiState", 0))
         .add_default("ImageLabel", "IsLoaded", Value::Bool(false))
         .add_default("ImageButton", "IsLoaded", Value::Bool(false))
+        .add_default("StyleRule", "SelectorError", Value::string(""))
+        .add_default("StyleQuery", "IsActive", Value::Bool(false))
         .add_default("BillboardGui", "CurrentDistance", Value::Number(0.0))
         .add_default("TextLabel", "OpenTypeFeaturesError", Value::string(""))
         .add_default("TextButton", "OpenTypeFeaturesError", Value::string(""))

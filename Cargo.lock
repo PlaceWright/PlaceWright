@@ -4071,6 +4071,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-text",
+ "rbx_types",
  "unicode-segmentation",
 ]
 

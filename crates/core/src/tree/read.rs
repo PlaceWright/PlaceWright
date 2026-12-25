@@ -1,5 +1,6 @@
 //! Reads one instance's properties, each as the kind of value it is wanted as.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::tree::datamodel::{DataModel, InstanceId};
@@ -17,24 +18,80 @@ pub struct Reader<'a> {
     pub model: &'a DataModel,
     /// The instance read.
     pub id: InstanceId,
+    /// What a style says of it, if one does.
+    style: Option<&'a Styled>,
+}
+
+/// What a style sheet says of an instance, or of one that is there only in the style.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Styled {
+    /// The class of one that is there only in the style: nothing of it is in the tree.
+    pub class: Option<Rc<str>>,
+    /// The values, by the names of stored properties.
+    pub values: BTreeMap<Rc<str>, Value>,
 }
 
 impl DataModel {
     /// Reads the instance's properties by kind.
     pub fn read(&self, id: InstanceId) -> Reader<'_> {
-        Reader { model: self, id }
+        Reader {
+            model: self,
+            id,
+            style: None,
+        }
+    }
+
+    /// Reads them as a style has them: a property the instance leaves at its class's
+    /// default is what the style says.
+    pub fn read_styled<'a>(&'a self, id: InstanceId, style: &'a Styled) -> Reader<'a> {
+        Reader {
+            model: self,
+            id,
+            style: Some(style),
+        }
     }
 }
 
 impl Reader<'_> {
     /// Whether the instance is of the class or one derived from it.
     pub fn is(&self, class: &str) -> bool {
-        self.model.is_a(self.id, class) == Ok(true)
+        match self.style.and_then(|style| style.class.as_ref()) {
+            Some(own) => self.model.class_db().is_a(own, class),
+            None => self.model.is_a(self.id, class) == Ok(true),
+        }
+    }
+
+    /// The name of its class.
+    pub fn class(&self) -> Option<Rc<str>> {
+        let styled = self.style.and_then(|style| style.class.clone());
+        styled.or_else(|| self.model.class_name(self.id).ok())
     }
 
     /// The property, whatever kind of value it holds.
     pub fn value(&self, name: &str) -> Option<Value> {
-        self.model.get(self.id, name).ok()
+        let Some(style) = self.style else {
+            return self.model.get(self.id, name).ok();
+        };
+        let said = style.values.get(name);
+        if let Some(class) = &style.class {
+            let usual = || self.model.class_db().default(class, name);
+            return said.or_else(usual).cloned();
+        }
+        let own = self.model.get(self.id, name).ok();
+        match said {
+            Some(said) if self.is_usual(name) => Some(said.clone()),
+            _ => own,
+        }
+    }
+
+    /// Whether the property is as the class has it by default.
+    fn is_usual(&self, name: &str) -> bool {
+        let Ok(Some(set)) = self.model.set_value(self.id, name) else {
+            return true;
+        };
+        let class = self.model.class_name(self.id).ok();
+        let usual = class.and_then(|class| self.model.class_db().default(&class, name));
+        usual == Some(set)
     }
 
     /// The property as the file or a script set it, whether or not the class data knows
