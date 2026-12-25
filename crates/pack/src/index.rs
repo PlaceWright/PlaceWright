@@ -62,6 +62,9 @@ pub enum Kind {
     ClientScript,
     /// The source of a script that runs on a server. Server only.
     ServerScript,
+    /// What the game says of its assets, bundles, places and people, as JSON. Both sides:
+    /// scripts of either ask.
+    Details,
     /// A place as the server holds it, with its server scripts. Server only.
     Place,
     /// A place as a client is first told of it: the replication changes that fill an
@@ -71,9 +74,10 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 14] = [
         Kind::Animation,
         Kind::ClientScript,
+        Kind::Details,
         Kind::Font,
         Kind::Image,
         Kind::Mesh,
@@ -95,6 +99,7 @@ impl Kind {
             Kind::Sound => "sound",
             Kind::SoundLengths => "sound-lengths",
             Kind::Video => "video",
+            Kind::Details => "details",
             Kind::Font => "font",
             Kind::Model => "model",
             Kind::Rig => "rig",
@@ -117,7 +122,9 @@ impl Kind {
             Kind::Image | Kind::Sound | Kind::Video | Kind::Font | Kind::PlaceView => Sides::CLIENT,
             Kind::ServerScript | Kind::Place | Kind::Model | Kind::SoundLengths => Sides::SERVER,
             // A server draws no mesh; its parts collide as theirs.
-            Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
+            Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript | Kind::Details => {
+                Sides::BOTH
+            }
         }
     }
 

@@ -6,6 +6,8 @@
 //! - [`scale`] sizes a body as the numbers in its `Humanoid` say.
 //! - [`description`] reads and writes a `HumanoidDescription`, and [`dress`] puts one
 //!   on a character.
+//! - [`look`] writes one as text and reads it back.
+//! - [`offered`] is how the game's pack says people look.
 //! - [`parts`] puts one limb in the place of another, and joins loose limbs up.
 //!
 //! What a description names by asset id is looked for among the models the host gave
@@ -16,10 +18,12 @@ pub(crate) mod attachments;
 pub mod body;
 pub mod description;
 pub(crate) mod dress;
+pub mod look;
+pub(crate) mod offered;
 pub(crate) mod parts;
 pub(crate) mod scale;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::CLASS as HUMANOID;
 use placewright_core::{DataModel, InstanceId};
@@ -29,6 +33,9 @@ use body::Painted;
 /// The class of what says how a character looks.
 pub const DESCRIPTION: &str = "HumanoidDescription";
 
+/// The name of each `Decal` on a head that is make-up.
+pub const MAKEUP_DECAL: &str = "Makeup";
+
 /// What is known of how people look.
 #[derive(Debug, Default)]
 pub(crate) struct Appearance {
@@ -36,6 +43,15 @@ pub(crate) struct Appearance {
     chosen: BTreeMap<i64, InstanceId>,
     /// The game's own models, by asset id, each out of the tree.
     assets: BTreeMap<i64, InstanceId>,
+    /// The ids that have no model.
+    pub(crate) without: BTreeSet<i64>,
+    /// Whether the host brings models as they are asked for, those that were, and those
+    /// it has not been told of.
+    pub(crate) fed: bool,
+    asked: BTreeSet<i64>,
+    pub(crate) wanted: Vec<i64>,
+    /// How the game's pack says people look.
+    pub(crate) offered: offered::Offered,
     /// What a description put on each `Humanoid`'s character.
     worn: BTreeMap<InstanceId, Vec<InstanceId>>,
     /// The `BodyColors` that have been seen to.
@@ -56,7 +72,31 @@ impl Appearance {
     /// Gives the model that an asset id of the game's stands for. It stays as it is,
     /// and what is made from it is a copy.
     pub(crate) fn add_asset(&mut self, id: i64, template: InstanceId) {
+        self.without.remove(&id);
         self.assets.insert(id, template);
+    }
+
+    /// The assets a description names whose model may still come.
+    pub(crate) fn needs(&self, model: &DataModel, description: InstanceId) -> Vec<i64> {
+        if !self.fed {
+            return Vec::new();
+        }
+        let named = description::assets(model, description).into_iter();
+        let mut ids: Vec<i64> = named.map(|(id, _, _)| id).collect();
+        ids.retain(|id| !self.assets.contains_key(id) && !self.without.contains(id));
+        ids
+    }
+
+    /// Whether the models a description names have come, as far as they will. It asks for
+    /// those that have not.
+    pub(crate) fn is_ready(&mut self, model: &DataModel, description: InstanceId) -> bool {
+        let needs = self.needs(model, description);
+        for id in &needs {
+            if self.asked.insert(*id) {
+                self.wanted.push(*id);
+            }
+        }
+        needs.is_empty()
     }
 
     /// What the user with that id chose, if anything.

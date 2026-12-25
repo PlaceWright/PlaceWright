@@ -12,8 +12,10 @@ placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-pack.workspace = true
 placewright-place.workspace = true
+placewright-players.workspace = true
 placewright-roles.workspace = true
 placewright-sound.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use placewright_core::ClassDb;
+use placewright_native::details;
 use placewright_pack::ids::{self as content_ids, Thumbnail};
 pub use placewright_pack::FileType;
 use placewright_pack::{Kind, PackBuilder};
@@ -110,6 +111,10 @@ impl AssetFile {
 
     /// What the file is called where it uses another: its reference, or its name.
     fn called(&self) -> String {
+        let folder = self.path.parent().map(file_name).unwrap_or_default();
+        if [details::OUTFITS, details::USERS].contains(&folder.as_str()) {
+            return format!("{folder}/{}", self.name());
+        }
         match id_of_file(&self.path) {
             Some(id) => references::reference_to(id),
             None => self.name(),
@@ -231,6 +236,8 @@ pub struct Files {
     /// The files for each reference that names no id, by [`file_key`], each with the
     /// reference its place in the folder gives it.
     pub by_name: BTreeMap<String, Vec<(String, AssetFile)>>,
+    /// The files that say how an outfit or a user looks. What they name is the game's too.
+    pub looks: Vec<AssetFile>,
     /// The names of files that are named for no asset, and so are not used.
     pub unnamed: Vec<String>,
 }
@@ -262,10 +269,16 @@ impl Files {
         for named in content_ids::NAMED_FOLDERS {
             files_under(&folder.join(named), &mut paths).map_err(failed)?;
         }
+        for looks in [details::OUTFITS, details::USERS] {
+            files_under(&folder.join(looks), &mut paths).map_err(failed)?;
+        }
         paths.sort();
         for (path, size, time) in paths {
             let name = within(folder, &path);
-            let id = id_of_file(&path).filter(|_| !name.contains('/'));
+            let of_look = [details::OUTFITS, details::USERS]
+                .iter()
+                .any(|looks| name.starts_with(&format!("{looks}/")));
+            let id = id_of_file(&path).filter(|_| of_look || !name.contains('/'));
             let set_aside = path.extension().is_some_and(|e| e == REPLACED);
             let reference = content_ids::reference_of(&name).filter(|_| !set_aside);
             if id.is_none() && reference.is_none() {
@@ -279,7 +292,9 @@ impl Files {
                 _ => AssetFile::read(&path)?,
             };
             seen.0.insert(path, (size, time, file.clone()));
-            if let Some(id) = id {
+            if of_look {
+                files.looks.push(file);
+            } else if let Some(id) = id {
                 files.by_id.entry(id).or_default().push(file);
             } else if let Some(reference) = reference {
                 if let Some(key) = file_key(&reference) {
@@ -291,10 +306,14 @@ impl Files {
         Ok(files)
     }
 
-    /// Every file that is named for an asset.
+    /// Every file that is named for an asset, or says how somebody looks.
     fn all(&self) -> impl Iterator<Item = &AssetFile> {
         let named = self.by_name.values().flatten().map(|(_, file)| file);
-        self.by_id.values().flatten().chain(named)
+        self.by_id
+            .values()
+            .flatten()
+            .chain(named)
+            .chain(&self.looks)
     }
 
     /// The bytes of the file for the asset a reference names, if there is one.

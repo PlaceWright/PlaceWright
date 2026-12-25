@@ -9,13 +9,14 @@
 //! coordinator, and stops when asked or when its input ends.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use placewright_native::{files, loose};
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
+use placewright_pack::Loader;
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
     hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
@@ -25,6 +26,8 @@ use placewright_script::{terminal_output, OutputLevel, Outside, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
 use placewright_simulation::animations::AnimationFeed;
+use placewright_simulation::details::DetailFeed;
+use placewright_simulation::models::ModelFeed;
 use placewright_simulation::sounds::SoundLengths;
 use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
@@ -271,17 +274,17 @@ pub fn run(options: &Options) -> Result<(), String> {
     // says and compares from now on; a place file is for development.
     let packed = pack::take_build(path.as_ref())?;
     let places = pack::places(Some(path.as_ref()), options.game, options.place_id)?;
-    let (model, meshes, animations, sounds) = if packed {
+    let (model, loader): (_, Box<dyn Fn() -> Loader>) = if packed {
         let model = pack::place(path.as_ref(), places.start, &classes)?;
-        let loader = || pack::loader(path.as_ref());
-        (model, loader(), loader(), loader())
+        let folder: &Path = path.as_ref();
+        (model, Box::new(move || pack::loader(folder)))
     } else {
         let (model, _, unions) = loose::open(path, &classes)?;
         for (name, why) in &unions.boxes {
             eprintln!("placewright-server: warning: {name} collides as its box: {why}");
         }
         let beside = loose::beside(path, &unions, BUILD_ID)?;
-        (model, beside.loader(), beside.loader(), beside.loader())
+        (model, Box::new(move || beside.loader()))
     };
 
     let save = match &options.save {
@@ -359,9 +362,11 @@ pub fn run(options: &Options) -> Result<(), String> {
     let mut served = Served::start(model, listener, door, stores, sink, &scripts, || {
         failed.set(true)
     })?;
-    served.server.set_meshes(MeshFeed::new(meshes));
-    served.server.set_animations(AnimationFeed::new(animations));
-    served.server.set_sounds(SoundLengths::new(sounds));
+    served.server.set_meshes(MeshFeed::new(loader()));
+    served.server.set_animations(AnimationFeed::new(loader()));
+    served.server.set_sounds(SoundLengths::new(loader()));
+    served.server.set_models(ModelFeed::new(loader()));
+    served.server.set_details(DetailFeed::new(loader()));
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

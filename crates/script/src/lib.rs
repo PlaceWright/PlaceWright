@@ -9,6 +9,7 @@
 //!
 //! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
+mod assets;
 mod camera;
 mod characters;
 mod instance;

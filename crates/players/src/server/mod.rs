@@ -228,7 +228,9 @@ impl Server {
     }
 
     /// Loads the character of a player who has just joined, if
-    /// `Players.CharacterAutoLoads` is true and nothing has given it one already.
+    /// `Players.CharacterAutoLoads` is true and nothing has given it one already. One
+    /// whose look names models that are still to come is loaded by the
+    /// [`step`](Self::step) after they have.
     pub fn load_first_character(
         &mut self,
         model: &mut DataModel,
@@ -238,6 +240,13 @@ impl Server {
             .service("Players")
             .is_none_or(|players| model.read(players).flag("CharacterAutoLoads", true));
         if !auto || character_of(model, player).is_some() {
+            return Ok(None);
+        }
+        if !self.is_ready(model, player) {
+            // It spawns in the step that finds its look here.
+            if let Some(entry) = self.players.iter_mut().find(|e| e.player == player) {
+                entry.respawn_at = Some(self.time);
+            }
             return Ok(None);
         }
         self.load_character(model, player).map(Some)
@@ -412,6 +421,12 @@ impl Server {
             }
         }
         for player in due {
+            if !self.is_ready(model, player) {
+                if let Some(entry) = self.players.iter_mut().find(|e| e.player == player) {
+                    entry.respawn_at = Some(now);
+                }
+                continue;
+            }
             // Fails for a player who has left, who needs no character.
             let _ = self.load_character(model, player);
         }

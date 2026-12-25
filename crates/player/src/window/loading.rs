@@ -12,7 +12,9 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds, Videos};
+use crate::client::{
+    AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed, Sounds, Videos,
+};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::typing::TextEntry;
@@ -145,6 +147,7 @@ impl App {
         client.set_videos(videos);
         client.set_fonts(FontFeed::new(open()?));
         client.set_animations(AnimationFeed::new(open()?));
+        client.set_details(DetailFeed::new(open()?));
         client.set_meshes(MeshFeed::new(open()?));
         client.set_content(ContentFeed::new(open()?));
         let typing = TextEntry::new(self.setup.hidden);

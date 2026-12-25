@@ -2,9 +2,11 @@
 //! characters that side moves. A game server and a client each have their own.
 //! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
 //! on a character between the two. [`animations`] brings each the game's own, and [`models`]
-//! brings a server the models it asks for by asset id.
+//! brings a server the models it asks for by asset id. [`details`] brings each what the
+//! pack says of the game's assets.
 
 pub mod animations;
+pub mod details;
 mod meshes;
 pub mod models;
 pub mod pace;

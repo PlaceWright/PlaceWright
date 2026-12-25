@@ -101,6 +101,7 @@ impl Runtime {
             loose: Default::default(),
             stores: crate::stores::StoreState::default(),
             services: Default::default(),
+            assets: Default::default(),
             teleport: Default::default(),
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
@@ -194,6 +195,8 @@ impl Runtime {
         crate::interface::register(&lua, &shared, &raw)?;
         crate::camera::register(&lua, &shared, &raw)?;
         let mut lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
+        lists.extend(crate::assets::METHODS);
+        lists.push(crate::characters::dressing::METHODS);
         lists.push(&crate::runtime::simulating::METHODS);
         lists.push(crate::localization::METHODS);
         lists.push(crate::instance::refused::METHODS);

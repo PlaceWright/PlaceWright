@@ -36,7 +36,8 @@ mod worklet;
 
 use coordinator::FetchCoordinator;
 use placewright_client::{
-    limits, AnimationFeed, Client, ContentFeed, Departure, FontFeed, MeshFeed, Sounds, Videos,
+    limits, AnimationFeed, Client, ContentFeed, Departure, DetailFeed, FontFeed, MeshFeed, Sounds,
+    Videos,
 };
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_pack::Index;
@@ -278,6 +279,7 @@ fn client_of(
         client.set_videos(Videos::new(loader()));
         client.set_fonts(FontFeed::new(loader()));
         client.set_animations(AnimationFeed::new(loader()));
+        client.set_details(DetailFeed::new(loader()));
         client.set_meshes(MeshFeed::new(loader()));
         client.set_content(ContentFeed::new(loader()));
     }

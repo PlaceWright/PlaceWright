@@ -6,7 +6,7 @@ use placewright_core::{DataModel, Error, InstanceId, Value, ValueType};
 use placewright_rig::Rig;
 
 use super::description::{self, of_class, Worn, CLOTHES};
-use super::{accessories, body, parts, scale, Appearance, DESCRIPTION};
+use super::{accessories, body, parts, scale, Appearance, DESCRIPTION, MAKEUP_DECAL};
 
 /// The face our own rig has, and the images of the clothes drawn on it.
 const OWN_FACE: &str = "placewright://avatar/face";
@@ -71,6 +71,7 @@ impl Appearance {
             self.limbs(model, humanoid, character, kept, &mut missing)?;
             self.clothes(model, character, kept)?;
             self.face(model, character, kept, before)?;
+            self.makeup(model, character, kept, &mut missing)?;
             let r15 = model.read(humanoid).item_name("RigType").as_deref() == Some("R15");
             if r15 {
                 scale::set_sizes(model, humanoid, description::sizes(model, kept))?;
@@ -113,10 +114,16 @@ impl Appearance {
                 missing.push(not_in_game(said.asset));
                 continue;
             };
-            let mut found = vec![source];
-            found.extend(model.descendants(source)?);
+            let r15 = model.read(humanoid).item_name("RigType").as_deref() == Some("R15");
+            let from = for_rig(model, source, r15);
+            let mut found = vec![from];
+            found.extend(model.descendants(from)?);
             for part in found {
                 let name = model.name(part)?;
+                if limb.name == "Head" && model.is_a(part, "DataModelMesh")? {
+                    head_mesh(model, character, part)?;
+                    continue;
+                }
                 if limb.parts.contains(&&*name) && model.is_a(part, "BasePart")? {
                     parts::replace(model, humanoid, &name, part)?;
                 } else if model.is_a(part, "CharacterMesh")? {
@@ -222,6 +229,87 @@ impl Appearance {
         set_image(model, decal, "TextureContent", &image)
     }
 
+    /// The make-up: a `Decal` on the head for each piece, one over the other.
+    fn makeup(
+        &mut self,
+        model: &mut DataModel,
+        character: InstanceId,
+        description: InstanceId,
+        missing: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        let Some(head) = model.find_first_child(character, "Head")? else {
+            return Ok(());
+        };
+        for old in of_class(model, head, "Decal") {
+            if &*model.name(old)? == MAKEUP_DECAL {
+                model.destroy(old)?;
+            }
+        }
+        for (one, order) in description::makeup(model, description).into_iter().zip(1..) {
+            let given = one
+                .instance
+                .and_then(|given| first_of(model, given, "Decal"));
+            let made = match given {
+                Some(given) => model.clone_tree(given).ok(),
+                None if one.asset == 0 => continue,
+                None => self.copy_of(model, one.asset, "Decal"),
+            };
+            let Some(made) = made else {
+                missing.push(not_in_game(one.asset));
+                continue;
+            };
+            model.set(made, "Name", Value::string(MAKEUP_DECAL))?;
+            // Over the face, which is at zero.
+            model.set(made, "ZIndex", Value::Int(order))?;
+            model.set_parent(made, Some(head))?;
+        }
+        Ok(())
+    }
+
+    /// Copies of all that a description has a character wear, in a new `Model`: what its
+    /// ids name, and the colours of its limbs.
+    pub(crate) fn worn_model(
+        &mut self,
+        model: &mut DataModel,
+        description: InstanceId,
+    ) -> Result<InstanceId, Error> {
+        let holder = model.create("Model")?;
+        for (asset, _, _) in description::assets(model, description) {
+            let Some(template) = self.assets.get(&asset).copied() else {
+                continue;
+            };
+            for child in model.children(template)? {
+                let copy = model.clone_tree(child)?;
+                model.set_parent(copy, Some(holder))?;
+            }
+        }
+        // Clothes with an image and no model are made here.
+        for (property, class, name, image) in CLOTHES {
+            let asset = model.read(description).whole(property, 0);
+            if asset > 0 && !self.assets.contains_key(&asset) {
+                let made = model.create(class)?;
+                model.set(made, "Name", Value::string(name))?;
+                set_image(model, made, image, &reference_to(asset as u64))?;
+                model.set_parent(made, Some(holder))?;
+            }
+        }
+        let colors = model.create("BodyColors")?;
+        for (limb, said) in body::LIMBS
+            .iter()
+            .zip(description::limbs(model, description))
+        {
+            if let Some(color) = said.color {
+                model.set(
+                    colors,
+                    &format!("{}Color3", limb.name),
+                    Value::Color3(color),
+                )?;
+            }
+        }
+        model.set_parent(colors, Some(holder))?;
+        Ok(holder)
+    }
+
     fn accessories(
         &mut self,
         model: &mut DataModel,
@@ -270,6 +358,41 @@ impl Appearance {
         self.worn.insert(humanoid, worn);
         Ok(())
     }
+}
+
+/// The part of a limb's asset that is made for a kind of rig: such an asset may hold a
+/// folder for each.
+fn for_rig(model: &DataModel, source: InstanceId, r15: bool) -> InstanceId {
+    let folders: &[&str] = if r15 {
+        &["R15ArtistIntent", "R15Fixed", "R15"]
+    } else {
+        &["R6"]
+    };
+    let mut all = vec![source];
+    all.extend(model.descendants(source).unwrap_or_default());
+    let named = |name: &&str| {
+        let mut folders = all
+            .iter()
+            .filter(|id| model.is_a(**id, "Folder") == Ok(true));
+        folders.find(|id| model.name(**id).is_ok_and(|own| *own == **name))
+    };
+    folders.iter().find_map(named).copied().unwrap_or(source)
+}
+
+/// Gives the head the mesh a classic head is, in place of the one it has.
+fn head_mesh(model: &mut DataModel, character: InstanceId, mesh: InstanceId) -> Result<(), Error> {
+    // One within a limb stays with that limb.
+    let holder = model.parent(mesh)?;
+    if holder.is_some_and(|holder| model.is_a(holder, "BasePart") == Ok(true)) {
+        return Ok(());
+    }
+    let Some(head) = model.find_first_child(character, "Head")? else {
+        return Ok(());
+    };
+    for old in of_class(model, head, "DataModelMesh") {
+        model.destroy(old)?;
+    }
+    model.set_parent(mesh, Some(head))
 }
 
 fn not_in_game(asset: i64) -> String {

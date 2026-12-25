@@ -30,6 +30,7 @@ use placewright_transport::{Channel, Connection, ConnectionState, MessageConnect
 
 use placewright_simulation as simulation;
 pub use placewright_simulation::animations::AnimationFeed;
+pub use placewright_simulation::details::DetailFeed;
 use placewright_simulation::pace::Pace;
 
 mod between;
@@ -114,6 +115,8 @@ pub struct Client {
     fonts: Option<FontFeed>,
     /// What brings the game's own animations.
     animations: AnimationFeed,
+    /// What brings what the game's pack says of its assets.
+    details: DetailFeed,
     /// What brings the meshes parts collide as, if the host gave it anything.
     meshes: Option<MeshFeed>,
     /// What brings what scripts ask for ahead of need, if the host gave it anything.
@@ -179,6 +182,7 @@ impl Client {
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
         runtime.feed_animations();
+        runtime.feed_details();
         runtime.feed_content();
         runtime.carry_remotes();
         runtime.carry_teleports();
@@ -220,6 +224,7 @@ impl Client {
             content: None,
             fetches: Fetches::default(),
             animations: AnimationFeed::default(),
+            details: DetailFeed::default(),
             meshes: None,
             sounds: None,
             videos: None,
@@ -319,6 +324,7 @@ impl Client {
         self.load_fonts();
         self.load_content();
         self.animations.run(&self.runtime, (self.clock)());
+        self.details.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.reach(passed);
         self.chat(passed);

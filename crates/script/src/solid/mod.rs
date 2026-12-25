@@ -31,6 +31,7 @@ use crate::values::from_lua;
 const PART: &str = "BasePart";
 const GEOMETRY: &str = "GeometryService";
 const ASSETS: &str = "AssetService";
+const INSERTS: &str = "InsertService";
 
 /// The methods this module adds, and the class each belongs to.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {

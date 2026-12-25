@@ -3,23 +3,107 @@
 use placewright_core::{DataModel, InstanceId, Value};
 
 use super::{character_of, own_rig, tree, Error, Server};
-use crate::appearance::{self, accessories, description, dress, parts};
+use crate::appearance::{self, accessories, description, dress, offered, parts};
 use crate::spawn;
 
 impl Server {
     /// How the player's next character looks: as the place's `StarterHumanoidDescription`
     /// says, or as the user of its `CharacterAppearanceId` chose. Nothing if the place
     /// brings its own character or the player is not to look as it chose.
-    pub(super) fn look_of(&self, model: &DataModel, player: InstanceId) -> Option<InstanceId> {
+    pub(super) fn look_of(
+        &mut self,
+        model: &mut DataModel,
+        player: InstanceId,
+    ) -> Option<InstanceId> {
         if spawn::has_own_character(model) {
             return None;
         }
-        spawn::starter_description(model).or_else(|| {
-            let read = model.read(player);
-            let own = read.flag("CanLoadCharacterAppearance", true);
-            let user = read.whole("CharacterAppearanceId", 0);
-            own.then(|| self.looks.chosen(model, user))?
-        })
+        if let Some(starter) = spawn::starter_description(model) {
+            return Some(starter);
+        }
+        let read = model.read(player);
+        if !read.flag("CanLoadCharacterAppearance", true) {
+            return None;
+        }
+        let user = read.whole("CharacterAppearanceId", 0);
+        self.known_look(model, user)
+    }
+
+    /// How a user looks, if anything says: as it chose, or else as the game's pack says
+    /// of that user or of everyone.
+    fn known_look(&mut self, model: &mut DataModel, user: i64) -> Option<InstanceId> {
+        let chosen = self.looks.chosen(model, user);
+        chosen.or_else(|| self.looks.offered.of_user(model, user))
+    }
+
+    /// Says that the host brings the models of the game's own as they are asked for: a
+    /// character waits for those its look names.
+    pub fn wait_for_assets(&mut self) {
+        self.looks.fed = true;
+    }
+
+    /// Says that the host is to bring what the game's pack says of how people look, with
+    /// [`set_offered`](Self::set_offered). No character that looks as a player does is
+    /// loaded by itself until then.
+    pub fn wait_for_looks(&mut self) {
+        self.looks.offered.coming = true;
+    }
+
+    /// Gives what the game's pack says of its assets, bundles and people, as text.
+    pub fn set_offered(&mut self, list: &[u8]) {
+        self.looks.offered = offered::Offered::read(list);
+    }
+
+    /// The assets first asked for since this was last called.
+    pub fn take_wanted_assets(&mut self) -> Vec<i64> {
+        std::mem::take(&mut self.looks.wanted)
+    }
+
+    /// Says that an asset id has no model.
+    pub fn no_asset(&mut self, id: i64) {
+        self.looks.without.insert(id);
+    }
+
+    /// The assets whose models a description waits for.
+    pub fn needs(&self, model: &DataModel, description: InstanceId) -> Vec<i64> {
+        self.looks.needs(model, description)
+    }
+
+    /// The assets whose models the player's next character waits for, when it is loaded
+    /// with no description of its own.
+    pub fn needs_to_load(&mut self, model: &mut DataModel, player: InstanceId) -> Vec<i64> {
+        let look = self.look_of(model, player);
+        look.map_or_else(Vec::new, |look| self.looks.needs(model, look))
+    }
+
+    /// Whether what the player's next character looks like is here.
+    pub(super) fn is_ready(&mut self, model: &mut DataModel, player: InstanceId) -> bool {
+        if self.looks.offered.coming {
+            return false;
+        }
+        let look = self.look_of(model, player);
+        look.is_none_or(|look| self.looks.is_ready(model, look))
+    }
+
+    /// `Players:GetHumanoidDescriptionFromOutfitId`: a copy of the description the game's
+    /// pack has of an outfit.
+    pub fn outfit(&mut self, model: &mut DataModel, id: i64) -> Result<InstanceId, Error> {
+        match self.looks.offered.outfit(model, id) {
+            Some(outfit) => model.clone_tree(outfit).map_err(tree),
+            None => Err(Error(format!(
+                "the outfit {id} is not among the game's own"
+            ))),
+        }
+    }
+
+    /// `Players:GetCharacterAppearanceAsync`: a `Model` of what a description has a
+    /// character wear, out of the tree.
+    pub fn worn_model(
+        &mut self,
+        model: &mut DataModel,
+        description: InstanceId,
+    ) -> Result<InstanceId, Error> {
+        self.looks.worn_model(model, description).map_err(tree)
     }
 
     /// Says how the user with that id chose to look: a `HumanoidDescription`, of which
@@ -65,8 +149,14 @@ impl Server {
         model: &mut DataModel,
         user: i64,
     ) -> Result<InstanceId, Error> {
-        if let Some(chosen) = self.looks.chosen(model, user) {
-            return model.clone_tree(chosen).map_err(tree);
+        if let Some(known) = self.known_look(model, user) {
+            return model.clone_tree(known).map_err(tree);
+        }
+        // A client knows how the others here look by what their characters wear.
+        if self.follows() {
+            if let Some(worn) = self.worn_by_user(model, user) {
+                return model.clone_tree(worn).map_err(tree);
+            }
         }
         let rig = own_rig(&mut self.rig)?;
         let plain = dress::build(model, rig, false).map_err(tree)?;
@@ -77,6 +167,18 @@ impl Server {
             Some(described) => described.map_err(tree),
             None => Err(Error("the default rig has no Humanoid".to_owned())),
         }
+    }
+
+    /// The description that the character of a user who is here wears.
+    fn worn_by_user(&self, model: &DataModel, user: i64) -> Option<InstanceId> {
+        let players = model.service("Players")?;
+        let mut players = model.children(players).ok()?.into_iter();
+        let player = players.find(|player| {
+            let read = model.read(*player);
+            read.is("Player") && read.whole("UserId", 0) == user
+        })?;
+        let humanoid = appearance::humanoid_of(model, character_of(model, player)?)?;
+        description::applied(model, humanoid)
     }
 
     /// `Players:CreateHumanoidModelFromDescription`: a character that looks as the

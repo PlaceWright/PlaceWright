@@ -19,6 +19,9 @@ pub const EQUIPPED: &str = "EquippedEmoteList";
 pub(crate) const ACCESSORY: &str = "AccessoryDescription";
 pub(crate) const BODY_PART: &str = "BodyPartDescription";
 
+/// The class of one piece of make-up in a description.
+pub(crate) const MAKEUP: &str = "MakeupDescription";
+
 /// The property that lists the rigid accessories of each kind, with the kind's number
 /// in the `AccessoryType` enum.
 const RIGID: [(&str, u32); 8] = [
@@ -102,8 +105,21 @@ fn in_blob(model: &DataModel, text: &str) -> Vec<Worn> {
             other => u32::try_from(other.as_u64()?).ok()?,
         };
         let order = entry.get("Order").and_then(Json::as_i64).unwrap_or(0);
-        let mut worn = Worn::new(entry.get("AssetId")?.as_i64()?, kind, Some(order));
+        // Those of a place file are layered, and do not say so.
+        let layered = entry.get("IsLayered").and_then(Json::as_bool);
+        let order = layered.unwrap_or(true).then_some(order);
+        let mut worn = Worn::new(entry.get("AssetId")?.as_i64()?, kind, order);
         worn.puffiness = entry.get("Puffiness").and_then(Json::as_f64);
+        for (name, to) in [
+            ("Position", &mut worn.position),
+            ("Rotation", &mut worn.rotation),
+            ("Scale", &mut worn.scale),
+        ] {
+            let told = entry.get(name).and_then(Json::as_array);
+            for (axis, told) in to.iter_mut().zip(told.into_iter().flatten()) {
+                *axis = told.as_f64().map_or(*axis, |told| told as f32);
+            }
+        }
         Some(worn)
     });
     entries.collect()
@@ -236,6 +252,107 @@ pub(crate) fn limbs(model: &DataModel, description: InstanceId) -> [OfLimb; 6] {
         limb.color = color_set(part, "Color").or(limb.color);
     }
     limbs
+}
+
+/// One piece of make-up a description names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Makeup {
+    pub(crate) asset: i64,
+    /// The make-up itself, given as an instance.
+    pub(crate) instance: Option<InstanceId>,
+}
+
+/// The make-up of a description, what lies lowest first.
+pub(crate) fn makeup(model: &DataModel, description: InstanceId) -> Vec<Makeup> {
+    let mut all: Vec<(i64, Makeup)> = of_class(model, description, MAKEUP)
+        .into_iter()
+        .map(|source| {
+            let read = model.read(source);
+            let one = Makeup {
+                asset: read.whole("AssetId", 0),
+                instance: read.instance("Instance"),
+            };
+            (read.whole("Order", 0), one)
+        })
+        .collect();
+    all.sort_by_key(|(order, one)| (*order, one.asset));
+    all.into_iter().map(|(_, one)| one).collect()
+}
+
+/// Every asset a character wears by a description, with its number in the `AssetType`
+/// enum and that type's name.
+pub fn assets(model: &DataModel, description: InstanceId) -> Vec<(i64, u32, &'static str)> {
+    let read = model.read(description);
+    let mut all: Vec<(i64, u32, &'static str)> = limbs(model, description)
+        .iter()
+        .zip(LIMB_TYPES)
+        .filter(|(limb, _)| limb.instance.is_none())
+        .map(|(limb, (kind, name))| (limb.asset, kind, name))
+        .collect();
+    for (property, kind, name) in [
+        ("Shirt", 11, "Shirt"),
+        ("Pants", 12, "Pants"),
+        ("GraphicTShirt", 2, "T-Shirt"),
+        ("Face", 18, "Face"),
+    ] {
+        all.push((read.whole(property, 0), kind, name));
+    }
+    for worn in accessories(model, description) {
+        let own = worn
+            .source
+            .and_then(|id| model.read(id).instance("Instance"));
+        let kind = ACCESSORY_TYPES.get(worn.kind as usize);
+        if own.is_none() {
+            let (kind, name) = kind.copied().unwrap_or((8, "Hat"));
+            all.push((worn.asset, kind, name));
+        }
+    }
+    for one in makeup(model, description) {
+        if one.instance.is_none() {
+            all.push((one.asset, 88, "Face Makeup"));
+        }
+    }
+    all.retain(|(asset, _, _)| *asset != 0);
+    all
+}
+
+/// The `AssetType` of each limb, in the order of [`LIMBS`].
+const LIMB_TYPES: [(u32, &str); 6] = [
+    (17, "Head"),
+    (27, "Torso"),
+    (29, "Left Arm"),
+    (28, "Right Arm"),
+    (30, "Left Leg"),
+    (31, "Right Leg"),
+];
+
+/// The `AssetType` of each item of `AccessoryType`.
+const ACCESSORY_TYPES: [(u32, &str); 20] = [
+    (8, "Hat"),
+    (8, "Hat"),
+    (41, "Hair Accessory"),
+    (42, "Face Accessory"),
+    (43, "Neck Accessory"),
+    (44, "Shoulder Accessory"),
+    (45, "Front Accessory"),
+    (46, "Back Accessory"),
+    (47, "Waist Accessory"),
+    (64, "T-Shirt Accessory"),
+    (65, "Shirt Accessory"),
+    (66, "Pants Accessory"),
+    (67, "Jacket Accessory"),
+    (68, "Sweater Accessory"),
+    (69, "Shorts Accessory"),
+    (70, "Left Shoe Accessory"),
+    (71, "Right Shoe Accessory"),
+    (72, "Dress Skirt Accessory"),
+    (76, "Eyebrow Accessory"),
+    (77, "Eyelash Accessory"),
+];
+
+/// The number in the `AssetType` enum of an accessory, by its number in `AccessoryType`.
+pub fn accessory_asset_type(kind: u32) -> u32 {
+    ACCESSORY_TYPES.get(kind as usize).map_or(8, |(id, _)| *id)
 }
 
 /// The scales a description gives, in the order of [`NUMBERS`].

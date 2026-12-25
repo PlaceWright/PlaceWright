@@ -4163,8 +4163,10 @@ dependencies = [
  "placewright-core",
  "placewright-pack",
  "placewright-place",
+ "placewright-players",
  "placewright-roles",
  "placewright-sound",
+ "serde_json",
 ]
 
 [[package]]
@@ -4313,6 +4315,7 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-rig",

@@ -130,6 +130,15 @@ pub fn build(
     let (assets, files) = assets::of_project(project, &places, &mut seen)?;
     boxes.extend(assets::pack(&mut builder, &assets, &files)?);
     placewright_native::sounds::list(&mut builder);
+    let named = |entry: &PlaceEntry| {
+        let stem = entry.file.file_stem().unwrap_or_default();
+        (stem.to_string_lossy().into_owned(), entry.id)
+    };
+    let details = placewright_native::details::Details {
+        places: project.places.iter().map(named).collect(),
+        ..Default::default()
+    };
+    details.add(&mut builder, &project.assets_folder())?;
 
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);

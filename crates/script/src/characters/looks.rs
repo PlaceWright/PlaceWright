@@ -18,10 +18,6 @@ pub(super) const HUMANOID_METHODS: Methods = (
         ("AddAccessory", add_accessory),
         ("GetAccessories", get_accessories),
         ("RemoveAccessories", remove_accessories),
-        ("ApplyDescription", apply),
-        ("ApplyDescriptionAsync", apply),
-        ("ApplyDescriptionReset", apply_reset),
-        ("ApplyDescriptionResetAsync", apply_reset),
         ("GetAppliedDescription", applied),
         ("BuildRigFromAttachments", build_rig),
         ("ReplaceBodyPartR15", replace_part),
@@ -29,18 +25,6 @@ pub(super) const HUMANOID_METHODS: Methods = (
         ("GetLimb", limb),
         ("PlayEmote", play_emote),
         ("PlayEmoteAsync", play_emote),
-    ],
-);
-
-pub(super) const PLAYERS_METHODS: Methods = (
-    "Players",
-    &[
-        ("CreateHumanoidModelFromDescription", model_from),
-        ("CreateHumanoidModelFromDescriptionAsync", model_from),
-        ("CreateHumanoidModelFromUserId", model_of_user),
-        ("CreateHumanoidModelFromUserIdAsync", model_of_user),
-        ("GetHumanoidDescriptionFromUserId", description_of_user),
-        ("GetHumanoidDescriptionFromUserIdAsync", description_of_user),
     ],
 );
 
@@ -93,25 +77,6 @@ fn remove_accessories(_: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Ans
     nothing()
 }
 
-fn put_description(shared: &Shared, id: InstanceId, args: &Args, reset: bool) -> Answer {
-    let description = instance_arg(shared, args, 1, DESCRIPTION)?;
-    let dressed = {
-        let mut server = shared.players.borrow_mut();
-        server.dress(&mut shared.model.borrow_mut(), id, description, reset)
-    };
-    warn(shared);
-    or_fail(dressed)?;
-    nothing()
-}
-
-fn apply(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
-    put_description(shared, id, args, false)
-}
-
-fn apply_reset(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
-    put_description(shared, id, args, true)
-}
-
 fn applied(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
     let described = description::describe(&mut shared.model.borrow_mut(), id);
     optional(lua, shared, Some(or_fail(described)?))
@@ -124,7 +89,12 @@ fn build_rig(_: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
 }
 
 /// The name of an enum item given as an item, a name or a number.
-fn item_name(shared: &Shared, args: &Args, index: usize, of: &str) -> mlua::Result<String> {
+pub(super) fn item_name(
+    shared: &Shared,
+    args: &Args,
+    index: usize,
+    of: &str,
+) -> mlua::Result<String> {
     let given = args.get(index);
     if given.is_nil() {
         return missing(index);
@@ -231,39 +201,6 @@ fn play_emote(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer
         track.call_method::<()>("Play", ())?;
     }
     true.into_lua_multi(lua)
-}
-
-fn model_from(lua: &Lua, shared: &Shared, _: InstanceId, args: &Args) -> Answer {
-    let description = instance_arg(shared, args, 1, DESCRIPTION)?;
-    let classic = item_name(shared, args, 2, "HumanoidRigType")? == "R6";
-    build(lua, shared, description, classic)
-}
-
-fn build(lua: &Lua, shared: &Shared, description: InstanceId, classic: bool) -> Answer {
-    let built = {
-        let mut server = shared.players.borrow_mut();
-        server.build_model(&mut shared.model.borrow_mut(), description, classic)
-    };
-    warn(shared);
-    optional(lua, shared, Some(or_fail(built)?))
-}
-
-fn described(shared: &Shared, args: &Args) -> mlua::Result<InstanceId> {
-    let user = args.cast_number(1)? as i64;
-    let mut server = shared.players.borrow_mut();
-    or_fail(server.description_of(&mut shared.model.borrow_mut(), user))
-}
-
-fn model_of_user(lua: &Lua, shared: &Shared, _: InstanceId, args: &Args) -> Answer {
-    let description = described(shared, args)?;
-    let built = build(lua, shared, description, false);
-    or_fail(shared.model.borrow_mut().destroy(description))?;
-    built
-}
-
-fn description_of_user(lua: &Lua, shared: &Shared, _: InstanceId, args: &Args) -> Answer {
-    let description = described(shared, args)?;
-    optional(lua, shared, Some(description))
 }
 
 fn load_as(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
