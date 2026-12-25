@@ -75,6 +75,7 @@ Each has `GetConnectedWires`, `GetInputPins`, `GetOutputPins` and `WiringChanged
 | `AudioPlayer`: `Play`, `Stop`, `Cancel`, `GetWaveformAsync`, `Ended`, `Looped` | Built | `Play` and `Stop` at a time of the mixer's too |
 | `AudioEmitter`, `AudioListener`: `SetDistanceAttenuation`, `GetDistanceAttenuation`, `SetAngleAttenuation`, `GetAngleAttenuation`, `AudioInteractionGroup`, `GetAudibilityFor`, `GetInteractingListeners`, `GetInteractingEmitters`, `PositionType`, `PositionInstance` | Built | |
 | `AudioEmitter`: `DistanceAttenuationMode`, `DistanceAttenuationBounds` | Built | |
+| `AudioEmitter`, `AudioListener`: `GetWorldCFrame` | Not built | |
 | `AcousticSimulationEnabled` and the switch of each part of it | Built | |
 | `SimulationFidelity` | Built | Deprecated. `None` turns it off |
 | `AudioDeviceOutput.Player` | Built | Heard on that player's client alone |

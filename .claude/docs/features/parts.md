@@ -13,6 +13,7 @@ Each line is Built, Partial or Not built, as in the feature list. Every property
 | `TrussPart` | Built | Four posts with rungs, and between them what `Style` asks: `AlternatingSupports`, `BridgeStyleSupports`, `NoSupports`. **Proposed:** how thick each is. A decal on one is not shown |
 | `MeshPart` | Built | See [below](#meshpart) |
 | `SpawnLocation`, `Seat`, `VehicleSeat`, `SkateboardPlatform`, `FlagStand` | Built | Blocks, with what their decals show |
+| `SkateboardPlatform`: `ApplySpecificImpulse`, `MoveStateChanged` | Not built | Deprecated |
 | `UnionOperation`, `IntersectOperation`, `NegateOperation`, `PartOperation` | Built | See [below](#unions) |
 | `Terrain` | | In [terrain](terrain.md) |
 
@@ -127,6 +128,7 @@ What scripts make of parts as the game runs, as [the design](../design/solid-mod
 |---|---|---|
 | `BasePart:UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | With `CollisionFidelity` and `RenderFidelity`. An operation that would leave nothing raises an error |
 | `GeometryService:UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | Each option: `CollisionFidelity`, `RenderFidelity`, `FluidFidelity`, `SplitApart`, `UseOffCenterCoordinates`. One that would leave nothing gives an empty array |
+| `GeometryService:BakeToMeshAsync` | Not built | |
 | `SplitApartAsync`, `SweepPartAsync`, `FragmentAsync`, `GenerateFragmentSites` | Built | |
 | `CalculateConstraintsToPreserve` | Built | Each option |
 

@@ -86,4 +86,4 @@ Few games need these, and some stand on Roblox's own platform.
 | Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
 | Viewports and video | Built | `ViewportFrame` is built. `VideoFrame` plays WebM files. `EditableMesh` and `EditableImage` are with [parts](parts.md#editablemesh) | [gui](gui.md#viewportframe), [video](gui.md#videoframe) |
 | Faces and inverse kinematics | Partial | A face moves with [animation](animation.md) where a script gave its poses. `IKControl` is not built | |
-| Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | [platform](platform.md#virtual-reality-and-voice) |
+| Voice and VR | Not built | Voice chat, `VRService` | [platform](platform.md#virtual-reality-and-voice) |
