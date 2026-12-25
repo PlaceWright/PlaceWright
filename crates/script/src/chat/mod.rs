@@ -9,6 +9,7 @@ use std::rc::Rc;
 use mlua::{Function, Lua, MultiValue, ObjectLike, Thread, Value as LuaValue};
 use placewright_chat::{self as chat, status, Hooks, Switches};
 use placewright_core::humanoid::CLASS as HUMANOID;
+use placewright_core::players::local_player;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_roles::{FilterRequest, TextContext, UserId};
 
@@ -330,7 +331,7 @@ fn can_chat(
     let user = here(s, args, 1)?;
     if !decides(s) {
         let model = s.model.borrow();
-        let own = crate::interface::devices::local_player(&model);
+        let own = local_player(&model);
         if own.map(|own| model.read(own).whole("UserId", 0)) != Some(user) {
             return fail("CanUserChatAsync can only be called for the local player on the client");
         }

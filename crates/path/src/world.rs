@@ -52,7 +52,6 @@ pub struct World {
     tiles: HashMap<[i32; 2], (Rc<Tile>, u64)>,
     sizes: Vec<Sized>,
     now: u64,
-    built: u64,
 }
 
 /// Takes out what is kept for the tiles between two and up to `by` round them.
@@ -113,11 +112,6 @@ impl World {
         self.tiles.is_empty()
     }
 
-    /// How many tiles were read so far, counting each time one is read again.
-    pub fn tiles_built(&self) -> u64 {
-        self.built
-    }
-
     pub(crate) fn size(&mut self, agent: &Agent) -> Size {
         let key = [agent.room().to_bits(), agent.tall().to_bits()];
         if let Some(at) = self.sizes.iter().position(|size| size.key == key) {
@@ -147,7 +141,6 @@ impl World {
         let mut builder = Builder::new(&mut self.areas, at);
         let gathered = source.gather(&mut builder);
         let (tile, crossed) = builder.finish();
-        self.built += 1;
         *work -= TILE_WORK + (i64::from(gathered) + i64::from(crossed)) / CELL_WORK;
         let tile = Rc::new(tile);
         self.tiles.insert(at, (Rc::clone(&tile), now));

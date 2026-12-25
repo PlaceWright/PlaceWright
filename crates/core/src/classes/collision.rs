@@ -206,13 +206,6 @@ impl CollisionGroups {
             _ => true,
         }
     }
-
-    /// Whether every group collides with every other, so that nothing need be asked.
-    pub fn all_collide(&self) -> bool {
-        self.groups
-            .values()
-            .all(|group| self.groups.keys().all(|n| group.mask & (1 << n) != 0))
-    }
 }
 
 /// The name of the group a part is in, whether or not there is such a group.
@@ -243,7 +236,6 @@ mod tests {
         assert!(groups.collidable("PassA", "PassA"));
         assert!(groups.collidable("PassA", "Default"));
         assert!(groups.collidable("PassA", "NoSuchGroup"));
-        assert!(!groups.all_collide());
         assert_eq!(groups.encode(), SAVED);
     }
 
@@ -252,7 +244,6 @@ mod tests {
         let mut groups = CollisionGroups::default();
         assert_eq!(groups.register("PassA"), Some(1));
         assert_eq!(groups.register("PassB"), Some(2));
-        assert!(groups.all_collide());
         assert!(groups.set_collidable("PassB", "PassA", false));
         assert_eq!(groups.encode(), SAVED);
         assert!(!groups.set_collidable("PassB", "Nobody", false));

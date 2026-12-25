@@ -10,6 +10,7 @@
 use std::rc::Rc;
 
 use mlua::{Lua, Table};
+use placewright_core::players::local_player;
 use placewright_core::value::asset::canonical;
 use placewright_core::{sound, DataModel, InstanceId, Value};
 
@@ -413,8 +414,8 @@ fn follow(
     if record.seen.replace(cue.count) == Some(cue.count) {
         return None;
     }
-    let own = session::local_player_in(model)
-        .is_some_and(|player| model.read(player).whole("UserId", 0) == cue.by);
+    let own =
+        local_player(model).is_some_and(|player| model.read(player).whole("UserId", 0) == cue.by);
     if own && cue.by != 0 && !first {
         return None;
     }

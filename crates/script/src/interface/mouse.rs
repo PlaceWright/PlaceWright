@@ -5,13 +5,14 @@ use std::cell::{Cell, OnceCell};
 
 use mlua::{Lua, MultiValue};
 use placewright_core::input::{InputEvent, Key, MouseButton};
+use placewright_core::players::local_player;
 use placewright_core::value::vector::{add, scale};
 use placewright_core::value::CFrame;
 use placewright_core::world::{Filter, PartHit};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::INSET;
 
-use super::devices::{local_character, local_player};
+use super::devices::local_character;
 use super::{one, Methods};
 use crate::camera::lens;
 use crate::runtime::call::Args;

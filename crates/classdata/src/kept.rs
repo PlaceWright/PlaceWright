@@ -10,11 +10,11 @@ use std::rc::Rc;
 
 use placewright_core::easing::{EasingDirection, EasingStyle};
 use placewright_core::tween::TweenInfo;
-use placewright_core::value::{CFrame, FontStyle, UDim, UDim2};
+use placewright_core::value::{CFrame, FontStyle, UDim2};
 use placewright_core::Value;
 use rbx_types::{Attributes, Variant};
 
-use crate::wire::Fields;
+use crate::wire::{floats, point, udim, udim2, Fields};
 use crate::{attributes_of, opaque, Record};
 
 /// The property that holds the attributes `rbx_types` has no type for, laid out as the
@@ -110,7 +110,7 @@ fn is_new(entry: &Entry<'_>) -> bool {
 fn new_value(kind: u8, bytes: &[u8]) -> Option<Value> {
     let mut fields = Fields(bytes);
     if kind == POINT {
-        return Some(read_point(bytes)?.into());
+        return Some(Record::Path2DControlPoint(fields.point()?).into());
     }
     let [time, delay] = fields.floats()?;
     let mut word = || Some(u32::from_le_bytes(fields.take()?));
@@ -123,26 +123,6 @@ fn new_value(kind: u8, bytes: &[u8]) -> Option<Value> {
         direction: EasingDirection::from_number(direction)?,
         reverses: fields.take::<1>()?[0] != 0,
     }))
-}
-
-fn read_point(bytes: &[u8]) -> Option<Record> {
-    let mut fields = Fields(bytes);
-    let mut points = [UDim2::default(); 3];
-    for axis in points.iter_mut().flat_map(|p| [&mut p.x, &mut p.y]) {
-        let [scale] = fields.floats()?;
-        let offset = i32::from_le_bytes(fields.take()?);
-        *axis = UDim { scale, offset };
-    }
-    Some(Record::Path2DControlPoint(points))
-}
-
-pub(crate) fn put_floats(out: &mut Vec<u8>, values: &[f32]) {
-    out.extend(values.iter().flat_map(|value| value.to_le_bytes()));
-}
-
-fn put_udim(out: &mut Vec<u8>, side: UDim) {
-    put_floats(out, &[side.scale]);
-    out.extend(side.offset.to_le_bytes());
 }
 
 /// A value's type byte and its bytes. None for a value none of these properties hold.
@@ -171,34 +151,33 @@ pub(crate) fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
             0x06
         }
         Value::UDim(side) => {
-            put_udim(&mut out, *side);
+            udim(&mut out, *side);
             0x09
         }
         Value::UDim2(area) => {
-            put_udim(&mut out, area.x);
-            put_udim(&mut out, area.y);
+            udim2(&mut out, *area);
             0x0A
         }
         Value::Color3(colour) => {
-            put_floats(&mut out, colour);
+            floats(&mut out, colour);
             0x0F
         }
         Value::Vector2(pair) => {
-            put_floats(&mut out, pair);
+            floats(&mut out, pair);
             0x10
         }
         Value::Vector3(three) => {
-            put_floats(&mut out, three);
+            floats(&mut out, three);
             0x11
         }
         Value::CFrame(frame) => {
-            put_floats(&mut out, &frame.position);
+            floats(&mut out, &frame.position);
             // The number of a turn that needs no matrix; 2 is no turn.
             if frame.rotation == CFrame::IDENTITY.rotation {
                 out.push(2);
             } else {
                 out.push(0);
-                put_floats(&mut out, frame.rotation.as_flattened());
+                floats(&mut out, frame.rotation.as_flattened());
             }
             0x14
         }
@@ -210,25 +189,25 @@ pub(crate) fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
         Value::NumberSequence(points) => {
             out.extend((points.len() as u32).to_le_bytes());
             for point in points.iter() {
-                put_floats(&mut out, &[point.envelope, point.time, point.value]);
+                floats(&mut out, &[point.envelope, point.time, point.value]);
             }
             0x17
         }
         Value::ColorSequence(points) => {
             out.extend((points.len() as u32).to_le_bytes());
             for point in points.iter() {
-                put_floats(&mut out, &[0.0, point.time]);
-                put_floats(&mut out, &point.color);
+                floats(&mut out, &[0.0, point.time]);
+                floats(&mut out, &point.color);
             }
             0x19
         }
         Value::NumberRange(range) => {
-            put_floats(&mut out, &[range.min, range.max]);
+            floats(&mut out, &[range.min, range.max]);
             0x1B
         }
         Value::Rect(rect) => {
-            put_floats(&mut out, &rect.min);
-            put_floats(&mut out, &rect.max);
+            floats(&mut out, &rect.min);
+            floats(&mut out, &rect.max);
             0x1C
         }
         Value::Font(font) => {
@@ -239,7 +218,7 @@ pub(crate) fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
             0x21
         }
         Value::TweenInfo(info) => {
-            put_floats(&mut out, &[info.time as f32, info.delay as f32]);
+            floats(&mut out, &[info.time as f32, info.delay as f32]);
             out.extend(info.repeat_count.to_le_bytes());
             out.extend(info.style.number().to_le_bytes());
             out.extend(info.direction.number().to_le_bytes());
@@ -248,10 +227,7 @@ pub(crate) fn write_value(value: &Value) -> Option<(u8, Vec<u8>)> {
         }
         value => match Record::of(value)? {
             Record::Path2DControlPoint(points) => {
-                for area in points {
-                    put_udim(&mut out, area.x);
-                    put_udim(&mut out, area.y);
-                }
+                point(&mut out, points);
                 POINT
             }
             _ => return None,
@@ -332,8 +308,8 @@ pub fn read_points(bytes: &[u8]) -> Option<Vec<[UDim2; 3]>> {
         return None;
     }
     rest.chunks_exact(POINT_BYTES + 1)
-        .map(|point| match (point[0], read_point(&point[1..])?) {
-            (POINT, Record::Path2DControlPoint(points)) => Some(points),
+        .map(|entry| match entry {
+            [POINT, areas @ ..] => Fields(areas).point(),
             _ => None,
         })
         .collect()
@@ -342,12 +318,9 @@ pub fn read_points(bytes: &[u8]) -> Option<Vec<[UDim2; 3]>> {
 /// The bytes [`read_points`] reads.
 pub fn write_points(points: &[[UDim2; 3]]) -> Vec<u8> {
     let mut out = (points.len() as u32).to_le_bytes().to_vec();
-    for point in points {
+    for areas in points {
         out.push(POINT);
-        for area in point {
-            put_udim(&mut out, area.x);
-            put_udim(&mut out, area.y);
-        }
+        point(&mut out, areas);
     }
     out
 }
@@ -364,7 +337,7 @@ pub fn split_attributes(bytes: &[u8]) -> Option<(Value, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use placewright_core::value::{EnumValue, Font, NumberRange, Rect};
+    use placewright_core::value::{EnumValue, Font, NumberRange, Rect, UDim};
 
     fn bytes(hex: &str) -> Vec<u8> {
         let digits: Vec<u32> = hex.chars().filter_map(|c| c.to_digit(16)).collect();

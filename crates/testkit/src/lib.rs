@@ -9,6 +9,7 @@
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
 //! - [`remotes`]: a place whose scripts use every kind of remote.
 //! - [`travel`]: a game of two places that teleports its players between them.
+//! - [`tree`]: a tree of a test's own, instances in it and what they hold.
 //! - [`unions`]: unions as a place file keeps them.
 //! - [`links`]: connections that lose, count or end what they carry.
 
@@ -21,6 +22,7 @@ pub mod places;
 pub mod process;
 pub mod remotes;
 pub mod travel;
+pub mod tree;
 pub mod unions;
 #[cfg(feature = "world")]
 pub mod world;

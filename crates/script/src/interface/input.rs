@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, Table, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton, PadButton};
+use placewright_core::players::local_player;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::{InputPhase, Response, INSET};
 
@@ -240,7 +241,7 @@ fn button_report(shared: &Shared, button: MouseButton, began: bool) -> Report {
 pub(super) fn ask_to_jump(shared: &Shared) {
     // Without a player nobody says whose the keyboard is.
     let model = shared.model.borrow();
-    let alone = super::devices::local_player(&model).is_none();
+    let alone = local_player(&model).is_none();
     let has = alone || super::devices::local_character(&model).is_some();
     drop(model);
     if has {

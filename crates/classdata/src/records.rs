@@ -2,10 +2,10 @@
 //! waypoints and the keys of curves. The core has no variant for them, so each is a
 //! `Value::Other` that keeps a [`Record`].
 
-use placewright_core::value::{CFrame, OtherValue, UDim, UDim2};
+use placewright_core::value::{CFrame, OtherValue, UDim2};
 use placewright_core::{InstanceId, Value};
 
-use crate::wire::{floats, Fields};
+use crate::wire::{floats, point, Fields};
 
 /// One point of a curve over time: what `FloatCurveKey` and `RotationCurveKey` share.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,12 +94,7 @@ impl Record {
                 floats(&mut out, &key.value.position);
                 floats(&mut out, key.value.rotation.as_flattened());
             }
-            Record::Path2DControlPoint(points) => {
-                for axis in points.iter().flat_map(|point| [point.x, point.y]) {
-                    floats(&mut out, &[axis.scale]);
-                    out.extend(axis.offset.to_le_bytes());
-                }
-            }
+            Record::Path2DControlPoint(points) => point(&mut out, points),
             Record::ValueCurveKey(_) | Record::ContentObject(_) => return None,
         }
         Some(out)
@@ -126,17 +121,7 @@ impl Record {
                 let rotation = [fields.floats()?, fields.floats()?, fields.floats()?];
                 Record::RotationCurveKey(key.with(CFrame { position, rotation }))
             }
-            "Path2DControlPoint" => {
-                let mut points = [UDim2::default(); 3];
-                for axis in points.iter_mut().flat_map(|p| [&mut p.x, &mut p.y]) {
-                    let [scale] = fields.floats()?;
-                    *axis = UDim {
-                        scale,
-                        offset: i32::from_le_bytes(fields.take()?),
-                    };
-                }
-                Record::Path2DControlPoint(points)
-            }
+            "Path2DControlPoint" => Record::Path2DControlPoint(fields.point()?),
             _ => return None,
         })
     }
@@ -192,6 +177,7 @@ fn read_curve(fields: &mut Fields<'_>) -> Option<CurveKey<()>> {
 mod tests {
     use super::*;
     use crate::wire::{decode_other, encode_other};
+    use placewright_core::value::UDim;
 
     #[test]
     fn records_cross_whole() {

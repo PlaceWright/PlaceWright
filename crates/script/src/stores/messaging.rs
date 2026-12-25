@@ -13,6 +13,7 @@ use placewright_roles::{
 };
 
 use super::budget::Bucket;
+use super::now;
 use super::{call_later, reachable, Then};
 use crate::runtime::call::{cannot_cast, fail, missing, Args};
 use crate::runtime::running::RunId;
@@ -61,10 +62,6 @@ pub(crate) struct MessagingState {
     subscribed: Cell<Option<Bucket>>,
     heard: Cell<Option<Bucket>>,
     heard_on: RefCell<HashMap<String, Bucket>>,
-}
-
-fn now(shared: &Shared) -> f64 {
-    shared.scheduler.borrow().time()
 }
 
 /// Takes one from an allowance that starts full.

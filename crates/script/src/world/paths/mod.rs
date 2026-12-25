@@ -14,7 +14,9 @@ use placewright_core::classdb::EnumKey;
 use placewright_core::{InstanceId, Value};
 use placewright_path::{Action, Costs, Outcome};
 
-use crate::runtime::call::{add_methods, cannot_cast, fail, guard, or_fail, Args, Method};
+use crate::runtime::call::{
+    add_methods, cannot_cast, fail, guard, number_of, or_fail, Args, Method,
+};
 use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::task::{ResumeWith, Task};
 use crate::runtime::Shared;
@@ -99,11 +101,7 @@ fn field<T>(
 }
 
 fn number(given: &LuaValue) -> Option<f32> {
-    match given {
-        LuaValue::Integer(n) => Some(*n as f32),
-        LuaValue::Number(n) => Some(*n as f32),
-        _ => None,
-    }
+    number_of(given).map(|number| number as f32)
 }
 
 /// `CreatePath`: a path for an agent, still to be computed.

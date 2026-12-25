@@ -5,11 +5,11 @@ use std::cell::{Cell, RefCell};
 
 use mlua::{Lua, MultiValue, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, PadButton, Stick};
+use placewright_core::players::local_player;
 use placewright_core::value::Rect;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::{Response, Way, INSET};
 
-use super::devices::local_player;
 use super::{item, nothing, one, Methods};
 use crate::instance::set_if_changed;
 use crate::runtime::call::{fail, missing, Args};

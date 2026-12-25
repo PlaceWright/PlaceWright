@@ -256,18 +256,18 @@ fn set_content_id(_: &Value, id: Value) -> Option<Value> {
 // ----- Part placement -----
 
 /// The frame a value holds. A part whose class data gives no frame is at the origin.
-fn frame(value: &Value) -> CFrame {
+pub(crate) fn frame(value: &Value) -> CFrame {
     match value {
         Value::CFrame(frame) => *frame,
         _ => CFrame::IDENTITY,
     }
 }
 
-fn position(cframe: &Value) -> Value {
+pub(crate) fn position(cframe: &Value) -> Value {
     Value::Vector3(frame(cframe).position)
 }
 
-fn set_position(cframe: &Value, position: Value) -> Option<Value> {
+pub(crate) fn set_position(cframe: &Value, position: Value) -> Option<Value> {
     let Value::Vector3(position) = position else {
         return None;
     };
@@ -279,10 +279,15 @@ fn orientation(cframe: &Value) -> Value {
 }
 
 fn set_orientation(cframe: &Value, degrees: Value) -> Option<Value> {
+    set_turn(cframe, degrees, CFrame::from_orientation)
+}
+
+/// The frame turned as three numbers of degrees say, by what makes a turn of them.
+fn set_turn(cframe: &Value, degrees: Value, turn: fn([f32; 3]) -> CFrame) -> Option<Value> {
     let Value::Vector3(degrees) = degrees else {
         return None;
     };
-    let turned = CFrame::from_orientation(degrees);
+    let turned = turn(degrees);
     Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
 }
 
@@ -291,11 +296,7 @@ fn rotation(cframe: &Value) -> Value {
 }
 
 fn set_rotation(cframe: &Value, degrees: Value) -> Option<Value> {
-    let Value::Vector3(degrees) = degrees else {
-        return None;
-    };
-    let turned = CFrame::from_euler_xyz(degrees);
-    Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
+    set_turn(cframe, degrees, CFrame::from_euler_xyz)
 }
 
 fn axis(cframe: &Value) -> Value {

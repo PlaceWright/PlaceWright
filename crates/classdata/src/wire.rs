@@ -6,7 +6,7 @@
 //! little-endian. [`ENCODED`] lists the types written; any other is turned down.
 
 use placewright_core::tags::Tags;
-use placewright_core::value::OtherValue;
+use placewright_core::value::{OtherValue, UDim, UDim2};
 use placewright_core::Value;
 use rbx_types::{
     AssetContentMap, Attributes, Axes, BinaryString, BrickColor, CFrame, Enum, Faces,
@@ -48,6 +48,25 @@ pub const ENCODED: [&str; 24] = [
 pub(crate) fn floats(out: &mut Vec<u8>, values: &[f32]) {
     for value in values {
         out.extend(value.to_le_bytes());
+    }
+}
+
+/// The bytes of a `UDim`.
+pub(crate) fn udim(out: &mut Vec<u8>, side: UDim) {
+    floats(out, &[side.scale]);
+    out.extend(side.offset.to_le_bytes());
+}
+
+/// The bytes of a `UDim2`.
+pub(crate) fn udim2(out: &mut Vec<u8>, area: UDim2) {
+    udim(out, area.x);
+    udim(out, area.y);
+}
+
+/// The bytes of a `Path2DControlPoint`, which [`Fields::point`] reads.
+pub(crate) fn point(out: &mut Vec<u8>, areas: &[UDim2; 3]) {
+    for area in areas {
+        udim2(out, *area);
     }
 }
 
@@ -153,6 +172,21 @@ impl Fields<'_> {
             *value = self.f32()?;
         }
         Some(out)
+    }
+
+    fn udim(&mut self) -> Option<UDim> {
+        let [scale] = self.floats()?;
+        let offset = i32::from_le_bytes(self.take()?);
+        Some(UDim { scale, offset })
+    }
+
+    /// A `Path2DControlPoint`: its position and its two tangents.
+    pub(crate) fn point(&mut self) -> Option<[UDim2; 3]> {
+        let mut areas = [UDim2::default(); 3];
+        for side in areas.iter_mut().flat_map(|area| [&mut area.x, &mut area.y]) {
+            *side = self.udim()?;
+        }
+        Some(areas)
     }
 
     /// Bytes with their length, a `u32`, before them.

@@ -81,4 +81,4 @@ In the effects place the effects take under 1 ms of the frame's work on the proc
 
 ## Checks
 
-`crates/scene/tests/effects.rs`, `crates/script/tests/effects.rs`, and the unit tests in `scene::effects`, `scene::lighting::post`, `render::effects`, `render::lighting::local_lights` and `render::post`. `every_shader_is_valid` reads the shaders with no device.
+`crates/scene/tests/effects.rs`, `crates/script/tests/all/effects.rs`, and the unit tests in `scene::effects`, `scene::lighting::post`, `render::effects`, `render::lighting::local_lights` and `render::post`. `every_shader_is_valid` reads the shaders with no device.

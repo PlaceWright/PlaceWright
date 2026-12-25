@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
+use placewright_core::players::local_player;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use super::devices::local_character;
@@ -70,7 +71,7 @@ fn wanted(model: &DataModel, player: Option<InstanceId>) -> Value {
 }
 
 fn player_gui(model: &DataModel) -> Option<InstanceId> {
-    let player = super::devices::local_player(model)?;
+    let player = local_player(model)?;
     model
         .find_first_child_of_class(player, "PlayerGui")
         .ok()

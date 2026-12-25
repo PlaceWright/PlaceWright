@@ -213,10 +213,9 @@ impl Args {
 
     /// A number argument.
     pub(crate) fn number(&self, index: usize) -> mlua::Result<f64> {
-        match self.get(index) {
-            LuaValue::Integer(n) => Ok(*n as f64),
-            LuaValue::Number(n) => Ok(*n),
-            _ => self.bad(index, "number"),
+        match number_of(self.get(index)) {
+            Some(number) => Ok(number),
+            None => self.bad(index, "number"),
         }
     }
 
@@ -306,6 +305,17 @@ where
 
 /// What a method of one class does, given the instance it was called on.
 pub(crate) type Method = fn(&Lua, &Shared, InstanceId, &Args) -> mlua::Result<MultiValue>;
+
+/// The methods of one class: each with what it does.
+pub(crate) type Methods = (&'static str, &'static [(&'static str, Method)]);
+
+/// Each method of some classes, with the class.
+pub(crate) fn listed(
+    all: &'static [Methods],
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    all.iter()
+        .flat_map(|(class, list)| list.iter().map(|(name, _)| (*name, *class)))
+}
 
 /// Adds methods only instances of `class` have to the method table the glue wraps. One
 /// another class has by the same name stays that class's.

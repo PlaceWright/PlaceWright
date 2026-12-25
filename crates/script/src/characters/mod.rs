@@ -19,12 +19,10 @@ use mlua::{Lua, MultiValue, Table};
 use placewright_core::humanoid::{root_part, CLASS};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{guard, not_its_method, share_method, Args, Method};
+use crate::runtime::call::{guard, listed, not_its_method, share_method, Args, Method, Methods};
+use crate::runtime::services::nothing;
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-
-/// The methods of one class: each with what it does.
-type Methods = (&'static str, &'static [(&'static str, Method)]);
 
 /// The methods here, by class. Two classes may each have one of the same name.
 const METHODS: &[Methods] = &[
@@ -68,8 +66,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
 
 /// Each method only some classes have, with the class.
 pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let listed = METHODS.iter();
-    listed.flat_map(|(class, list)| list.iter().map(|(name, _)| (*name, *class)))
+    listed(METHODS)
 }
 
 /// Adds every method here to the method table the glue wraps.
@@ -107,11 +104,6 @@ fn method_of(model: &DataModel, id: InstanceId, name: &str) -> Option<Method> {
     let (_, list) = METHODS.iter().find(of_class)?;
     let (_, method) = list.iter().find(|(own, _)| *own == name)?;
     Some(*method)
-}
-
-/// The result of a method that gives nothing.
-fn nothing() -> mlua::Result<MultiValue> {
-    Ok(MultiValue::new())
 }
 
 /// A list of instances as a script gets it.

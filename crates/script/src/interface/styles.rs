@@ -21,10 +21,10 @@ use crate::values::{from_lua, script_type_name};
 pub(super) const RULE_METHODS: Methods = (
     "StyleRule",
     &[
-        ("GetProperty", get_property),
-        ("SetProperty", set_property),
-        ("GetProperties", get_properties),
-        ("SetProperties", set_properties),
+        ("GetProperty", get::<Properties>),
+        ("SetProperty", set::<Properties>),
+        ("GetProperties", get_all::<Properties>),
+        ("SetProperties", set_all::<Properties>),
         ("GetPropertyResolved", not_for_scripts::<0>),
         ("GetPropertiesResolved", not_for_scripts::<1>),
         ("SetPropertyTransition", set_transition),
@@ -49,10 +49,10 @@ pub(super) const SHEET_METHODS: Methods = (
 pub(super) const QUERY_METHODS: Methods = (
     "StyleQuery",
     &[
-        ("GetCondition", get_condition),
-        ("SetCondition", set_condition),
-        ("GetConditions", get_conditions),
-        ("SetConditions", set_conditions),
+        ("GetCondition", get::<Conditions>),
+        ("SetCondition", set::<Conditions>),
+        ("GetConditions", get_all::<Conditions>),
+        ("SetConditions", set_all::<Conditions>),
     ],
 );
 pub(super) const INSTANCE_METHODS: Methods = (
@@ -141,8 +141,8 @@ fn value_of(given: &LuaValue) -> mlua::Result<Value> {
     }
 }
 
-/// A dictionary given as argument 1.
-fn dictionary(args: &Args) -> mlua::Result<Named> {
+/// A dictionary given as argument 1, each value read by `read`.
+fn dictionary(args: &Args, read: impl Fn(&LuaValue) -> mlua::Result<Value>) -> mlua::Result<Named> {
     let given = match args.get(1) {
         LuaValue::Table(given) => given,
         LuaValue::Nil => return missing(1),
@@ -151,7 +151,7 @@ fn dictionary(args: &Args) -> mlua::Result<Named> {
     let mut all = Named::new();
     for pair in given.pairs::<LuaValue, LuaValue>() {
         let (name, value) = pair?;
-        put(&mut all, &key_text(&name), value_of(&value)?);
+        put(&mut all, &key_text(&name), read(&value)?);
     }
     Ok(all)
 }
@@ -169,31 +169,50 @@ fn named(lua: &Lua, s: &Shared, all: &Named, name: &str) -> mlua::Result<MultiVa
     one(lua, s, found.map_or(&Value::Nil, |(_, value)| value))
 }
 
-// ----- StyleRule -----
+/// What some classes keep by name, and how scripts read and set it.
+trait Kept {
+    fn read(model: &DataModel, id: InstanceId) -> Named;
+    fn keep(s: &Shared, id: InstanceId, all: &Named) -> mlua::Result<()>;
+}
 
-fn get_property(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+fn get<K: Kept>(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let name = args.cast_string(1)?;
-    let all = values_of(&s.model.borrow(), id);
+    let all = K::read(&s.model.borrow(), id);
     named(lua, s, &all, &name)
 }
 
-fn set_property(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+fn set<K: Kept>(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let name = args.cast_string(1)?;
     let value = value_of(args.get(2))?;
-    let mut all = values_of(&s.model.borrow(), id);
+    let mut all = K::read(&s.model.borrow(), id);
     put(&mut all, &name, value);
-    keep_values(s, id, &all)?;
+    K::keep(s, id, &all)?;
     nothing()
 }
 
-fn get_properties(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    let all = values_of(&s.model.borrow(), id);
+fn get_all<K: Kept>(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
+    let all = K::read(&s.model.borrow(), id);
     table(lua, s, &all)
 }
 
-fn set_properties(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    keep_values(s, id, &dictionary(args)?)?;
+fn set_all<K: Kept>(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    K::keep(s, id, &dictionary(args, value_of)?)?;
     nothing()
+}
+
+// ----- StyleRule -----
+
+/// The properties a `StyleRule` sets.
+struct Properties;
+
+impl Kept for Properties {
+    fn read(model: &DataModel, id: InstanceId) -> Named {
+        values_of(model, id)
+    }
+
+    fn keep(s: &Shared, id: InstanceId, all: &Named) -> mlua::Result<()> {
+        keep_values(s, id, all)
+    }
 }
 
 /// What was given for a transition. Studio says nothing of what cannot be one, which is
@@ -229,16 +248,7 @@ fn set_default_transition(
 }
 
 fn set_transitions(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let given = match args.get(1) {
-        LuaValue::Table(given) => given,
-        LuaValue::Nil => return missing(1),
-        other => return cannot_cast(other, "Dictionary"),
-    };
-    let mut all = Named::new();
-    for pair in given.pairs::<LuaValue, LuaValue>() {
-        let (name, value) = pair?;
-        put(&mut all, &key_text(&name), transition_of(&value));
-    }
+    let all = dictionary(args, |given| Ok(transition_of(given)))?;
     or_fail(placewright_gui::set_transitions(
         &mut s.model.borrow_mut(),
         id,
@@ -474,42 +484,26 @@ fn set_derives(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result
 
 // ----- StyleQuery -----
 
-fn keep_conditions(s: &Shared, query: InstanceId, all: &Named) -> mlua::Result<()> {
-    if let Some((_, odd)) = all.iter().find(|(_, value)| to_variant(value).is_none()) {
-        return fail(format!("{} is not a supported style type", odd.type_name()));
+/// What a `StyleQuery` asks for.
+struct Conditions;
+
+impl Kept for Conditions {
+    fn read(model: &DataModel, id: InstanceId) -> Named {
+        conditions(model, id)
     }
-    or_fail(placewright_gui::set_conditions(
-        &mut s.model.borrow_mut(),
-        query,
-        all,
-    ))?;
-    flush_if_immediate(s);
-    Ok(())
-}
 
-fn get_condition(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let name = args.cast_string(1)?;
-    let all = conditions(&s.model.borrow(), id);
-    named(lua, s, &all, &name)
-}
-
-fn set_condition(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let name = args.cast_string(1)?;
-    let value = value_of(args.get(2))?;
-    let mut all = conditions(&s.model.borrow(), id);
-    put(&mut all, &name, value);
-    keep_conditions(s, id, &all)?;
-    nothing()
-}
-
-fn get_conditions(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    let all = conditions(&s.model.borrow(), id);
-    table(lua, s, &all)
-}
-
-fn set_conditions(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    keep_conditions(s, id, &dictionary(args)?)?;
-    nothing()
+    fn keep(s: &Shared, query: InstanceId, all: &Named) -> mlua::Result<()> {
+        if let Some((_, odd)) = all.iter().find(|(_, value)| to_variant(value).is_none()) {
+            return fail(format!("{} is not a supported style type", odd.type_name()));
+        }
+        or_fail(placewright_gui::set_conditions(
+            &mut s.model.borrow_mut(),
+            query,
+            all,
+        ))?;
+        flush_if_immediate(s);
+        Ok(())
+    }
 }
 
 // ----- Any instance -----

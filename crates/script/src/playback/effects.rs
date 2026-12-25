@@ -8,12 +8,13 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::effects::EffectCommand;
 use placewright_core::value::vector::length;
-use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::runtime::call::{cannot_cast, guard, number_of, share_method};
 use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
+use crate::world::on_arrival;
 
 const EMITTER: &str = "ParticleEmitter";
 const TRAIL: &str = "Trail";
@@ -74,25 +75,9 @@ pub(crate) fn ask(shared: &Shared, command: EffectCommand) {
 
 /// Starts listening for each `Explosion` that enters `Workspace`, and takes those in it.
 pub(crate) fn watch(shared: &Rc<Shared>) {
-    let mut model = shared.model.borrow_mut();
-    let Some(workspace) = model.service("Workspace") else {
-        return;
-    };
-    for id in model.descendants(workspace).unwrap_or_default() {
-        if model.is_a(id, EXPLOSION) == Ok(true) {
-            shared.effects.fresh.borrow_mut().push(id);
-        }
-    }
-    let weak = Rc::downgrade(shared);
-    let arrived: Listener = Rc::new(move |args: &[Value]| {
-        let (Some(shared), Some(Value::Instance(Some(id)))) = (weak.upgrade(), args.first()) else {
-            return;
-        };
-        if shared.model.borrow().is_a(*id, EXPLOSION) == Ok(true) {
-            shared.effects.fresh.borrow_mut().push(*id);
-        }
+    on_arrival(shared, EXPLOSION, |shared, id| {
+        shared.effects.fresh.borrow_mut().push(id);
     });
-    let _ = model.connect(workspace, Signal::DescendantAdded, arrived);
 }
 
 /// Sets off each explosion that has entered `Workspace` and is this side's own to set

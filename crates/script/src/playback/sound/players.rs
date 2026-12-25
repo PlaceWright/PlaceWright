@@ -16,8 +16,8 @@ use super::playing::{act, track, Plan, PlayedAs};
 use super::space::{self, Curve};
 use super::{is, mixing, PLAYER, SOUND};
 use crate::instance::{instances, set_if_changed};
-use crate::runtime::call::{add_methods, cannot_cast, fail, guard, instance_of, missing};
-use crate::runtime::call::{Args, Method};
+use crate::runtime::call::{add_methods, cannot_cast, fail, guard, instance_of, listed, missing};
+use crate::runtime::call::{Args, Method, Methods};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::task::{ResumeWith, Task};
 use crate::runtime::Shared;
@@ -62,7 +62,7 @@ const INTERACTS: [(&str, &str, Method); 2] = [
 ];
 
 /// Each class with its methods.
-const ALL: [(&str, &[(&str, Method)]); 7] = [
+const ALL: [Methods; 7] = [
     (PLAYER, &PLAYS),
     (EMITTER, &CARRIES),
     (LISTENER, &CARRIES),
@@ -79,9 +79,7 @@ const YIELDING: [(&str, &[&str]); 2] = [
 ];
 
 pub(super) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let plain = ALL
-        .iter()
-        .flat_map(|(class, list)| list.iter().map(move |(name, _)| (*name, *class)));
+    let plain = listed(&ALL);
     let two = INTERACTS.iter().map(|(class, name, _)| (*name, *class));
     let yielding = YIELDING
         .iter()

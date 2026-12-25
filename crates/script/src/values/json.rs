@@ -7,6 +7,8 @@
 
 use std::fmt::Write;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use mlua::{Lua, Table, Value as LuaValue};
 
 use crate::runtime::call::number_of;
@@ -127,7 +129,7 @@ impl Encoder {
             LuaValue::String(text) => self.string(text)?,
             LuaValue::Buffer(buffer) => {
                 self.text.push_str(r#"{"m":null,"t":"buffer","base64":""#);
-                self.text.push_str(&to_base64(&buffer.to_vec()));
+                self.text.push_str(&STANDARD.encode(buffer.to_vec()));
                 self.text.push_str("\"}");
             }
             LuaValue::Table(table) => self.table(table)?,
@@ -517,33 +519,18 @@ fn marked(lua: &Lua, table: &Table) -> mlua::Result<Option<LuaValue>> {
     })
 }
 
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-pub(crate) fn to_base64(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let mut group = 0;
-        for at in 0..3 {
-            group = group << 8 | u32::from(chunk.get(at).copied().unwrap_or(0));
-        }
-        for at in 0..4 {
-            text.push(match at <= chunk.len() {
-                true => char::from(BASE64[(group >> (18 - 6 * at)) as usize & 63]),
-                false => '=',
-            });
-        }
-    }
-    text
-}
-
+/// The bytes of a Base64 text. It is read by hand, as `base64` refuses some of what is
+/// taken here: any number of `=` at the end, or none, and one digit more than whole bytes
+/// need.
 fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let digits = base64::alphabet::STANDARD.as_str().as_bytes();
     let text = text.trim_end_matches('=').as_bytes();
     let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
     for chunk in text.chunks(4) {
         let mut group = 0;
         for at in 0..4 {
             let digit = match chunk.get(at) {
-                Some(c) => BASE64.iter().position(|digit| digit == c)? as u32,
+                Some(c) => digits.iter().position(|digit| digit == c)? as u32,
                 None => 0,
             };
             group = group << 6 | digit;
@@ -631,10 +618,15 @@ mod tests {
     #[test]
     fn base64_goes_both_ways() {
         for (plain, text) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v")] {
-            assert_eq!(to_base64(plain.as_bytes()), text);
+            assert_eq!(STANDARD.encode(plain), text);
             assert_eq!(from_base64(text).unwrap(), plain.as_bytes());
         }
         assert_eq!(from_base64("a*=="), None);
+        // What stricter readers refuse.
+        for loose in ["Zg", "Zg=", "Zg====", "Zh==", "ZgA"] {
+            assert_eq!(from_base64(loose).unwrap()[0], b'f', "{loose}");
+        }
+        assert_eq!(from_base64("Zm9vZ").unwrap(), b"foo");
     }
 
     #[test]

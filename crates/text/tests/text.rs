@@ -678,10 +678,9 @@ fn a_stroke_is_larger_than_its_letter_all_round() {
     }
 }
 
-/// How long a layout takes once its font is warm. Run it in release:
-/// `cargo test --release -p placewright-text -- --ignored --nocapture time`.
+/// How long a layout takes once its font is warm.
 #[test]
-#[ignore]
+#[ignore = "a timing, for a release build: cargo test --release -p placewright-text --test text -- --ignored --nocapture time_a_label"]
 fn time_a_label() {
     let mut fonts = Fonts::new();
     let face = gotham();
@@ -725,7 +724,7 @@ fn time_a_label() {
 /// Draws lines in every family to the PNG that `PLACEWRIGHT_TEXT_PNG` names, to be
 /// looked at.
 #[test]
-#[ignore]
+#[ignore = "draws a picture for a person: PLACEWRIGHT_TEXT_PNG=<file> cargo test -p placewright-text --test text -- --ignored draw_samples"]
 fn draw_samples() {
     let path = std::env::var("PLACEWRIGHT_TEXT_PNG").expect("PLACEWRIGHT_TEXT_PNG names a file");
     let (wide, tall) = (1300usize, 1860usize);

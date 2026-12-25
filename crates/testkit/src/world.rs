@@ -10,7 +10,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
 use placewright_script::{Outcome, OutputLevel, Runtime};
 
-use crate::STEP;
+use crate::{tree, STEP};
 
 /// What scripts wrote, in order.
 pub type Output = Rc<RefCell<Vec<(OutputLevel, String)>>>;
@@ -99,6 +99,14 @@ impl World {
         output.iter().map(|(_, text)| text.clone()).collect()
     }
 
+    /// Runs a chunk and compares what it printed, and nothing printed before it.
+    #[track_caller]
+    pub fn prints(&self, source: &str, expected: &[&str]) {
+        self.clear_output();
+        self.run(source);
+        assert_eq!(self.printed(), expected);
+    }
+
     pub fn clear_output(&self) {
         self.output.borrow_mut().clear();
     }
@@ -108,14 +116,11 @@ impl World {
     }
 
     pub fn get(&self, id: InstanceId, property: &str) -> Value {
-        self.model.borrow().get(id, property).unwrap()
+        tree::get(&self.model.borrow(), id, property)
     }
 
     pub fn cframe(&self, part: InstanceId) -> CFrame {
-        match self.get(part, "CFrame") {
-            Value::CFrame(cframe) => cframe,
-            other => panic!("no CFrame: {other:?}"),
-        }
+        tree::cframe(&self.model.borrow(), part)
     }
 }
 

@@ -3,12 +3,12 @@
 
 use std::cell::{Cell, RefCell};
 
+use placewright_core::players::local_player;
 use placewright_core::value::{UDim, UDim2};
 use placewright_core::{DataModel, Error, InstanceId, Value};
 use placewright_gui::Fire;
 
 use super::actions::Action;
-use super::devices::local_player;
 use super::report::{Report, Source};
 use crate::runtime::Shared;
 
