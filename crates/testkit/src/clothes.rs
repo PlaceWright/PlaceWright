@@ -7,6 +7,8 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Side, Sides};
 
+use crate::tree::named;
+
 const ROUND: usize = 16;
 const LONG: usize = 8;
 
@@ -66,13 +68,6 @@ pub fn wardrobe() -> Loader {
     Loader::new(Box::new(fetch), Location::Folder("pack".to_owned()))
 }
 
-fn child(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
-    let id = model.create(class).unwrap();
-    model.set(id, "Name", Value::string(name)).unwrap();
-    model.set_parent(id, Some(parent)).unwrap();
-    id
-}
-
 fn put(model: &mut DataModel, id: InstanceId, property: &str, value: Value) {
     model.set_unchecked(id, property, value).unwrap();
 }
@@ -90,7 +85,7 @@ fn up(y: f32) -> CFrame {
 
 /// A part that is one of the tubes, as wide as `wide` and with its middle at `y`.
 fn piece(model: &mut DataModel, mesh: &str, wide: f32, y: f32, parent: InstanceId) -> InstanceId {
-    let part = child(model, "MeshPart", mesh, parent);
+    let part = named(model, "MeshPart", mesh, parent);
     let tall = if mesh == "cloth" { 4.0 } else { 2.0 };
     put(model, part, "MeshContent", content(mesh));
     put(
@@ -104,7 +99,7 @@ fn piece(model: &mut DataModel, mesh: &str, wide: f32, y: f32, parent: InstanceI
 }
 
 fn join(model: &mut DataModel, class: &str, one: (InstanceId, f32), two: (InstanceId, f32)) {
-    let joint = child(model, class, class, one.0);
+    let joint = named(model, class, class, one.0);
     put(model, joint, "Part0", Value::Instance(Some(one.0)));
     put(model, joint, "Part1", Value::Instance(Some(two.0)));
     put(model, joint, "C0", Value::CFrame(up(one.1)));
@@ -117,11 +112,11 @@ fn join(model: &mut DataModel, class: &str, one: (InstanceId, f32), two: (Instan
 /// # Panics
 /// If the tree does not take it.
 pub fn body(model: &mut DataModel, parent: InstanceId, wide: f32) -> InstanceId {
-    let body = child(model, "Model", "Body", parent);
+    let body = named(model, "Model", "Body", parent);
     let lower = piece(model, "lower", wide, -1.0, body);
     let upper = piece(model, "upper", wide, 1.0, body);
     for (part, mesh) in [(lower, "lower"), (upper, "upper")] {
-        let target = child(model, "WrapTarget", "WrapTarget", part);
+        let target = named(model, "WrapTarget", "WrapTarget", part);
         put(model, target, "CageMeshContent", content(mesh));
     }
     join(model, "Motor6D", (lower, 1.0), (upper, -1.0));
@@ -135,10 +130,10 @@ pub fn body(model: &mut DataModel, parent: InstanceId, wide: f32) -> InstanceId 
 /// If the tree does not take it.
 pub fn dress(model: &mut DataModel, body: InstanceId, order: i64) -> (InstanceId, InstanceId) {
     let upper = model.find_first_child(body, "upper").unwrap().unwrap();
-    let accessory = child(model, "Accessory", "Sleeve", body);
+    let accessory = named(model, "Accessory", "Sleeve", body);
     let cloth = piece(model, "cloth", 1.1, 0.0, accessory);
     put(model, cloth, "Name", Value::string("Handle"));
-    let layer = child(model, "WrapLayer", "WrapLayer", cloth);
+    let layer = named(model, "WrapLayer", "WrapLayer", cloth);
     put(model, layer, "ReferenceMeshContent", content("inner"));
     put(model, layer, "CageMeshContent", content("outer"));
     put(model, layer, "Order", Value::Int(order));
