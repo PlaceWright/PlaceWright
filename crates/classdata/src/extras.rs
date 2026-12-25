@@ -316,5 +316,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             "MaterialColors",
             crate::opaque(&Variant::MaterialColors(colours)),
         )
-        .add_default("Terrain", "Materials", Value::Bytes(Rc::from(&[][..])));
+        .add_default("Terrain", "Materials", Value::Bytes(Rc::from(&[][..])))
+        // Every terrain is of voxels with occupancy; the older kind no longer loads.
+        .add_default("Terrain", "IsSmooth", Value::Bool(true));
 }
