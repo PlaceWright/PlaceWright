@@ -77,6 +77,10 @@ impl Runtime {
             actions: Default::default(),
             bindings: Default::default(),
             mouse: Default::default(),
+            drags: Default::default(),
+            layouts: Default::default(),
+            styles: Default::default(),
+            cursor: Default::default(),
             navigation: Default::default(),
             core_gui: Default::default(),
             fixed: Default::default(),
@@ -191,6 +195,7 @@ impl Runtime {
         let mut lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
         lists.push(&crate::runtime::simulating::METHODS);
         lists.push(crate::localization::METHODS);
+        lists.push(crate::instance::refused::METHODS);
         crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(
             "print",

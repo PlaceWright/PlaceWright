@@ -10,7 +10,7 @@ use placewright_core::effects::EffectCommand;
 use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
-use crate::runtime::call::{guard, share_method};
+use crate::runtime::call::{cannot_cast, guard, number_of, share_method};
 use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
@@ -27,7 +27,12 @@ pub(crate) const METHODS: [(&str, &str); 4] = [
     ("SetTextureOffset", BEAM),
 ];
 
-pub(crate) const SIGNALS: (&str, &[&str]) = (EXPLOSION, &["Hit"]);
+/// Those of the emitter and the trail fire for nothing on Roblox either.
+pub(crate) const SIGNALS: [(&str, &[&str]); 3] = [
+    (EXPLOSION, &["Hit"]),
+    (EMITTER, &["OnEmitRequested", "OnClearRequested"]),
+    (TRAIL, &["OnClearRequested"]),
+];
 
 /// How many particles `Emit` gives off unless told.
 const EMITS: f64 = 16.0;
@@ -60,7 +65,8 @@ pub(crate) fn take(shared: &Shared) -> Vec<EffectCommand> {
     std::mem::take(&mut *shared.effects.asked.borrow_mut())
 }
 
-fn ask(shared: &Shared, command: EffectCommand) {
+/// Something was asked of an effect, by a script here or on the server.
+pub(crate) fn ask(shared: &Shared, command: EffectCommand) {
     if shared.effects.shown.get() {
         shared.effects.asked.borrow_mut().push(command);
     }
@@ -273,7 +279,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let s = shared.clone();
     let emit = guard(lua, "Emit", move |_, args| {
         let emitter = args.this()?;
-        let count = args.number_or(1, EMITS)?;
+        let count = match args.get(1) {
+            LuaValue::Nil => EMITS,
+            given => match number_of(given) {
+                Some(count) => count,
+                None => return cannot_cast(given, "int"),
+            },
+        };
         if count >= 1.0 {
             ask(
                 &s,
@@ -289,7 +301,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let s = shared.clone();
     let offset = guard(lua, "SetTextureOffset", move |_, args| {
         let beam = args.this()?;
-        let offset = args.number_or(1, 0.0)? as f32;
+        let offset = match args.get(1) {
+            LuaValue::Nil => 0.0,
+            given => match number_of(given) {
+                Some(offset) => offset as f32,
+                None => return cannot_cast(given, "float"),
+            },
+        };
         ask(&s, EffectCommand::TextureOffset { beam, offset });
         Ok(LuaValue::Nil)
     })?;

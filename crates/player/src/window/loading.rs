@@ -147,6 +147,7 @@ impl App {
         if self.menu.is_some() {
             client.runtime.take_of_bar(menu::TAKEN_OF_BAR);
         }
+        client.runtime.set_quality(self.automatic.chosen().number());
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
         client.start_scripts(Wanted {

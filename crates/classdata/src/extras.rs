@@ -175,6 +175,26 @@ fn add_wraps(builder: &mut ClassDbBuilder) {
     }
 }
 
+/// Adds what new effects and a new `AdGui` say.
+fn add_shown(builder: &mut ClassDbBuilder) {
+    for class in [
+        "ParticleEmitter",
+        "Beam",
+        "Trail",
+        "Fire",
+        "Smoke",
+        "Sparkles",
+        "Explosion",
+    ] {
+        builder.add_default(class, "LocalTransparencyModifier", Value::Number(0.0));
+    }
+    let ad = "AdGui";
+    builder
+        .add_default(ad, "AdShape", Value::enum_item("AdShape", 1))
+        .add_default(ad, "EnableVideoAds", Value::Bool(true))
+        .add_default(ad, "Status", Value::enum_item("AdUnitStatus", 0));
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_faces(builder);
@@ -184,6 +204,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_game(builder);
     add_controllers(builder);
     add_wraps(builder);
+    add_shown(builder);
     crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder
@@ -215,6 +236,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default(service, "MouseIconContent", Value::Content(None))
         .add_default(service, "ModalEnabled", Value::Bool(false))
         .add_default("Mouse", "Icon", Value::string(""))
+        .add_default("GamepadService", "GamepadCursorEnabled", Value::Bool(false))
         .add_default("GuiService", "AutoSelectGuiEnabled", Value::Bool(true))
         .add_default("GuiService", "CoreGuiNavigationEnabled", Value::Bool(true))
         .add_default("GuiService", "GuiNavigationEnabled", Value::Bool(true))

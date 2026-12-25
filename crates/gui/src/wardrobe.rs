@@ -182,6 +182,14 @@ impl Tree {
             .cloned()
             .collect();
         let parts = before.made != after.made || changed.contains("Style");
+        if before.made != after.made || !changed.is_empty() {
+            let mut told = changed.clone();
+            if before.made != after.made {
+                told.insert("".into());
+            }
+            let id = self.get(index).id;
+            self.restyled.push((id, told));
+        }
         for property in &changed {
             self.changed(model, index, property);
         }

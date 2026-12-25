@@ -46,6 +46,11 @@ pub(super) const SIGNALS: &[&str] = &["MenuOpened", "MenuClosed"];
 pub(super) const OBJECT_SIGNALS: &[&str] = &["SelectionGained", "SelectionLost"];
 pub(super) const BASE_SIGNALS: &[&str] = &["SelectionChanged"];
 
+/// What the player's settings are, which no host here lets them set: the number of the
+/// `PreferredTextSize`, and whether motion is to be spared.
+pub(super) const TEXT_SIZE: u32 = 1;
+pub(super) const REDUCED_MOTION: bool = false;
+
 /// How long a direction is held before the selection goes on by itself, and how long
 /// between its steps then, in seconds.
 const HOLD: f64 = 0.4;
@@ -53,6 +58,9 @@ const AGAIN: f64 = 0.12;
 
 /// How far a stick is pushed to be a direction.
 const PUSHED: f32 = 0.6;
+
+/// How far a stick is pushed that is not at rest.
+const REST: f32 = 0.1;
 
 /// How fast the other stick scrolls, in pixels a second.
 const SCROLL: f32 = 900.0;
@@ -75,6 +83,9 @@ pub(crate) struct NavigationState {
     /// Which way the selection goes now, for what is told of it.
     going: Cell<Option<Way>>,
     held: Cell<Option<Way>>,
+    /// How far the stick is pushed, and whether that drags what is selected.
+    push: Cell<[f32; 2]>,
+    drags: Cell<bool>,
     /// Seconds until the next step in that direction.
     next: Cell<f64>,
     scroll: Cell<[f32; 2]>,
@@ -106,6 +117,8 @@ impl Default for NavigationState {
             selected: Cell::new(None),
             going: Cell::new(None),
             held: Cell::new(None),
+            push: Cell::new([0.0; 2]),
+            drags: Cell::new(false),
             next: Cell::new(0.0),
             scroll: Cell::new([0.0; 2]),
             inspect: Cell::new(true),
@@ -288,6 +301,9 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
         InputEvent::KeyDown(key) if typing || shared.input.is_held(key) => return None,
         _ => {}
     }
+    if let Some(response) = super::cursor::take(shared, event) {
+        return Some(response);
+    }
     let toggles = match event {
         InputEvent::KeyDown(Key::BackSlash) => true,
         InputEvent::PadButton {
@@ -297,6 +313,10 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
         } => value > 0.0,
         _ => false,
     };
+    if toggles && matches!(event, InputEvent::PadButton { .. }) && super::cursor::is_given(shared) {
+        super::cursor::toggle(shared);
+        return taken();
+    }
     if toggles && flag(shared, "AutoSelectGuiEnabled") {
         toggle(shared);
         return taken();
@@ -314,7 +334,18 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
         let page = super::gui::with(shared, |gui, _, _| gui.page_of_choice(chosen));
         page.map_or(0.0, |page| page[1])
     };
+    let again = || {
+        let fires = super::gui::with(shared, |gui, _, _| gui.press_choice_again(chosen));
+        Some(Response { fires, sunk: true })
+    };
     match event {
+        InputEvent::KeyDown(Key::Return | Key::KeypadEnter)
+            if [Key::LeftAlt, Key::RightAlt]
+                .into_iter()
+                .any(|key| shared.input.is_held(key)) =>
+        {
+            again()
+        }
         InputEvent::KeyDown(Key::Return | Key::KeypadEnter) => press(true),
         InputEvent::KeyUp(Key::Return | Key::KeypadEnter) => press(false),
         InputEvent::KeyDown(Key::PageUp) => {
@@ -356,6 +387,18 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
                         press(now)
                     };
                 }
+                // The bumpers turn pages where there are any.
+                PadButton::L1 | PadButton::R1 => {
+                    let next = button == PadButton::R1;
+                    return if value > 0.0 {
+                        turn(shared, chosen, next)
+                    } else {
+                        None
+                    };
+                }
+                PadButton::R3 => {
+                    return if value > 0.0 { again() } else { taken() };
+                }
                 PadButton::B => {
                     // Back, where nothing else is made of it.
                     return None;
@@ -378,7 +421,14 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
             position,
             ..
         } => {
-            hold(shared, way_of_stick(position));
+            let rests = position.iter().all(|n| n.abs() < REST);
+            let push = if rests { [0.0; 2] } else { position };
+            shared.navigation.push.set(push);
+            // It takes hold of what can be dragged, and else chooses.
+            drag(shared, Some(chosen), 0.0);
+            if !shared.navigation.drags.get() {
+                hold(shared, way_of_stick(position));
+            }
             taken()
         }
         InputEvent::PadStick {
@@ -393,12 +443,51 @@ pub(super) fn take(shared: &Shared, event: InputEvent) -> Option<Response> {
     }
 }
 
+/// Turns the pages what is selected is on, and selects what the new page has. None if it
+/// is on none.
+fn turn(shared: &Shared, chosen: InstanceId, next: bool) -> Option<Response> {
+    super::gui::refresh(shared);
+    let (fires, choice) =
+        super::gui::with(shared, |gui, model, _| gui.turn_choice(model, chosen, next))?;
+    if choice.is_some() {
+        select_object(shared, choice, None);
+    }
+    Some(Response { fires, sunk: true })
+}
+
+/// Drags what is selected as far as the stick is pushed, if it can be dragged, or lets go
+/// of it.
+fn drag(shared: &Shared, chosen: Option<InstanceId>, seconds: f64) {
+    let state = &shared.navigation;
+    let [x, y] = state.push.get();
+    let pushed = x != 0.0 || y != 0.0;
+    let (drags, fires) = match chosen.filter(|_| pushed) {
+        // Up on a stick is up on the screen, where down is more.
+        Some(id) => super::gui::with(shared, |gui, model, _| {
+            gui.push_choice(model, id, [x, -y], seconds as f32)
+        }),
+        None => (false, Vec::new()),
+    };
+    let fires = if !drags && state.drags.get() {
+        super::gui::with(shared, |gui, _, _| gui.rest_choice())
+    } else {
+        fires
+    };
+    if drags && !state.drags.get() {
+        hold(shared, None);
+    }
+    state.drags.set(drags);
+    super::gui::tell(shared, Response { fires, sunk: true }, None);
+}
+
 /// Goes on in the direction that is held, scrolls, and lets go of what can no longer be
 /// selected.
 pub(crate) fn advance(shared: &Shared, seconds: f64) {
     let Some(chosen) = selected(shared) else {
         shared.navigation.held.set(None);
         shared.navigation.scroll.set([0.0; 2]);
+        shared.navigation.push.set([0.0; 2]);
+        drag(shared, None, seconds);
         settle(shared);
         return;
     };
@@ -408,6 +497,7 @@ pub(crate) fn advance(shared: &Shared, seconds: f64) {
         select_object(shared, None, None);
         return;
     }
+    drag(shared, Some(chosen), seconds);
     if let Some(way) = shared.navigation.held.get() {
         let next = shared.navigation.next.get() - seconds;
         shared
@@ -435,10 +525,11 @@ pub(super) fn worked_out(
 ) -> Option<Value> {
     let value = match key {
         "MenuIsOpen" => Value::Bool(shared.navigation.menu.get()),
-        "IsModalDialog" | "ReducedMotionEnabled" => Value::Bool(false),
+        "IsModalDialog" => Value::Bool(false),
+        "ReducedMotionEnabled" => Value::Bool(REDUCED_MOTION),
         "IsWindows" => Value::Bool(cfg!(windows)),
         "PreferredTransparency" => Value::Number(1.0),
-        "PreferredTextSize" => Value::enum_item("PreferredTextSize", 1),
+        "PreferredTextSize" => Value::enum_item("PreferredTextSize", TEXT_SIZE),
         // By the shorter side, as phones have it.
         "ViewportDisplaySize" => {
             let [wide, high] = screen(model);
@@ -481,6 +572,7 @@ pub(super) fn menu(shared: &Shared, open: bool) {
     }
     shared.navigation.scroll.set([0.0; 2]);
     shared.navigation.held.set(None);
+    shared.navigation.push.set([0.0; 2]);
     shared.navigation.down.set(0);
     let service = shared.model.borrow_mut().create_service(SERVICE);
     if let Ok(service) = service {
@@ -490,7 +582,7 @@ pub(super) fn menu(shared: &Shared, open: bool) {
 }
 
 /// The size of the picture, in pixels.
-fn screen(model: &DataModel) -> [f32; 2] {
+pub(super) fn screen(model: &DataModel) -> [f32; 2] {
     let camera = crate::world::camera::current(model);
     let size = camera.and_then(|camera| model.read(camera).pair("ViewportSize"));
     size.unwrap_or_default()

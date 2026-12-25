@@ -232,6 +232,28 @@ pub enum Quality {
     Fixed(Level),
 }
 
+impl Quality {
+    /// The number of the level, or none where it is picked.
+    pub fn number(self) -> Option<u8> {
+        match self {
+            Quality::Automatic => None,
+            Quality::Fixed(level) => Some(level.number()),
+        }
+    }
+
+    /// The next choice up or down from this one: automatic comes before level 1, and there
+    /// is none past either end.
+    pub fn beside(self, up: bool) -> Quality {
+        let number = self.number().unwrap_or(0);
+        let next = if up {
+            (number + 1).min(Level::HIGHEST.0)
+        } else {
+            number.saturating_sub(1)
+        };
+        Level::new(next).map_or(Quality::Automatic, Quality::Fixed)
+    }
+}
+
 impl std::str::FromStr for Quality {
     type Err = String;
 
@@ -319,6 +341,8 @@ pub struct Automatic {
     /// one if that is longer.
     budget: f64,
     level: Level,
+    /// Whether the player fixed the level, which nothing changes then.
+    fixed: bool,
     /// The frames of the window, and how long it has lasted.
     window: Vec<FrameTimes>,
     lasted: f64,
@@ -352,6 +376,7 @@ impl Automatic {
         Automatic {
             budget: BUDGET,
             level: Level::HIGHEST,
+            fixed: false,
             window: Vec::new(),
             lasted: 0.0,
             settling: SETTLE,
@@ -361,8 +386,38 @@ impl Automatic {
         }
     }
 
+    /// What draws as the player asks: at one level, or at the one that is picked.
+    pub fn of(quality: Quality) -> Automatic {
+        let mut automatic = Automatic::new();
+        automatic.choose(quality);
+        automatic
+    }
+
     pub fn level(&self) -> Level {
         self.level
+    }
+
+    /// What the player asks for.
+    pub fn chosen(&self) -> Quality {
+        if self.fixed {
+            Quality::Fixed(self.level)
+        } else {
+            Quality::Automatic
+        }
+    }
+
+    /// The player asks for something else. A level that is picked again is picked from the
+    /// one there was.
+    pub fn choose(&mut self, quality: Quality) {
+        *self = Automatic {
+            budget: self.budget,
+            level: match quality {
+                Quality::Fixed(level) => level,
+                Quality::Automatic => self.level,
+            },
+            fixed: quality != Quality::Automatic,
+            ..Automatic::new()
+        };
     }
 
     /// The display shows a picture only so often, in seconds. One slower than 60 a
@@ -377,6 +432,9 @@ impl Automatic {
 
     /// Takes in a frame that was shown, and says whether the level changes.
     pub fn frame(&mut self, times: FrameTimes) -> Option<Change> {
+        if self.fixed {
+            return None;
+        }
         let passed = times.interval.max(0.0);
         if let Some(slow) = &mut self.too_slow {
             slow.left = (slow.left - passed).max(0.0);
@@ -613,6 +671,32 @@ mod tests {
         let changes = run(&mut auto, 600.0, cost).len();
         assert!((2..=10).contains(&changes), "{changes}");
         assert!(run(&mut auto, 400.0, cost).len() <= 2);
+    }
+
+    #[test]
+    fn a_level_the_player_chose_stays_until_another_is_chosen() {
+        let slow = |_: Level| paced(40.0 * MS);
+        let three = Quality::Fixed(Level(3));
+        let mut auto = Automatic::of(three);
+        assert_eq!(auto.chosen(), three);
+        assert_eq!(run(&mut auto, 60.0, slow), []);
+        assert_eq!(auto.level(), Level(3));
+        // Picked again, it goes on from the level there was.
+        auto.choose(Quality::Automatic);
+        assert_eq!(
+            (auto.chosen(), auto.level()),
+            (Quality::Automatic, Level(3))
+        );
+        assert_eq!(run(&mut auto, 60.0, slow).last(), Some(&1));
+        // Stepped through, there is nothing past either end.
+        let mut quality = Quality::Automatic;
+        assert_eq!(quality.beside(false), quality);
+        for n in 1..=10 {
+            quality = quality.beside(true);
+            assert_eq!(quality.number(), Some(n));
+        }
+        assert_eq!(quality.beside(true), quality);
+        assert_eq!(quality.beside(false).number(), Some(9));
     }
 
     #[test]

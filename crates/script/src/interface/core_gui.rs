@@ -9,10 +9,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
-use placewright_core::{InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 
 use super::devices::local_character;
 use super::{nothing, one, Methods};
+use crate::instance::set_if_changed;
 use crate::runtime::call::{fail, instance_of, missing, or_fail, Args};
 use crate::runtime::signal::fire;
 use crate::runtime::Shared;
@@ -37,6 +38,72 @@ pub(super) const PLAYER_METHODS: Methods = (
 
 /// `TopbarTransparencyChangedSignal` is the older bar's.
 pub(super) const PLAYER_SIGNALS: &[&str] = &["TopbarTransparencyChangedSignal"];
+
+/// The numbers of the `ScreenOrientation` items a screen can be seen in here, and of the
+/// one that leaves it to how the device is held.
+const LANDSCAPE: u32 = 0;
+const PORTRAIT: u32 = 3;
+const SENSOR: u32 = 4;
+const ORIENTATION: &str = "ScreenOrientation";
+const CURRENT: &str = "CurrentScreenOrientation";
+
+/// How the screen is held, by which of its sides is the longer.
+fn held(model: &DataModel) -> Value {
+    let [wide, high] = super::navigation::screen(model);
+    let way = if high > wide { PORTRAIT } else { LANDSCAPE };
+    Value::enum_item(ORIENTATION, way)
+}
+
+/// How the player's screen is to be held: what a script set, and until one does what the
+/// place says.
+fn wanted(model: &DataModel, player: Option<InstanceId>) -> Value {
+    let own = player.and_then(|gui| model.get(gui, ORIENTATION).ok());
+    if let Some(own @ Value::Enum(_)) = own {
+        return own;
+    }
+    let place = model.service("StarterGui");
+    let place = place.and_then(|place| model.get(place, ORIENTATION).ok());
+    match place {
+        Some(place @ Value::Enum(_)) => place,
+        _ => Value::enum_item(ORIENTATION, SENSOR),
+    }
+}
+
+fn player_gui(model: &DataModel) -> Option<InstanceId> {
+    let player = super::devices::local_player(model)?;
+    model
+        .find_first_child_of_class(player, "PlayerGui")
+        .ok()
+        .flatten()
+}
+
+/// The number of the `ScreenOrientation` item the game wants the screen held in.
+pub(crate) fn orientation(shared: &Shared) -> u32 {
+    let model = shared.model.borrow();
+    match wanted(&model, player_gui(&model)) {
+        Value::Enum(item) => item.value,
+        _ => SENSOR,
+    }
+}
+
+/// Keeps `CurrentScreenOrientation` as the screen is held, so that a turn of it is told.
+pub(super) fn begin_frame(shared: &Shared) {
+    let mut model = shared.model.borrow_mut();
+    if let Some(gui) = player_gui(&model) {
+        let held = held(&model);
+        set_if_changed(&mut model, gui, CURRENT, held);
+    }
+}
+
+pub(super) fn worked_out(model: &DataModel, id: InstanceId, key: &str) -> Option<Value> {
+    if !matches!(key, ORIENTATION | CURRENT) || model.is_a(id, "PlayerGui") != Ok(true) {
+        return None;
+    }
+    Some(match key {
+        CURRENT => held(model),
+        _ => wanted(model, Some(id)),
+    })
+}
 
 /// The number of `CoreGuiType.All`.
 const ALL: u32 = 4;

@@ -118,7 +118,7 @@ fn udim(u: UDim) -> rbx_types::UDim {
 
 /// A value as a place file keeps it in an attribute, or `None` if no attribute can hold
 /// a value of its type.
-fn to_variant(value: &Value) -> Option<Variant> {
+pub(crate) fn to_variant(value: &Value) -> Option<Variant> {
     let vector2 = |v: [f32; 2]| rbx_types::Vector2::new(v[0], v[1]);
     let vector3 = |v: [f32; 3]| rbx_types::Vector3::new(v[0], v[1], v[2]);
     let color = |c: [f32; 3]| rbx_types::Color3::new(c[0], c[1], c[2]);

@@ -13,8 +13,8 @@ use placewright_core::{ClassDbBuilder, DataModel, Value};
 use placewright_login::servers::{Ask, Reply};
 use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
 use placewright_replication::{
-    Change, Movement, NetId, PartReport, RemoteMovement, ServerFacts, TeleportWish, ToClient,
-    ToServer, TrackReport, WireRemote, WireValue,
+    Change, EffectWord, Movement, NetId, PartReport, RemoteMovement, ServerFacts, TeleportWish,
+    ToClient, ToServer, TrackReport, WireRemote, WireValue,
 };
 use placewright_roles::build::WIRE_REVISION;
 use placewright_roles::{
@@ -26,7 +26,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("10", 1_285_186_013);
+const RECORDED: (&str, u32) = ("11", 2_792_517_188);
 
 /// The gist of a chunk of flat ground, as a server sends it.
 fn far_chunks() -> Vec<u8> {
@@ -220,6 +220,18 @@ fn frames() -> Vec<Vec<u8>> {
         ToClient::Made {
             name: "placewright://made/00".to_owned(),
             bytes: vec![1, 2, 3],
+        },
+        ToClient::Effect {
+            effect: NetId(15),
+            word: EffectWord::Emit(5),
+        },
+        ToClient::Effect {
+            effect: NetId(15),
+            word: EffectWord::Clear,
+        },
+        ToClient::Effect {
+            effect: NetId(15),
+            word: EffectWord::TextureOffset(0.5),
         },
     ] {
         frames.push(frame(&message));

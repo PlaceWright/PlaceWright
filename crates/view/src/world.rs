@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use placewright_client::Client;
 use placewright_render::{
-    Automatic, Camera, Color, Detail, Frame, FrameTimes, Image, Lighting, Pointer, Post, Renderer,
-    Transform,
+    Automatic, Camera, Color, Detail, Frame, FrameTimes, Image, Lighting, Pointer, Post, Quality,
+    Renderer, Transform,
 };
 use placewright_scene::cursors::ARROW;
 use placewright_scene::gui::GuiPainter;
@@ -352,6 +352,21 @@ impl WorldView {
     pub fn set_detail(&mut self, detail: &Detail) {
         self.terrain.set_detail(detail);
         self.effects.set_detail(detail);
+    }
+
+    /// The player chose how much detail is drawn: `automatic`, the renderer and this go by
+    /// it from now on. Returns the detail.
+    pub fn choose_quality(
+        &mut self,
+        automatic: &mut Automatic,
+        renderer: &mut dyn Renderer,
+        quality: Quality,
+    ) -> Detail {
+        automatic.choose(quality);
+        let detail = automatic.level().detail();
+        renderer.set_detail(detail);
+        self.set_detail(&detail);
+        detail
     }
 
     /// Tells `automatic`, which picks the quality level, of a frame that was shown:

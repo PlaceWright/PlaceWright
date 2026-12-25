@@ -4,8 +4,9 @@
 use crate::{DataModel, InstanceId};
 
 /// The older name, the class that has it, and the newer name.
-const NAMES: [(&str, &str, &str); 30] = [
+const NAMES: [(&str, &str, &str); 32] = [
     ("AssetId", "AudioPlayer", "Asset"),
+    ("Color", "Sparkles", "SparkleColor"),
     ("CoordinateFrame", "Camera", "CFrame"),
     ("EmitterSize", "Sound", "RollOffMinDistance"),
     ("LimitEnabled", "TorsionSpringConstraint", "LimitsEnabled"),
@@ -32,6 +33,7 @@ const NAMES: [(&str, &str, &str); 30] = [
     ("pause", "Sound", "Pause"),
     ("play", "Sound", "Play"),
     ("position", "BodyPosition", "Position"),
+    ("size", "Fire", "Size"),
     ("stop", "Sound", "Stop"),
     ("target", "Mouse", "Target"),
     ("velocity", "BodyVelocity", "Velocity"),

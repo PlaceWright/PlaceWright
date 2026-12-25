@@ -1,7 +1,7 @@
 //! What a script reads from an instance that the tree does not keep as it is read: what
 //! follows from other properties, and the services the root and the workspace name.
 
-use placewright_core::{constraint, model, DataModel, InstanceId, Value};
+use placewright_core::{constraint, effects, model, DataModel, InstanceId, Value};
 
 use crate::runtime::Shared;
 
@@ -38,6 +38,7 @@ pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str
             }
         }
         _ => constraint::worked_out(model, id, key)
+            .or_else(|| effects::worked_out(model, id, key))
             .or_else(|| crate::playback::animation::worked_out(model, id, key))
             .or_else(|| crate::playback::sound::worked_out(shared, model, id, key))
             .or_else(|| crate::characters::worked_out(model, id, key))

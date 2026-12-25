@@ -520,3 +520,23 @@ fn a_place_turns_the_controls_off_and_on_through_the_player_module() {
     assert!(length(moved(&world, 30)) > 7.0);
     assert_eq!(ask("print(controls:GetMoveVector())"), ["0, 0, -1"]);
 }
+
+#[test]
+fn the_gamepads_pointer_is_drawn_while_it_is_shown() {
+    let world = with_pad();
+    let shown = r#"
+        local cursor = game.Players.LocalPlayer.PlayerGui:FindFirstChild("DefaultCursor")
+        local at = game:GetService("UserInputService"):GetMouseLocation()
+        local ring = cursor and cursor.Ring
+        print(cursor and cursor.Enabled, ring and ring.Position == UDim2.fromOffset(at.X, at.Y))
+    "#;
+    world.frames(2);
+    assert_eq!(world.eval(shown), ["nil nil"]);
+    world.eval(r#"game:GetService("GamepadService"):EnableGamepadCursor()"#);
+    world.push(stick(Stick::Left, 0.5, 0.0));
+    world.frames(5);
+    assert_eq!(world.eval(shown), ["true true"]);
+    world.eval(r#"game:GetService("GamepadService"):DisableGamepadCursor()"#);
+    world.frames(2);
+    assert_eq!(world.eval(shown), ["false true"]);
+}

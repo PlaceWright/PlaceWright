@@ -73,6 +73,12 @@ impl Runtime {
         crate::playback::effects::take(&self.shared)
     }
 
+    /// Something a script of the server asked of an effect: it is shown here as if a
+    /// script here had asked.
+    pub fn hear_effect_command(&self, command: placewright_core::effects::EffectCommand) {
+        crate::playback::effects::ask(&self.shared, command);
+    }
+
     /// What scripts have drawn into each `WireframeHandleAdornment`, for whatever shows
     /// them.
     pub fn wires(&self) -> std::cell::Ref<'_, placewright_core::adorn::Wires> {
@@ -184,6 +190,18 @@ impl Runtime {
     /// `Player.LocaleId` and the country it is in.
     pub fn set_player_locale(&self, player: InstanceId, locale: &str) {
         crate::localization::set_player(&self.shared, player, locale);
+    }
+
+    /// Says which level of graphics quality the player chose, 1 to 10, or none to have it
+    /// picked: `UserGameSettings.SavedQualityLevel`.
+    pub fn set_quality(&self, level: Option<u8>) {
+        crate::runtime::settings::quality(&self.shared, level);
+    }
+
+    /// The number of the `ScreenOrientation` item the game wants a hand-held screen held
+    /// in, for a host that can lock it.
+    pub fn screen_orientation(&self) -> u32 {
+        crate::interface::core_gui::orientation(&self.shared)
     }
 
     /// Whether scripts want the top bar shown, which the host's own button is in:

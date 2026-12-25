@@ -362,7 +362,7 @@ fn a_ray_is_cast_by_the_host_and_filtered_by_the_params() {
             "nil",
             "Post",
             "false test:17: Argument 2 missing or nil",
-            "false test:18: Unable to cast number to Vector3",
+            "false test:18: Unable to cast double to Vector3",
             "false test:19: Raycast is not a valid member of DataModel \"Game\"",
         ]
     );

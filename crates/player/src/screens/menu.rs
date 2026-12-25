@@ -1,6 +1,6 @@
 //! The core menu: the round button with the PlaceWright mark at the top left of the
-//! game, and the menu it opens over the game, with **Leave**, **Resume** and a switch
-//! for fullscreen. It is laid out as the menu players know from Roblox, with nothing of
+//! game, and the menu it opens over the game, with **Leave**, **Resume**, a switch for
+//! fullscreen and the graphics quality. It is laid out as the menu players know from Roblox, with nothing of
 //! Roblox's in it.
 //!
 //! It is given the input of the game before the game is, and says what of it is its
@@ -10,6 +10,7 @@ use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use placewright_core::input::TouchPhase;
+use placewright_render::Quality;
 use placewright_script::{InputEvent, Key};
 
 /// What the player chose in the menu.
@@ -23,6 +24,8 @@ pub enum Choice {
     Leave,
     /// Fills the screen, or goes back to a window.
     Fullscreen,
+    /// Draws in this much detail from now on.
+    Quality(Quality),
 }
 
 /// The button's corner and its side, in points, which are the game's pixels: it is in
@@ -37,7 +40,7 @@ pub const TAKEN_OF_BAR: f32 = BUTTON_AT[0] + BUTTON_SIDE + 8.0;
 const MARK_HIGH: f32 = 26.0;
 
 /// The menu's size, in points, where the window has room for it.
-const SIZE: Vec2 = Vec2::new(640.0, 200.0);
+const SIZE: Vec2 = Vec2::new(640.0, 264.0);
 
 const BUTTON_FILL: Color32 = Color32::from_rgba_premultiplied(17, 17, 20, 235);
 const DIM: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 150);
@@ -151,8 +154,14 @@ impl Menu {
     }
 
     /// Draws the button, and the menu if it is open, over the whole of `ui`; `fullscreen`
-    /// is whether the window fills the screen. Returns what the player chose.
-    pub fn show(&mut self, ui: &mut egui::Ui, fullscreen: bool) -> Option<Choice> {
+    /// is whether the window fills the screen, and `quality` how much detail is drawn.
+    /// Returns what the player chose.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        fullscreen: bool,
+        quality: Quality,
+    ) -> Option<Choice> {
         let whole = ui.max_rect();
         if self.open {
             ui.painter().rect_filled(whole, CornerRadius::ZERO, DIM);
@@ -204,15 +213,43 @@ impl Menu {
         let state = if fullscreen { "On" } else { "Off" };
         painter.text(value, Align2::CENTER_CENTER, state, font(18.0), TEXT);
         for side in [-1.0, 1.0] {
-            let tip = value + Vec2::new(side * 96.0, 0.0) * k;
-            let back = |down: f32| tip + Vec2::new(side * -7.0, down) * k;
-            let stroke = Stroke::new(2.0 * k, QUIET);
-            painter.line_segment([back(-7.0), tip], stroke);
-            painter.line_segment([tip, back(7.0)], stroke);
+            arrow(&painter, value, side, k, QUIET);
         }
         if response {
             choice = Some(Choice::Fullscreen);
         }
+
+        // Pressed on the left of its value it goes down, and on the right up.
+        let row = part(0.0, 124.0, SIZE.x, 56.0);
+        painter.rect_filled(row, CornerRadius::same((8.0 * k) as u8), PANEL);
+        let middle = row.center().y;
+        let left = Pos2::new(row.left() + 20.0 * k, middle);
+        let name = "Graphics quality";
+        painter.text(left, Align2::LEFT_CENTER, name, font(18.0), TEXT);
+        let value = Pos2::new(row.right() - 130.0 * k, middle);
+        let state = quality
+            .number()
+            .map_or("Automatic".to_owned(), |level| level.to_string());
+        for (side, id) in [
+            (-1.0, "core-menu-quality-down"),
+            (1.0, "core-menu-quality-up"),
+        ] {
+            let half = Rect::from_center_size(
+                value + Vec2::new(side * 62.0, 0.0) * k,
+                Vec2::new(124.0, 48.0) * k,
+            );
+            let next = quality.beside(side > 0.0);
+            let (pressed, lit) = pressable(ui, half, id);
+            let ends = next == quality;
+            if !ends {
+                painter.rect_filled(half, CornerRadius::same((6.0 * k) as u8), over(PANEL, lit));
+            }
+            arrow(&painter, value, side, k, if ends { EDGE } else { QUIET });
+            if pressed && !ends {
+                choice = Some(Choice::Quality(next));
+            }
+        }
+        painter.text(value, Align2::CENTER_CENTER, state, font(18.0), TEXT);
 
         let reset = ("core-menu-reset", "Reset", None, Choice::Reset);
         let mut choices = vec![
@@ -226,7 +263,7 @@ impl Menu {
         let wide = (SIZE.x - 16.0 * (many - 1.0)) / many;
         for (index, (id, words, hint, chosen)) in choices.into_iter().enumerate() {
             let left = index as f32 * (wide + 16.0);
-            let rect = part(left, 140.0, wide, 60.0);
+            let rect = part(left, 204.0, wide, 60.0);
             let (clicked, lit) = pressable(ui, rect, id);
             let round = CornerRadius::same((8.0 * k) as u8);
             painter.rect_filled(rect, round, over(PANEL, lit));
@@ -274,6 +311,15 @@ impl Menu {
         painter.image(mark.id(), at, uv, Color32::WHITE);
         clicked
     }
+}
+
+/// The arrow on one side of a value: the right for a `side` of 1, the left for -1.
+fn arrow(painter: &egui::Painter, value: Pos2, side: f32, k: f32, colour: Color32) {
+    let tip = value + Vec2::new(side * 96.0, 0.0) * k;
+    let back = |down: f32| tip + Vec2::new(side * -7.0, down) * k;
+    let stroke = Stroke::new(2.0 * k, colour);
+    painter.line_segment([back(-7.0), tip], stroke);
+    painter.line_segment([tip, back(7.0)], stroke);
 }
 
 /// Whether a place in the picture is on the button.
@@ -372,6 +418,7 @@ fn holds(shape: &[[f32; 2]], [x, y]: [f32; 2]) -> bool {
 mod tests {
     use super::*;
     use egui::{Event, PointerButton, RawInput};
+    use placewright_render::Level;
     use placewright_script::MouseButton;
 
     const AWAY: [f32; 2] = [400.0, 300.0];
@@ -431,6 +478,10 @@ mod tests {
 
     /// Clicks at `at`, in points, and gives what was chosen.
     fn click(menu: &mut Menu, size: [f32; 2], at: Pos2) -> Option<Choice> {
+        click_at(menu, size, at, Quality::Automatic)
+    }
+
+    fn click_at(menu: &mut Menu, size: [f32; 2], at: Pos2, quality: Quality) -> Option<Choice> {
         let context = egui::Context::default();
         let button = |pressed| Event::PointerButton {
             pos: at,
@@ -449,7 +500,8 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut full = context.run_ui(input, |ui| chosen = chosen.or(menu.show(ui, true)));
+            let mut full =
+                context.run_ui(input, |ui| chosen = chosen.or(menu.show(ui, true, quality)));
             full.textures_delta.clear();
         }
         chosen
@@ -465,9 +517,24 @@ mod tests {
             menu.toggle();
             assert_eq!(click(&mut menu, size, ON.into()), Some(Choice::Toggle));
             let k = ((size[0] - 16.0) / SIZE.x).min(1.0);
-            let low = Vec2::new(0.0, 70.0 * k);
-            let side = Vec2::new(150.0 * k, 0.0);
-            assert_eq!(click(&mut menu, size, middle), Some(Choice::Fullscreen));
+            let low = Vec2::new(0.0, 102.0 * k);
+            let high = Vec2::new(0.0, -44.0 * k);
+            let fills = click(&mut menu, size, middle + high);
+            assert_eq!(fills, Some(Choice::Fullscreen));
+            // Below it the quality: down on the left of its value and up on the right.
+            let level = |n| Quality::Fixed(Level::new(n).unwrap());
+            let value = middle + Vec2::new(190.0, 20.0) * k;
+            let side = Vec2::new(90.0 * k, 0.0);
+            for (now, down, up) in [
+                (Quality::Automatic, None, Some(level(1))),
+                (level(1), Some(Quality::Automatic), Some(level(2))),
+                (level(10), Some(level(9)), None),
+            ] {
+                let lower = click_at(&mut menu, size, value - side, now);
+                assert_eq!(lower, down.map(Choice::Quality));
+                let higher = click_at(&mut menu, size, value + side, now);
+                assert_eq!(higher, up.map(Choice::Quality));
+            }
             let leave = click(&mut menu, size, middle + low - side);
             assert_eq!(leave, Some(Choice::Leave));
             let resume = click(&mut menu, size, middle + low + side);

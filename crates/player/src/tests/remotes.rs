@@ -233,3 +233,39 @@ fn a_server_that_stops_waits_for_what_its_scripts_bound_to_it() {
     assert!(said[1].contains("cannot save"), "{said:?}");
     assert_eq!(said[2..], ["saved"]);
 }
+
+#[test]
+fn what_a_server_script_asks_of_an_effect_is_shown_by_each_client_that_has_it() {
+    use placewright_core::effects::EffectCommand;
+    let mut pair = pair();
+    // From here on the client keeps what is asked, as one that shows effects does.
+    pair.client.take_effect_commands();
+    pair.server.run_source(
+        "server",
+        r#"
+        local part = Instance.new("Part")
+        part.Anchored = true
+        local emitter = Instance.new("ParticleEmitter", part)
+        local beam = Instance.new("Beam", part)
+        part.Parent = workspace
+        emitter:Emit(7)
+        emitter:Clear()
+        beam:SetTextureOffset(0.5)
+        -- No client has these.
+        Instance.new("ParticleEmitter", game:GetService("ServerStorage")):Emit(3)
+        Instance.new("ParticleEmitter"):Emit(3)
+        "#,
+    );
+    pair.frames(4);
+    let asked = pair.client.take_effect_commands();
+    let model = pair.client.runtime.model().borrow();
+    let class = |id| model.class_name(id).unwrap().to_string();
+    let [EffectCommand::Emit { emitter, count: 7 }, EffectCommand::Clear { effect }, EffectCommand::TextureOffset { beam, offset }] =
+        asked[..]
+    else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(class(emitter), "ParticleEmitter");
+    assert_eq!(effect, emitter);
+    assert_eq!((class(beam), offset), ("Beam".to_owned(), 0.5));
+}

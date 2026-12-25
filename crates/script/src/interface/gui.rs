@@ -10,7 +10,8 @@ use placewright_core::input::{InputEvent, Key, MouseButton};
 use placewright_core::value::vector::length;
 use placewright_core::world::Filter;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_gui::{Blocked, Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
+use placewright_gui::{Blocked, Camera, Carries, Fire, Gui, Held, Response, Surroundings, Turn};
+use placewright_gui::{View, INSET};
 
 use crate::runtime::call::Args;
 use crate::runtime::signal::flush_if_immediate;
@@ -29,6 +30,8 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
             "MouseMoved",
             "MouseWheelForward",
             "MouseWheelBackward",
+            "DragBegin",
+            "DragStopped",
         ],
     ),
     (
@@ -41,8 +44,10 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
             "MouseButton2Click",
             "MouseButton2Down",
             "MouseButton2Up",
+            "SecondaryActivated",
         ],
     ),
+    ("UIDragDetector", &DRAG_SIGNALS),
     ("TextBox", &["Focused", "FocusLost"]),
     ("UIPageLayout", &["PageEnter", "PageLeave", "Stopped"]),
     (
@@ -51,8 +56,11 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The signals of a `UIDragDetector`.
+const DRAG_SIGNALS: [&str; 3] = ["DragStart", "DragContinue", "DragEnd"];
+
 /// The methods this module adds, and the class each belongs to.
-pub(crate) const METHODS: [(&str, &str); 11] = [
+pub(crate) const METHODS: [(&str, &str); 12] = [
     ("CaptureFocus", "TextBox"),
     ("ReleaseFocus", "TextBox"),
     ("IsFocused", "TextBox"),
@@ -61,6 +69,7 @@ pub(crate) const METHODS: [(&str, &str); 11] = [
     ("JumpTo", "UIPageLayout"),
     ("JumpToIndex", "UIPageLayout"),
     ("GetGuiObjectsAtPosition", "BasePlayerGui"),
+    ("GetGuiObjectsAtPosition", "LayerCollector"),
     ("GetGuiInset", "GuiService"),
     ("GetFocusedTextBox", "UserInputService"),
     ("ApplyLayout", "UIGridStyleLayout"),
@@ -93,6 +102,12 @@ pub(crate) fn is_worked_out(property: &str) -> bool {
             | "LocalizedText"
             | "CurrentPage"
             | "CanvasPosition"
+            | "GuiState"
+            | "CurrentDistance"
+            | "IsLoaded"
+            | "OpenTypeFeaturesError"
+            | "SelectorError"
+            | "IsActive"
     )
 }
 
@@ -160,6 +175,11 @@ fn fire_all(shared: &Shared, fires: Vec<Fire>, input: Option<InstanceId>) {
     } in fires
     {
         let args = match carries {
+            // The older dragging tells where the object was.
+            Carries::Nothing if signal == "DragBegin" => {
+                let model = shared.model.borrow();
+                vec![model.get(target, "Position").unwrap_or(Value::Nil)]
+            }
             Carries::Nothing => Vec::new(),
             Carries::Input => vec![Value::Instance(input)],
             Carries::Pointer(phase) => {
@@ -167,10 +187,14 @@ fn fire_all(shared: &Shared, fires: Vec<Fire>, input: Option<InstanceId>) {
                     shared, phase,
                 ))]
             }
+            Carries::Point(at) if DRAG_SIGNALS.contains(&signal) => vec![Value::Vector2(at)],
             Carries::Point([x, y]) => {
                 vec![Value::Number(f64::from(x)), Value::Number(f64::from(y))]
             }
-            Carries::Activated => vec![Value::Instance(input), Value::Int(1)],
+            Carries::Activated => {
+                let count = shared.gui.gui.borrow().click_count();
+                vec![Value::Instance(input), Value::Int(count)]
+            }
             Carries::Left { entered } => vec![Value::Bool(entered), Value::Instance(input)],
             Carries::Instance(page) => vec![Value::Instance(Some(page))],
         };
@@ -269,6 +293,7 @@ pub(crate) fn is_typing(shared: &Shared) -> bool {
 /// Tells scripts what the interface made of an event.
 pub(crate) fn tell(shared: &Shared, response: Response, input: Option<InstanceId>) {
     fire_all(shared, response.fires, input);
+    super::drags::settle(shared);
 }
 
 /// Moves on what moves by itself, lays everything out, and tells of what is now under
@@ -277,6 +302,13 @@ pub(crate) fn frame(shared: &Shared, seconds: f64) {
     if !shared.gui.gui.borrow().is_attached() {
         return;
     }
+    super::layouts::sort(shared, None);
+    let surroundings = Surroundings {
+        input: shared.devices.preferred(),
+        text_size: super::navigation::TEXT_SIZE,
+        reduced_motion: super::navigation::REDUCED_MOTION,
+    };
+    shared.gui.gui.borrow_mut().surroundings = surroundings;
     let moved = shared.gui.gui.borrow_mut().advance(seconds as f32);
     with(shared, |gui, model, _| gui.glide(model, seconds as f32));
     refresh(shared);
@@ -284,6 +316,11 @@ pub(crate) fn frame(shared: &Shared, seconds: f64) {
     let crossed = shared.gui.gui.borrow_mut().look_again(&blocked);
     fire_all(shared, moved, None);
     fire_all(shared, crossed, None);
+    super::styles::tell_styled(shared);
+    let haptics = shared.gui.gui.borrow_mut().take_haptics();
+    for effect in haptics {
+        super::haptics::start(shared, effect);
+    }
 }
 
 /// Whether a button that wants the mouse free is showing.
@@ -358,7 +395,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     method("GetGuiObjectsAtPosition", |lua, s, args| {
         let point = [args.number(1)? as f32, args.number(2)? as f32];
         refresh(s);
-        let found = s.gui.gui.borrow_mut().at(point);
+        let mut found = s.gui.gui.borrow_mut().at(point);
+        let id = args.this()?;
+        let model = s.model.borrow();
+        if model.is_a(id, "LayerCollector") == Ok(true) {
+            found.retain(|object| model.is_descendant_of(*object, id) == Ok(true));
+        }
+        drop(model);
         let table = lua.create_table()?;
         for id in found {
             table.raw_push(s.instance(lua, id)?)?;
@@ -372,7 +415,8 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             None => Ok(LuaValue::Nil),
         }
     })?;
-    method("ApplyLayout", |_, s, _| {
+    method("ApplyLayout", |_, s, args| {
+        super::layouts::sort(s, Some(args.this()?));
         refresh(s);
         Ok(LuaValue::Nil)
     })?;

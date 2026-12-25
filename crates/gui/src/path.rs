@@ -8,7 +8,6 @@ use placewright_core::value::vector::{length, sub};
 use placewright_core::value::{Rect, UDim, UDim2};
 use placewright_core::{InstanceId, Reader, Value};
 
-use crate::solve::lengths;
 use crate::style::Colour;
 
 /// The property that holds the points.
@@ -51,7 +50,11 @@ pub struct PathStyle {
     pub thickness: f32,
 }
 
-type Stretch = [UDim2; 4];
+/// A `UDim2` as numbers: the scale and the offset across, then down.
+type Area = [f32; 4];
+
+/// The four points a stretch bends by.
+type Stretch = [Area; 4];
 
 /// The points as [`POINTS`] holds them: how many, then for each its position, its left
 /// and its right tangent, each as a `UDim2`'s four numbers.
@@ -126,13 +129,29 @@ impl Spline {
 
     /// The four points each stretch bends by.
     fn stretches(&self) -> Vec<Stretch> {
+        let numbers = |area: UDim2| {
+            let UDim2 { x, y } = area;
+            [x.scale, x.offset as f32, y.scale, y.offset as f32]
+        };
         let between = |a: &ControlPoint, b: &ControlPoint| {
-            [
-                a.position,
-                sum(&[(a.position, 1.0), (a.right, 1.0)]),
-                sum(&[(b.position, 1.0), (b.left, 1.0)]),
-                b.position,
-            ]
+            let ends = [a.position, b.position].map(numbers);
+            let ways = [a.right, b.left].map(numbers);
+            let bends = ways.map(|way| way != [0.0; 4]);
+            let by = |end: usize, share: f32, to: Area| {
+                [0, 1, 2, 3].map(|n| ends[end][n] + (to[n] - ends[end][n]) * share)
+            };
+            let handle = |end: usize| [0, 1, 2, 3].map(|n| ends[end][n] + ways[end][n]);
+            // With one tangent it bends by three points and with none it is straight, as
+            // evenly along as those are.
+            let [first, second] = match bends {
+                [true, true] => [handle(0), handle(1)],
+                [false, false] => [by(0, 1.0 / 3.0, ends[1]), by(1, 1.0 / 3.0, ends[0])],
+                [one, _] => {
+                    let middle = handle(usize::from(!one));
+                    [by(0, 2.0 / 3.0, middle), by(1, 2.0 / 3.0, middle)]
+                }
+            };
+            [ends[0], first, second, ends[1]]
         };
         let mut found: Vec<Stretch> = self
             .points
@@ -162,14 +181,32 @@ impl Spline {
         let (points, t) = self.within(t)?;
         let u = 1.0 - t;
         let shares = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-        Some(sum(&[0, 1, 2, 3].map(|n| (points[n], shares[n]))))
+        let [xs, xo, ys, yo] =
+            [0, 1, 2, 3].map(|part| (0..4).map(|n| points[n][part] * shares[n]).sum::<f32>());
+        let side = |scale: f32, offset: f32| UDim {
+            scale,
+            offset: offset.round() as i32,
+        };
+        Some(UDim2 {
+            x: side(xs, xo),
+            y: side(ys, yo),
+        })
+    }
+
+    /// The same in pixels of an area of this size, to a part of one.
+    pub fn point(&self, t: f32, area: [f32; 2]) -> Option<[f32; 2]> {
+        let (points, t) = self.within(t)?;
+        let at = points.map(|point| pixels(point, area, 1.0));
+        let u = 1.0 - t;
+        let shares = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+        Some([0, 1].map(|axis| (0..4).map(|n| at[n][axis] * shares[n]).sum()))
     }
 
     /// Which way it goes there, and how fast, in pixels of an area of this size:
     /// `GetTangentOnCurve`.
     pub fn tangent(&self, t: f32, area: [f32; 2]) -> Option<[f32; 2]> {
         let (points, t) = self.within(t)?;
-        let at = points.map(|point| lengths(point, area, 1.0));
+        let at = points.map(|point| pixels(point, area, 1.0));
         let u = 1.0 - t;
         let mut way = [0.0; 2];
         for (n, share) in [3.0 * u * u, 6.0 * u * t, 3.0 * t * t].iter().enumerate() {
@@ -186,7 +223,7 @@ impl Spline {
         (0..=count)
             .filter_map(|n| {
                 let t = n as f32 / count.max(1) as f32;
-                Some((t, lengths(self.position(t)?, area, 1.0)))
+                Some((t, self.point(t, area)?))
             })
             .collect()
     }
@@ -244,7 +281,7 @@ impl Spline {
     pub fn line(&self, area: [f32; 2], scale: f32) -> Vec<[f32; 2]> {
         let mut line = Vec::new();
         for points in self.stretches() {
-            let [a, b, c, d] = points.map(|point| lengths(point, area, scale));
+            let [a, b, c, d] = points.map(|point| pixels(point, area, scale));
             // One that does not leave the line between its ends is that line.
             let off = |[x, y]: [f32; 2]| {
                 let ([ax, ay], [dx, dy]) = (a, sub(d, a));
@@ -281,22 +318,9 @@ impl Spline {
     }
 }
 
-/// Areas added up, each by its share.
-fn sum(areas: &[(UDim2, f32)]) -> UDim2 {
-    let side = |pick: fn(&UDim2) -> UDim| {
-        let scale = areas.iter().map(|(area, share)| pick(area).scale * share);
-        let offset = areas
-            .iter()
-            .map(|(area, share)| pick(area).offset as f32 * share);
-        UDim {
-            scale: scale.sum(),
-            offset: offset.sum::<f32>().round() as i32,
-        }
-    };
-    UDim2 {
-        x: side(|area| area.x),
-        y: side(|area| area.y),
-    }
+/// An area in pixels of a room of this size whose pixels are `scale` of its offsets.
+fn pixels([xs, xo, ys, yo]: Area, room: [f32; 2], scale: f32) -> [f32; 2] {
+    [xs * room[0] + xo * scale, ys * room[1] + yo * scale]
 }
 
 #[cfg(test)]
@@ -352,6 +376,26 @@ mod tests {
         spline.closed = true;
         assert_eq!(spline.position(1.0), Some(at(0, 0)));
         assert_eq!(Spline::default().position(0.5), None);
+    }
+
+    #[test]
+    fn it_bends_by_as_many_points_as_it_has_tangents() {
+        let mut spline = corner();
+        let area = [400.0; 2];
+        spline.points.truncate(2);
+        let near = |a: Option<[f32; 2]>, b: [f32; 2]| {
+            let a = a.unwrap();
+            assert!(length(sub(a, b)) < 0.01, "{a:?} {b:?}");
+        };
+        near(spline.point(0.1, area), [10.0, 0.0]);
+        near(spline.tangent(0.0, area), [100.0, 0.0]);
+        spline.points[0].right = at(0, 100);
+        near(spline.point(0.3, area), [9.0, 42.0]);
+        near(spline.tangent(0.3, area), [60.0, 80.0]);
+        spline.points[0].right = at(50, 100);
+        spline.points[1].left = at(-50, -100);
+        near(spline.point(0.3, area), [34.2, 25.2]);
+        near(spline.tangent(0.3, area), [87.0, -78.0]);
     }
 
     #[test]

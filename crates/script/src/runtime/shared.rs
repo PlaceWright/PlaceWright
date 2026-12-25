@@ -59,7 +59,12 @@ pub(crate) struct Shared {
     pub(crate) mouse: crate::interface::mouse::MouseState,
     /// The handles in the world, as they were last drawn.
     pub(crate) handles: crate::interface::handles::HandleState,
+    /// What scripts say of dragging, of the order of layouts and of styles.
+    pub(crate) drags: crate::interface::drags::DragState,
+    pub(crate) layouts: crate::interface::layouts::LayoutState,
+    pub(crate) styles: crate::interface::styles::StyleState,
     /// What is selected in the interface.
+    pub(crate) cursor: crate::interface::cursor::CursorState,
     pub(crate) navigation: crate::interface::navigation::NavigationState,
     pub(crate) localization: crate::localization::LocalizationState,
     /// What is called at a fixed rate.

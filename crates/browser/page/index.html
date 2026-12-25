@@ -46,7 +46,7 @@
     background: rgba(0, 0, 0, 0.59); outline: none; touch-action: none;
   }
   #core-menu .panel { width: min(640px, calc(100vw - 16px)); }
-  #core-menu .tab, #core-menu button { background: rgba(32, 33, 39, 0.96); border-radius: 8px; box-sizing: border-box; }
+  #core-menu .tab, #core-menu .row, #core-menu button { background: rgba(32, 33, 39, 0.96); border-radius: 8px; box-sizing: border-box; }
   #core-menu .tab { position: relative; height: 48px; display: flex; align-items: center; justify-content: center; }
   #core-menu .tab::after {
     content: ""; position: absolute; bottom: 0; left: calc(50% - 50px); width: 100px; height: 3px; background: #fff;
@@ -61,6 +61,10 @@
   #core-menu-state { margin-left: auto; width: 220px; max-width: 45%; display: flex; justify-content: space-between; }
   #core-menu-state::before { content: "\2039"; color: #b8bac2; }
   #core-menu-state::after { content: "\203a"; color: #b8bac2; }
+  #core-menu .row { height: 56px; margin-top: 8px; padding: 0 6px 0 20px; display: flex; align-items: center; }
+  #core-menu .row .value { margin-left: auto; width: 248px; max-width: 55%; display: flex; align-items: center; justify-content: space-between; }
+  #core-menu .row button { width: 56px; height: 44px; color: #b8bac2; }
+  #core-menu .row button:disabled { color: #555760; background: none; cursor: default; }
   #core-menu .choices { display: flex; gap: 16px; margin-top: 24px; }
   #core-menu .choices button { flex: 1; height: 60px; font-size: 20px; border: 1px solid #555760; }
   /* In the game's top bar, which is 58 pixels high; `menu.rs` has how much it takes. */
@@ -81,6 +85,11 @@
   <div class="panel">
     <div class="tab">Settings</div>
     <button id="core-menu-fullscreen" type="button">Fullscreen<kbd>F11</kbd><span id="core-menu-state">Off</span></button>
+    <div class="row">Graphics quality<span class="value">
+      <button id="core-menu-quality-down" type="button" aria-label="Lower quality">&lsaquo;</button>
+      <span id="core-menu-quality" aria-live="polite">Automatic</span>
+      <button id="core-menu-quality-up" type="button" aria-label="Higher quality">&rsaquo;</button>
+    </span></div>
     <div class="choices">
       <button id="core-menu-leave" type="button">Leave</button>
       <button id="core-menu-reset" type="button" hidden>Reset</button>
@@ -283,6 +292,7 @@
         status.graphicsWaiting = client.graphics_waiting();
         input.after();
         menu.after();
+        screen.hold(client.orientation());
         // The loading screen goes once a whole frame with something to see has been
         // presented: the world, its images and its terrain when joined, the static
         // scene when only a pack was named, and any frame otherwise. A frame has been

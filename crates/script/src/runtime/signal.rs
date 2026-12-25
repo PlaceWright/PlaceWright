@@ -49,7 +49,10 @@ impl UserData for SignalRef {
 fn signal_name(signal: &Signal) -> String {
     match signal {
         Signal::PropertyChanged(name) => format!("{name}Changed"),
-        Signal::Named(name) => name.to_string(),
+        Signal::Named(name) => match name.strip_prefix(crate::interface::styles::STYLED) {
+            Some(property) => format!("{property}Changed"),
+            None => name.to_string(),
+        },
         other => format!("{other:?}"),
     }
 }
@@ -63,6 +66,8 @@ pub(crate) enum ConnectionRef {
     Contacts(u64),
     /// One that `BindToSimulation` and its like gave.
     Bound(u64),
+    /// One that `UIDragDetector:AddConstraintFunction` gave.
+    Drag(u64),
 }
 
 impl UserData for ConnectionRef {
@@ -90,6 +95,7 @@ pub(crate) fn is_immediate(shared: &Shared) -> bool {
 pub(crate) fn flush_round(shared: &Shared) -> bool {
     shared.send_log();
     crate::instance::collections::update(shared);
+    crate::interface::styles::tell_rules(shared);
     let calls = shared.model.borrow_mut().take_pending();
     let mut ran = false;
     for call in &calls {
@@ -291,6 +297,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Subscription(id)) => crate::stores::unsubscribe(&s, id),
                 Some(Connection::Contacts(id)) => crate::world::contacts::unbind(&s, id),
                 Some(Connection::Bound(id)) => crate::runtime::simulating::unbind(&s, id),
+                Some(Connection::Drag(id)) => crate::interface::drags::unbind(&s, id),
                 None => return not_its_method("Disconnect"),
             }
             Ok(())
@@ -307,6 +314,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Subscription(id)) => crate::stores::subscribed(&s, id),
                 Some(Connection::Contacts(id)) => crate::world::contacts::is_bound(&s, id),
                 Some(Connection::Bound(id)) => crate::runtime::simulating::is_bound(&s, id),
+                Some(Connection::Drag(id)) => crate::interface::drags::is_bound(&s, id),
                 None => false,
             })
         })?,
@@ -319,6 +327,7 @@ enum Connection {
     Subscription(u64),
     Contacts(u64),
     Bound(u64),
+    Drag(u64),
 }
 
 fn connection_of(value: &LuaValue) -> Option<Connection> {
@@ -331,5 +340,6 @@ fn connection_of(value: &LuaValue) -> Option<Connection> {
         ConnectionRef::Subscription(id) => Connection::Subscription(*id),
         ConnectionRef::Contacts(id) => Connection::Contacts(*id),
         ConnectionRef::Bound(id) => Connection::Bound(*id),
+        ConnectionRef::Drag(id) => Connection::Drag(*id),
     })
 }

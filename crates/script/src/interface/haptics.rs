@@ -176,10 +176,15 @@ fn is_motor_supported(
     one(lua, s, &Value::Bool(has))
 }
 
+/// Plays an effect from its beginning.
+pub(super) fn start(shared: &Shared, effect: InstanceId) {
+    let mut playing = shared.haptics.playing.borrow_mut();
+    playing.retain(|(own, _)| *own != effect);
+    playing.push((effect, 0.0));
+}
+
 fn play(_: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    let mut playing = s.haptics.playing.borrow_mut();
-    playing.retain(|(own, _)| *own != id);
-    playing.push((id, 0.0));
+    start(s, id);
     nothing()
 }
 

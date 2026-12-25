@@ -1,5 +1,5 @@
-//! The settings objects games ask for: what `UserSettings()` and `settings()` give, and
-//! `Stats`. A game that runs by itself has no platform menu behind them, so the player's
+//! The settings objects games ask for: what `UserSettings()` gives, and `Stats`. What
+//! `settings()` gives is a plugin's alone. A game that runs by itself has no platform menu behind them, so the player's
 //! settings hold their defaults until a script changes one, and are not kept.
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -9,24 +9,24 @@ use std::rc::Rc;
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::{InstanceId, Value};
 
-use crate::runtime::call::{fail, guard, or_fail, Args};
+use crate::runtime::call::{guard, or_fail, Args};
 use crate::runtime::Shared;
 
 const USER: &str = "UserSettings";
 const GAME: &str = "UserGameSettings";
-const GLOBAL: &str = "GlobalSettings";
 const STATS: &str = "Stats";
+
+/// The graphics quality the player chose, which no script sets.
+pub(crate) const QUALITY: &str = "SavedQualityLevel";
 
 /// The signals of these classes. `StudioModeChanged` never fires.
 pub(crate) const SIGNALS: [(&str, &[&str]); 1] =
     [(GAME, &["FullscreenChanged", "StudioModeChanged"])];
 
 /// The methods only some classes have.
-pub(crate) const METHODS: [(&str, &str); 18] = [
+pub(crate) const METHODS: [(&str, &str); 16] = [
     ("IsUserFeatureEnabled", USER),
     ("Reset", USER),
-    ("GetFFlag", GLOBAL),
-    ("GetFVariable", GLOBAL),
     ("GetCameraYInvertValue", GAME),
     ("GetOnboardingCompleted", GAME),
     ("SetOnboardingCompleted", GAME),
@@ -51,11 +51,12 @@ const LUAU_MEMORY: &str = "LuaHeap";
 pub(crate) struct SettingsState {
     user: OnceCell<InstanceId>,
     game: OnceCell<InstanceId>,
-    global: OnceCell<InstanceId>,
     /// The parts of the platform's own introduction a script said were seen.
     onboarded: RefCell<HashSet<String>>,
     /// Whether the host's window fills the screen.
     fullscreen: Cell<bool>,
+    /// The level of graphics quality the player chose: 1 to 10, or 0 for automatic.
+    quality: Cell<u8>,
 }
 
 fn made(shared: &Shared, cell: &OnceCell<InstanceId>, class: &str) -> mlua::Result<InstanceId> {
@@ -76,6 +77,20 @@ pub(crate) fn fullscreen(shared: &Shared, is: bool) {
     }
 }
 
+/// The player chose a level of graphics quality, 1 to 10, or none to have it picked.
+pub(crate) fn quality(shared: &Shared, level: Option<u8>) {
+    shared.settings.quality.set(level.unwrap_or(0).min(10));
+    if let Some(&id) = shared.settings.game.get() {
+        keep_quality(shared, id);
+    }
+}
+
+fn keep_quality(shared: &Shared, id: InstanceId) {
+    let level = u32::from(shared.settings.quality.get());
+    let level = Value::enum_item("SavedQualitySetting", level);
+    crate::instance::set_if_changed(&mut shared.model.borrow_mut(), id, QUALITY, level);
+}
+
 /// The service of a settings object, or `None` if the class is not one of its services.
 pub(crate) fn service(
     shared: &Shared,
@@ -84,7 +99,12 @@ pub(crate) fn service(
 ) -> mlua::Result<Option<InstanceId>> {
     let state = &shared.settings;
     if state.user.get() == Some(&settings) && class == GAME {
-        return made(shared, &state.game, GAME).map(Some);
+        let fresh = state.game.get().is_none();
+        let id = made(shared, &state.game, GAME)?;
+        if fresh {
+            keep_quality(shared, id);
+        }
+        return Ok(Some(id));
     }
     Ok(None)
 }
@@ -127,12 +147,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             s.instance(lua, id)
         })?,
     )?;
-    let s = shared.clone();
     raw.raw_set(
         "global_settings",
-        guard(lua, "settings", move |lua, _| {
-            let id = made(&s, &s.settings.global, GLOBAL)?;
-            s.instance(lua, id)
+        guard(lua, "settings", |_, _| {
+            crate::instance::refused::call::<LuaValue>("settings")
         })?,
     )?;
     let s = shared.clone();
@@ -147,7 +165,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let methods: Table = raw.raw_get("methods")?;
     let nothing: Answer = |_, _, _| Ok(LuaValue::Nil);
     let no: Answer = |_, _, _| Ok(LuaValue::Boolean(false));
-    let answers: [(&'static str, Answer); 18] = [
+    let answers: [(&'static str, Answer); 16] = [
         ("IsUserFeatureEnabled", |_, _, args| {
             args.cast_string(1)?;
             Ok(LuaValue::Boolean(false))
@@ -160,19 +178,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     .map(|all| all.map(|(name, _)| name.to_owned()).collect())
                     .unwrap_or_default();
                 let classes = model.class_db().clone();
-                for name in set {
+                for name in set.into_iter().filter(|name| name != QUALITY) {
                     if let Some(default) = classes.default(GAME, &name) {
                         or_fail(model.set(id, &name, default.clone()))?;
                     }
                 }
             }
             Ok(LuaValue::Nil)
-        }),
-        ("GetFFlag", |_, _, args| {
-            fail(format!("{} is not a valid flag", args.cast_string(1)?))
-        }),
-        ("GetFVariable", |_, _, args| {
-            fail(format!("{} is not a valid variable", args.cast_string(1)?))
         }),
         ("GetCameraYInvertValue", |_, _, _| Ok(LuaValue::Number(1.0))),
         ("GetOnboardingCompleted", |_, shared, args| {

@@ -220,3 +220,46 @@ fn an_explosion_digs_a_crater_as_wide_as_it_reaches_and_leaves_the_water() {
     assert_eq!(dug("blast.BlastPressure = 0"), whole);
     assert_eq!(dug("blast.Position = Vector3.new(-32, 8, 0)"), whole);
 }
+
+#[test]
+fn an_effect_has_its_older_members_and_holds_how_faded_it_is() {
+    let world = World::new();
+    let said = world.run(
+        r#"
+        local emitter = Instance.new("ParticleEmitter")
+        print(emitter.VelocitySpread)
+        emitter.VelocitySpread = 10
+        print(emitter.SpreadAngle)
+        emitter.SpreadAngle = Vector2.new(3, 7)
+        print(emitter.VelocitySpread)
+        local fire = Instance.new("Fire")
+        fire.size = 7
+        print(fire.Size)
+        local sparkles = Instance.new("Sparkles")
+        sparkles.Color = Color3.new(1, 0, 0)
+        print(sparkles.SparkleColor)
+        for _, class in {"ParticleEmitter", "Beam", "Trail", "Fire", "Smoke", "Sparkles", "Explosion"} do
+            local effect = Instance.new(class)
+            local first = effect.LocalTransparencyModifier
+            effect.LocalTransparencyModifier = 2
+            local most = effect.LocalTransparencyModifier
+            effect.LocalTransparencyModifier = -1
+            print(first, most, effect.LocalTransparencyModifier)
+        end
+        print(emitter.OnEmitRequested, emitter.OnClearRequested, Instance.new("Trail").OnClearRequested)
+        print(pcall(emitter.Emit, emitter, "x"))
+        print(pcall(emitter.Emit, emitter, -5))
+        local beam = Instance.new("Beam")
+        print(pcall(beam.SetTextureOffset, beam, "x"))
+        "#,
+    );
+    let mut expected = vec!["0", "10, 10", "3", "7", "1, 0, 0"];
+    expected.extend(["0 1 0"; 7]);
+    expected.extend([
+        "Signal OnEmitRequested Signal OnClearRequested Signal OnClearRequested",
+        "false Unable to cast string to int",
+        "true nil",
+        "false Unable to cast string to float",
+    ]);
+    assert_eq!(said, expected);
+}

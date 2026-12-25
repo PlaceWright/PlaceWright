@@ -8,6 +8,7 @@
 //!
 //! This crate is client-safe: no files, threads, sockets or clock.
 
+mod answers;
 mod arrange;
 mod drag;
 pub mod gesture;
@@ -388,15 +389,8 @@ impl Gui {
     pub fn styled(&self, model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
         let node = self.tree.get(self.tree.find(id)?);
         let class = model.class_name(id).ok()?;
-        let link = model.class_db().link(&class, property);
         let read = model.read_styled(id, &node.dress.own);
-        match link.and_then(|link| Some((link, link.view(property)?))) {
-            Some((link, view)) => read.value(&link.stored).map(|value| (view.get)(&value)),
-            None => match model.class_db().spread(&class, property) {
-                Some(spread) => read.value(spread.over.first()?),
-                None => read.value(property),
-            },
-        }
+        answers::property_of(read, &class, model, property)
     }
 
     /// Notes that the image of an object has come: whoever draws it says so. Scripts are

@@ -9,7 +9,7 @@ use placewright_core::value::{
 };
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
-    Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId,
+    Applied, Change, ClientView, EffectWord, EncodeOther, Mirror, Movement, MovementLimits, NetId,
     RemoteMovement, Replicator, ServerFacts, TeleportWish, ToClient, ToServer, TrackReport,
     Verdict, WireValue, MAX_CHANGES,
 };
@@ -274,6 +274,16 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             }],
         },
     ];
+    let asked = [
+        EffectWord::Emit(16),
+        EffectWord::Clear,
+        EffectWord::TextureOffset(-0.5),
+    ];
+    let asked = asked.map(|word| ToClient::Effect {
+        effect: NetId(12),
+        word,
+    });
+    let to_client = [&to_client[..], &asked].concat();
     let words = placewright_replication::teleport::samples();
     let words = words.into_iter().map(ToClient::Teleport);
     for message in to_client.iter().chain(&words.collect::<Vec<_>>()) {

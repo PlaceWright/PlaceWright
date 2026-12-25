@@ -119,9 +119,9 @@ pub struct App {
     pub left: Result<(), String>,
     /// The load's timeline, told with `--timings`.
     pub timings: Timings,
-    /// How much detail is drawn, and what picks it, if it is not fixed.
+    /// How much detail is drawn, and what picks it, unless the player fixed it.
     pub detail: Detail,
-    pub automatic: Option<Automatic>,
+    pub automatic: Automatic,
     /// When the last frame of play was shown.
     pub last_shown: Option<Instant>,
     /// The graphics device, made on a thread of its own from the start of the run.

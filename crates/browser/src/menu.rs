@@ -36,6 +36,8 @@ pub(crate) struct PageWindow {
     joining: bool,
     pub(crate) menu_open: bool,
     fullscreen: bool,
+    /// The level of graphics quality the player fixed, if one is.
+    quality: Option<u8>,
 }
 
 impl PageWindow {
@@ -45,6 +47,7 @@ impl PageWindow {
             joining,
             menu_open: false,
             fullscreen: false,
+            quality: None,
         }
     }
 
@@ -61,6 +64,7 @@ impl PageWindow {
         if self.fullscreen {
             runtime.push_input(InputEvent::Fullscreen(true));
         }
+        runtime.set_quality(self.quality);
     }
 }
 
@@ -106,6 +110,30 @@ impl BrowserClient {
         if let Some(runtime) = self.runtime() {
             runtime.reset_character();
         }
+    }
+
+    /// The level of graphics quality the player chose, 1 to 10, or 0 where it is picked by
+    /// how long frames take.
+    pub fn quality(&self) -> u8 {
+        self.quality.chosen().number().unwrap_or(0)
+    }
+
+    /// The player steps the graphics quality one up or down. Gives what it is then.
+    pub fn step_quality(&mut self, up: bool) -> u8 {
+        let quality = self.quality.chosen().beside(up);
+        self.world
+            .choose_quality(&mut self.quality, &mut self.renderer, quality);
+        self.window.quality = quality.number();
+        if let Some(runtime) = self.runtime() {
+            runtime.set_quality(quality.number());
+        }
+        self.quality()
+    }
+
+    /// The number of the `ScreenOrientation` item the game wants the screen held in.
+    pub fn orientation(&self) -> u32 {
+        const SENSOR: u32 = 4;
+        self.runtime().map_or(SENSOR, Runtime::screen_orientation)
     }
 
     /// The page fills the screen from now on, or no longer does.

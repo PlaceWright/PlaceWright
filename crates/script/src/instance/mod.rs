@@ -3,6 +3,7 @@
 pub(crate) mod attributes;
 pub(crate) mod collections;
 pub(crate) mod instance_methods;
+pub(crate) mod refused;
 mod selector;
 pub(crate) mod tree_methods;
 mod worked_out;
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use crate::runtime::Code;
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
 use placewright_core::datamodel::CHILD_RENAMED;
-use placewright_core::{constraint, sensor, value_objects};
+use placewright_core::{constraint, effects, sensor, value_objects};
 use placewright_core::{ClassDb, ConnectionId, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
@@ -58,7 +59,9 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
         ],
     ),
     crate::playback::tween::SIGNALS,
-    crate::playback::effects::SIGNALS,
+    crate::playback::effects::SIGNALS[0],
+    crate::playback::effects::SIGNALS[1],
+    crate::playback::effects::SIGNALS[2],
     crate::lighting::SIGNALS,
     crate::world::paths::SIGNALS,
     crate::world::SIGNALS,
@@ -332,6 +335,9 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = &*newer_name(&s, id, key_text(args.get(1)));
+            if let Some(why) = refused::of(&s.model.borrow(), id, key, "read") {
+                return fail(why);
+            }
             if crate::interface::gui::is_worked_out(key) {
                 crate::interface::gui::refresh(&s);
             }
@@ -385,6 +391,9 @@ pub(crate) fn register(
                 if key == crate::instance::attributes::CHANGED {
                     drop(model);
                     crate::instance::attributes::watch(&s, id);
+                } else if key == crate::interface::styles::RULES_CHANGED {
+                    drop(model);
+                    crate::interface::styles::watch(&s, id);
                 }
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));
@@ -410,6 +419,9 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = newer_name(&s, id, key_text(args.get(1)));
+            if let Some(why) = refused::of(&s.model.borrow(), id, &key, "write") {
+                return fail(why);
+            }
             if let Some(set) = crate::remote::set_callback(&s, id, &key, args.get(2)) {
                 return set;
             }
@@ -439,7 +451,10 @@ pub(crate) fn register(
             let placed = constraint::placed(&s.model.borrow(), id, &key, &value);
             let (key, value) = match placed {
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
-                None => (key, value),
+                None => match effects::spread_set(&s.model.borrow(), id, &key, &value) {
+                    Some((name, both)) => (name.to_owned(), both),
+                    None => (key, value),
+                },
             };
             let value = match (value, &*key) {
                 (Value::String(name), "Name") => Value::String(short_name(name)),
@@ -447,6 +462,7 @@ pub(crate) fn register(
                     let model = s.model.borrow();
                     value_objects::constrained(&model, id, &key, &value)
                         .or_else(|| sensor::constrained(&model, id, &key, &value))
+                        .or_else(|| effects::constrained(&model, id, &key, &value))
                         .or_else(|| crate::playback::sound::constrained(&model, id, &key, &value))
                         .unwrap_or(value)
                 }

@@ -720,6 +720,7 @@ impl BrowserClient {
         let loader = pack.map(|pack| scene::loader(pack).report_to(client.fetches()));
         self.client = Some(client);
         self.world = WorldView::new(loader.map(ImageFeed::new));
+        self.world.set_detail(&self.quality.level().detail());
         self.scripts_started = false;
         self.loading = None;
         self.playing = false;
