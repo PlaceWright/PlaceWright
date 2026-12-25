@@ -1,0 +1,11 @@
+[game]
+name = "Teleport"
+
+# No place has its id here: the wizard and `check` work the ids out from the scripts.
+
+[[places]]
+file = "Lobby.rbxlx"
+start = true
+
+[[places]]
+file = "Obby.rbxlx"

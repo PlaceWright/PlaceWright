@@ -267,7 +267,7 @@ There is no download without a key: the service [answers 401](https://devforum.r
 
 A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written last. One that does not match its record, or has none, is fetched again. No failure is kept there, and no file the developer supplied by hand. The project gets its own copy in its assets folder, so it builds the same on another machine and with the cache cleared.
 
-**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/place_ids.rs` the ids of places; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
+**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/place_ids.rs` the ids of places, which `fixtures/places/11-teleport`, a lobby and an obby whose project file gives no ids, is for trying by hand; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
 
 ## What each pack holds
 
