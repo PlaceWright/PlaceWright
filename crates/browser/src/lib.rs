@@ -34,7 +34,9 @@ mod storage;
 mod worklet;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds};
+use placewright_client::{
+    limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds, Videos,
+};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_pack::Index;
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
@@ -268,6 +270,7 @@ fn client_of(
         if let Some(audio) = audio {
             client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
         }
+        client.set_videos(Videos::new(scene::loader(pack)));
         client.set_fonts(FontFeed::new(scene::loader(pack)));
         client.set_animations(AnimationFeed::new(scene::loader(pack)));
         client.set_meshes(MeshFeed::new(scene::loader(pack)));

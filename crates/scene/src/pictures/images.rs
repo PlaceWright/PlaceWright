@@ -12,6 +12,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
 use super::drawn::Drawn;
+use super::videos::Videos;
 use crate::parts::fitting::{Fetch, Fitting, Piece};
 use crate::parts::recipe::is_fitted;
 use crate::parts::worn::Worn;
@@ -81,6 +82,8 @@ pub struct ImageFeed {
     drops: u64,
     /// The images of its that scripts draw on.
     drawn: Drawn,
+    /// What its videos show.
+    videos: Videos,
     /// The width and height of each image that has come.
     sizes: HashMap<Rc<str>, [u32; 2]>,
 }
@@ -174,6 +177,7 @@ impl ImageFeed {
             of_game: HashMap::new(),
             drops: 0,
             drawn: Drawn::default(),
+            videos: Videos::default(),
             sizes: HashMap::new(),
         }
     }
@@ -194,6 +198,7 @@ impl ImageFeed {
                 self.ask(&piece, Use::Piece(fetch));
             }
         }
+        self.videos.follow(model);
         let game = GameFiles::of(model);
         let same = Rc::ptr_eq(&self.game, &game);
         if same && self.drops == game.drops() {
@@ -496,9 +501,11 @@ impl ImageFeed {
     /// As [`deliver`](Self::deliver), giving images for as long as `more` says so,
     /// asked before each. The rest wait for the next call.
     ///
-    /// What scripts drew is given whatever `more` says, so that it shows at once.
+    /// What scripts drew and what videos show is given whatever `more` says, so that it
+    /// shows at once.
     pub fn deliver_within(&mut self, renderer: &mut dyn Renderer, more: &mut dyn FnMut() -> bool) {
         self.drawn.deliver(&self.game, renderer);
+        self.videos.deliver(renderer);
         while !self.ready.is_empty() && more() {
             match self.ready.pop_front() {
                 Some((name, Made::Image(image))) => renderer.set_image(&name, &image),

@@ -125,6 +125,54 @@ impl LiveImage {
         }
         patches
     }
+
+    /// What to write for the next picture of a video, all of whose pixels are `rgba` and
+    /// opaque. It is far quicker than [`patch`](Self::patch) of the whole: each smaller
+    /// copy is the plain mean of the one before, which a moving picture hides. An image
+    /// is given its pixels one way or the other, never both.
+    pub fn film(&mut self, rgba: &[u8]) -> Vec<Patch> {
+        let level = |level: usize, size: [u32; 2], bytes: &[u8]| Patch {
+            level: level as u32,
+            at: [0; 2],
+            size,
+            bytes: bytes.to_vec(),
+        };
+        let mut patches = vec![level(0, self.size, rgba)];
+        for at in 0..self.smaller.len() {
+            let (larger, rest) = self.smaller.split_at_mut(at);
+            let (size, from) = match larger.last() {
+                Some(larger) => ([larger.width(), larger.height()], larger.rgba()),
+                None => (self.size, rgba),
+            };
+            let to = &mut rest[0];
+            halve(size, from, to);
+            patches.push(level(at + 1, [to.width(), to.height()], to.rgba()));
+        }
+        patches
+    }
+}
+
+/// Makes each pixel of `to` the mean of the four of a larger image that it stands for.
+fn halve([width, height]: [u32; 2], from: &[u8], to: &mut Image) {
+    let row = width as usize * 4;
+    let wide = to.width() as usize * 4;
+    let across = if width > 1 { 4 } else { 0 };
+    for (y, to) in to.rgba_mut().chunks_exact_mut(wide).enumerate() {
+        let above = y * 2 * row;
+        let below = if height > 1 { above + row } else { above };
+        let (above, below) = (&from[above..above + row], &from[below..below + row]);
+        for (x, pixel) in to.chunks_exact_mut(4).enumerate() {
+            let at = x * 8;
+            for (channel, to) in pixel.iter_mut().enumerate() {
+                let one = |line: &[u8], at: usize| u32::from(line[at + channel]);
+                let sum = one(above, at)
+                    + one(above, at + across)
+                    + one(below, at)
+                    + one(below, at + across);
+                *to = ((sum + 2) / 4) as u8;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -178,6 +226,23 @@ mod tests {
                 assert_eq!(held, whole, "{kind:?} {size:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_video_fills_every_copy() {
+        for size in [[4, 4], [5, 3], [1, 6], [1, 1]] {
+            let mut live = LiveImage::new(None, size);
+            let rgba = [200, 100, 50, 255].repeat((size[0] * size[1]) as usize);
+            let patches = live.film(&rgba);
+            assert_eq!(patches.len() as u32, live.levels());
+            for patch in &patches {
+                let pixels = (patch.size[0] * patch.size[1]) as usize;
+                assert_eq!(patch.bytes, rgba[..4].repeat(pixels), "{size:?}");
+            }
+        }
+        let mut live = LiveImage::new(None, [2, 2]);
+        let rgba = [[0; 4], [100; 4], [200; 4], [255; 4]].concat();
+        assert_eq!(live.film(&rgba)[1].bytes, [139; 4]);
     }
 
     #[test]

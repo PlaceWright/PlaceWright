@@ -43,11 +43,13 @@ mod smooth;
 pub mod sound;
 mod teleports;
 mod turns;
+pub mod video;
 
 pub use fonts::FontFeed;
 pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
 pub use teleports::Departure;
+pub use video::Videos;
 
 use ground::Ground;
 
@@ -109,6 +111,8 @@ pub struct Client {
     meshes: Option<MeshFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
+    /// What its videos come from, if the host gave it anything.
+    videos: Option<Videos>,
     /// What the player brought from the server it was teleported from, until the scripts
     /// are given it.
     luggage: Option<teleports::Luggage>,
@@ -197,6 +201,7 @@ impl Client {
             animations: AnimationFeed::default(),
             meshes: None,
             sounds: None,
+            videos: None,
             luggage: None,
             departure: None,
         })
@@ -244,8 +249,8 @@ impl Client {
     /// One frame of the client, the same in every host: takes what the server sent,
     /// runs `steps` simulation steps (none while it [holds them](Self::holds_steps)),
     /// tells the server where they put the client's own character, runs the render
-    /// step for `passed` seconds of real time, then [plays the sounds](Self::play_sounds)
-    /// that changed.
+    /// step for `passed` seconds of real time, then [plays the videos](Self::play_videos)
+    /// and [the sounds](Self::play_sounds).
     /// The host draws after it, from the tree as the render step left it. Fails once
     /// the connection has closed.
     pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
@@ -279,6 +284,7 @@ impl Client {
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.send_remotes()?;
+        self.play_videos(passed);
         self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use placewright_core::InstanceId;
+use placewright_core::{video, InstanceId};
 use placewright_gui::{
     turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke, ThumbImage,
     Where,
@@ -850,6 +850,18 @@ impl<'a> Brush<'a> {
         }
         if let Some((colour, transparency)) = object.view {
             self.view(look, alpha(colour, transparency), &lie, edges);
+        }
+        if object.kind == Kind::Video {
+            // Nothing is drawn while there is no picture of it.
+            let paint = GuiPaint::Image {
+                name: video::name_of(look.id),
+                uv: [0.0, 0.0, 1.0, 1.0],
+                tile: [1.0; 2],
+                pixelated: false,
+            };
+            let mut quad = lie.quad(edges, [1.0; 4], paint);
+            quad.corners = corners(look);
+            self.push(quad);
         }
         if object.kind != Kind::Canvas {
             self.shadows(look, &lie, edges, true);

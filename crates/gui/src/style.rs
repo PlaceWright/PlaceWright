@@ -24,6 +24,8 @@ pub enum Kind {
     Box,
     /// It shows a world of its own.
     Viewport,
+    /// It shows a video.
+    Video,
     /// A `Path2D`: a line over the whole of what it is in, which the pointer goes
     /// through.
     Path,
@@ -192,6 +194,8 @@ pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
         Kind::Label
     } else if read.is("ViewportFrame") {
         Kind::Viewport
+    } else if read.is("VideoFrame") {
+        Kind::Video
     } else {
         Kind::Frame
     })

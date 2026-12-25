@@ -12,7 +12,7 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
+use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds, Videos};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::{audio, graphics, input};
@@ -134,6 +134,9 @@ impl App {
         // A hidden window opens no audio device.
         let sounds = content.open(found)?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
+        let mut videos = Videos::new(content.open(found)?);
+        videos.set_runner(graphics::runner());
+        client.set_videos(videos);
         client.set_fonts(FontFeed::new(content.open(found)?));
         client.set_animations(AnimationFeed::new(content.open(found)?));
         client.set_meshes(MeshFeed::new(content.open(found)?));
