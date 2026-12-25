@@ -493,3 +493,16 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: `ShowNativeInput` changes nothing, since there is no keyboard but the system's.
 - 2026-12-25: Proposed: a game's videos are WebM files of VP8 and Vorbis, decoded with `vp8-decoder` (MIT or Apache-2.0, with BSD-3-Clause) and `lewton` on every client; MP4 and MOV are refused with how to convert them. VP9 and AV1 were passed over for the pool that asks fees for them, and WebCodecs for being a second path.
 - 2026-12-25: Proposed: a client is given a `VideoFrame`'s `Playing` and `TimePosition` once, with the frame, and no change of them; a video that ended starts over when it is played again.
+- 2026-12-25: Proposed: an `AdGui` shows its own `FallbackImage` and nothing else, as there is no service of ads.
+- 2026-12-25: Proposed: `settings()` is refused to a game's scripts, as Roblox does.
+- 2026-12-25: Proposed: the core menu has one Graphics quality row, Automatic and 1 to 10 with arrows, not kept for the next run.
+- 2026-12-25: Proposed: the gamepad's pointer moves at up to 900 pixels a second, comes with Select where `VirtualCursorMode` is `Enabled`, and ends when the mouse moves.
+- 2026-12-25: Proposed: `ScreenOrientation` holds a phone's browser in portrait or landscape while the page fills the screen, the three landscape items alike.
+- 2026-12-25: Proposed: what a server's script asks of an effect goes to the clients there at the time, and a later one hears of none.
+- 2026-12-25: Proposed: a drag's or a sort's function that waits gives nothing, and a custom sort without a function goes by `LayoutOrder`.
+- 2026-12-25: A Linux client is in version 1, as the Windows one is, packaged beside it. Proposed: the Linux program has its pack attached, since `-linux` in its name makes it look for another pack than the Windows one's.
+- 2026-12-25: Clicks, prompts and drags are a crate of their own, `placewright-interact`, and the chat another, `placewright-chat`: the client works out what the player does and the server checks it, both through words beside the tree (`placewright_core::word`). Wire revision 12.
+- 2026-12-25: Proposed: a click on letting go over the same detector; one of a `DragDetector` only within 5 pixels; one player at a time to a detector; 10 studs and half a second of slack at the server; prompts chosen by the angle to the camera.
+- 2026-12-25: Proposed: the chat takes 7 messages in 15 seconds and 200 characters, escapes what is typed, asks the filter once for each message, colours names by a palette of our own, and mutes on the client of who mutes.
+- 2026-12-25: Proposed: a place that asks for the legacy chat gets the current one, as Roblox has taken the legacy one away.
+- 2026-12-25: Proposed: on a touch screen a button at the end of the tool bar opens its panel, and a finger that rests 0.3 seconds drags a tool.

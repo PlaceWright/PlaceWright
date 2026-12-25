@@ -1,19 +1,25 @@
 //! The interface, and what a player plays with: keys, the pointer, fingers and gamepads.
 
 pub(crate) mod actions;
+pub(crate) mod ads;
 mod answer;
 pub(crate) mod bindings;
 mod buttons;
 pub(crate) mod core_gui;
+pub(crate) mod cursor;
 pub(crate) mod devices;
+pub(crate) mod drags;
 pub(crate) mod gui;
 pub(crate) mod handles;
 pub(crate) mod haptics;
 pub(crate) mod input;
 mod key_names;
+pub(crate) mod layouts;
 pub(crate) mod mouse;
 pub(crate) mod navigation;
+mod paths;
 mod report;
+pub(crate) mod styles;
 pub(crate) mod touch;
 
 use std::rc::Rc;
@@ -40,7 +46,17 @@ const METHODS: &[Methods] = &[
     haptics::SERVICE_METHODS,
     haptics::EFFECT_METHODS,
     core_gui::METHODS,
+    cursor::METHODS,
     core_gui::PLAYER_METHODS,
+    drags::METHODS,
+    layouts::METHODS,
+    layouts::SCROLL_METHODS,
+    paths::METHODS,
+    styles::RULE_METHODS,
+    styles::BASE_METHODS,
+    styles::SHEET_METHODS,
+    styles::QUERY_METHODS,
+    styles::INSTANCE_METHODS,
 ];
 
 /// The signals here, by class.
@@ -56,6 +72,9 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("Mouse", mouse::SIGNALS),
     ("HapticEffect", haptics::SIGNALS),
     ("PlayerGui", core_gui::PLAYER_SIGNALS),
+    ("Path2D", paths::SIGNALS),
+    ("StyleBase", styles::BASE_SIGNALS),
+    ("Instance", styles::INSTANCE_SIGNALS),
     HANDLE_SIGNALS[0],
     HANDLE_SIGNALS[1],
     HANDLE_SIGNALS[2],
@@ -86,6 +105,7 @@ pub(crate) fn worked_out(
         .or_else(|| mouse::worked_out(shared, model, id, key))
         .or_else(|| navigation::worked_out(shared, model, id, key))
         .or_else(|| bindings::worked_out(shared, model, id, key))
+        .or_else(|| core_gui::worked_out(model, id, key))
 }
 
 /// A script set a property: what follows from it does at once.
@@ -97,6 +117,7 @@ pub(crate) fn was_set(shared: &Shared, id: InstanceId, property: &str) {
 /// A frame of `seconds` begins, before its input is delivered.
 pub(crate) fn begin_frame(shared: &Shared, seconds: f64) {
     mouse::begin_frame(shared);
+    core_gui::begin_frame(shared);
     bindings::begin_frame(shared, seconds);
 }
 
@@ -105,6 +126,7 @@ pub(crate) fn end_input(shared: &Shared, seconds: f64) {
     bindings::end_input(shared);
     touch::advance(shared, seconds);
     navigation::advance(shared, seconds);
+    cursor::advance(shared, seconds);
     haptics::advance(shared, seconds);
     handles::look_again(shared);
     mouse::frame(shared);

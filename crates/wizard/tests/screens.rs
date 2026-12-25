@@ -244,7 +244,12 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
 
     // Every output: the single-player game beside its pack, the client, the server
     // and the browser client, hosted on one machine after many machines is tried.
-    labelled(&harness, Role::CheckBox, "Client for players, for Windows").click();
+    labelled(
+        &harness,
+        Role::CheckBox,
+        "Client for players, for each platform the runtimes hold: Windows and Linux",
+    )
+    .click();
     harness.run();
     assert!(harness.state().0.problem(Step::Outputs).is_some());
     assert!(
@@ -435,7 +440,9 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         format!("single-player/{name}.exe"),
         format!("single-player/{name}.pwpack"),
         format!("{name}.zip"),
+        format!("single-player/{name}-linux"),
         format!("client/{name}.exe"),
+        format!("client/{name}-linux"),
         "client/join.toml".to_owned(),
         "server/server.toml".to_owned(),
         "server/web/index.html".to_owned(),

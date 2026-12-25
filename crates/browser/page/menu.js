@@ -17,6 +17,14 @@ export function fillScreen(heard) {
     askedAt = performance.now();
   };
   let was = is();
+  // How the game wants a hand-held screen held, as a number of `Enum.ScreenOrientation`.
+  // Only a page that fills the screen may ask for it, and not every browser does as asked.
+  let way = 4;
+  const hold = () => {
+    const held = window.screen.orientation;
+    if (way === 4) held?.unlock?.();
+    else if (is()) held?.lock?.(way === 3 ? "portrait" : "landscape").catch(() => {});
+  };
   const enter = async () => {
     asked = true;
     try {
@@ -40,6 +48,7 @@ export function fillScreen(heard) {
     const now = is();
     if (now === was) return;
     was = now;
+    if (now) hold();
     heard(now, screen.changing());
   };
   document.addEventListener("fullscreenchange", changed);
@@ -58,6 +67,12 @@ export function fillScreen(heard) {
     leave() {
       screen.firstPress = null;
       if (document.fullscreenElement) leave();
+    },
+    /** The game wants the screen held this way from now on. */
+    hold(wanted) {
+      if (wanted === way) return;
+      way = wanted;
+      hold();
     },
     /** Fills the screen at the player's first press, before which no browser lets a page. */
     atFirstPress() {
@@ -103,6 +118,16 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
   }
   const row = document.getElementById("core-menu-fullscreen");
   const state = document.getElementById("core-menu-state");
+  const level = document.getElementById("core-menu-quality");
+  const [lower, higher] = ["down", "up"].map((id) => document.getElementById(`core-menu-quality-${id}`));
+  const drawn = (quality) => {
+    level.textContent = quality === 0 ? "Automatic" : String(quality);
+    lower.disabled = quality === 0;
+    higher.disabled = quality === 10;
+  };
+  drawn(client.quality());
+  lower.addEventListener("click", () => drawn(client.step_quality(false)));
+  higher.addEventListener("click", () => drawn(client.step_quality(true)));
   let isOpen = false;
   let gone = false;
   // Whose Escape is, while it is down: the menu's or the game's.

@@ -202,7 +202,7 @@ fn the_settings_objects_answer() {
         print(game_settings.RotationType, user:IsUserFeatureEnabled("UserAny"))
         print(game_settings:GetOnboardingCompleted("a"), game_settings:SetOnboardingCompleted("a"))
         print(game_settings:GetOnboardingCompleted("a"))
-        print(settings().ClassName, pcall(function() return settings():GetFFlag("Any") end))
+        print(pcall(settings))
         print(stats() == game:GetService("Stats"), stats():GetTotalMemoryUsageMb() > 0)
         local before = stats().InstanceCount
         Instance.new("Folder", workspace)
@@ -215,7 +215,7 @@ fn the_settings_objects_answer() {
             "Enum.RotationType.MovementRelative false",
             "false nil",
             "true",
-            "GlobalSettings false test:12: Any is not a valid flag",
+            "false The current thread cannot call 'settings' (lacking capability Plugin)",
             "true true",
             "1",
         ],
@@ -361,4 +361,45 @@ fn a_wrapped_coroutine_tells_too_and_behaves_as_luaus_own() {
             "false invalid argument #1 to 'wrap' (function expected, got number)",
         ],
     );
+}
+
+#[test]
+fn the_graphics_quality_is_the_one_the_player_chose() {
+    let w = World::real();
+    w.run(
+        r#"
+        local settings = UserSettings().GameSettings
+        print(settings.SavedQualityLevel)
+        settings:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function()
+            print("now", settings.SavedQualityLevel.Name)
+        end)
+        "#,
+    );
+    w.runtime.set_quality(Some(3));
+    w.runtime.step(1.0 / 60.0);
+    w.run(
+        r#"
+        local settings = UserSettings():GetService("UserGameSettings")
+        print(pcall(function() settings.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel9 end))
+        UserSettings():Reset()
+        print(settings.SavedQualityLevel.Value)
+        "#,
+    );
+    w.runtime.set_quality(None);
+    w.runtime.step(1.0 / 60.0);
+    assert_eq!(
+        w.lines(),
+        [
+            "Enum.SavedQualitySetting.Automatic",
+            "now QualityLevel3",
+            "false test:3: The current thread cannot set 'render quality level' (lacking capability RobloxScript)",
+            "3",
+            "now Automatic",
+        ]
+    );
+    // One asked for only after the player chose is told all the same.
+    let late = World::real();
+    late.runtime.set_quality(Some(10));
+    late.run("print(UserSettings().GameSettings.SavedQualityLevel)");
+    assert_eq!(late.lines(), ["Enum.SavedQualitySetting.QualityLevel10"]);
 }

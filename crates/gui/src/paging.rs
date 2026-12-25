@@ -130,7 +130,7 @@ impl Gui {
 
     /// The pages of the layout in `owner`, in order.
     fn page_order(&self, owner: usize) -> Vec<InstanceId> {
-        let by_name = matches!(&self.tree.get(owner).parts.layout, Some((_, l)) if l.by_name);
+        let layout = self.tree.get(owner).parts.layout.as_ref();
         let mut pages: Vec<usize> = self
             .tree
             .objects_in(owner)
@@ -140,16 +140,9 @@ impl Gui {
             })
             .map(|(page, _)| page)
             .collect();
-        pages.sort_by(|a, b| {
-            let (Some(a), Some(b)) = (self.tree.object(*a), self.tree.object(*b)) else {
-                return std::cmp::Ordering::Equal;
-            };
-            if by_name {
-                a.name.cmp(&b.name)
-            } else {
-                a.layout_order.cmp(&b.layout_order)
-            }
-        });
+        if let Some((id, layout)) = layout {
+            pages.sort_by(|a, b| self.tree.in_order(*id, layout, *a, *b));
+        }
         pages
             .into_iter()
             .map(|page| self.tree.get(page).id)

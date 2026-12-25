@@ -29,10 +29,12 @@ pub(crate) fn missing<T>(n: usize) -> mlua::Result<T> {
 
 /// Fails because an argument is not of the kind an engine method takes.
 pub(crate) fn cannot_cast<T>(given: &LuaValue, to: &str) -> mlua::Result<T> {
-    fail(format!(
-        "Unable to cast {} to {to}",
-        script_type_name(given)
-    ))
+    // The engine's own name of a number.
+    let given = match script_type_name(given) {
+        name if name == "number" => "double".to_owned(),
+        name => name,
+    };
+    fail(format!("Unable to cast {given} to {to}"))
 }
 
 /// Fails because `method` was not called on something that has it.

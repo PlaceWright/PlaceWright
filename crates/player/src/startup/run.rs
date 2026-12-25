@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use placewright_http::GamePublicKey;
 use placewright_pack::GameOptions;
-use placewright_render::{Automatic, Present, Quality};
+use placewright_render::{Automatic, Present};
 use winit::event_loop::{ControlFlow, EventLoop};
 
 use super::files;
@@ -283,11 +283,8 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         failure: None,
         left: Ok(()),
         timings,
-        detail: match options.quality {
-            Quality::Fixed(level) => level.detail(),
-            Quality::Automatic => Automatic::new().level().detail(),
-        },
-        automatic: (options.quality == Quality::Automatic).then(Automatic::new),
+        detail: Automatic::of(options.quality).level().detail(),
+        automatic: Automatic::of(options.quality),
         last_shown: None,
         graphics,
         opening: None,

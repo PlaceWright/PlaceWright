@@ -33,17 +33,24 @@ impl Visit {
         }
     }
 
-    /// Stands behind a station's near side with the camera on it, 14 studs from its middle.
-    fn stand_at(&mut self, station: &str) {
+    /// Stands by a station with the camera on it, 14 studs from its middle and some above.
+    fn stand_at(&mut self, station: &str, above: f32) {
         let [x, y, z] = self.at(station);
-        self.pair.client.runtime.run_source(
+        self.pair.server.runtime().run_source(
             "stand",
             &format!(
-                "game.Players.LocalPlayer.Character:PivotTo(CFrame.new({}, 3, {}))
-                workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
-                workspace.CurrentCamera.CFrame = CFrame.new({x}, {y}, {})",
+                "game.Players.Ada.Character:PivotTo(CFrame.new({}, 5, {}))",
                 x + 4.0,
-                z + 6.0,
+                z + 6.0
+            ),
+        );
+        self.pair.client.runtime.run_source(
+            "look",
+            &format!(
+                "workspace.CurrentCamera.CameraType = Enum.CameraType.Scriptable
+                workspace.CurrentCamera.CFrame =
+                    CFrame.lookAt(Vector3.new({x}, {}, {}), Vector3.new({x}, {y}, {z}))",
+                y + above,
                 z + 14.0
             ),
         );
@@ -82,8 +89,8 @@ impl Visit {
     }
 
     /// How far a part goes when it is taken by its middle and pulled right and up.
-    fn drag(&mut self, station: &str) -> [f32; 3] {
-        self.stand_at(station);
+    fn drag(&mut self, station: &str, above: f32) -> [f32; 3] {
+        self.stand_at(station, above);
         let from = self.at(station);
         self.button(true, MouseButton::Left);
         self.point([MIDDLE[0] + 300.0, MIDDLE[1] - 60.0]);
@@ -134,7 +141,7 @@ fn its_detectors_are_clicked_within_their_reach() {
     ] {
         let path = format!("Workspace.Clicks.{station}.ClickDetector");
         let told = visit.told(&path, signal);
-        visit.stand_at(&format!("Clicks.{station}"));
+        visit.stand_at(&format!("Clicks.{station}"), 0.0);
         visit.click(button);
         assert_eq!(told.borrow().len(), times, "{station}");
     }
@@ -154,7 +161,7 @@ fn its_prompts_show_and_are_pressed() {
     ] {
         let path = format!("Workspace.Prompts.{station}.ProximityPrompt");
         let told = visit.told(&path, "Triggered");
-        visit.stand_at(&format!("Prompts.{station}"));
+        visit.stand_at(&format!("Prompts.{station}"), 0.0);
         assert_eq!(visit.cards(), words, "{station}");
         visit.push(InputEvent::KeyDown(key));
         visit.frames(hold);
@@ -162,7 +169,7 @@ fn its_prompts_show_and_are_pressed() {
         visit.frames(3);
         assert_eq!(told.borrow().len(), 1, "{station}");
     }
-    visit.stand_at("Prompts.Hidden");
+    visit.stand_at("Prompts.Hidden", 0.0);
     assert!(visit.cards().is_empty(), "the wall is before it");
 }
 
@@ -170,21 +177,27 @@ fn its_prompts_show_and_are_pressed() {
 fn its_parts_are_dragged_each_in_its_way() {
     let mut visit = Visit::new();
     // Along its line, to its end.
-    let [x, y, z] = visit.drag("Drags.Line");
+    let [x, y, z] = visit.drag("Drags.Line", 0.0);
     assert!((x - 4.0).abs() < 0.05 && y.abs() < 0.05 && z.abs() < 0.05);
-    for (station, up, along) in [("View", true, false), ("Best", false, true)] {
-        let [x, y, z] = visit.drag(&format!("Drags.{station}"));
+    for (station, above, up, along) in [
+        ("View", 0.0, true, false),
+        ("Plane", 8.0, false, true),
+        ("PlaneOrLine", 8.0, false, true),
+        ("Best", 8.0, false, true),
+        ("Grid", 8.0, false, true),
+    ] {
+        let [x, y, z] = visit.drag(&format!("Drags.{station}"), above);
         let moved = |by: f32| by.abs() > 0.5;
         assert!(moved(x), "{station}: {x}");
         assert_eq!([moved(y), moved(z)], [up, along], "{station}: {y} {z}");
     }
     for station in ["Turn", "Ball", "Nobody"] {
-        let moved = visit.drag(&format!("Drags.{station}"));
+        let moved = visit.drag(&format!("Drags.{station}"), 0.0);
         assert!(moved.iter().all(|by| by.abs() < 0.05), "{station}");
     }
-    let [x, y, _] = visit.drag("Drags.Loose");
+    let [x, y, _] = visit.drag("Drags.Loose", 0.0);
     assert!(x > 1.0 && y > 0.3, "{x} {y}");
-    let [_, y, _] = visit.drag("Drags.Weak");
+    let [_, y, _] = visit.drag("Drags.Weak", 0.0);
     assert!(y < 0.1, "{y}");
 }
 

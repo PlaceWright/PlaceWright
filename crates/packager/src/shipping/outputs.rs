@@ -6,9 +6,11 @@
 //! ```text
 //! <out>/single-player/<Game>.exe     the player, renamed  (single player)
 //! <out>/single-player/<Game>.pwpack  both sides' pack
+//! <out>/single-player/<Game>-linux   the Linux player, both sides' pack attached
 //! <out>/<Game>.zip               that folder, zipped, as <Game>/
 //! <out>/client/<Game>.exe        the player, renamed       (client)
 //! <out>/client/<Game>.pwpack     the client pack
+//! <out>/client/<Game>-linux      the Linux player, the client pack attached
 //! <out>/client/join.toml         where to join, and the game key's public half
 //! <out>/<Game> client.zip        that folder, zipped, as <Game>/
 //! <out>/server/placewright-server.exe, placewright-server-linux   (server, per platform)
@@ -57,7 +59,7 @@ pub const BUILD_FILE: &str = "build";
 pub const PLAYER: &str = "placewright-player";
 pub const SERVER: &str = "placewright-server";
 /// What a Linux runtime's name ends with in the outputs, so that it is told from the
-/// Windows one beside it: `placewright-server-linux`.
+/// Windows one beside it: `placewright-server-linux`, `<Game>-linux`.
 pub const LINUX_SUFFIX: &str = "-linux";
 /// The single-player game's folder in the outputs. Its zip holds it under the
 /// game's name, as a player is given it.
@@ -150,6 +152,33 @@ impl Runtimes {
         path.is_file().then_some(path)
     }
 
+    /// A runtime's program for each platform, if it is there.
+    fn programs(&self, name: &str) -> Vec<(&'static str, Option<PathBuf>)> {
+        [WINDOWS, LINUX]
+            .into_iter()
+            .map(|platform| (platform, self.program(platform, name)))
+            .collect()
+    }
+
+    /// Whether any platform has its program, of the runtimes `name`, to make the
+    /// output `what` with; each platform without one is said in `skipped`.
+    fn any(&self, programs: &Programs, name: &str, what: &str, skipped: &mut Vec<String>) -> bool {
+        if programs.iter().all(|(_, program)| program.is_none()) {
+            skipped.push(format!(
+                "{what}: there is no {name} runtime for {WINDOWS} or {LINUX} in `{}`",
+                self.folder.display()
+            ));
+            return false;
+        }
+        for (platform, _) in programs.iter().filter(|(_, program)| program.is_none()) {
+            skipped.push(format!(
+                "{what}: there is no {name} runtime for {platform} in `{}`",
+                self.folder.join(platform).display()
+            ));
+        }
+        true
+    }
+
     /// The browser client's files, if they are there.
     fn web(&self) -> Option<PathBuf> {
         let path = self.folder.join(WEB);
@@ -189,21 +218,13 @@ pub fn write(
     let mut written = Written::default();
     let outputs = project.outputs;
     let name = &project.name;
-    let player = runtimes.program(WINDOWS, PLAYER);
-    let missing = |what: &str, platform: &str, program: &str| {
-        format!(
-            "{what}: there is no {program} runtime for {platform} in `{}`",
-            runtimes.folder.join(platform).display()
-        )
-    };
+    let players = runtimes.programs(PLAYER);
     disk::make_folder(out)?;
 
     if outputs.standalone {
-        match &player {
-            None => written
-                .skipped
-                .push(missing("the single-player game", WINDOWS, PLAYER)),
-            Some(player) => standalone(project, built, player, out, &mut written)?,
+        let what = "the single-player game";
+        if runtimes.any(&players, PLAYER, what, &mut written.skipped) {
+            standalone(project, built, &players, out, &mut written)?;
         }
     }
 
@@ -227,49 +248,32 @@ pub fn write(
             .coordinator
             .as_deref()
             .ok_or_else(|| format!("{}: {CLIENT_NEEDS_COORDINATOR}", project.path.display()))?;
-        match &player {
-            None => written.skipped.push(missing("the client", WINDOWS, PLAYER)),
-            Some(player) => {
-                let folder = out.join("client");
-                fresh_folder(&folder)?;
-                exe_and_pack(project, built, player, &built.client, &folder)?;
-                let public = key.as_ref().map(|(key, _)| key.public().to_string());
-                let join = join_file(coordinator, public.as_deref().unwrap_or_default());
-                disk::write(folder.join(JOIN_FILE), join.as_bytes())?;
-                written.made.push((
-                    folder.clone(),
-                    format!("the client, build {}", built.client.index.build),
-                ));
-                let zip = out.join(format!("{name} client.zip"));
-                let what = "the client's folder, zipped, for players";
-                zip_folder(&folder, name, zip, what, &mut written)?;
-            }
+        if runtimes.any(&players, PLAYER, "the client", &mut written.skipped) {
+            let folder = out.join("client");
+            fresh_folder(&folder)?;
+            game_programs(project, built, &players, &built.client, false, &folder)?;
+            let public = key.as_ref().map(|(key, _)| key.public().to_string());
+            let join = join_file(coordinator, public.as_deref().unwrap_or_default());
+            disk::write(folder.join(JOIN_FILE), join.as_bytes())?;
+            written.made.push((
+                folder.clone(),
+                format!("the client, build {}", built.client.index.build),
+            ));
+            let zip = out.join(format!("{name} client.zip"));
+            let what = "the client's folder, zipped, for players";
+            zip_folder(&folder, name, zip, what, &mut written)?;
         }
     }
 
     if outputs.server {
-        let programs: Vec<(&str, Option<PathBuf>)> = [WINDOWS, LINUX]
-            .into_iter()
-            .map(|platform| (platform, runtimes.program(platform, SERVER)))
-            .collect();
-        if programs.iter().all(|(_, program)| program.is_none()) {
-            written.skipped.push(format!(
-                "the server: there is no {SERVER} runtime for {WINDOWS} or {LINUX} in `{}`",
-                runtimes.folder.display()
-            ));
+        let programs = runtimes.programs(SERVER);
+        if !runtimes.any(&programs, SERVER, "the server", &mut written.skipped) {
             if outputs.browser {
                 written
                     .skipped
                     .push("the browser client: it is served by the server output".into());
             }
             return Ok(written);
-        }
-        for (platform, program) in &programs {
-            if program.is_none() {
-                written
-                    .skipped
-                    .push(missing("the server", platform, SERVER));
-            }
         }
         let key = key.as_ref().map(|(_, from)| from.as_path());
         match project.hosting {
@@ -284,7 +288,7 @@ pub fn write(
     Ok(written)
 }
 
-/// The server runtimes present, each with its platform.
+/// A runtime's program for each platform, `None` where it is not there.
 type Programs<'a> = [(&'a str, Option<PathBuf>)];
 
 /// A server's folder, emptied: each server runtime present, the server pack, and
@@ -320,7 +324,7 @@ fn settings_and_readme(folder: &Path, config: &str, readme: &str) -> Result<(), 
     disk::write(folder.join(README), readme.as_bytes())
 }
 
-/// A runtime's file name in the outputs: a Linux one's ends with [`LINUX_SUFFIX`], as
+/// A program's file name in the outputs: a Linux one's ends with [`LINUX_SUFFIX`], as
 /// `placewright-server-linux`, so it is not taken for the Windows one beside it.
 pub fn packaged_name(platform: &str, file: &str) -> String {
     if platform == LINUX {
@@ -443,13 +447,13 @@ fn agents_folders(
     zip_folder(&folder, &prefix, zip, what, written)
 }
 
-/// The single-player game: the player renamed with the pack beside it and the
-/// folder zipped, or, if the project asks, the pack attached to it and the
-/// developer's signing command run on it.
+/// The single-player game: each player present, renamed, with its pack, and the
+/// folder zipped, or, if the project asks, the pack attached to the Windows one too,
+/// no zip, and the developer's signing command run on that exe.
 fn standalone(
     project: &Project,
     built: &Built,
-    player: &Path,
+    players: &Programs,
     out: &Path,
     written: &mut Written,
 ) -> Result<(), String> {
@@ -457,24 +461,23 @@ fn standalone(
     let folder = out.join(STANDALONE_FOLDER);
     fresh_folder(&folder)?;
     let build = &built.game.index.build;
-    if project.outputs.attach {
-        let exe = folder.join(format!("{name}.exe"));
-        let mut bytes = player_exe(project, player, built)?;
-        bytes.extend_from_slice(&built.game.bundle());
-        disk::write(&exe, &bytes)?;
-        written.made.push((
-            exe.clone(),
-            format!("the single-player game, its pack attached, build {build}"),
-        ));
-        if let Some(command) = &project.sign {
-            sign(project, command, &exe)?;
-            written
-                .made
-                .push((exe, "signed by the project's sign command".into()));
+    let attach = project.outputs.attach;
+    let made = game_programs(project, built, players, &built.game, attach, &folder)?;
+    if attach {
+        for (platform, program) in made {
+            written.made.push((
+                program.clone(),
+                format!("the single-player game, its pack attached, build {build}"),
+            ));
+            if let (WINDOWS, Some(command)) = (platform, &project.sign) {
+                sign(project, command, &program)?;
+                written
+                    .made
+                    .push((program, "signed by the project's sign command".into()));
+            }
         }
         return Ok(());
     }
-    exe_and_pack(project, built, player, &built.game, &folder)?;
     written.made.push((
         folder.clone(),
         format!("the single-player game, build {build}"),
@@ -484,22 +487,59 @@ fn standalone(
     zip_folder(&folder, name, zip, what, written)
 }
 
-/// The player renamed for the game and `pack` beside it, in `folder`.
-fn exe_and_pack(
+/// Each player present, renamed for the game, in `folder`, with `pack`; gives each
+/// one's platform and path. The Windows one has the pack beside it, or attached to it
+/// with `attach`. The Linux one always has it attached: a player looks for a pack
+/// under its own name, which `-linux` makes another than the Windows one's.
+fn game_programs<'a>(
     project: &Project,
     built: &Built,
-    player: &Path,
+    players: &Programs<'a>,
     pack: &Pack,
+    attach: bool,
     folder: &Path,
-) -> Result<(), String> {
+) -> Result<Vec<(&'a str, PathBuf)>, String> {
     let name = &project.name;
-    let exe = folder.join(format!("{name}.exe"));
-    disk::write(&exe, &player_exe(project, player, built)?)?;
-    let file = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
-    placewright_assets::write_bundle(pack, &file)
+    let mut made = Vec::new();
+    for (platform, player) in players {
+        let Some(player) = player else { continue };
+        let windows = *platform == WINDOWS;
+        let (file, mut bytes) = if windows {
+            (format!("{name}.exe"), player_exe(project, player, built)?)
+        } else {
+            (packaged_name(platform, name), disk::read(player)?)
+        };
+        if attach || !windows {
+            bytes.extend_from_slice(&pack.bundle());
+        } else {
+            let beside = format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION);
+            placewright_assets::write_bundle(pack, &folder.join(beside))?;
+        }
+        let program = folder.join(file);
+        disk::write(&program, &bytes)?;
+        if !windows {
+            make_runnable(&program)?;
+        }
+        made.push((*platform, program));
+    }
+    Ok(made)
 }
 
-/// The player runtime's bytes as a game's exe holds them: with the game's icon, if
+/// Marks a program as one to run, where files have a mode; elsewhere its zip alone
+/// carries that.
+#[cfg(unix)]
+fn make_runnable(program: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755))
+        .map_err(|error| format!("cannot mark `{}` as a program: {error}", program.display()))
+}
+
+#[cfg(not(unix))]
+fn make_runnable(_program: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// The Windows player's bytes as a game's exe holds them: with the game's icon, if
 /// it has one, and version information naming the game. A runtime that is not a
 /// Windows exe, as the tests' few bytes, is kept as it is, unless there is an icon
 /// to give it, which it cannot take.

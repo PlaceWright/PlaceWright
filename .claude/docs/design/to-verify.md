@@ -439,14 +439,42 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 471. What `FilterStringAsync` says when the service fails, and whether a `TextFilterResult` made in the middle of a game may be asked after its writer has left.
 472. How `ContentProvider:PreloadAsync` orders its callbacks. The design calls each as its asset ends.
 473. Which weights `GetFamilyInfoAsync` lists for each of Studio's families. The design lists those of the font each is drawn with.
-474. What a single-line `TextBox` makes of the line breaks in what is pasted. The design makes each a space, and drops one at the end.
-475. Whether `Text` holds what an input method is composing before it is done, on a desktop and on a phone, and what becomes of it when the box is left or pressed in meanwhile.
-476. What `ShowNativeInput` changes on a phone and on a desktop.
-477. Whether `ReturnPressedFromOnScreenKeyboard` fires before `FocusLost`, whether it fires in a `MultiLine` box, and whether Return on a real keyboard fires it while the on-screen one is up.
-478. Whether `ClearTextOnFocus` clears a box whose `TextEditable` is off.
-479. Not against Studio but on real machines: composing Japanese, Chinese and Korean natively on Windows and Linux and in a browser on Windows, a Mac and phones, with the candidates at the caret; and the touch keyboard of Windows on a touch screen scaled past 100%, where the design takes the place it reports to be in the screen's scaled pixels.
-480. Whether a `VideoFrame` whose video ended and is played again starts over, as the design has it, whether `TimePosition` then stays at the end until it is, and whether `Paused` fires at the end too.
-481. Whether naming another video puts a `VideoFrame`'s `TimePosition` back to 0, and whether `Play` on one that plays fires `Played` again.
-482. Whether a `VideoFrame` saved with `Playing` on plays for a player who joins, as the design has it, though the property is not replicated.
-483. Whether a `VideoFrame` with `Visible` off goes on playing and is heard, and whether one under no interface plays.
-484. How loud a `VideoFrame` with `Volume` 1 is beside a `Sound` with `Volume` 1 of the same clip.
+474. Whether `Emit`, `Clear` and `SetTextureOffset` called on a server reach every client, and one that joins just after. The design sends them to those there.
+475. What `GetGuiObjectsAtPosition` of a `SurfaceGui` counts its position in. The design takes the pixels of its canvas.
+476. How a layout with `SortOrder` `Custom` and no function sorts. The design goes by `LayoutOrder`.
+477. How fast the gamepad's pointer moves, how it looks, which button brings it, and whether the mouse ends it.
+478. What `Seat:Sit` called on a client does for a seat of the server's. On a seat made by the client Studio did nothing.
+479. What an `AdGui` with no ad shows, and when. The design shows its `FallbackImage` always.
+480. How many steps Roblox's own menu gives the graphics quality beside Automatic. The design gives 10.
+481. What a single-line `TextBox` makes of the line breaks in what is pasted. The design makes each a space, and drops one at the end.
+482. Whether `Text` holds what an input method is composing before it is done, on a desktop and on a phone, and what becomes of it when the box is left or pressed in meanwhile.
+483. What `ShowNativeInput` changes on a phone and on a desktop.
+484. Whether `ReturnPressedFromOnScreenKeyboard` fires before `FocusLost`, whether it fires in a `MultiLine` box, and whether Return on a real keyboard fires it while the on-screen one is up.
+485. Whether `ClearTextOnFocus` clears a box whose `TextEditable` is off.
+486. Not against Studio but on real machines: composing Japanese, Chinese and Korean natively on Windows and Linux and in a browser on Windows, a Mac and phones, with the candidates at the caret; and the touch keyboard of Windows on a touch screen scaled past 100%, where the design takes the place it reports to be in the screen's scaled pixels.
+487. Whether a `VideoFrame` whose video ended and is played again starts over, as the design has it, whether `TimePosition` then stays at the end until it is, and whether `Paused` fires at the end too.
+488. Whether naming another video puts a `VideoFrame`'s `TimePosition` back to 0, and whether `Play` on one that plays fires `Played` again.
+489. Whether a `VideoFrame` saved with `Playing` on plays for a player who joins, as the design has it, though the property is not replicated.
+490. Whether a `VideoFrame` with `Visible` off goes on playing and is heard, and whether one under no interface plays.
+491. How loud a `VideoFrame` with `Volume` 1 is beside a `Sound` with `Volume` 1 of the same clip.
+492. Whether `MouseClick` fires as the button goes down or as it is let go, and whether it does when the pointer left the part between. The design fires it on letting go over the same detector.
+493. When a `DragDetector` fires `MouseClick`. The design does if the pointer moved 5 pixels at most.
+494. What a press does on a part whose nearest `DragDetector` is off. The design passes over it to the next above.
+495. What `MaxActivationDistance` is measured to: the nearest point of the part, as the design has it, or its middle.
+496. Whether two players may drag with one `DragDetector` at once. The design lets the first.
+497. Which prompt shows when several share a button. The design takes the nearest to the middle of the view.
+498. The default prompt's card: its sizes, its fade and how the ring fills. The design's is our own drawing of what Studio shows, without a fade.
+499. What a drag with the physical response does to an anchored part. The design moves it as the geometric one does.
+500. What a `Scriptable` permission policy with no function allows. The design allows all.
+501. What the translation limits of a `DragDetector` without a `ReferenceInstance` count from in a second drag. The design counts from where that drag began.
+502. How big the chat window is on each size of screen, and when its ground and its words fade.
+503. How many messages in how many seconds are `Floodchecked`, and the longest text. The design takes 7 in 15 seconds and 200 characters.
+504. Whether `Text` of a message holds what was typed with `<` and `&` escaped. The design has it so, as the window reads it as rich text.
+505. What `PrefixText` holds for a message of a player, of the system and of a whisper.
+506. Which colour each player's name has. The design takes one of its own palette by `UserId`, or the team's.
+507. What a place with `ChatVersion` `LegacyChatService` shows now. The design shows this chat unless `LoadDefaultChat` is off.
+508. Where a bubble stands over a head, how wide it grows, and what a stack looks like past `MinimizeDistance`.
+509. What a `TextChannelWindow` holds and how large its bar is.
+510. Whether `SendAsync` in `RBXSystem` is refused, and with which `Status`.
+511. How the health bar looks, and whether it goes at once when the character is whole.
+512. How the backpack opens on a touch screen, and how long a finger rests before it drags a tool.

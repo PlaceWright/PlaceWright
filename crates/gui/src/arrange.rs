@@ -116,16 +116,7 @@ impl Solver<'_> {
         let (mut ours, others): (Vec<_>, Vec<_>) = objects
             .into_iter()
             .partition(|(child, direct)| *direct && self.shows(*child));
-        ours.sort_by(|(a, _), (b, _)| {
-            let (Some(a), Some(b)) = (self.tree.object(*a), self.tree.object(*b)) else {
-                return std::cmp::Ordering::Equal;
-            };
-            if layout.by_name {
-                a.name.cmp(&b.name)
-            } else {
-                a.layout_order.cmp(&b.layout_order)
-            }
-        });
+        ours.sort_by(|(a, _), (b, _)| self.tree.in_order(id, &layout, *a, *b));
         let ours: Vec<usize> = ours.into_iter().map(|(child, _)| child).collect();
         let (mut arranged, content) = match layout.what {
             LayoutKind::List {
@@ -158,7 +149,7 @@ impl Solver<'_> {
                 columns_first,
             } => self.table(
                 &ours,
-                &layout,
+                (id, &layout),
                 (padding, fill, columns_first),
                 room,
                 open,
@@ -395,7 +386,7 @@ impl Solver<'_> {
     fn table(
         &mut self,
         ours: &[usize],
-        layout: &Layout,
+        (id, layout): (InstanceId, &Layout),
         (padding, fill, columns_first): (UDim2, [bool; 2], bool),
         room: [f32; 2],
         open: [bool; 2],
@@ -417,16 +408,7 @@ impl Solver<'_> {
                 .filter(|(cell, direct)| *direct && self.shows(*cell))
                 .map(|(cell, _)| cell)
                 .collect();
-            let order = |cell: usize| {
-                self.tree
-                    .object(cell)
-                    .map(|o| (o.layout_order, o.name.clone()))
-            };
-            cells.sort_by(|a, b| match (order(*a), order(*b)) {
-                (Some(a), Some(b)) if layout.by_name => a.1.cmp(&b.1),
-                (Some(a), Some(b)) => a.0.cmp(&b.0),
-                _ => std::cmp::Ordering::Equal,
-            });
+            cells.sort_by(|a, b| self.tree.in_order(id, layout, *a, *b));
             let mut height = if cells.is_empty() { own[stacked] } else { 0.0 };
             for (at, &cell) in cells.iter().enumerate() {
                 let size = self.measure(cell, room, scale);

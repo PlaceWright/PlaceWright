@@ -556,6 +556,8 @@ pub struct Layout {
     /// -1 start, 0 centre, 1 end, across and down.
     pub align: [i8; 2],
     pub by_name: bool,
+    /// Whether a script puts them in order.
+    pub custom: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -681,6 +683,7 @@ fn layout(read: Reader<'_>, aspect: Option<Aspect>) -> Layout {
         axis: usize::from(read.item("FillDirection", 0) == 1),
         align: [across, down],
         by_name: read.item("SortOrder", 0) == 0,
+        custom: read.item("SortOrder", 0) == 1,
     }
 }
 

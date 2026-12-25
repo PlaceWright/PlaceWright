@@ -17,7 +17,7 @@ Part of the [headless core design](../core-design.md): the client in a WebAssemb
 
 Both hosts give each frame to `Client::frame`: what the server sent, the steps `Pace` says are due, what the client tells the server, and the render step. Then each draws the client's tree. Both do so through `placewright-view`, which also holds the picture, the [work spread over frames](loading-screen.md#work-spread-over-frames), the automatic quality, where the pointer is held and what a join waits for. The page sizes the canvas to its box in device pixels and hands the client a new size when it changes.
 
-The page draws at an [automatic quality level](rendering.md#quality-levels), from the first whole picture on, and says each change in the console. It tells what picks the level the time between frames, its own work for each, and the device's time where the browser offers WebGPU's `timestamp-query`; there is no way to fix a level in the page.
+The page draws at an [automatic quality level](rendering.md#quality-levels), from the first whole picture on, and says each change in the console. It tells what picks the level the time between frames, its own work for each, and the device's time where the browser offers WebGPU's `timestamp-query`; the [core menu](core-menu.md#graphics-quality) fixes one.
 
 Luau's C runtime is linked as the [spike](../spikes.md#three-rules-for-the-client-crate) found. The `c_runtime` module makes Rust allocate through the C runtime and initialises the runtime once, from `start`; `unsafe` is allowed in that module alone. The page's `wasi-shim.js` supplies the eight WASI functions, with no file and no socket, and is given the module's memory before `start` is called.
 

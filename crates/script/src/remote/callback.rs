@@ -16,11 +16,13 @@ use crate::runtime::call::{error_message, fail};
 use crate::runtime::task::Task;
 use crate::runtime::{Outcome, OutputLevel, Shared};
 
-/// The callbacks a script may set.
-const CALLBACKS: [(&str, &str); 3] = [
+/// The callbacks a script may set. Roblox calls that of an `AdGui` no more, and nothing
+/// here does.
+const CALLBACKS: [(&str, &str); 4] = [
     (REMOTE_FUNCTION, ON_SERVER_INVOKE),
     (REMOTE_FUNCTION, ON_CLIENT_INVOKE),
     (BINDABLE_FUNCTION, ON_INVOKE),
+    ("AdGui", "OnAdEvent"),
 ];
 
 pub(super) fn callback(shared: &Shared, id: InstanceId, name: &'static str) -> Option<Function> {

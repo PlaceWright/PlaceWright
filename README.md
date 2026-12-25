@@ -2,7 +2,7 @@
 
 **A Roblox-compatible game engine.**
 
-PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio or built with Rojo) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host. It builds a single-player game for Windows, or a client for players plus server files you run on your own machines, and a browser client served by that server.
+PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio or built with Rojo) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host. It builds a single-player game for Windows and Linux, or a client for players plus server files you run on your own machines, and a browser client served by that server.
 
 Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. If it builds to a place file, PlaceWright can load it.
 
@@ -12,8 +12,8 @@ Not affiliated with Roblox Corporation.
 
 In development: there is no stable release, and the engine covers only part of the Roblox API so far. What works today:
 
-- **A single-player game** for Windows: an exe and its game pack, which plays your place with its scripts, physics and a character.
-- **A client and a self-hosted server:** the client for players on Windows, and the server for Windows or Linux, on one machine or spread over several.
+- **A single-player game** for Windows and Linux: a program and its game pack, which plays your place with its scripts, physics and a character.
+- **A client and a self-hosted server:** the client for players on Windows or Linux, and the server for Windows or Linux, on one machine or spread over several.
 - **A browser client**, served by your server.
 - **The wizard**, a window that makes all of these with no command typed, and **the command**, `placewright-cli`, for terminals and scripts.
 
@@ -75,8 +75,8 @@ placewright-cli help                      # every command and option
 
 | Folder | What it is | What to do with it |
 |---|---|---|
-| `single-player/` | The game's exe and its pack | Give it to players: they unpack it and open the exe |
-| `client/` | The client's exe, its pack and `join.toml`, which says where to join | Give it to players of your hosted game: opening the exe joins your server |
+| `single-player/` | The game's exe for Windows and its pack, and `<Game>-linux` for Linux, which carries its own | Give players its zip: they unpack it and open the exe on Windows, or run `./<Game>-linux` on Linux |
+| `client/` | The client's exe and its pack, `<Game>-linux`, and `join.toml`, which says where to join | Give its zip to players of your hosted game: opening the program for their system joins your server |
 | `server/` | The server for Windows, `placewright-server.exe`, and for Linux, `placewright-server-linux`; the server pack; the game key; `server.toml`; with the browser client, `web/` | Copy it to the server machine and start the server there. Its zip holds the game key's private half: keep it to yourself |
 
 On the server machine, open `placewright-server.exe` on Windows, or run `./placewright-server-linux run` in the folder on Linux. `server.toml` holds its settings, made from your project; fill in its ports for a firewall, and a certificate for browser players. [Hosting](.claude/docs/hosting.md) covers the ports, the firewall, the game key and spreading the servers over several machines.
@@ -100,7 +100,7 @@ bash scripts/release.sh                      # the release folder and zip, in ta
 
 - Much of the engine API: text and GUIs are not drawn, and many services are missing.
 - Players log in as guests only.
-- macOS, and Linux players: the client and single-player game are for Windows; Linux runs the server.
+- macOS.
 - Signed builds: see the [code signing policy](#code-signing-policy).
 
 ## Licence

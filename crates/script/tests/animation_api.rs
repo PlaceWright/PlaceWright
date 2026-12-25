@@ -401,7 +401,7 @@ fn a_float_curve_is_built_key_by_key() {
             "3 6",
             "2 1 3",
             "false Index 5 is out of range: there are 1 keys",
-            "false Unable to cast number to FloatCurveKey",
+            "false Unable to cast double to FloatCurveKey",
         ]
     );
 }

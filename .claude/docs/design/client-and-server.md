@@ -42,6 +42,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Disown` | 11 | Reliable | The number of a group it no longer simulates |
 | `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |
 | `ToClient::Teleport` | 14 | Reliable | What becomes of the player's [teleport](teleports.md): a state, the server to leave for, or why it stays |
+| `ToClient::Effect` | 15 | Reliable | An effect, and what a script of the server asked of it: an `Emit` with its count, a `Clear` or a `SetTextureOffset` |
 | `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none, then the data of a [teleport](teleports.md#data), empty for none, then the locale of [the player's machine](localization.md#the-players-language). Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
@@ -49,7 +50,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToServer::Remote` | 5 | As `ToClient::Remote` | The same |
 | `ToServer::Parts` | 6 | Unreliable; reliable at rest | A sequence number and up to 12 bodies the client simulates: the epoch, the root part, its `CFrame` and both velocities |
 | `ToServer::Sound` | 7 | Reliable | A `Sound` a script of the client played or stopped, and whether from its start; sent only with `SoundService.RespectFilteringEnabled` off |
-| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand: a number for what, the instance it is about, if any, and numbers |
+| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand, and every other [word](#words): a number for what, the instance it is about, if any, numbers and texts |
 
 A change is one of:
 
@@ -100,6 +101,10 @@ The changes of one call are in this order:
 So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
 
 **References.** A property that refers to an instance the client lacks is told as a reference to none, and the view notes it. When the client is given that instance, the property is told again in the same list, though nothing set it.
+
+## Words
+
+What an engine part on one side tells its other half, as a click on a detector or a line of chat, is a `Word` of `placewright_core::word`: a number for what, an instance, up to 64 numbers and 8 texts of 8192 bytes. `say` leaves it with the `Player`, the host carries it, and `take_heard` gives it to whoever its kind is for: kinds under 32 are what a player asks for its character, from 32 the [interaction](interaction.md)'s and from 64 the [chat](chat.md)'s. A client's goes as `ToServer::Ask`. A server's goes to that player's client among the changes, after those made before it, as a set of a property that no `Player` has, so what it is about is there when it is heard. At most 256 of a player wait.
 
 ## The terrain
 

@@ -117,7 +117,7 @@ fn what_cannot_be_modelled_is_refused() {
         &[
             "false a MeshPart can only be used with the methods of GeometryService",
             "false Workspace is not a part solid modelling can work on",
-            "false Unable to cast number to Objects",
+            "false Unable to cast double to Objects",
             "false there are no CFrames to sweep the part through",
             "false Part is not a union or a mesh to split apart",
             "false Expected ':' not '.' calling member function UnionAsync",

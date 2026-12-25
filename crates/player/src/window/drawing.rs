@@ -69,9 +69,10 @@ impl App {
         self.menu_drawn = Some(now);
         let time = self.opened.elapsed().as_secs_f64();
         let fullscreen = view.window.fullscreen().is_some();
+        let quality = self.automatic.chosen();
         self.timings.part("menu", || {
             view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
-                menu.show(ui, fullscreen)
+                menu.show(ui, fullscreen, quality)
             })
         })
     }

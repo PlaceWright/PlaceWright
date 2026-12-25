@@ -77,6 +77,11 @@ impl Runtime {
             actions: Default::default(),
             bindings: Default::default(),
             mouse: Default::default(),
+            drags: Default::default(),
+            layouts: Default::default(),
+            styles: Default::default(),
+            ads: Default::default(),
+            cursor: Default::default(),
             navigation: Default::default(),
             core_gui: Default::default(),
             fixed: Default::default(),
@@ -191,6 +196,7 @@ impl Runtime {
         let mut lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
         lists.push(&crate::runtime::simulating::METHODS);
         lists.push(crate::localization::METHODS);
+        lists.push(crate::instance::refused::METHODS);
         crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(
             "print",
@@ -245,6 +251,7 @@ impl Runtime {
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
         crate::playback::sound::watch(&shared);
         crate::playback::effects::watch(&shared);
+        crate::interface::ads::watch(&shared);
         crate::lighting::watch(&shared);
 
         sandbox::seal(&lua)?;

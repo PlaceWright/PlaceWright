@@ -1,8 +1,10 @@
 //! The messages of a game connection: what a game server tells a client, and what a
 //! client tells its game server.
 
+use placewright_core::effects::EffectCommand;
 use placewright_core::value::CFrame;
 use placewright_core::word::{Details, MOST_BYTES, MOST_NUMBERS, MOST_TEXTS};
+use placewright_core::InstanceId;
 use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
 use crate::messages::remote::WireRemote;
@@ -107,6 +109,48 @@ pub enum ToClient {
     Made { name: String, bytes: Vec<u8> },
     /// What becomes of the teleport of the client's player.
     Teleport(TeleportWord),
+    /// A script of the server asked something of an effect by a method: see
+    /// [`EffectWord`].
+    Effect { effect: NetId, word: EffectWord },
+}
+
+/// What is asked of an effect by a method, which leaves nothing in the tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EffectWord {
+    /// Give off this many particles at once.
+    Emit(u32),
+    /// Let go of all there is of it.
+    Clear,
+    /// Put a beam's texture this share of a cycle along.
+    TextureOffset(f32),
+}
+
+impl EffectWord {
+    /// The word that carries what a script asked, and of which effect.
+    pub fn of(command: &EffectCommand) -> (InstanceId, EffectWord) {
+        match *command {
+            EffectCommand::Emit { emitter, count } => (emitter, EffectWord::Emit(count)),
+            EffectCommand::Clear { effect } => (effect, EffectWord::Clear),
+            EffectCommand::TextureOffset { beam, offset } => {
+                (beam, EffectWord::TextureOffset(offset))
+            }
+        }
+    }
+
+    /// What is asked of that effect here.
+    pub fn about(self, effect: InstanceId) -> EffectCommand {
+        match self {
+            EffectWord::Emit(count) => EffectCommand::Emit {
+                emitter: effect,
+                count,
+            },
+            EffectWord::Clear => EffectCommand::Clear { effect },
+            EffectWord::TextureOffset(offset) => EffectCommand::TextureOffset {
+                beam: effect,
+                offset,
+            },
+        }
+    }
 }
 
 /// Where the server has another player's character at one of its turns.
@@ -256,6 +300,11 @@ const DISOWN: u8 = 11;
 const CLOCK: u8 = 12;
 const MADE: u8 = 13;
 const TELEPORT: u8 = 14;
+const EFFECT: u8 = 15;
+
+const EMIT: u8 = 1;
+const CLEAR: u8 = 2;
+const OFFSET: u8 = 3;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -395,6 +444,7 @@ impl Message for ToClient {
             ToClient::Disown { .. } => DISOWN,
             ToClient::Made { .. } => MADE,
             ToClient::Teleport(_) => TELEPORT,
+            ToClient::Effect { .. } => EFFECT,
         }
     }
 
@@ -464,6 +514,20 @@ impl Message for ToClient {
                 out.bytes(bytes);
             }
             ToClient::Teleport(word) => word.write(out),
+            ToClient::Effect { effect, word } => {
+                out.u64(effect.0);
+                match word {
+                    EffectWord::Emit(count) => {
+                        out.u8(EMIT);
+                        out.u32(*count);
+                    }
+                    EffectWord::Clear => out.u8(CLEAR),
+                    EffectWord::TextureOffset(offset) => {
+                        out.u8(OFFSET);
+                        out.f32(*offset);
+                    }
+                }
+            }
         }
     }
 
@@ -533,6 +597,17 @@ impl Message for ToClient {
                 bytes: payload.bytes()?.to_vec(),
             },
             TELEPORT => ToClient::Teleport(TeleportWord::read(payload)?),
+            EFFECT => ToClient::Effect {
+                effect: NetId(payload.u64()?),
+                word: match payload.u8()? {
+                    EMIT => EffectWord::Emit(payload.u32()?),
+                    CLEAR => EffectWord::Clear,
+                    OFFSET => EffectWord::TextureOffset(payload.f32()?),
+                    other => {
+                        return Err(FrameError::Payload(format!("an effect asked for {other}")))
+                    }
+                },
+            },
             other => return Err(FrameError::UnknownKind(other)),
         })
     }

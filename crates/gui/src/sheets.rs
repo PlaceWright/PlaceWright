@@ -101,6 +101,32 @@ pub fn selector_error(selector: &str) -> String {
     read_selector(selector).err().unwrap_or_default()
 }
 
+/// The component of an object's style that a selector such as `::UICorner` names, or why
+/// there is none.
+pub(crate) fn made_by<'a>(dress: &'a Dress, selector: &str) -> Result<&'a Made, String> {
+    let chain = read_chain(selector)?;
+    let mut within = &dress.made;
+    let mut found = None;
+    for (step, filters) in &chain {
+        let of = |filter: &Filter| match filter {
+            Filter::Class(class) => Some(class.clone()),
+            _ => None,
+        };
+        let class = filters.iter().find_map(of).unwrap_or_default();
+        let name = named(filters).and_then(|(name, _)| name);
+        let same = |one: &&Made| one.own.class.as_ref() == Some(&class) && one.name == name;
+        let made = within.iter().find(same).filter(|_| *step == Step::Made);
+        let Some(made) = made else {
+            return Err(format!(
+                "Selector segment '{class}' not found (pseudo-instance does not exist)"
+            ));
+        };
+        within = &made.inner;
+        found = Some(made);
+    }
+    found.ok_or_else(|| format!("\"{selector}\": the selector is not finished"))
+}
+
 fn read_chain(text: &str) -> Result<Chain, String> {
     let mut rest = text.trim();
     let mut chain: Chain = Vec::new();

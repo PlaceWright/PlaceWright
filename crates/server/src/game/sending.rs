@@ -2,7 +2,7 @@
 //! each of them is.
 
 use placewright_core::InstanceId;
-use placewright_replication::{Change, ToClient};
+use placewright_replication::{Change, EffectWord, ToClient};
 use placewright_script::TrackMirror;
 use placewright_transport::{Channel, MessageConnection};
 
@@ -26,6 +26,21 @@ impl GameServer {
             let seconds = seconds as f32;
             let time = self.runtime.server_time();
             self.send_to(index, &ToClient::Ping { seconds, time });
+        }
+    }
+
+    /// Tells each client what the scripts asked of the effects it has.
+    fn send_effects(&mut self) {
+        for command in self.runtime.take_effect_commands() {
+            let (effect, word) = EffectWord::of(&command);
+            for index in 0..self.clients.len() {
+                if self.clients[index].here().is_none() {
+                    continue;
+                }
+                if let Some(effect) = self.clients[index].view.name(effect) {
+                    self.send_to(index, &ToClient::Effect { effect, word });
+                }
+            }
         }
     }
 
@@ -124,7 +139,9 @@ impl GameServer {
             self.correct(index);
             self.measure(index, player, now);
         }
-        // What the scripts fired comes after the changes they made before it.
+        // What the scripts asked of effects and fired comes after the changes they made
+        // before it.
+        self.send_effects();
         self.send_remotes();
         self.kick();
         self.followers.forget_gone(&self.runtime.model().borrow());

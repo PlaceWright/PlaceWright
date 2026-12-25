@@ -121,6 +121,12 @@ impl Client {
                     self.remote_arrived(call);
                     applied = true;
                 }
+                Ok(ToClient::Effect { effect, word }) => {
+                    // One the client was not told of, or no longer has, shows nothing.
+                    if let Some(effect) = self.mirror.instance(effect) {
+                        self.runtime.hear_effect_command(word.about(effect));
+                    }
+                }
                 Ok(ToClient::Own {
                     group,
                     epoch,

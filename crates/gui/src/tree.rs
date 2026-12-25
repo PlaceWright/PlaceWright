@@ -1,7 +1,8 @@
 //! The part of the instance tree an interface is made of, kept beside the tree and
 //! brought up to date from its journal of changes.
 
-use std::collections::HashMap;
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use placewright_core::value::UDim2;
@@ -10,7 +11,7 @@ use placewright_text::TextLayout;
 
 use crate::ease::Moves;
 use crate::sheets::Dress;
-use crate::style::{kind_of, Kind, Object, Parts};
+use crate::style::{kind_of, Kind, Layout, Object, Parts};
 use crate::wardrobe::Wardrobe;
 
 /// Where something is, in its layer's pixels.
@@ -284,6 +285,10 @@ pub(crate) struct Tree {
     pub wardrobe: Wardrobe,
     /// What styles are changing over time.
     pub eases: Moves,
+    /// The objects a style says something else of, and of which stored properties.
+    pub restyled: Vec<(InstanceId, BTreeSet<Rc<str>>)>,
+    /// The orders scripts put the objects of layouts in, by layout.
+    pub orders: HashMap<InstanceId, Vec<InstanceId>>,
     /// The objects whose words are still to be looked for in the tables.
     pub untranslated: Vec<InstanceId>,
 }
@@ -484,6 +489,27 @@ impl Tree {
         let layer = self.get(index).layer;
         self.versions += 1;
         self.layer_mut(layer).version = self.versions;
+    }
+
+    /// Which of two objects of a layout comes first.
+    pub fn in_order(&self, layout: InstanceId, rule: &Layout, a: usize, b: usize) -> Ordering {
+        let (Some(one), Some(other)) = (self.object(a), self.object(b)) else {
+            return Ordering::Equal;
+        };
+        if rule.by_name {
+            return one.name.cmp(&other.name);
+        }
+        match self.orders.get(&layout).filter(|_| rule.custom) {
+            Some(order) => {
+                let place = |index: usize| {
+                    let id = self.get(index).id;
+                    let at = order.iter().position(|own| *own == id);
+                    at.unwrap_or(order.len())
+                };
+                place(a).cmp(&place(b))
+            }
+            None => one.layout_order.cmp(&other.layout_order),
+        }
     }
 
     /// Says a node must be placed again, and so may everything round it.

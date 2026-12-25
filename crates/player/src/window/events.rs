@@ -94,8 +94,8 @@ impl App {
         // A display that shows fewer than 60 pictures a second gives each frame longer.
         let display = view.window.current_monitor();
         let rate = display.and_then(|display| display.refresh_rate_millihertz());
-        if let (Some(rate), Some(automatic)) = (rate, self.automatic.as_mut()) {
-            automatic.set_display(1000.0 / f64::from(rate));
+        if let Some(rate) = rate {
+            self.automatic.set_display(1000.0 / f64::from(rate));
         }
         self.view = Some(view);
     }

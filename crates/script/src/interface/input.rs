@@ -269,7 +269,10 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
         InputEvent::Trackpad { pan, pinch } => {
             return pointer_action(shared, 0.0, pan, pinch, false);
         }
-        InputEvent::MouseMove { position, .. } => input.position.set(position),
+        InputEvent::MouseMove { position, .. } => {
+            super::cursor::mouse_moved(shared);
+            input.position.set(position);
+        }
         _ => {}
     }
     let event = match event {

@@ -107,6 +107,22 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await press("core-menu-fullscreen");
   await said("fullscreen false false");
   await expect("the row says so", "document.getElementById('core-menu-state').textContent === 'Off'");
+  // The quality is stepped up and down, which the game may read and not hear as a press.
+  const quality = async (words) =>
+    expect(`quality ${words}`, `document.getElementById('core-menu-quality').textContent === '${words}'`);
+  await quality("Automatic");
+  await expect("nothing below it", "document.getElementById('core-menu-quality-down').disabled");
+  await press("core-menu-quality-up");
+  await said("quality QualityLevel1");
+  await press("core-menu-quality-up");
+  await said("quality QualityLevel2");
+  await quality("2");
+  await screenshot("quality.png");
+  for (const words of ["QualityLevel1", "Automatic"]) {
+    await press("core-menu-quality-down");
+    await said(`quality ${words}`);
+  }
+  await quality("Automatic");
   await press("core-menu-resume");
   await said("closed false");
   await tap("KeyE", "e", 69);

@@ -35,6 +35,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [game-models.md](design/game-models.md) | Loading a game's own models by asset id: what the pack holds of one, and the calls that bring it to a server's tree |
 | [sound.md](design/sound.md) | Working on sound: `Sound`, its groups and effects, the audio instances and their wires, the mix and the engine that renders it, the native or browser output, or the characters' sounds |
 | [video.md](design/video.md) | Working on `VideoFrame`, the format of a video, its decoder, or how a video keeps time and is heard |
+| [interaction.md](design/interaction.md) | Working on `ClickDetector`, `ProximityPrompt` or `DragDetector` |
+| [chat.md](design/chat.md) | Working on the chat: channels, commands, delivery, the filter, the window or the bubbles |
 | [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
 | [gui.md](design/gui.md) | Working on the interface: `StarterGui`, layout, GUIs in the world, drawing order, pointer input, typing or the painter |
 | [highlight.md](design/highlight.md) | Working on `Highlight`: what it marks, how its fill and outline are drawn, the limit and what it costs |
@@ -81,6 +83,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-video` | sound, `vp8-decoder` | Yes |
 | `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
 | `placewright-gui` | core, classdata, text, `unicode-segmentation` | Yes |
+| `placewright-interact` | core, classdata, gui, `rbx_types` | Yes |
+| `placewright-chat` | core, classdata, gui, `rbx_types` | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio`, `bytes`, `time` | No |
 | `placewright-replication` | core, terrain, transport | Yes |
@@ -100,8 +104,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, native, packager | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
-| `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack, mesh, sound | Yes |
-| `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound, video | Yes |
+| `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |
+| `placewright-client` | core, classdata, script, interact, chat, character, players, starter, transport, replication, roles, simulation, pack, sound, video | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, web, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |

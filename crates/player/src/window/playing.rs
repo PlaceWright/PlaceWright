@@ -115,6 +115,16 @@ impl App {
                 }
             }
             Some(Choice::Fullscreen) => self.toggle_fullscreen(),
+            Some(Choice::Quality(quality)) => {
+                if let Some(view) = &mut self.view {
+                    self.detail = game.world.choose_quality(
+                        &mut self.automatic,
+                        view.renderer.as_mut(),
+                        quality,
+                    );
+                    game.client.runtime.set_quality(quality.number());
+                }
+            }
             Some(Choice::Reset) => {
                 if let Some(menu) = &mut self.menu {
                     menu.toggle();
@@ -168,7 +178,7 @@ impl App {
     /// for which the player `worked` so long before drawing it, and has the renderer
     /// and the terrain draw as it says.
     fn pick_detail(&mut self, game: &mut Game, worked: std::time::Duration) {
-        let (Some(automatic), Some(view)) = (self.automatic.as_mut(), self.view.as_mut()) else {
+        let Some(view) = self.view.as_mut() else {
             return;
         };
         let now = Instant::now();
@@ -176,7 +186,7 @@ impl App {
             return;
         };
         let picked = game.world.pick_detail(
-            automatic,
+            &mut self.automatic,
             view.renderer.as_mut(),
             (now - last).as_secs_f64(),
             worked.as_secs_f64(),

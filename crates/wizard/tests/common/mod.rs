@@ -48,8 +48,8 @@ pub fn place_with_script(folder: &Path, name: &str, source: &str) -> PathBuf {
 
 /// A runtimes folder of this program's build, as `scripts/fill-runtimes.sh` lays one
 /// out. The servers and the browser client's files are a few bytes each: which are
-/// there is what matters. The player is a few bytes too, or, with `real_player` on
-/// Windows, this test program, a real executable the game's icon can be put on.
+/// there is what matters. The players are a few bytes too, or, with `real_player` on
+/// Windows, the Windows one is this test program, a real executable the game's icon can be put on.
 pub fn runtimes(folder: &Path, real_player: bool) -> PathBuf {
     use placewright_packager::outputs::{BUILD_FILE, LINUX, WINDOWS};
     let runtimes = folder.join("runtimes");
@@ -65,6 +65,11 @@ pub fn runtimes(folder: &Path, real_player: bool) -> PathBuf {
     std::fs::write(
         runtimes.join(WINDOWS).join("placewright-server.exe"),
         b"MZ a server",
+    )
+    .unwrap();
+    std::fs::write(
+        runtimes.join(LINUX).join("placewright-player"),
+        b"\x7fELF a runtime",
     )
     .unwrap();
     std::fs::write(

@@ -7,7 +7,7 @@ use placewright_core::{DataModel, InstanceId};
 
 use crate::drag::{told, Hand};
 use crate::gesture::{HOLD, SLACK};
-use crate::input::{fire, Target};
+use crate::input::{fire, Input, Target};
 use crate::paging::Turn;
 use crate::style::{Kind, LayoutKind};
 use crate::tree::State;
@@ -85,6 +85,26 @@ pub(crate) struct Spring {
 pub(crate) struct Glide {
     frame: InstanceId,
     speed: [f32; 2],
+}
+
+impl Input {
+    /// How fast a canvas goes on by itself.
+    pub(crate) fn canvas_speed(&self, frame: InstanceId) -> [f32; 2] {
+        let glide = self.glides.iter().find(|glide| glide.frame == frame);
+        let spring = self.springs.iter().find(|spring| spring.frame == frame);
+        [0, 1].map(|axis| {
+            glide.map_or(0.0, |glide| glide.speed[axis])
+                + spring.map_or(0.0, |spring| spring.speed[axis])
+        })
+    }
+
+    /// Stops it. One drawn past its end still comes back.
+    pub(crate) fn rest_canvas(&mut self, frame: InstanceId) {
+        self.glides.retain(|glide| glide.frame != frame);
+        for spring in self.springs.iter_mut().filter(|s| s.frame == frame) {
+            spring.speed = [0.0; 2];
+        }
+    }
 }
 
 impl Gui {

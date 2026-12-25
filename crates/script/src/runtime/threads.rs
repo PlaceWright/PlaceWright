@@ -30,6 +30,16 @@ impl Shared {
     /// resume nested too deep on the native stack is put off to the next resumption
     /// point.
     pub(crate) fn resume(&self, thread: &Thread, args: Vec<LuaValue>) -> Outcome {
+        self.resume_for(thread, args, &mut |_| {})
+    }
+
+    /// The same, and shows `returned` what the thread gives when it ends well.
+    fn resume_for(
+        &self,
+        thread: &Thread,
+        args: Vec<LuaValue>,
+        returned: &mut dyn FnMut(&MultiValue),
+    ) -> Outcome {
         if thread.status() != ThreadStatus::Resumable {
             return Outcome::Finished;
         }
@@ -59,6 +69,9 @@ impl Shared {
             return Outcome::Suspended;
         }
         self.finish_thread(thread, &result);
+        if let Ok(values) = &result {
+            returned(values);
+        }
         let outcome = match &result {
             Ok(_) => Outcome::Finished,
             Err(_) => Outcome::Failed,
@@ -144,6 +157,40 @@ impl Shared {
                 self.resume(&thread, args);
             }
             Err(error) => self.report(&error),
+        }
+    }
+
+    /// Calls a function a script gave the engine to ask something of, and gives what it
+    /// returned. None if it failed, which is reported, if it waits, as nothing here waits
+    /// for it, or if its script was stopped.
+    pub(crate) fn ask_of_run(
+        &self,
+        run: Option<RunId>,
+        function: &Function,
+        args: &[Value],
+    ) -> Option<Vec<LuaValue>> {
+        let lua = self.lua.try_upgrade()?;
+        if run.is_some_and(|run| self.is_stopped(run)) {
+            return None;
+        }
+        let started = (|| {
+            let args = crate::remote::carry::expand(self, &lua, args)?;
+            let thread = lua.create_thread(function.clone())?;
+            self.running.own(&thread, run);
+            Ok((thread, args))
+        })();
+        match started {
+            Ok((thread, args)) => {
+                let mut given = None;
+                self.resume_for(&thread, args, &mut |values| {
+                    given = Some(values.iter().cloned().collect());
+                });
+                given
+            }
+            Err(error) => {
+                self.report(&error);
+                None
+            }
         }
     }
 
