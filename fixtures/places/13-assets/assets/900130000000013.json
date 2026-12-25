@@ -1,0 +1,7 @@
+{
+  "name": "PlaceWright Blocks",
+  "faces": [
+    { "name": "Regular", "weight": 400, "style": "normal", "assetId": "rbxassetid://900130000000014" },
+    { "name": "Bold", "weight": 700, "style": "normal", "assetId": "rbxassetid://900130000000015" }
+  ]
+}

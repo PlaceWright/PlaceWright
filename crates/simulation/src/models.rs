@@ -9,7 +9,7 @@
 //! let mut models = ModelFeed::new(loader);
 //! models.request(123);
 //! // Each step, until it comes:
-//! for (id, model) in models.poll(now) {
+//! for (id, model) in models.poll(&classes, now) {
 //!     let copies = model?.copy_into(&mut runtime.model().borrow_mut())?;
 //! }
 //! ```

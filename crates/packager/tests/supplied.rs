@@ -430,3 +430,24 @@ fn the_games_icon_stands_for_its_thumbnail() {
     let built = bake(&project);
     assert_eq!(load(&built.client, Side::Client, icon), built.icon.unwrap());
 }
+
+/// The place in `fixtures/places/13-assets` has a file of every type, all our own.
+#[test]
+fn every_asset_of_the_assets_place_reaches_its_packs() {
+    let path = placewright_testkit::places::path("13-assets/placewright.toml");
+    let project = project::read(&path).unwrap();
+    let built = bake(&project);
+    assert!(built.boxes.is_empty());
+    let said = assets::report(&built.assets);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0], "assets: 19 of the project's own in the pack");
+    for asset in &built.assets {
+        let id = asset.id().map(placewright_pack::ids::model);
+        let model = id.is_some_and(|id| built.server.index.resolve(&id).is_some());
+        for used in &asset.uses {
+            let shown = built.client.index.resolve(&used.reference).is_some();
+            let unneeded = matches!(asset.status, Status::SetAside(_));
+            assert!(shown || model || unneeded, "{asset}");
+        }
+    }
+}

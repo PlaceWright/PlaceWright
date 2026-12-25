@@ -25,6 +25,7 @@ PlaceWright is a Roblox-compatible game engine. It runs a Roblox game's places a
 | [highlight-place.md](.claude/docs/highlight-place.md) | Working on highlights, or comparing them with Studio's: the place in `fixtures/places/07-highlight`, station by station. |
 | [constraints-place.md](.claude/docs/constraints-place.md) | Working on constraints, movers or welds: the place in `fixtures/places/08-constraints`, what each of its 30 stations should do, and which constraint classes are built. |
 | [effects-place.md](.claude/docs/effects-place.md) | Working on particles, beams, trails, local lights or explosions, or comparing them with Studio's: the place in `fixtures/places/09-effects`, row by row, with a camera position for each. |
+| [assets-place.md](.claude/docs/assets-place.md) | Working on asset types, references or models by id: the place in `fixtures/places/13-assets`, with a file of every type an asset may be. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh`, the release workflow, and CI with how to run its jobs locally. Proposed, not decided. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |

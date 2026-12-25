@@ -32,6 +32,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [input-and-camera.md](design/input-and-camera.md) | Working on input, `UserInputService`, the host's side of a frame or value arithmetic |
 | [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
+| [game-models.md](design/game-models.md) | Loading a game's own models by asset id: what the pack holds of one, and the calls that bring it to a server's tree |
 | [sound.md](design/sound.md) | Working on `Sound` in scripts, the sound commands, the native or browser audio output, or the death sound |
 | [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
 | [gui.md](design/gui.md) | Working on the interface: `StarterGui`, layout, GUIs in the world, drawing order, pointer input, typing or the painter |
@@ -61,7 +62,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
 | `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types`, `serde_json` | Yes |
-| `placewright-place` | core, classdata, rig, replication, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database` | No |
+| `placewright-place` | core, classdata, rig, replication, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
 | `placewright-render` | mesh, `wgpu`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
@@ -82,13 +83,13 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png`, `zune-jpeg` | Yes |
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-native` | core, roles, pack, place | No |
+| `placewright-native` | core, classdata, roles, pack, place | No |
 | `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
-| `placewright-packager` | core, classdata, place, rig, script, pack, assets, sound, mesh, http1, http, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
+| `placewright-packager` | core, classdata, place, rig, script, pack, assets, sound, mesh, http1, http, `serde_json`, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, pack, download, native, roles, `eframe`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, native, packager | No |

@@ -115,13 +115,24 @@ Weights are the lightest to the heaviest of a file with every weight between, or
 
 Text of one size is as large in Source Sans 3 as in Source Sans Pro, and as wide in Nobile as in Ubuntu: those two are scaled by a line height of their own.
 
+## Fonts of a game's own
+
+A `FontFace` whose family is an asset of the game's, `rbxassetid://123`, is drawn in that family once it has come; until then, and for good if it cannot be had, in Source Sans. The pack holds a family as lines of text, which the packager makes of the family's JSON:
+
+```text
+placewright-font-family 1
+face 400 normal rbxassetid://124
+face 700 italic rbxassetid://125
+```
+
+`Fonts::take_wanted` names the family first, then the font file of each face that text needs. The face is chosen as for our own families: the nearest weight, of the right style where there is one. An id that is a font file itself is a family of that one face. **Proposed:** the JSON's shape (`faces`, each with `weight`, `style` and `assetId`), which no public page gives; see [to verify](to-verify.md), 431.
+
 ## Dependencies
 
 `skrifa` 0.49 reads fonts (MIT or Apache-2.0), `harfrust` 0.15 shapes (MIT), `ab_glyph_rasterizer` 0.1 fills outlines (Apache-2.0), `unicode-bidi` 0.3 and `unicode-segmentation` 1 (MIT or Apache-2.0). All are pure Rust and are in the build through `egui` already.
 
 ## Not built
 
-- Fonts of a game's own, by asset id: they are drawn with the default.
 - Chinese, Japanese, Korean, Arabic, Thai and emoji: no font held has them.
 - Bevelled and mitred stroke corners, and strokes that scale with the text.
 - A bold made up for a family with one weight.

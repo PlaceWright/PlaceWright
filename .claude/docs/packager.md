@@ -96,10 +96,11 @@ Kept for a later version, accepted and not acted on: the table `[avatar]`, for [
 | `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
 | `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
-| `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files not named for an id |
+| `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files named for no asset |
 | `ids::check(text, sure)`, `ids::read_list(text)` | The id a text gives, or why it gives none; and every id in what is typed or pasted by hand |
 | `assets::made(project, reports)`, `assets::refused(project, reports)` | The lines that make ids that cannot be told, and the numbers not taken for ids, each with why |
 | `assets::attach(folder, id, file)`, `assets::store(folder, id, bytes, extension)` | Puts a file in the assets folder as an asset's, named for its id and its type |
+| `assets::attach_named(folder, reference, file)` | The same for a reference that names no id |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
 | `outputs::write(project, built, runtimes, out)` | Makes every [output](#the-outputs) the project asks for under `out` from the packs and the [runtimes](#the-runtimes); gives `Written`, what it made and what it skipped, each with why |
 | `outputs::report(built, written)` | What a build made, in the lines `placewright-cli build` prints |
@@ -139,26 +140,29 @@ A value the engine keeps undecoded crosses only if `placewright_classdata::wire`
 
 ## Defaults from Roblox
 
-Every reference in a place's properties (text, `Content` and a font's family) that starts `rbxassetid://`, `rbxasset://`, `rbxthumb://` or `rbxhttp://`, or is a `roblox.com/asset` URL, is resolved:
+Every reference in a place's properties (text, `Content` and a font's family) that starts `rbxassetid://`, `rbxasset://`, `rbxgameasset://`, `rbxthumb://` or `rbxhttp://`, or is a `roblox.com/asset` URL, is resolved:
 
 | Reference | Resolution |
 |---|---|
 | One of the seven defaults the Baseplate names (`placewright_assets::content::REPLACEMENTS`) | Mapped by an `alias` line to our original image |
+| Another file Studio ships that we have an original for (`content::SHIPPED`): the older sky, its sun and moon, the default face, the death sound | Mapped to that original |
+| A thumbnail of a person | Mapped to our figure |
+| What the engine makes itself: the bars of a `ScrollingFrame`, a particle's detail | Not needed |
 | A font Studio ships, `rbxasset://fonts/...` | Mapped by family to one of [the engine's own fonts](design/text.md#the-families), which every client pack holds |
 | Anything else with an asset id | One of [the game's own assets](#the-games-own-assets): the project's file for it, or missing |
-| Anything else | Unresolved: reported, and shows as missing |
+| Anything else | [A file named for the reference](#references-with-no-id), or missing |
 
 A default our originals stand for is never fetched, `check` and `build` fetch nothing, and every asset in a pack is under `placewright://`, which `build::check` holds. For the Baseplate the report's unresolved list is empty, and a test checks that each of its seven defaults resolves in the client pack to our image.
 
 ## The game's own assets
 
-**Finding them.** The packager looks in every place's properties, as [above](#defaults-from-roblox), in every attribute that holds a reference, and in every script's source, disabled ones and modules too. The source is read into a tree of expressions with each name tied to its own variable (`luau.rs`), so a comment is not searched and two variables of one name are never mixed up. Nothing is run. Luau's own parser is not used: `mlua` gives compiled bytecode and not the tree.
+**Finding them.** The packager looks in every place's properties, as [above](#defaults-from-roblox), in those that hold ids by their numbers (a `HumanoidDescription`, its parts and emotes, a `CharacterMesh`), in every attribute that holds a reference, and in every script's source, disabled ones and modules too. It looks in each model file of the assets folder the same way, and in each font family's faces. The source is read into a tree of expressions with each name tied to its own variable (`luau.rs`), so a comment is not searched and two variables of one name are never mixed up. Nothing is run. Luau's own parser is not used: `mlua` gives compiled bytecode and not the tree.
 
 | In a script | Taken as |
 |---|---|
 | A string holding a reference with an id, in any of the forms above | An asset; its kind is told from the property it comes to |
 | A reference joined to its id, as `"rbxassetid://" .. id` | [What the id can be](#ids-joined-to-a-prefix), where that is told; else the line, with why not |
-| A number, straight or [followed](#ids-joined-to-a-prefix) from a variable, given to `LoadAsset`, `LoadAssetAsync`, `require`, `Content.fromAssetId` or `Font.fromId`, or set to a property that takes an asset | A **possible** asset, marked so |
+| A number, straight or [followed](#ids-joined-to-a-prefix) from a variable, given to `LoadAsset`, `LoadAssetAsync`, `require`, `Content.fromAssetId`, `Font.fromId`, `AddEmote`, `SetEmotes` or `GetKeyframeSequenceById`, or set to a property that takes an asset | A **possible** asset, marked so |
 | A number in an attribute or an `IntValue`, `NumberValue` or `StringValue` whose name ends in `Id` and says it is an asset, as `SoundId` | A possible asset |
 | Where a join in a script could not be followed at all: a number that script, or a module it requires, keeps under a name that says it is an asset (`Sounds`, `IconIds`, `Ids`), and an object's under any name ending in `Id` | A possible asset |
 | Any other number | Nothing, however long |
@@ -187,7 +191,7 @@ Which branch is taken and in what order things are set is not looked at, so it f
 
 An id found so is an asset, not a possible one, except where the scan had to guess: one of several unlike things in a table read by a key that is not known, a method matched by its name alone, or a [doubted table](#which-numbers-can-be-ids).
 
-What cannot be told is reported as `asset id made as the script runs`, with the line and what stopped it: a data store, a remote event or function, the web, a text box, arithmetic, an argument of a function nothing calls, a variable or module not found. A join with some ids found and some not says so. A line that makes a thumbnail (`rbxthumb://`) is reported as one, as no file can stand for it.
+What cannot be told is reported as `asset id made as the script runs`, with the line and what stopped it: a data store, a remote event or function, the web, a text box, arithmetic, an argument of a function nothing calls, a variable or module not found. A join with some ids found and some not says so. A thumbnail's id is followed where it is of an asset; one of a person needs nothing; a line that makes any other is reported, with the name to give its picture.
 
 A value is given up after 20,000 steps, or 60 inside one another. A script of 10,000 lines takes under a third of a second in a debug build.
 
@@ -220,20 +224,38 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 - Two files for one id stop the build, which names both.
 - A file taken over by another, attached or downloaded, is kept beside it as `<name>.replaced`, which is not read.
 - A file whose id no place names is packed too.
-- A file not named for an id is listed as not used.
+- A file named for no asset is listed as not used.
 
-**Into the packs.** A file the engine can use is packed as it is, but for an animation, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
+#### References with no id
+
+A reference that names no id takes a file in a folder of the assets folder named for its scheme (`placewright_pack::ids::file_of`), whatever the file's extension and in any case:
+
+| Reference | File |
+|---|---|
+| `rbxasset://textures/Star.png` | `rbxasset/textures/Star.png` |
+| `rbxgameasset://Images/My Potion` | `rbxgameasset/Images/My Potion.png` |
+| `rbxthumb://type=GamePass&id=5&w=150&h=150` | `rbxthumb/GamePass-5.png` |
+
+Such a file goes before what the engine has of its own. **Proposed:** the folders and the names.
+
+**Into the packs.** A file the engine can use is made into what a pack holds by `placewright_place::supply`, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
 
 | File | In the game |
 |---|---|
-| PNG or JPEG image | Yes, wherever the engine draws an image: `Decal`, `Texture`, `Sky`, terrain's material variants, and over a mesh |
-| WAV, Ogg Vorbis or MP3 sound | Yes, in a `Sound` |
+| PNG or JPEG image | Yes, as it is, [wherever the engine draws an image](features/assets.md#where-an-image-is-drawn) |
+| BMP, TGA, GIF or WebP image | Yes, made into a PNG; of one that moves, the first picture |
+| WAV, Ogg Vorbis or MP3 sound | Yes, as it is, in a `Sound` |
+| FLAC sound | Yes, made into a WAV of the same samples |
+| Font file, or a font family's JSON | Yes, in [text](design/text.md#fonts-of-a-games-own) |
 | Mesh file | Yes, in a `MeshPart` or a `SpecialMesh`; one that does not [read](design/meshes.md#reading-a-mesh-file) is not used, and the report says why |
 | List of a `SurfaceAppearance`'s images (its `TexturePack`) | Not needed: the place names each image itself |
-| GIF, BMP or WebP image; FLAC sound | No: nothing is converted, and the report says which type to save it as |
 | Model file with an animation or an animation graph in it | Yes, on both sides, as [its instances](design/rig-and-animation.md#a-games-own-animations). The animations a graph plays are listed with the assets the game needs |
 | Model file with the parts of a union in it | Yes: the union is [made from them](design/meshes.md#unions). The unions and meshes those parts name are listed with the assets the game needs |
-| Any other model, a module, font or video | No: the engine does not read them by asset id yet |
+| Model file with a decal or clothing in it, where an image is wanted | Yes, as the image it names |
+| Any other model file: a model, a package, an accessory, a module | Yes, on a server, as [a model](design/game-models.md) with its unions made and its scripts compiled |
+| Video | No: nothing draws one, and there is no decoder for it |
+| FBX or glTF model | No: an asset's id stands for the mesh or the model file imported from it |
+| KTX or DDS texture | No: it is packed for one kind of graphics card |
 
 `build` gives a line for each asset that is missing or whose file is not used, with why, and builds without it.
 
@@ -267,14 +289,14 @@ There is no download without a key: the service [answers 401](https://devforum.r
 
 A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written last. One that does not match its record, or has none, is fetched again. No failure is kept there, and no file the developer supplied by hand. The project gets its own copy in its assets folder, so it builds the same on another machine and with the cache cleared.
 
-**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/place_ids.rs` the ids of places, which `fixtures/places/11-teleport`, a lobby and an obby whose project file gives no ids, is for trying by hand; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
+**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, an address that ran out, every type of file, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/supplied.rs` each type of file from the folder to the packs, with [a place that has them all](assets-place.md); `crates/packager/tests/place_ids.rs` the ids of places, which `fixtures/places/11-teleport`, a lobby and an obby whose project file gives no ids, is for trying by hand; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
 
 ## What each pack holds
 
 | Pack | Holds | Why |
 |---|---|---|
 | Both sides (single player) | Everything below | One process plays every role |
-| Server | The baked place of each place, the rig and the clips | A game server runs the whole place with its server scripts; it builds characters and plays clips. It draws nothing, so no image or sound |
+| Server | The baked place of each place, the game's models and meshes, the rig and the clips | A game server runs the whole place with its server scripts; it builds characters and plays clips. It draws nothing, so no image or sound |
 | Client | Every image and sound, the rig, the clips, and each place's view | A client is given the place by replication when it joins, so it needs no baked place and no server script. The view is there for what draws before a server has spoken: the browser's static scene and a loading screen. Its client scripts and modules are bytecode, so the client pack holds no script source at all |
 
 A test cuts both from a baked place and checks the server pack holds no `image` or `sound`, the client pack no `place` or `server-script`, the client's view has no `ServerScriptService` and no source but that of its client script and its replicated module, both bytecode, and that no piece of the client pack holds the server script's names. The `client-script` and `server-script` kinds are not used: scripts travel inside their place.
@@ -411,7 +433,7 @@ A script that several places have, of the same name and source, says nothing of 
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
 - **Ids the scan could tell and does not:** those in a text that is split or decoded (`string.split`, `JSONDecode`), sent through a `BindableEvent`, put in a value by a script (`value.Value = 5`), or given through a framework that finds modules by name.
-- **Converting assets:** FLAC to what the engine reads; models and fonts by asset id.
+- **Giving out models by asset id** in a game: the packs hold them; see [models of a game's own](design/game-models.md#not-built).
 - **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.
 - **Slice 8**, the clean machine run.
 - **A signed runtime:** the resource section is rebuilt for the game's name, version and icon, and the signature no longer holds, so each game exe must be signed again; `sign` runs only on the attached exe.

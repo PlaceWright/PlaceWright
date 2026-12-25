@@ -32,7 +32,7 @@ Sizing goes from what the body is to what it should be. The `Humanoid` and each 
 - A colour is only acted on once it was set: a description made by a script and left without colours does not turn a body black. **Proposed.**
 - Clothes drawn on our own rig are taken off the half of the body that a shirt or trousers cover.
 
-**What an asset id stands for.** A description names clothes, accessories and limbs by asset id. `Runtime::add_model(id, instance)` gives the server one of the game's own models for an id, and the first `Accessory`, `Shirt` or limb in it is copied. Clothes and faces with no such model take the id as that of an image. Any other id that is not there gives a warning and is passed over. Nothing is ever fetched. No host calls `add_model` yet, because the pack holds no models.
+**What an asset id stands for.** A description names clothes, accessories and limbs by asset id. `Runtime::add_model(id, instance)` gives the server one of the game's own models for an id, and the first `Accessory`, `Shirt` or limb in it is copied. Clothes and faces with no such model take the id as that of an image. Any other id that is not there gives a warning and is passed over. Nothing is ever fetched. No host calls `add_model` yet; the pack holds the models, and [a feed](game-models.md) gives them out.
 
 An `AccessoryDescription` or `BodyPartDescription` may hold the thing itself, as its `Instance`, and that needs no asset.
 
