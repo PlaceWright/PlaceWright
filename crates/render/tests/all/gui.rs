@@ -1,9 +1,5 @@
 //! Interfaces drawn on a device and read back pixel by pixel. Each test is skipped where
 //! there is no graphics adapter.
-#![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-mod support;
 
 use std::rc::Rc;
 
@@ -13,7 +9,7 @@ use placewright_render::{
     Lighting, Material, PlainLight, Pointer, Renderer, Shape, Sky, Transform, Viewport,
     WgpuRenderer,
 };
-use support::{close, renderer, rgb};
+use crate::support::{close, renderer, rgb};
 
 const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -851,7 +847,7 @@ fn what_five_thousand_quads_cost() {
 #[test]
 fn the_pointer_has_the_colours_of_its_image_on_every_kind_of_target() {
     for encodes in [true, false] {
-        let Some(mut renderer) = support::renderer(64, 64, encodes) else {
+        let Some(mut renderer) = crate::support::renderer(64, 64, encodes) else {
             return;
         };
         let wanted = [20, 90, 200];

@@ -84,12 +84,12 @@ In a release build, on the development machine, for one scheduler step of four p
 | 500 hinged bars, all swinging | 3.2 ms |
 | A rope of 200 links hung by one end | 2.9 ms |
 
-`cargo test -p placewright-physics --release --test constraints_place -- --ignored --nocapture` prints them. Reading properties from the tree would cost more than all the rest, so a part's and a constraint's are read again only when `DataModel::settings_revision` says one of them changed; where a part is and how it moves do not count.
+`cargo test -p placewright-physics --release --test all constraints_place:: -- --ignored --nocapture` prints them. Reading properties from the tree would cost more than all the rest, so a part's and a constraint's are read again only when `DataModel::settings_revision` says one of them changed; where a part is and how it moves do not count.
 
 ## Tests
 
-- `crates/physics/tests/constraints_place.rs`: each station of the constraints place against its number, and the measurement above.
-- `crates/physics/tests/studio_record.rs`: stations 30 and 32 against Studio's record.
+- `crates/physics/tests/all/constraints_place.rs`: each station of the constraints place against its number, and the measurement above.
+- `crates/physics/tests/all/studio_record.rs`: stations 30 and 32 against Studio's record.
 - `crates/script/tests/all/constraints.rs`: what scripts read and set.
-- `crates/scene/tests/constraints.rs`: what is drawn.
+- `crates/scene/tests/all/constraints.rs`: what is drawn.
 - `crates/player/src/tests/parts.rs`: the server's motion reaching a client, and a part welded to a hand.

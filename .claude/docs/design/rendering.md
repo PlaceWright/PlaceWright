@@ -118,7 +118,7 @@ What a level gives particles, lights and post effects is in [effects](effects.md
 - Layers in the world are drawn after every see-through block, in the order given, those `on_top` last. They write no depth and lean a little towards the eye, so one that lies on a face is not hidden by it. Haze does not reach them.
 - Where a glyph or a group is seen smaller than it is, up to 16 reads are spread over the pixel; it has no mipmaps.
 - An outline beside its own fill lets a little of what is behind through where both fade, on a turned or rounded edge. Drawn beneath an opaque fill, with its band starting a pixel inside the edge, it does not.
-- `Graphics::off_screen` readies a device with no window, which the tests in `crates/render/tests/gui.rs` take pictures with. Two more there are run by hand: one writes a sheet of everything a layer can hold, one says what 5,000 quads cost.
+- `Graphics::off_screen` readies a device with no window, which the tests in `crates/render/tests/all/gui.rs` take pictures with. Two more there are run by hand: one writes a sheet of everything a layer can hold, one says what 5,000 quads cost.
 
 ### Pictures within the picture
 

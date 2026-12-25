@@ -1,9 +1,5 @@
 //! Terrain drawn on a device with the images and maps of a material variant, and read
 //! back pixel by pixel. Skipped where there is no graphics adapter.
-#![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-mod support;
 
 use std::rc::Rc;
 
@@ -11,7 +7,7 @@ use placewright_render::{
     Camera, Color, Frame, Image, Lighting, Renderer, Sky, Terrain, TerrainChunk, TerrainImage,
     TerrainMaterial, TerrainMesh, TerrainTiling, TerrainTriangles, Transform, Water, WgpuRenderer,
 };
-use support::{renderer, rgb};
+use crate::support::{renderer, rgb};
 
 const SIZE: u32 = 200;
 

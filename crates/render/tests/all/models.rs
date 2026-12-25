@@ -1,9 +1,5 @@
 //! Custom meshes and adornments drawn on a device and read back pixel by pixel. Skipped
 //! where there is no graphics adapter.
-#![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-mod support;
 
 use std::rc::Rc;
 
@@ -13,7 +9,7 @@ use placewright_render::{
     Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape,
     Surface, Tiling, Transform, WgpuRenderer,
 };
-use support::{close, near, renderer, rgb};
+use crate::support::{close, near, renderer, rgb};
 
 const SIZE: u32 = 400;
 const RED: Color = Color::new(1.0, 0.0, 0.0);
@@ -111,7 +107,7 @@ fn strip() -> Mesh {
 }
 
 fn on_processor() -> Option<WgpuRenderer> {
-    let attached = support::graphics()?
+    let attached = crate::support::graphics()?
         .off_screen(SIZE, SIZE, true)
         .bent_on_processor();
     Some(WgpuRenderer::attached(attached))

@@ -9,7 +9,7 @@
 //! Studio unnoticed; `.claude/docs/physics-places.md` says why each low one is low.
 #![allow(clippy::disallowed_methods)] // The tests read the fixtures; the crate does not.
 
-mod studio;
+use crate::studio;
 
 /// A test that plays one station and fails if fewer than `$share` percent of the
 /// parts Studio agrees about match.

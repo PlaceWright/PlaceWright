@@ -776,7 +776,7 @@ fn cost(name: &str, model: &mut DataModel, steps: u32) {
 }
 
 /// Not a check: prints what a step costs. Run it with `cargo test -p placewright-physics
-/// --release --test constraints_place -- --ignored --nocapture`.
+/// --release --test all constraints_place:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a check"]
 fn what_a_step_costs() {

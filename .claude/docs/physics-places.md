@@ -47,9 +47,9 @@ The record was made with no character in the place, each station cloned alone in
 
 ## The tests
 
-`crates/physics/tests/studio_record.rs` has one test for each station but 23. It plays the place in our physics for the same 20 seconds and holds each part to Studio's, sample by sample, until the part's `A` time. Our part may be half a stud from Studio's, plus 15 hundredths of how far Studio's has gone, plus how far it goes in a twentieth of a second. A part matches if it stays within that throughout; a part Studio agrees about for less than half a second is left out. The test names the share of parts that must match: what we reach now, less a little.
+`crates/physics/tests/all/studio_record.rs` has one test for each station but 23. It plays the place in our physics for the same 20 seconds and holds each part to Studio's, sample by sample, until the part's `A` time. Our part may be half a stud from Studio's, plus 15 hundredths of how far Studio's has gone, plus how far it goes in a twentieth of a second. A part matches if it stays within that throughout; a part Studio agrees about for less than half a second is left out. The test names the share of parts that must match: what we reach now, less a little.
 
-`cargo test -p placewright-physics --test studio_record report -- --ignored --nocapture` prints every station's score. With `STATION=07` it lists each part of the stations whose names start so, and with `PART=<path>` as well it prints where Studio and we have that part.
+`cargo test -p placewright-physics --test all studio_record::report -- --ignored --nocapture` prints every station's score. With `STATION=07` it lists each part of the stations whose names start so, and with `PART=<path>` as well it prints where Studio and we have that part.
 
 ## Where we differ
 
@@ -66,7 +66,7 @@ The record was made with no character in the place, each station cloned alone in
 
 ## Broken in Studio
 
-Studio does these every time and they are not physics, so we do not match them. The parts they reach are held to nothing: `BROKEN_IN_STUDIO` in `crates/physics/tests/studio/mod.rs` lists them.
+Studio does these every time and they are not physics, so we do not match them. The parts they reach are held to nothing: `BROKEN_IN_STUDIO` in `crates/physics/tests/all/studio/mod.rs` lists them.
 
 - **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should. A row of blocks at rest does the same. Every part named `Ball...` or `BlockRow...` is left out.
 - **Stacks that sink and fall.** In station 15 a tower of 12 plastic cubes saved at rest sinks half a stud in the first tenth of a second, sways, and falls over within about four seconds. Towers of ice fall; towers of metal stand. Every part named `Tower...` or `DensityTower...` is left out.

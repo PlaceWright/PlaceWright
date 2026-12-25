@@ -1,15 +1,11 @@
 //! Highlights drawn on a device and read back pixel by pixel. Skipped where there is no
 //! graphics adapter.
-#![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-mod support;
 
 use placewright_render::{
     Block, Camera, Color, Frame, Highlight, Image, Lighting, Material, Renderer, Shape, Transform,
     WgpuRenderer,
 };
-use support::{close, near, renderer, rgb};
+use crate::support::{close, near, renderer, rgb};
 
 /// Tall enough for an outline of three pixels.
 const SIZE: [u32; 2] = [900, 900];

@@ -296,7 +296,7 @@ fn digging_through_the_ground_lets_a_ray_pass() {
 }
 
 #[test]
-#[ignore = "a timing, for a release build: cargo test --release -p placewright-physics --test terrain -- --ignored --nocapture"]
+#[ignore = "a timing, for a release build: cargo test --release -p placewright-physics --test all terrain:: -- --ignored --nocapture"]
 fn time_a_small_write() {
     let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);

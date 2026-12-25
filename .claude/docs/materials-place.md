@@ -17,4 +17,4 @@ The baseplate is 300 by 200 studs. Each station is 28 studs from the next along 
 
 The first six are the terrain's own slots 23 to 28; the last two are the default slots of sand and grass. Terrain and part should look alike at each station, but at `Faces` and `Bare`.
 
-`crates/scene/tests/terrain.rs` reads the place and checks each station's images.
+`crates/scene/tests/all/terrain.rs` reads the place and checks each station's images.

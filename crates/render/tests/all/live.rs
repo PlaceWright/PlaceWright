@@ -1,11 +1,5 @@
 //! Images that change as the game runs, drawn on a device and read back pixel by pixel.
 //! Skipped where there is no graphics adapter.
-#![cfg(not(target_arch = "wasm32"))]
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-
-// It has what the other tests use too.
-#[allow(dead_code)]
-mod support;
 
 use std::rc::Rc;
 
@@ -14,7 +8,7 @@ use placewright_render::{
     GuiShapes, Image, Lighting, LiveImage, MapKind, Material, Model, ModelMesh, Placing, Renderer,
     Shade, Shape, Surface, Tiling, Transform, WgpuRenderer,
 };
-use support::{renderer, rgb};
+use crate::support::{renderer, rgb};
 
 const SIZE: u32 = 200;
 
@@ -183,7 +177,7 @@ fn an_image_that_changes_is_shown_as_it_is_wherever_it_is() {
 
 /// Not a check: prints what a small change to a large image costs in each frame, and what
 /// changing all of it does. Run it with `cargo test -p placewright-render --release
-/// --test live -- --ignored --nocapture`.
+/// --test all live:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a check"]
 fn what_a_change_of_a_large_image_costs() {
