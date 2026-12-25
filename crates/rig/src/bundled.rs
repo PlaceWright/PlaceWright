@@ -10,6 +10,12 @@ use crate::text::ParseError;
 /// The content name of the default rig.
 pub const DEFAULT_RIG: &str = "placewright://rigs/default";
 
+/// The surfaces clothes lie on, round a limb and round the head of the default character:
+/// the `CageMeshId` of the `WrapTarget` in each.
+pub const LIMB_CAGE: &str = "placewright://avatar/cages/limb";
+/// See [`LIMB_CAGE`].
+pub const HEAD_CAGE: &str = "placewright://avatar/cages/head";
+
 /// The content names of the default animations: what an `Animation.AnimationId` is
 /// set to for each.
 pub const IDLE: &str = "placewright://animations/idle";

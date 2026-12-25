@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use placewright_core::made::{Made as GameMeshes, SCHEME};
 use placewright_core::value::CFrame;
-use placewright_mesh::{fit, AutoSkin, Cage, FitMap, Frame, Garment, Keeps, Layer, Limb, Mesh};
+use placewright_mesh::{
+    fit, is_plain, AutoSkin, Cage, FitMap, Frame, Garment, Keeps, Layer, Limb, Mesh,
+};
 use placewright_mesh::{Reshape, Stretch};
 
 use super::recipe::{CageOf, Outfit, Recipe, Shape};
@@ -252,7 +254,10 @@ fn dressing(outfit: &Outfit, find: Find<'_>) -> Option<Work> {
         };
         let by = own.as_ref().map_or([1.0; 3], |(_, stretch)| stretch.by);
         let surface = match &limb.cage {
-            Some(of) => mesh(find, &of.mesh)?.map(|mesh| cage(mesh, of, by)),
+            Some(of) => mesh(find, &of.mesh)?.map(|mesh| {
+                let fills = own.is_none() && is_plain(&mesh);
+                cage(mesh, of, if fills { limb.size } else { by })
+            }),
             None => None,
         };
         limbs.push(Limb {

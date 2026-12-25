@@ -1,5 +1,5 @@
 //! The engine's own assets, as a pack's content: the images drawn in code, the
-//! default rig and its clips, the character's sounds and the fonts, under content ids of our own, and the references a
+//! default rig with its cages and clips, the character's sounds and the fonts, under content ids of our own, and the references a
 //! place uses for the defaults they stand for.
 
 use std::rc::Rc;
@@ -272,6 +272,14 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
         Kind::Rig,
         bundled::RIG_TEXT.as_bytes().to_vec(),
     );
+    // How round the edges of a limb and of the head are.
+    for (id, rounded) in [(bundled::LIMB_CAGE, 0.1), (bundled::HEAD_CAGE, 0.6)] {
+        pack.add(
+            id,
+            Kind::Mesh,
+            placewright_mesh::plain_cage(rounded).write(),
+        );
+    }
     for (id, text) in bundled::CLIP_TEXTS {
         pack.add(id, Kind::Animation, text.as_bytes().to_vec());
     }

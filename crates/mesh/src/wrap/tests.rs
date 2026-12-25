@@ -408,3 +408,89 @@ fn the_cost_of_fitting_a_garment() {
     let took = started.elapsed().as_secs_f64() * 1e3;
     println!("{} corners in {took:.1} ms", made.vertices.len());
 }
+
+/// A box of a body with no image of its own to pair by.
+fn plain_limb(name: &str, middle: [f32; 3], size: [f32; 3]) -> Limb {
+    let mut surface = cage(plain_cage(0.1));
+    surface.by = size;
+    Limb {
+        cage: Some(surface),
+        size,
+        ..limb(name, at(middle), Mesh::default())
+    }
+}
+
+/// Tubes one after another in one mesh, each `off` its middle.
+fn tubes(of: &[([f32; 3], f32, f32)], thick: f32) -> Mesh {
+    let mut all = Mesh::default();
+    for (number, (middle, half, wide)) in of.iter().enumerate() {
+        let one = fine_tube([32, 17], -half, *half, |_| wide + thick);
+        let first = all.vertices.len() as u32;
+        all.vertices.extend(one.vertices.into_iter().map(|vertex| {
+            let [x, y, z] = vertex.position;
+            let [u, v] = vertex.uv;
+            Vertex {
+                position: [x + middle[0], y + middle[1], z + middle[2]],
+                uv: [(u + number as f32) / 4.0, v],
+                ..vertex
+            }
+        }));
+        let triangles = one.triangles.iter();
+        all.triangles
+            .extend(triangles.map(|corners| corners.map(|n| n + first)));
+    }
+    all
+}
+
+/// A jacket made over a round body with thin arms, on a body of boxes that shares no
+/// image with it: each sleeve goes round its arm and the rest round the chest.
+#[test]
+fn a_garment_goes_on_a_plain_body_by_where_it_is() {
+    let chest = [2.0, 1.7, 1.0];
+    let arm = [1.0, 1.7, 1.0];
+    let body = [
+        plain_limb("UpperTorso", [0.0; 3], chest),
+        plain_limb("LeftUpperArm", [-1.5, 0.0, 0.0], arm),
+        plain_limb("RightUpperArm", [1.5, 0.0, 0.0], arm),
+    ];
+    let made_over = [
+        ([0.0; 3], 0.8, 0.7),
+        ([-1.4, 0.0, 0.0], 0.8, 0.3),
+        ([1.4, 0.0, 0.0], 0.8, 0.3),
+    ];
+    let thick = 0.08;
+    let jacket = Layer {
+        inner: cage(tubes(&made_over, 0.0)),
+        outer: cage(tubes(&made_over, thick)),
+        ..layer(1.0)
+    };
+    let mesh = tubes(&made_over, thick);
+    let each = mesh.vertices.len() / 3;
+    let jacket_mesh = Garment {
+        mesh: Arc::new(mesh),
+        auto_skin: AutoSkin::Override,
+        ..garment(0)
+    };
+    let made = fit(&body, &[jacket], &jacket_mesh).unwrap();
+    for (number, (vertex, weights)) in made.vertices.iter().zip(&made.weights).enumerate() {
+        let limb = &body[number / each];
+        let most = weights.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let bone = &made.bones[usize::from(most.0)].name;
+        assert_eq!(*bone, limb_bone(number / each), "{number}");
+        // How far outside the box it is.
+        let on = limb.rest.inverse().place(vertex.position);
+        let over = [0, 1, 2].map(|axis| on[axis].abs() - limb.size[axis] / 2.0);
+        let off = over.into_iter().fold(f32::NEG_INFINITY, f32::max);
+        assert!(off > 0.0 && off < 0.2, "{number}: {off}");
+    }
+}
+
+/// A garment over one that is itself on a plain body still pairs with that by its image.
+#[test]
+fn a_second_layer_lies_on_the_first_on_a_plain_body() {
+    let body = [plain_limb("UpperTorso", [0.0; 3], [2.0, 4.0, 2.0])];
+    let one = fit(&body, &[layer(1.0)], &garment(0)).unwrap();
+    let two = fit(&body, &[layer(1.0), layer(1.0)], &garment(1)).unwrap();
+    let further = |(low, _): (f32, f32), (under, _): (f32, f32)| low > under + 0.1;
+    assert!(further(width(&two), width(&one)));
+}

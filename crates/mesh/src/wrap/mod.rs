@@ -12,16 +12,20 @@
 //!   off it as far as it did, turned as the cage there was turned ([`cage`]).
 //! - The point it keeps to says which bones move it, those of the body there ([`skin`]).
 //!
+//! A body with a [plain](plain_cage) surface has garments laid on it by where they are.
+//!
 //! Everything is in the space of the garment's own part, in studs, with the body at rest.
 
 mod cage;
 mod maps;
 mod near;
+mod plain;
 mod skin;
 
 use std::sync::Arc;
 
 pub use maps::{FitMap, Keeps};
+pub use plain::{is_plain, plain_cage};
 
 use crate::read::unit;
 use crate::{Bone, Frame, Mesh};
@@ -181,13 +185,13 @@ const THERE: f32 = 0.05;
 /// own; it has none where nothing is to bend it. `None` if its cages have no surface.
 pub fn fit(limbs: &[Limb], layers: &[Layer], garment: &Garment) -> Option<Mesh> {
     let skins = Skins::of(limbs, garment);
-    let mut beneath: Vec<Outside> = skins.surfaces(limbs);
+    let (mut beneath, plain) = skins.surfaces(limbs);
     let mut own = None;
     for (number, layer) in layers.iter().enumerate() {
         let part = &layer.at;
         let puffiness = layer.puffiness.clamp(-1.0, 1.0);
         let made = Inner::new(&layer.inner, part).map(|inner| {
-            let known = inner.lay_on(&beneath, puffiness.max(0.0), |at| {
+            let known = inner.lay_on(&beneath, puffiness.max(0.0), &plain, |at| {
                 // Off every surface there is, it stays, and moves with what is near.
                 Known::still(at, skins.near(limbs, at))
             });
@@ -277,7 +281,7 @@ impl Reshape {
         if !inner.meets(&to) {
             return None;
         }
-        let known = inner.lay_on(&to, 1.0, |at| Known::still(at, Default::default()));
+        let known = inner.lay_on(&to, 1.0, &[], |at| Known::still(at, Default::default()));
         Some(Reshape(inner.carried(known)))
     }
 

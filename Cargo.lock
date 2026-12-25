@@ -3947,6 +3947,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-http1",
+ "placewright-mesh",
  "placewright-native",
  "placewright-pack",
  "placewright-place",

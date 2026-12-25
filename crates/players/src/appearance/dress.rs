@@ -3,7 +3,7 @@
 use placewright_core::value::asset::reference_to;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value, ValueType};
-use placewright_rig::Rig;
+use placewright_rig::{bundled, Rig, RigShape};
 
 use super::description::{self, of_class, Worn, CLOTHES};
 use super::{accessories, body, parts, scale, Appearance, DESCRIPTION, MAKEUP_DECAL};
@@ -489,12 +489,30 @@ pub(crate) fn clear(model: &mut DataModel, character: InstanceId) -> Result<(), 
     Ok(())
 }
 
+/// Gives each limb of our own rig the surface that layered clothing lies on.
+fn add_cages(model: &mut DataModel, rig: &Rig, character: InstanceId) -> Result<(), Error> {
+    for part in rig.parts.iter().filter(|part| part.name != rig.root) {
+        let Some(limb) = model.find_first_child(character, &part.name)? else {
+            continue;
+        };
+        let cage = match part.shape {
+            RigShape::Head => bundled::HEAD_CAGE,
+            _ => bundled::LIMB_CAGE,
+        };
+        let wrap = model.create("WrapTarget")?;
+        set_image(model, wrap, "CageMeshContent", cage)?;
+        model.set_parent(wrap, Some(limb))?;
+    }
+    Ok(())
+}
+
 /// Builds a character that looks as our rig does, of the kind asked for, out of the
 /// tree.
 pub(crate) fn build(model: &mut DataModel, rig: &Rig, classic: bool) -> Result<InstanceId, Error> {
     if !classic {
         let character = rig.build(model)?;
         super::attachments::add_all(model, character)?;
+        add_cages(model, rig, character)?;
         return Ok(character);
     }
     let rig = placewright_rig::bundled::classic_rig().map_err(|_| Error::StaleInstance)?;
