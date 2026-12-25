@@ -291,6 +291,10 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         does_not_serialize: true,
         ..PropertyTags::default()
     };
+    // The database lacks this one too.
+    let mut stamp = PropertyInfo::new("Timestamp", ValueType::Other("DateTime".into()));
+    stamp.tags = tween_info.tags;
+    builder.add_property("TextChatMessage", stamp);
     let made_by_its_service = ClassTags {
         not_creatable: true,
         ..ClassTags::default()

@@ -369,7 +369,8 @@ fn run(model: &Model, room: &Room, channel: InstanceId, command: InstanceId, sai
     match &*name {
         "RBXClearCommand" => room.tell(Event::Clear),
         "RBXHelpCommand" => {
-            for (_, first, second, does) in DEFAULT {
+            let told = DEFAULT.into_iter().filter(|(.., does)| !does.is_empty());
+            for (_, first, second, does) in told {
                 let or = if second.is_empty() {
                     String::new()
                 } else {

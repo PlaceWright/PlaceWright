@@ -93,7 +93,7 @@ pub fn serve(model: &mut DataModel) {
         let Some(folder) = folder(model, "TextChatCommands") else {
             return;
         };
-        for (name, first, second, _) in DEFAULT {
+        for (name, first, second, does) in DEFAULT {
             if model.find_first_child(folder, name) != Ok(None) {
                 continue;
             }
@@ -104,6 +104,8 @@ pub fn serve(model: &mut DataModel) {
             let aliases = [
                 ("PrimaryAlias", alias(first)),
                 ("SecondaryAlias", alias(second)),
+                // There is no console to open: the command is the place's to answer.
+                ("AutocompleteVisible", Value::Bool(!does.is_empty())),
             ];
             put(model, Some(folder), "TextChatCommand", name, &aliases);
         }

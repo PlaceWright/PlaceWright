@@ -263,7 +263,11 @@ fn a_message_is_answered_with_what_became_of_it() {
     let mut talk = Talk::new(&["Ada", "Bob"]);
     let model = talk.client(0);
     let channel = named_channel(&model, "RBXGeneral");
+    chat::set_clock(&model.borrow(), Rc::new(|| 1_700_000_000.0));
     let sent = chat::send(&model, channel, "hi", "note").unwrap();
+    let stamp = model.borrow().get(sent, "Timestamp").unwrap();
+    let expected = placewright_classdata::Record::DateTime(1_700_000_000_000);
+    assert_eq!(stamp, expected.into());
     assert_eq!(status(&model, sent), 3);
     talk.frames(3);
     assert_eq!(status(&model, sent), 2);

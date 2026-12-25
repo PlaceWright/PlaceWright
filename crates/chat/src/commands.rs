@@ -8,7 +8,7 @@ use crate::tree::{commands, is, text};
 /// does, as the help says it.
 pub const DEFAULT: [(&str, &str, &str, &str); 9] = [
     ("RBXClearCommand", "clear", "cls", "clears the chat"),
-    ("RBXConsoleCommand", "console", "", "opens the console"),
+    ("RBXConsoleCommand", "console", "", ""),
     ("RBXEmoteCommand", "emote", "e", "plays an emote"),
     ("RBXHelpCommand", "help", "?", "lists the commands"),
     ("RBXMuteCommand", "mute", "m", "hides what a player says"),
