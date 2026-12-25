@@ -8,8 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use placewright_pack::Hash;
-use placewright_packager::assets::FileType;
+use placewright_pack::{FileType, Hash};
 
 const RECORD: &str = "record";
 const FIRST_LINE: &str = "placewright-asset 1";

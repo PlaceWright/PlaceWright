@@ -191,7 +191,7 @@ The list has each asset once, however its uses write it, with its kinds, every u
 
 ### Ids joined to a prefix
 
-A join is a text that ends in `rbxassetid://`, or in `id=` of a `roblox.com/asset` URL, with something put after it: by `..` or `..=`, in an interpolated string, by `string.format` or `:format`, or by `table.concat` of a table written there. The prefix may be in a variable or a table itself. What comes after is followed back (`follow.rs`) to where it is written:
+A join is a text that ends in `rbxassetid://`, or in `id=` of a `roblox.com/asset` URL, with something put after it: by `..` or `..=`, in an interpolated string, by `string.format` or `:format`, or by `table.concat` of a table written there. The prefix may be in a variable or a table itself. What comes after is followed back (`follow/`) to where it is written:
 
 | What it is | What it can be |
 |---|---|

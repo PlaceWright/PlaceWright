@@ -29,9 +29,7 @@ editpe.workspace = true
 
 [dev-dependencies]
 placewright-testkit = { workspace = true, features = ["world"] }
-placewright-replication.workspace = true
 placewright-simulation.workspace = true
-placewright-roles.workspace = true
 
 [lints]
 workspace = true
