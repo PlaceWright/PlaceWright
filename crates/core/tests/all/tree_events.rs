@@ -1,13 +1,11 @@
 //! The event order measured in Studio, reproduced exactly.
 
-mod tree_support;
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::tree_support::{model, named};
 use placewright_core::{flush, DataModel, InstanceId, Signal, Value};
-use tree_support::{model, named};
 
 type Log = Rc<RefCell<Vec<String>>>;
 

@@ -1,16 +1,14 @@
 //! Typing in a `TextBox` as a host serves it: the clipboard, what an input method
 //! composes, and what an on-screen keyboard is told.
 
-mod support;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::support::{open, px, World};
 use placewright_core::input::{InputEvent, Key, MouseButton, TouchPhase};
 use placewright_core::value::CFrame;
 use placewright_core::{InstanceId, Value};
 use placewright_gui::{Camera, Clipboard, Edit, Held, ReturnKey, TextKind, INSET};
-use support::{open, px, World};
 
 const PLAIN: Held = Held {
     shift: false,
@@ -412,7 +410,11 @@ fn the_caret_of_a_box_in_the_world_is_where_the_camera_sees_it() {
         ],
     );
     let gui = w.put(part, "SurfaceGui", &[("Face", w.item("NormalId", 2))]);
-    let id = w.put(gui, "TextBox", &[("Size", support::dim2(1.0, 0, 1.0, 0))]);
+    let id = w.put(
+        gui,
+        "TextBox",
+        &[("Size", crate::support::dim2(1.0, 0, 1.0, 0))],
+    );
     w.view.camera = Some(Camera {
         cframe: CFrame::from_position([0.0, 0.0, 10.0]),
         field_of_view: 70.0,

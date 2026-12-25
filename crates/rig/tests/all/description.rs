@@ -1,18 +1,16 @@
 //! Rigs that descriptions describe: an R15 animation on a skeleton of another make, and
 //! the fingers of a hand.
 
-mod support;
-
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::support::{clip, close, Stage};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::description::{
     finger_control, retarget, set_finger_control, set_finger_tip, BODY, HAND,
 };
 use placewright_rig::{apply_pose, bundled, JointPose, Posed};
-use support::{clip, close, Stage};
 
 /// The R15 joints: the name in a description, the part moved, and the one it hangs from.
 const JOINTS: [(&str, &str, Option<usize>); 15] = [

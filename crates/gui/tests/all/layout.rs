@@ -1,9 +1,7 @@
 //! Where objects come to lie.
 
-mod support;
-
+use crate::support::{dim, dim2, px, World};
 use placewright_core::Value;
-use support::{dim, dim2, px, World};
 
 fn v2(x: f32, y: f32) -> Value {
     Value::Vector2([x, y])

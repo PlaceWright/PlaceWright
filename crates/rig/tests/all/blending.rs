@@ -2,18 +2,16 @@
 //! of another height, and a script's own pose where no track moves a joint. And a track
 //! that waits for its clip, or follows another.
 
-mod support;
-
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use crate::support::Stage;
 use placewright_core::value::CFrame;
 use placewright_core::{InstanceId, Value};
 use placewright_rig::curve::{FloatKey, Interpolation};
 use placewright_rig::{
     apply_pose, build_sequence, read_clip, Animator, Clip, NumberChannel, Posed, TrackEvent,
 };
-use support::Stage;
 
 fn hold(joint: &str, height: f64) -> Clip {
     Clip::parse(&format!(
@@ -164,7 +162,7 @@ fn a_track_that_follows_reports_each_marker_once() {
 fn a_clip_written_as_a_sequence_reads_back_the_same() {
     let mut stage = Stage::new();
     for name in ["idle", "walk", "jump"] {
-        let clip = support::clip(&format!("placewright://animations/{name}"));
+        let clip = crate::support::clip(&format!("placewright://animations/{name}"));
         let sequence = build_sequence(&mut stage.model, &clip).unwrap();
         let (back, report) = read_clip(&stage.model, sequence);
         assert_eq!(report, Default::default());

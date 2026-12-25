@@ -221,8 +221,8 @@ It comes up when a finger taps a box, and again when it taps the box being typed
 ## Tests
 
 - `crates/gui/tests` holds layout, hits and sinking, with no window and no Luau.
-- `crates/gui/tests/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
+- `crates/gui/tests/all/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
 - `crates/simulation/tests/viewports.rs` holds that a viewport's camera and rig reach a client.
 - `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
-- `crates/gui/tests/typing.rs` holds the clipboard, composing and the on-screen keyboard; `crates/player/src/machine/typing.rs` what the native host does for them. `scripts/typing-check.mjs`, a part of `check-web.sh`, holds the page's side in headless Chrome over a client that only writes down what it is told.
+- `crates/gui/tests/all/typing.rs` holds the clipboard, composing and the on-screen keyboard; `crates/player/src/machine/typing.rs` what the native host does for them. `scripts/typing-check.mjs`, a part of `check-web.sh`, holds the page's side in headless Chrome over a client that only writes down what it is told.
 - `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part. `viewports_place.rs` beside it does the viewports place.

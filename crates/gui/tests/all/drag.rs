@@ -1,11 +1,9 @@
 //! Dragging objects about with a `UIDragDetector`, and with `Draggable`.
 
-mod support;
-
+use crate::support::{dim2, open, px, World};
 use placewright_core::input::{MouseButton, TouchPhase};
 use placewright_core::{InstanceId, Value};
 use placewright_gui::{Fire, INSET};
-use support::{dim2, open, px, World};
 
 fn down(w: &mut World, x: f32, y: f32) -> Vec<Fire> {
     w.refresh();

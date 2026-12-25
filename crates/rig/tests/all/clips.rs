@@ -1,10 +1,8 @@
 //! The default clips: what they hold, and what the walk does to the feet.
 
-mod support;
-
+use crate::support::{clip, close, Stage};
 use placewright_core::Value;
 use placewright_rig::{bundled, Clip, Easing, JointPose, Priority};
-use support::{clip, Stage};
 
 fn same(a: JointPose, b: JointPose) -> bool {
     let turn: f64 = a.rotation.iter().zip(b.rotation).map(|(x, y)| x * y).sum();
@@ -60,7 +58,7 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
         assert_eq!(clip.looped, looped, "{name}");
         assert_eq!(clip.priority, priority, "{name}");
         // The older character's is the same, for its own body.
-        let other = support::clip(&id.replace("animations/", "animations/classic/"));
+        let other = crate::support::clip(&id.replace("animations/", "animations/classic/"));
         assert_eq!(other.name, name);
         assert_eq!(other.length, length, "{name}");
         assert_eq!(other.looped, looped, "{name}");
@@ -407,12 +405,12 @@ fn an_older_characters_joints_are_in_the_part_above_and_turned() {
     let Ok(Value::CFrame(c0)) = stage.model.get(shoulder, "C0") else {
         panic!("no C0");
     };
-    assert!(support::close(c0.position, [1.0, 0.5, 0.0], 1e-6));
+    assert!(close(c0.position, [1.0, 0.5, 0.0], 1e-6));
     // About its own Z the arm swings forward.
-    assert!(support::close(c0.back_vector(), [1.0, 0.0, 0.0], 1e-6));
+    assert!(close(c0.back_vector(), [1.0, 0.0, 0.0], 1e-6));
     let arm = stage.cframe("Right Arm");
-    assert!(support::close(arm.position, [1.5, 3.0, 0.0], 1e-5));
-    assert!(support::close(arm.up_vector(), [0.0, 1.0, 0.0], 1e-6));
+    assert!(close(arm.position, [1.5, 3.0, 0.0], 1e-5));
+    assert!(close(arm.up_vector(), [0.0, 1.0, 0.0], 1e-6));
 }
 
 #[test]

@@ -1,10 +1,7 @@
 //! Copying a subtree.
 
-#[path = "tree_support/mod.rs"]
-mod tree_support;
-
+use crate::tree_support::{model, named};
 use placewright_core::{InstanceId, Value};
-use tree_support::{model, named};
 
 type Model = std::rc::Rc<std::cell::RefCell<placewright_core::DataModel>>;
 

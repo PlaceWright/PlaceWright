@@ -1,11 +1,9 @@
 //! What fingers and a gamepad do to the interface.
 
-mod support;
-
+use crate::support::{open, px, World};
 use placewright_core::input::TouchPhase;
 use placewright_core::{InstanceId, Value};
 use placewright_gui::{Way, INSET};
-use support::{open, px, World};
 
 fn touch(w: &mut World, phase: TouchPhase, x: f32, y: f32) -> (Vec<String>, bool) {
     w.refresh();
@@ -230,7 +228,7 @@ fn the_selection_goes_from_page_to_page() {
             "Frame",
             &[
                 ("Name", Value::string(name)),
-                ("Size", support::dim2(1.0, 0, 1.0, 0)),
+                ("Size", crate::support::dim2(1.0, 0, 1.0, 0)),
             ],
         );
         put(&mut w, "TextButton", name, page, 0)

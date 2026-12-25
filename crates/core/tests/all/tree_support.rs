@@ -1,5 +1,4 @@
 //! A small hand-built class database shared by the tree tests.
-#![allow(dead_code)]
 
 use std::cell::RefCell;
 use std::rc::Rc;

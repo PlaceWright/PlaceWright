@@ -1,12 +1,10 @@
 //! Properties, errors, ids, services and the signal queue.
 
-mod tree_support;
-
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use crate::tree_support::{model, named};
 use placewright_core::{flush, DataModel, Error, Listener, Signal, Value, FLUSH_DEPTH_LIMIT};
-use tree_support::{model, named};
 
 fn counter(count: &Rc<Cell<u32>>) -> Listener {
     let count = count.clone();

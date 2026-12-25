@@ -1,7 +1,6 @@
 //! Style sheets: what a rule matches, what it makes of it, and what it goes by.
 
-mod support;
-
+use crate::support::{open, px, World};
 use placewright_classdata::kept::{write_kept, MORE_ATTRIBUTES};
 use placewright_core::easing::EasingStyle;
 use placewright_core::tween::TweenInfo;
@@ -10,7 +9,6 @@ use placewright_gui::{
     conditions, set_condition, set_transition, set_transitions, transitions, Step, EVERY, INSET,
 };
 use rbx_types::{Attributes, BinaryString, Color3, EnumItem, UDim, UDim2, Variant, Vector2};
-use support::{open, px, World};
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
 const BLUE: [f32; 3] = [0.0, 0.0, 1.0];

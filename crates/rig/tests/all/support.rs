@@ -1,5 +1,4 @@
 //! A tree with the real class data and the default rig standing in it.
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::rc::Rc;

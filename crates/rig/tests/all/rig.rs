@@ -1,11 +1,9 @@
 //! The default rig: its data, the tree it builds, and its joints.
 
-mod support;
-
+use crate::support::{close, Stage};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_rig::{bundled, joints, Rig, RigShape};
-use support::{close, Stage};
 
 /// The documented R15 joints: name, the part it hangs from, the part it moves and
 /// sits in.

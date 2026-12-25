@@ -1,11 +1,9 @@
 //! What the pointer and the keyboard do.
 
-mod support;
-
+use crate::support::{open, px, World};
 use placewright_core::input::{Key, MouseButton};
 use placewright_core::{InstanceId, Value};
 use placewright_gui::{Camera, Held, INSET};
-use support::{open, px, World};
 
 /// The middle of the window's pixel at a point below the top bar.
 fn at(x: f32, y: f32) -> [f32; 2] {
@@ -436,7 +434,7 @@ fn a_held_tool_takes_the_clicks_on_a_gui_too_far_away() {
         "TextButton",
         &[
             ("Name", Value::string("B")),
-            ("Size", support::dim2(1.0, 0, 1.0, 0)),
+            ("Size", crate::support::dim2(1.0, 0, 1.0, 0)),
         ],
     );
     let character = w.put(workspace, "Model", &[]);

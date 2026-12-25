@@ -1,6 +1,5 @@
 //! A small interface built by hand, and where its objects came to lie.
 
-#![allow(dead_code)]
 #![allow(clippy::disallowed_methods)]
 
 use std::path::PathBuf;
