@@ -476,3 +476,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
 - 2026-12-25: The points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` are stored as Studio was seen to save them, in place of a form of our own.
 - 2026-12-25: Proposed: a style transition leaves booleans and enum items to change at once, and what a style says of an object the first time is there at once.
+- 2026-12-25: Proposed: a game's videos are WebM files of VP8 and Vorbis, decoded with `vp8-decoder` (MIT or Apache-2.0, with BSD-3-Clause) and `lewton` on every client; MP4 and MOV are refused with how to convert them. VP9 and AV1 were passed over for the pool that asks fees for them, and WebCodecs for being a second path.
+- 2026-12-25: Proposed: a client is given a `VideoFrame`'s `Playing` and `TimePosition` once, with the frame, and no change of them; a video that ended starts over when it is played again.

@@ -23,7 +23,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `UIDragDetector` | Partial | Drags; its events and functions have no binding |
 | `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Partial | Those a place holds dress its interface; their methods have no binding |
 | `Path2D` | Partial | Drawn; its methods have no binding |
-| `VideoFrame` | Not built | Laid out as a frame. Playing it takes a decoder of video |
+| `VideoFrame` | Partial | Plays; its methods and events have no binding. [Its members](#videoframe) |
 | `AdGui` | Not built | |
 | `ClickDetector`, `ProximityPrompt`, `DragDetector` | Not built | |
 
@@ -179,6 +179,17 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 - An `Animator` in a `WorldModel` in it moves its rig. Nothing in it is simulated.
 - Particles, beams, trails, lights, terrain, highlights and interfaces in it are not shown. Roblox documents that only parts and what is on them are.
 - It works on a `SurfaceGui` and a `BillboardGui` as on a screen.
+
+## VideoFrame
+
+| Member | Status | Note |
+|---|---|---|
+| `Video`, `VideoContent` | Built | A [WebM file](../design/video.md#the-file) of the game's own. Not a `VideoCapture`, which is in the platform's gallery |
+| `Playing`, `Looped`, `TimePosition`, `Volume` | Built | |
+| `IsLoaded`, `TimeLength`, `Resolution` | Built | |
+| `RollOffMode`, `RollOffMinDistance`, `RollOffMaxDistance` | Built | On a `SurfaceGui` on a part |
+| `Play`, `Pause` | Partial | No binding; setting `Playing` does the same |
+| `Loaded`, `Played`, `Paused`, `Ended`, `DidLoop` | Partial | They fire; no binding |
 
 ## Dragging
 

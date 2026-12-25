@@ -424,3 +424,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 456. Whether a style's transition changes a boolean or an enum at once, as the design has it, and whether the first thing a style says of an object is there at once.
 457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
 458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.
+459. Whether a `VideoFrame` whose video ended and is played again starts over, as the design has it, whether `TimePosition` then stays at the end until it is, and whether `Paused` fires at the end too.
+460. Whether naming another video puts a `VideoFrame`'s `TimePosition` back to 0, and whether `Play` on one that plays fires `Played` again.
+461. Whether a `VideoFrame` saved with `Playing` on plays for a player who joins, as the design has it, though the property is not replicated.
+462. Whether a `VideoFrame` with `Visible` off goes on playing and is heard, and whether one under no interface plays.
+463. How loud a `VideoFrame` with `Volume` 1 is beside a `Sound` with `Volume` 1 of the same clip.
