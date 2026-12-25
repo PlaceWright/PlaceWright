@@ -13,6 +13,7 @@ use crate::asset_refs::assets::{self, Asset, Files, Seen};
 use crate::project::{PlaceEntry, Project};
 use crate::report::{self, PlaceReport};
 use crate::shipping::icon;
+use crate::translations;
 
 /// How far a build has got: step `step` of `steps`, doing `what`.
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +61,11 @@ pub fn build(
     progress: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Built, String> {
     let icon_path = project.icon_path();
-    let steps = 3 + 2 * project.places.len() + usize::from(icon_path.is_some());
+    let translations = project.translations_path();
+    let steps = 3
+        + 2 * project.places.len()
+        + usize::from(icon_path.is_some())
+        + usize::from(translations.is_some());
     let mut step = 0;
     let mut say = |what: &str| {
         step += 1;
@@ -76,6 +81,14 @@ pub fn build(
             let png = icon::read(path)?;
             builder.add(icon::ICON_ID, Kind::Image, png.clone());
             Some(png)
+        }
+        None => None,
+    };
+
+    let translations = match &translations {
+        Some(path) => {
+            say("the game's translations");
+            Some(translations::read(path)?)
         }
         None => None,
     };
@@ -104,6 +117,9 @@ pub fn build(
                 entry.id
             )
         }));
+        if let Some(contents) = &translations {
+            translations::add(&mut model, contents)?;
+        }
         compile_scripts(&mut model).map_err(|error| format!("{}: {error}", path.display()))?;
         content::add_place(&mut builder, entry.id, &mut model)?;
         content::add_place_view(&mut builder, entry.id, &mut model)?;

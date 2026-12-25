@@ -4,6 +4,7 @@ mod arithmetic;
 pub(crate) mod brick_color;
 pub(crate) mod date_time;
 pub(crate) mod enums;
+pub(crate) mod json;
 mod locales;
 pub(crate) mod random;
 pub(crate) mod records;
@@ -206,6 +207,7 @@ fn value_text(shared: Option<&Shared>, value: &Value) -> String {
             .or_else(|| region::text(other))
             .or_else(|| small_types::text(other))
             .or_else(|| records::text(other))
+            .or_else(|| crate::services::secret::text(other))
             .unwrap_or_else(|| other.type_name().to_owned()),
     }
 }

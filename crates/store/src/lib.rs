@@ -17,11 +17,9 @@ use std::path::{Path, PathBuf};
 
 use placewright_native::files::make_folder;
 use placewright_native::worker::StoreWorker;
-use placewright_roles::{
-    DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, RequestId, Version,
-};
-use sqlx::{Connection, Row, SqliteConnection};
+use placewright_roles::{DataError, DataRequest, DataResult, DataStore, RequestId};
 
+mod data;
 #[cfg(windows)]
 mod dpapi;
 mod key;
@@ -31,33 +29,11 @@ mod users;
 pub use key::{guest_key, GuestKeyFile, KEY_FILE_NAME};
 pub use users::{SqliteUserRecords, USERS_FILE_NAME};
 
-use sqlite::{not_opened, run_on_file, Schema};
+use data::{Records, SCHEMA};
+use sqlite::{not_opened, run_on_file};
 
 /// The file name of the data store in a save folder.
 pub const FILE_NAME: &str = "data.sqlite";
-
-/// Every key of every game, and the one counter that gives out versions, so that a
-/// version is never given twice to any key, even after a removal.
-const SCHEMA: Schema = Schema {
-    version: 1,
-    sql: "
-CREATE TABLE IF NOT EXISTS entries (
-    game INTEGER NOT NULL,
-    store TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    key TEXT NOT NULL,
-    value BLOB NOT NULL,
-    version INTEGER NOT NULL,
-    PRIMARY KEY (game, store, scope, key)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS versions (
-    id INTEGER PRIMARY KEY CHECK (id = 0),
-    last INTEGER NOT NULL
-);
-INSERT OR IGNORE INTO versions (id, last) VALUES (0, 0);
-PRAGMA user_version = 1;
-",
-};
 
 /// The folder a game named `name` saves in, in the user's own application data:
 /// `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, and
@@ -107,7 +83,10 @@ impl SqliteDataStore {
         let stopped = "the store's thread stopped";
         let worker = StoreWorker::open("placewright-store", stopped, move |opened, requests| {
             run_on_file(&in_thread, &SCHEMA, opened, |runtime, connection| {
-                requests.answer_each(|request| runtime.block_on(carry_out(connection, request)));
+                let mut records = Records::default();
+                requests.answer_each(|request| {
+                    runtime.block_on(records.carry_out(connection, request))
+                });
             });
         })
         .map_err(|error| {
@@ -138,142 +117,4 @@ impl DataStore for SqliteDataStore {
     fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
         self.worker.poll()
     }
-}
-
-async fn carry_out(connection: &mut SqliteConnection, request: DataRequest) -> DataResult {
-    match request {
-        DataRequest::Get(key) => read(connection, &key)
-            .await
-            .map(DataReply::Got)
-            .map_err(|error| failed("the database failed", error)),
-        DataRequest::Set(key, value) => {
-            write(connection, async |connection| {
-                Ok(Ok(DataReply::Stored(store(connection, &key, value).await?)))
-            })
-            .await
-        }
-        DataRequest::Remove(key) => {
-            write(connection, async |connection| {
-                let old = read(connection, &key).await?;
-                if old.is_some() {
-                    delete(connection, &key).await?;
-                }
-                Ok(Ok(DataReply::Removed(old)))
-            })
-            .await
-        }
-        DataRequest::WriteIf {
-            key,
-            expected,
-            value,
-        } => {
-            write(connection, async |connection| {
-                let current = read(connection, &key).await?;
-                if current.as_ref().map(|entry| entry.version) != expected {
-                    return Ok(Err(DataError::Conflict(current)));
-                }
-                Ok(Ok(DataReply::Written(match value {
-                    Some(value) => Some(store(connection, &key, value).await?),
-                    None => {
-                        delete(connection, &key).await?;
-                        None
-                    }
-                })))
-            })
-            .await
-        }
-    }
-}
-
-/// Runs a step in a write transaction, which takes the file's write lock at once so
-/// that what the step reads cannot change before it writes. Nothing the step did is
-/// kept unless it succeeds.
-async fn write(
-    connection: &mut SqliteConnection,
-    step: impl AsyncFnOnce(&mut SqliteConnection) -> Result<DataResult, sqlx::Error>,
-) -> DataResult {
-    let result = async {
-        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-        let result = step(&mut transaction).await?;
-        if result.is_ok() {
-            transaction.commit().await?;
-        } else {
-            transaction.rollback().await?;
-        }
-        Ok::<_, sqlx::Error>(result)
-    };
-    result
-        .await
-        .map_err(|error| failed("the database failed", error))?
-}
-
-fn failed(what: &str, error: impl std::fmt::Display) -> DataError {
-    DataError::Failed(format!("{what}: {error}"))
-}
-
-/// SQLite's integers are signed, so a game id is kept as the signed number with the
-/// same bits: every id still has a row key of its own.
-fn game(key: &DataKey) -> i64 {
-    key.game.0 as i64
-}
-
-async fn read(
-    connection: &mut SqliteConnection,
-    key: &DataKey,
-) -> Result<Option<Entry>, sqlx::Error> {
-    let row = sqlx::query(
-        "SELECT value, version FROM entries WHERE game = ? AND store = ? AND scope = ? AND key = ?",
-    )
-    .bind(game(key))
-    .bind(&key.store)
-    .bind(&key.scope)
-    .bind(&key.key)
-    .fetch_optional(&mut *connection)
-    .await?;
-    row.map(|row| {
-        let version: i64 = row.try_get("version")?;
-        Ok(Entry {
-            value: row.try_get("value")?,
-            version: Version(version as u64),
-        })
-    })
-    .transpose()
-}
-
-/// Writes a value with the next version. Must run in a write transaction.
-async fn store(
-    connection: &mut SqliteConnection,
-    key: &DataKey,
-    value: Vec<u8>,
-) -> Result<Version, sqlx::Error> {
-    let version: i64 =
-        sqlx::query("UPDATE versions SET last = last + 1 WHERE id = 0 RETURNING last")
-            .fetch_one(&mut *connection)
-            .await?
-            .try_get(0)?;
-    sqlx::query(
-        "INSERT INTO entries (game, store, scope, key, value, version) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (game, store, scope, key)
-         DO UPDATE SET value = excluded.value, version = excluded.version",
-    )
-    .bind(game(key))
-    .bind(&key.store)
-    .bind(&key.scope)
-    .bind(&key.key)
-    .bind(value)
-    .bind(version)
-    .execute(&mut *connection)
-    .await?;
-    Ok(Version(version as u64))
-}
-
-async fn delete(connection: &mut SqliteConnection, key: &DataKey) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM entries WHERE game = ? AND store = ? AND scope = ? AND key = ?")
-        .bind(game(key))
-        .bind(&key.store)
-        .bind(&key.scope)
-        .bind(&key.key)
-        .execute(&mut *connection)
-        .await?;
-    Ok(())
 }

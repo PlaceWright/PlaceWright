@@ -288,6 +288,7 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             build_id: "build-7".to_owned(),
             ticket: vec![1, 2, 3, 250],
             data: vec![7],
+            locale: "de-at".to_owned(),
         },
         ToServer::Teleport(TeleportWish {
             place: 9_876_543_210_123,

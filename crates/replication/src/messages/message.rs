@@ -187,11 +187,13 @@ pub enum ToServer {
     /// gave, as bytes the client does not read (empty if it has none). The server
     /// refuses another build, and takes who is joining from the ticket alone. The
     /// build id comes first and stays first, so a server of any build can read it.
-    /// `data` is what the player was teleported with, empty for none.
+    /// `data` is what the player was teleported with, empty for none, and `locale` is
+    /// the language and country the player's machine is set to, as `de-at`.
     Join {
         build_id: String,
         ticket: Vec<u8>,
         data: Vec<u8>,
+        locale: String,
     },
     /// Where the client's simulation has put its own character. Sent as a datagram
     /// while it moves, and once more on the reliable channel when it comes to rest.
@@ -664,10 +666,12 @@ impl Message for ToServer {
                 build_id,
                 ticket,
                 data,
+                locale,
             } => {
                 out.str(build_id);
                 out.bytes(ticket);
                 out.bytes(data);
+                out.str(locale);
             }
             ToServer::Moved(movement) => {
                 out.u32(movement.sequence);
@@ -740,6 +744,7 @@ impl Message for ToServer {
                 build_id: payload.str()?.to_owned(),
                 ticket: payload.bytes()?.to_vec(),
                 data: read_joining(payload)?,
+                locale: payload.str()?.to_owned(),
             },
             MOVED => ToServer::Moved(Movement {
                 sequence: payload.u32()?,

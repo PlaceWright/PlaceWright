@@ -2,7 +2,7 @@
 //! kept up to date for what they read, and the input it takes before the game does.
 //! What is laid out where is worked out in `placewright-gui`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
@@ -11,12 +11,10 @@ use placewright_core::value::vector::length;
 use placewright_core::world::Filter;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_gui::{Blocked, Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
-use placewright_text::{Face, Request};
 
 use crate::runtime::call::Args;
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::values::from_lua;
 
 /// The signals of GUI objects, by class.
 pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
@@ -54,7 +52,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
 ];
 
 /// The methods this module adds, and the class each belongs to.
-pub(crate) const METHODS: [(&str, &str); 15] = [
+pub(crate) const METHODS: [(&str, &str); 11] = [
     ("CaptureFocus", "TextBox"),
     ("ReleaseFocus", "TextBox"),
     ("IsFocused", "TextBox"),
@@ -63,27 +61,18 @@ pub(crate) const METHODS: [(&str, &str); 15] = [
     ("JumpTo", "UIPageLayout"),
     ("JumpToIndex", "UIPageLayout"),
     ("GetGuiObjectsAtPosition", "BasePlayerGui"),
-    ("SetCoreGuiEnabled", "StarterGui"),
-    ("GetCoreGuiEnabled", "StarterGui"),
-    ("SetCore", "StarterGui"),
     ("GetGuiInset", "GuiService"),
     ("GetFocusedTextBox", "UserInputService"),
-    ("GetTextSize", "TextService"),
     ("ApplyLayout", "UIGridStyleLayout"),
 ];
 
 /// How far into the world the pointer reaches, in studs.
 const REACH: f32 = 2_000.0;
 
-/// The number of `CoreGuiType.All`.
-const ALL_CORE: u32 = 4;
-
 /// The interface of the local player, if this runtime has one.
 #[derive(Default)]
 pub(crate) struct GuiState {
     pub(crate) gui: RefCell<Gui>,
-    /// The core interfaces scripts turned off, a bit for each `CoreGuiType`.
-    core_off: Cell<u32>,
 }
 
 /// The properties that are worked out by laying out.
@@ -101,6 +90,7 @@ pub(crate) fn is_worked_out(property: &str) -> bool {
             | "TextBounds"
             | "TextFits"
             | "ContentText"
+            | "LocalizedText"
             | "CurrentPage"
             | "CanvasPosition"
     )
@@ -314,19 +304,6 @@ fn turn(shared: &Shared, args: &Args, to: Turn) -> mlua::Result<LuaValue> {
 }
 
 /// The bit of the `CoreGuiType` given as argument 1, and all of them for `All`.
-fn core_bits(args: &Args) -> mlua::Result<u32> {
-    match from_lua(args.get(1)) {
-        Ok(Value::Enum(item)) if &*item.enum_name == "CoreGuiType" => {
-            Ok(if item.value == ALL_CORE {
-                u32::MAX
-            } else {
-                1 << item.value.min(31)
-            })
-        }
-        _ => args.bad(1, "CoreGuiType"),
-    }
-}
-
 /// Adds the methods of GUI objects to the method table the glue wraps.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     let methods: Table = raw.raw_get("methods")?;
@@ -388,25 +365,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         }
         Ok(LuaValue::Table(table))
     })?;
-    // There is no core interface to turn off. What was asked is kept, for a script that
-    // asks back.
-    method("SetCoreGuiEnabled", |_, s, args| {
-        let bits = core_bits(args)?;
-        let off = s.gui.core_off.get();
-        let on = matches!(args.get(2), LuaValue::Boolean(true));
-        s.gui
-            .core_off
-            .set(if on { off & !bits } else { off | bits });
-        Ok(LuaValue::Nil)
-    })?;
-    method("GetCoreGuiEnabled", |_, s, args| {
-        let bits = core_bits(args)?;
-        Ok(LuaValue::Boolean(s.gui.core_off.get() & bits == 0))
-    })?;
-    method("SetCore", |_, _, args| {
-        args.string(1)?;
-        Ok(LuaValue::Nil)
-    })?;
     method("GetFocusedTextBox", |lua, s, _| {
         let focused = s.gui.gui.borrow().focused();
         match focused {
@@ -417,32 +375,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     method("ApplyLayout", |_, s, _| {
         refresh(s);
         Ok(LuaValue::Nil)
-    })?;
-    method("GetTextSize", |lua, s, args| {
-        let text = args.string(1)?;
-        let size = args.number(2)? as f32;
-        let face = match from_lua(args.get(3)) {
-            Ok(Value::Enum(item)) if &*item.enum_name == "Font" => {
-                let model = s.model.borrow();
-                model
-                    .class_db()
-                    .enum_item("Font", item.value)
-                    .and_then(|item| Face::from_legacy(&item.name))
-            }
-            _ => return args.bad(3, "Font"),
-        };
-        let bounds = match from_lua(args.get(4)) {
-            Ok(Value::Vector2(bounds)) => bounds,
-            _ => return args.bad(4, "Vector2"),
-        };
-        let face = face.unwrap_or_else(|| Face::from_name("LegacyArial"));
-        let layout = s.gui.gui.borrow_mut().fonts.layout(&Request {
-            wrapped: true,
-            bounds: Some(bounds),
-            ..Request::new(&text, &face, size.clamp(1.0, 100.0))
-        });
-        let size = layout.size.map(f32::ceil);
-        s.to_lua(lua, &Value::Vector2(size))
     })?;
 
     let s = shared.clone();

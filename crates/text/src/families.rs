@@ -329,6 +329,31 @@ pub(crate) fn is_known(name: &str) -> bool {
     find(name).is_some()
 }
 
+/// The name of a family Studio ships, as its own file spells it, and the weight of each
+/// face the engine has for it with whether it is italic.
+pub(crate) fn describe(address: &str) -> Option<(String, Vec<(u16, bool)>)> {
+    let file = address.strip_prefix("rbxasset://fonts/families/")?;
+    let family = file.strip_suffix(".json")?;
+    let known = find(family)?;
+    let mut name = String::new();
+    let mut before = ' ';
+    for letter in family.chars() {
+        if letter.is_uppercase() && before.is_lowercase() {
+            name.push(' ');
+        }
+        name.push(letter);
+        before = letter;
+    }
+    let mut faces = Vec::new();
+    for cut in known.cuts {
+        let (least, most) = cut.weights;
+        let weights = (least..=most.min(900)).step_by(100);
+        faces.extend(weights.map(|weight| (weight, cut.italic)));
+    }
+    faces.sort_unstable();
+    Some((name, faces))
+}
+
 /// What draws a face: a file, where on its axes, and what is made up for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Choice {
@@ -387,6 +412,10 @@ mod tests {
             choose("rbxassetid://1", 400, false).file,
             ours(File::SourceSans)
         );
+        let (name, faces) = describe(&address("SourceSansPro")).unwrap();
+        assert_eq!((&*name, faces.len()), ("Source Sans Pro", 16));
+        assert_eq!(&faces[..2], &[(200, false), (200, true)]);
+        assert_eq!(describe(&address("Nope")), None);
         assert!(is_asset("rbxassetid://1") && !is_asset(&address("Jura")));
     }
 

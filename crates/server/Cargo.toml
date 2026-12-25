@@ -24,6 +24,8 @@ placewright-transport.workspace = true
 placewright-store.workspace = true
 # Postgres for the data store and user records shared by many machines.
 placewright-netstore.workspace = true
+# The requests, secrets and text filter of a game's scripts.
+placewright-web.workspace = true
 placewright-ticket.workspace = true
 placewright-starter.workspace = true
 placewright-quic.workspace = true

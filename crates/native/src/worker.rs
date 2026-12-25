@@ -16,8 +16,8 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
 
 use placewright_roles::{
-    Credential, DataError, DataResult, MessagingError, MessagingEvent, RequestId, UserRecord,
-    UserRecords,
+    Credential, DataError, DataResult, MemoryError, MessagingError, MessagingEvent, RequestId,
+    UserRecord, UserRecords,
 };
 
 /// How a worker's thread says whether it could open what it works on.
@@ -115,13 +115,30 @@ pub trait Answer {
     fn failed(id: RequestId, why: String) -> Self;
 }
 
-impl Answer for (RequestId, DataResult) {
+/// An error a store that is gone fails its requests with.
+pub trait Failure {
+    fn failed(why: String) -> Self;
+}
+
+impl Failure for DataError {
+    fn failed(why: String) -> Self {
+        DataError::Failed(why)
+    }
+}
+
+impl Failure for MemoryError {
+    fn failed(why: String) -> Self {
+        MemoryError::Failed(why)
+    }
+}
+
+impl<T, E: Failure> Answer for (RequestId, Result<T, E>) {
     fn answers(&self) -> Option<RequestId> {
         Some(self.0)
     }
 
     fn failed(id: RequestId, why: String) -> Self {
-        (id, Err(DataError::Failed(why)))
+        (id, Err(E::failed(why)))
     }
 }
 
@@ -153,17 +170,17 @@ pub struct RequestWorker<Q, A> {
 }
 
 /// The caller's side of a data store or a memory store.
-pub type StoreWorker<Q> = RequestWorker<Q, (RequestId, DataResult)>;
+pub type StoreWorker<Q, R = DataResult> = RequestWorker<Q, (RequestId, R)>;
 
 /// The thread's side of a [`StoreWorker`]: the requests made and where replies go.
-pub struct StoreRequests<Q> {
+pub struct StoreRequests<Q, R = DataResult> {
     requests: Receiver<(RequestId, Q)>,
-    replies: Sender<(RequestId, DataResult)>,
+    replies: Sender<(RequestId, R)>,
 }
 
-impl<Q> StoreRequests<Q> {
+impl<Q, R> StoreRequests<Q, R> {
     /// Carries out each request in turn until the store is dropped.
-    pub fn answer_each(self, mut carry_out: impl FnMut(Q) -> DataResult) {
+    pub fn answer_each(self, mut carry_out: impl FnMut(Q) -> R) {
         while let Ok((id, request)) = self.requests.recv() {
             // Nobody hears the reply while the store is dropped; the work is still done.
             let _ = self.replies.send((id, carry_out(request)));
@@ -171,13 +188,18 @@ impl<Q> StoreRequests<Q> {
     }
 }
 
-impl<Q: Send + 'static> StoreWorker<Q> {
+impl<Q, R> StoreWorker<Q, R>
+where
+    Q: Send + 'static,
+    R: Send + 'static,
+    (RequestId, R): Answer,
+{
     /// Starts the thread, as [`Worker::open`] does. `stopped` is why a request fails
     /// once the thread is gone.
     pub fn open(
         name: &str,
         stopped: &'static str,
-        run: impl FnOnce(&Opened, StoreRequests<Q>) + Send + 'static,
+        run: impl FnOnce(&Opened, StoreRequests<Q, R>) + Send + 'static,
     ) -> Result<Self, OpenError> {
         let (jobs, requests) = mpsc::channel();
         let hand = move |job| {
@@ -287,10 +309,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use placewright_roles::{DataReply, GuestPublicKey, Version};
+    use placewright_roles::{DataReply, GuestPublicKey, Info, Version};
 
     fn stored(n: u64) -> DataResult {
-        Ok(DataReply::Stored(Version(n)))
+        Ok(DataReply::Stored(Version(n), Info::default()))
     }
 
     /// Polls until `count` answers have come.

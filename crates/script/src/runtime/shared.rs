@@ -61,6 +61,10 @@ pub(crate) struct Shared {
     pub(crate) handles: crate::interface::handles::HandleState,
     /// What is selected in the interface.
     pub(crate) navigation: crate::interface::navigation::NavigationState,
+    pub(crate) localization: crate::localization::LocalizationState,
+    /// What is called at a fixed rate.
+    pub(crate) fixed: crate::runtime::simulating::Bindings,
+    pub(crate) core_gui: crate::interface::core_gui::CoreState,
     pub(crate) haptics: crate::interface::haptics::HapticState,
     pub(crate) camera: crate::camera::CameraState,
     /// The clips scripts can load and the tracks that play them.
@@ -82,8 +86,13 @@ pub(crate) struct Shared {
     /// and whether anything ever was.
     pub(super) finish: OnceCell<Function>,
     pub(super) has_finalizers: Cell<bool>,
+    /// The classes that have each method of the services, and what they gave scripts.
+    pub(crate) service_methods: super::services::ServiceMethods,
+    pub(crate) loose: super::services::Loose,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
+    /// What scripts reach outside the game, and the other utility services.
+    pub(crate) services: crate::services::ServiceState,
     /// The teleports asked for and what players brought here.
     pub(crate) teleport: crate::teleport::TeleportState,
     /// Every `Sound` in the game and what the host's output was told of it.
@@ -101,8 +110,6 @@ pub(crate) struct Shared {
     pub(crate) attributes: crate::instance::attributes::AttributeState,
     /// The local player's interface.
     pub(crate) gui: crate::interface::gui::GuiState,
-    /// What `Debris` is to destroy.
-    pub(crate) debris: crate::instance::instance_methods::DebrisState,
     /// The remotes and bindables: what waits to be sent, heard or answered.
     pub(crate) remote: crate::remote::RemoteState,
     /// The groups of instances that follow a selector.
@@ -149,6 +156,11 @@ impl Shared {
             let held = self.instance_cache.raw_get::<LuaValue>(key);
             held.is_ok_and(|held| !held.is_nil())
         })
+    }
+
+    /// How many players this server has.
+    pub(crate) fn player_count(&self) -> usize {
+        self.players.borrow().players().len()
     }
 
     /// A tree value as a script value.

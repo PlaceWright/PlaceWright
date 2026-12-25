@@ -70,7 +70,7 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
         kept.map(|service| 1 + model.descendants(service).unwrap().len())
             .sum::<usize>()
     };
-    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 20;
+    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 22;
     assert_eq!(pair.client.replicated(), told);
     assert_eq!(count(&client, &[]), told + 1);
 }
@@ -198,9 +198,10 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
     client.receive().unwrap();
     let player = client.local_player().unwrap();
 
-    const SERVER_HAS: [&str; 23] = [
+    const SERVER_HAS: [&str; 25] = [
         "StarterPlayer.StarterPlayerScripts.PlayerModule",
         "StarterPlayer.StarterPlayerScripts.DefaultSelection",
+        "StarterPlayer.StarterPlayerScripts.DefaultNotifications",
         "StarterPlayer.StarterPlayerScripts.DefaultControl",
         "StarterPlayer.StarterPlayerScripts.DefaultCamera",
         "StarterPlayer.StarterPlayerScripts.DefaultSounds",
@@ -211,6 +212,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
         "StarterPlayer.StarterCharacterScripts.DefaultAnimate",
         "Players.Ada.PlayerScripts.PlayerModule",
         "Players.Ada.PlayerScripts.DefaultSelection",
+        "Players.Ada.PlayerScripts.DefaultNotifications",
         "Players.Ada.PlayerScripts.DefaultControl",
         "Players.Ada.PlayerScripts.DefaultCamera",
         "Players.Ada.PlayerScripts.DefaultSounds",
@@ -230,7 +232,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
         let ours = client.runtime.model().borrow();
         for (index, path) in SERVER_HAS.iter().enumerate() {
             assert!(find(&theirs, path).is_some(), "{path}");
-            assert_eq!(find(&ours, path).is_some(), index >= 20, "{path}");
+            assert_eq!(find(&ours, path).is_some(), index >= 22, "{path}");
         }
         // The player's settings came from the server.
         let zoom = ours.get(player, "CameraMaxZoomDistance").unwrap();
@@ -245,7 +247,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
             assert!(find(&ours, path).is_some(), "{path}");
         }
         let scripts = find(&ours, "Players.Ada.PlayerScripts").unwrap();
-        assert_eq!(ours.children(scripts).unwrap().len(), 10);
+        assert_eq!(ours.children(scripts).unwrap().len(), 11);
     }
     let mut printed: Vec<String> = output.borrow().iter().map(|(_, t)| t.clone()).collect();
     printed.sort();
@@ -260,7 +262,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
     }
     let theirs = server.runtime().model().borrow();
     let scripts = find(&theirs, "Players.Ada.PlayerScripts").unwrap();
-    assert_eq!(theirs.children(scripts).unwrap().len(), 10);
+    assert_eq!(theirs.children(scripts).unwrap().len(), 11);
     assert!(output.borrow().len() == 2);
 }
 

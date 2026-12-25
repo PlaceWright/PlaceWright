@@ -113,8 +113,15 @@ impl Runtime {
     /// and resumes the threads their answers are for. A runtime given none refuses
     /// the services' calls, in a client's words if it [follows a
     /// server](Self::follow_server).
-    pub fn set_stores(&self, stores: crate::Stores) {
+    pub fn set_stores(&self, mut stores: crate::Stores) {
+        self.set_outside(std::mem::take(&mut stores.outside));
         self.shared.stores.set(stores);
+    }
+
+    /// Gives a game server's runtime its way to the web and the developer's text filter,
+    /// as [`set_stores`](Self::set_stores) does with what comes with the stores.
+    pub fn set_outside(&self, outside: crate::Outside) {
+        self.shared.services.set(outside);
     }
 
     /// Gives the runtime the host's simulated world, which answers what scripts ask of

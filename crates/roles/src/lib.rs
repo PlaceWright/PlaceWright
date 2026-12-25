@@ -16,6 +16,8 @@
 //!   game id.
 //! - [`MemoryStore`] keeps quick, short-lived values a game's servers share, each
 //!   until it expires; [`Messaging`] carries messages by topic between them.
+//! - [`Web`] makes a game server's requests to web services, and [`TextFilter`] says how
+//!   a text a player wrote may be shown.
 //! - [`Identity`] turns a login into a stable user id, keeping its [`UserRecords`].
 //! - [`admit`] takes a client's own [`ClientJoin`]: its build, then its login, then
 //!   the coordinator's join.
@@ -39,6 +41,7 @@ mod coordinator;
 pub mod hex;
 mod identity;
 mod ids;
+mod outside;
 mod stores;
 
 pub use build::BUILD_ID;
@@ -62,13 +65,21 @@ pub use identity::{
     LoginRefusal, MemoryUserRecords, UserRecord, UserRecords, CHALLENGE_LEN,
 };
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
-pub use stores::data::{
-    Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
-    MemoryDataStore, RequestId, Update, Version,
+pub use outside::filter::{FilterRequest, TextContext, TextFilter, WordFilter};
+pub use outside::web::{
+    may_reach, Web, WebAnswer, WebError, WebHeader, WebMethod, WebRequest, WebSecret,
 };
+pub use stores::data::{
+    kept_until, Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
+    Info, ListKeys, ListStores, ListVersions, RequestId, Sorted, StoreInfo, Update, Version,
+    VersionInfo, Write, KEPT_MS,
+};
+pub use stores::data_memory::MemoryDataStore;
 pub use stores::memory::{
-    check_expiry, InProcessMemoryHub, InProcessMemoryStore, MemoryClock, MemoryKey, MemoryRequest,
-    MemoryStore, MAX_EXPIRY,
+    check_expiry, parse_read_id, read_id, Bound, InProcessMemoryHub, InProcessMemoryStore, MapKind,
+    MapName, MemoryClock, MemoryEntry, MemoryError, MemoryKey, MemoryReply, MemoryRequest,
+    MemoryResult, MemoryStore, MemoryWrite, Position, QueueName, Range, SortKey, MAX_BYTES,
+    MAX_EXPIRY, MAX_ITEMS,
 };
 pub use stores::messaging::{
     check_request, InProcessMessageHub, InProcessMessaging, Message, Messaging, MessagingError,

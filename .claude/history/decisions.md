@@ -463,6 +463,9 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the default sounds script gives every character the sounds seen in Studio, by names and numbers seen there, with eight clips made from noise and tones as stand-ins until the owner makes or picks others.
 - 2026-12-25: Proposed: the microphone, voice chat, speech and the audio search are the platform's, so their instances answer and are silent.
 - 2026-12-25: Proposed: FLAC is made into WAV as a game is packed, so the client has no FLAC decoder.
+- 2026-12-25: Proposed: a data store request carries its own time; every backend keeps an older version for each clock hour, and a removal's mark, for 30 days, as Roblox documents.
+- 2026-12-25: Proposed: the limits Roblox sets for a whole game (messages heard, request units) are applied as each server's own part; the limits of its storage are left to the developer's database.
+- 2026-12-25: Proposed: every budget of the data store, its queues of 30 and its start of a hundred minutes' worth follow the guide and what Studio was seen to do.
 - 2026-12-25: Proposed: a client that streams terrain is told each chunk out of its range as voxels 8 times as wide, at most 4 KiB a turn, and draws it from that, as Roblox keeps such terrain in view.
 - 2026-12-25: Proposed: on terrain, a `MaterialVariant` with maps but no `ColorMap` is its slot's colour under them, and one with no image leaves the base material as it is.
 - 2026-12-25: Proposed: `Use2022Materials` has no effect. No script may set it, and our one set of images stands for the newer of Studio's two.
@@ -476,3 +479,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
 - 2026-12-25: The points of a `Path2D`, the conditions of a `StyleQuery` and the transitions of a `StyleRule` are stored as Studio was seen to save them, in place of a form of our own.
 - 2026-12-25: Proposed: a style transition leaves booleans and enum items to change at once, and what a style says of an object the first time is there at once.
+- 2026-12-25: Proposed: a script's web requests reach the public internet and not the server's own machine or network, unless `--http-allow-private` says so; secrets come from a TOML file named by `--secrets`.
+- 2026-12-25: Proposed: `--text-filter` names a web service of the developer's or a file of words; without one, every text is shown as it was written.
+- 2026-12-25: Proposed: notifications are drawn by a default script, `DefaultNotifications`, which takes them with a `GetCore` name of our own.
+- 2026-12-25: Proposed: `SetCore("TopbarEnabled", false)` takes away the core menu's button, the list of players and the tool bar, and Escape still opens the menu; the menu has a Reset.
+- 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
+- 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
+- 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.

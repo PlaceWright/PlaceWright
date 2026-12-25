@@ -1,7 +1,9 @@
 //! What the host gives a client to load from the game's pack: fonts, meshes, animations
 //! and sounds. And whether the loading screen may go before they have come.
 
-use crate::{limits, AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
+use placewright_pack::{FetchState, Fetches};
+
+use crate::{limits, AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds};
 
 impl Client {
     /// Gives the client the pack its interface's fonts come from. The host does it at
@@ -61,6 +63,47 @@ impl Client {
                 let first = model.service("ReplicatedFirst");
                 first.is_some_and(|first| model.children(first).is_ok_and(|c| !c.is_empty()))
             }
+    }
+
+    /// Where every loader of the game's pack is to say what it fetches, for what
+    /// `ContentProvider` tells scripts. See
+    /// [`Loader::report_to`](placewright_pack::Loader::report_to).
+    pub fn fetches(&self) -> &Fetches {
+        &self.fetches
+    }
+
+    /// Gives the client the pack what scripts preload comes from. The host does it at
+    /// startup, before the client's scripts start. In a client given nothing, nothing
+    /// a script preloads is ever had.
+    pub fn set_content(&mut self, content: ContentFeed) {
+        self.content = Some(content);
+    }
+
+    /// Asks for what scripts preload and tells the runtime what every loader's fetches
+    /// have come to. [`frame`](Self::frame) does it before the render step.
+    pub(crate) fn load_content(&mut self) {
+        let wanted = self.runtime.take_preloads();
+        match self.content.as_mut() {
+            Some(content) => {
+                for warning in content.run(wanted, &self.fetches, (self.clock)()) {
+                    self.warn(&warning);
+                }
+            }
+            None => {
+                for id in wanted {
+                    self.runtime.content_fetched(&id, Some(false));
+                }
+            }
+        }
+        for (id, state) in self.fetches.take_changes() {
+            let came = match state {
+                FetchState::Loading => None,
+                FetchState::Come => Some(true),
+                FetchState::Failed => Some(false),
+            };
+            self.runtime.content_fetched(&id, came);
+        }
+        self.runtime.set_content_queue(self.fetches.pending());
     }
 
     /// Whether a font the interface needs has not come yet.

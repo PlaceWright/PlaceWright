@@ -140,7 +140,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 170. What a `MaxDistance` of 0 means, whether a `SurfaceGui` shows from behind its face, and what `ZOffset` adds in studs. The design says no limit, no, and 0.01 each.
 171. Which pixels `DistanceLowerLimit` and `DistanceUpperLimit` hold a `BillboardGui` at, and which of two that overlap is in front. The design puts the nearer one in front.
 172. Whether an interface with `ResetOnSpawn` on is there before `CharacterAdded` fires on the client, and whether one is copied to a player with no character (`CharacterAutoLoads` off). The design copies with the character and not before.
-173. The errors of the interface's methods for wrong arguments, and what `SetCore` and `SetCoreGuiEnabled` say for a name they do not know.
+173. The errors of the interface's methods for wrong arguments, and what `SetCoreGuiEnabled` says for a name it does not know.
 174. Which 255 `Highlight`s show of more: the design says the first made, those anywhere in the tree and those with nothing to mark counting.
 175. What two `Highlight`s on one thing show, and a part or model with one inside a model with another: which fill, and whether both outlines. The design shows the innermost, and of two on one thing the last made.
 176. Whether a `Highlight` in a part also marks the parts inside that part, and what one with `Workspace` as its parent or `Adornee` does. The design says no, and nothing.
@@ -424,3 +424,18 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 456. Whether a style's transition changes a boolean or an enum at once, as the design has it, and whether the first thing a style says of an object is there at once.
 457. What of a seated rider collides: its parts, as the design has it, or something simpler, and whether a rider's arm that sticks out of a car stops it.
 458. How every cell of [the viewports place](../viewports-place.md) looks in Studio.
+459. Whether `SetAsync` of an ordered data store returns nil, and whether `IncrementAsync` returns a key info. The design returns nil, and only the value.
+460. How many user ids `SetAsync` takes before error 512, which the guide leaves out. The design takes any number.
+461. What `GetAsync` and its kin say in a data store opened with `AllScopes` for a key with no scope, and for a version that is not one.
+462. Whether a data store's one-time start of 6000 requests, seen in Studio, is the same on a live server, and what `OnUpdate`'s budget of 15 grows by for each player.
+463. What a memory store's errors read as in a published game, and whether a transform that cancels returns nil. Studio would not reach the service from an unpublished place.
+464. How `MessagingService` words its limits, and whether a message past them is lost or refused.
+465. What `ReadAsync` of a queue returns when its time is up. The design gives an empty table and nil.
+466. How a notification of `SetCore` looks and moves, and how many show at once. The design's card is our own drawing, three at a time.
+467. In what order `BindToAnimation` and `BindToSimulation` run beside the signals of a step in a published game, and whether a slower rate is spread over the steps.
+468. Which `Player.LocaleId` Roblox gives for each language and country a machine can be set to. Only `en-us` for `en-gb` was seen.
+469. In what order the site's own translations, a place's tables and a `RootLocalizationTable` are asked where all three have a text.
+470. Whether a text of the interface shown with rich text is looked for with its tags or without. The design looks for it as `Text` has it.
+471. What `FilterStringAsync` says when the service fails, and whether a `TextFilterResult` made in the middle of a game may be asked after its writer has left.
+472. How `ContentProvider:PreloadAsync` orders its callbacks. The design calls each as its asset ends.
+473. Which weights `GetFamilyInfoAsync` lists for each of Studio's families. The design lists those of the font each is drawn with.

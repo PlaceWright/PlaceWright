@@ -15,6 +15,7 @@ use std::rc::Rc;
 use placewright_character::Follower;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_pack::Fetches;
 use placewright_replication::{
     Change, Interpolator, Mirror, Movement, NetId, ToServer, TrackReport,
 };
@@ -30,6 +31,7 @@ pub use placewright_simulation::animations::AnimationFeed;
 use placewright_simulation::pace::Pace;
 
 mod between;
+mod content;
 mod feeds;
 mod fonts;
 mod ground;
@@ -44,6 +46,7 @@ pub mod sound;
 mod teleports;
 mod turns;
 
+pub use content::ContentFeed;
 pub use fonts::FontFeed;
 pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
@@ -107,6 +110,10 @@ pub struct Client {
     animations: AnimationFeed,
     /// What brings the meshes parts collide as, if the host gave it anything.
     meshes: Option<MeshFeed>,
+    /// What brings what scripts ask for ahead of need, if the host gave it anything.
+    content: Option<ContentFeed>,
+    /// What the client's loaders say of what they fetch.
+    fetches: Fetches,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
     /// What the player brought from the server it was teleported from, until the scripts
@@ -114,6 +121,8 @@ pub struct Client {
     luggage: Option<teleports::Luggage>,
     /// Where the server has said the player goes next.
     departure: Option<Departure>,
+    /// What the machine's language and country are set to; empty if nothing said.
+    locale: String,
 }
 
 /// Gives the tree the client's own camera, as `Workspace.CurrentCamera`. A server
@@ -157,6 +166,7 @@ impl Client {
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
         runtime.feed_animations();
+        runtime.feed_content();
         runtime.carry_remotes();
         runtime.carry_teleports();
         // A client moves its own player's character, and those the server gives it
@@ -194,12 +204,25 @@ impl Client {
             past_steps: 0.0,
             between: between::Between::default(),
             fonts: None,
+            content: None,
+            fetches: Fetches::default(),
             animations: AnimationFeed::default(),
             meshes: None,
             sounds: None,
             luggage: None,
             departure: None,
+            locale: String::new(),
         })
+    }
+
+    /// Says what the machine's language and country are set to, as the system names them,
+    /// such as `de-AT` or `de_AT.UTF-8`. The host does it before the client joins.
+    pub fn set_locale(&mut self, locale: &str) {
+        // A name longer than any locale's is none.
+        if locale.len() <= 64 {
+            self.locale = locale.to_owned();
+        }
+        self.runtime.set_locale(&self.locale);
     }
 
     /// Asks the server to let in whoever the coordinator's ticket names. The answer
@@ -219,6 +242,7 @@ impl Client {
                 .luggage
                 .as_ref()
                 .map_or_else(Vec::new, |luggage| luggage.data.clone()),
+            locale: self.locale.clone(),
         };
         self.join_sent = Some((self.clock)());
         self.connection
@@ -276,6 +300,7 @@ impl Client {
         talked.and_then(|()| self.send())?;
         self.show_between();
         self.load_fonts();
+        self.load_content();
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.send_remotes()?;
@@ -309,6 +334,8 @@ impl Client {
             .map_err(|error| fail(&error))?;
         starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
         attach_interface(runtime.model(), player).map_err(|error| fail(&error))?;
+        // The server tells the language of no player.
+        runtime.set_player_locale(player, &self.locale);
         runtime.start_client_scripts(player);
         Ok(())
     }

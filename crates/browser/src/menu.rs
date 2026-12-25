@@ -64,6 +64,12 @@ impl PageWindow {
     }
 }
 
+impl BrowserClient {
+    fn runtime(&self) -> Option<&Runtime> {
+        self.client.as_ref().map(|client| &client.runtime)
+    }
+}
+
 #[wasm_bindgen]
 impl BrowserClient {
     /// Whether the page is to have the core menu: a game was joined, whose developer has
@@ -82,6 +88,23 @@ impl BrowserClient {
     pub fn menu(&mut self, open: bool) {
         if std::mem::replace(&mut self.window.menu_open, open) != open {
             self.push(InputEvent::Menu(open));
+        }
+    }
+
+    /// Whether the game's scripts let the button in the top bar show.
+    pub fn has_menu_button(&self) -> bool {
+        self.runtime().is_none_or(Runtime::has_top_bar)
+    }
+
+    /// Whether the player may reset the character now.
+    pub fn can_reset(&self) -> bool {
+        self.runtime().is_some_and(Runtime::can_reset)
+    }
+
+    /// The player asked to reset the character.
+    pub fn reset_character(&self) {
+        if let Some(runtime) = self.runtime() {
+            runtime.reset_character();
         }
     }
 

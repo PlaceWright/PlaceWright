@@ -313,6 +313,28 @@ fn the_icon_and_where_saves_go_are_read_written_and_cleared() {
 }
 
 #[test]
+fn the_translations_are_read_written_and_looked_for() {
+    let text = "[game]\nname = \"G\"\ntranslations = \"words.csv\"\n\n\
+                [[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    let mut project = parse(text).unwrap();
+    assert_eq!(project.translations, Some(PathBuf::from("words.csv")));
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.translations = None;
+    assert!(!project.to_toml().contains("translations"));
+    assert!(error(&text.replace("words.csv", "")).contains("game.translations is empty"));
+
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("project-translations");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(project::FILE_NAME);
+    std::fs::write(&file, text).unwrap();
+    let why = project::read(&file).unwrap_err();
+    assert_eq!(why.line, Some(3));
+    let words = "the translations file `words.csv` is not there";
+    assert!(why.message.contains(words), "{why}");
+}
+
+#[test]
 fn how_the_games_window_is_is_read_and_written() {
     let places = "[game]\nname = \"G\"\n\n[[places]]\nfile = \"G.rbxl\"\n";
     let mut project = parse(places).unwrap();

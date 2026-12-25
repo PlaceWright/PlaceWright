@@ -36,6 +36,7 @@ mod friends;
 mod gui;
 mod highlight;
 mod join;
+mod languages;
 mod life;
 mod loading;
 mod meshes;
@@ -50,6 +51,7 @@ mod pointer;
 mod remotes;
 mod replicated;
 mod servers;
+mod services_place;
 mod solid;
 mod sound;
 mod sound_place;
@@ -129,6 +131,7 @@ fn stores() -> Stores {
         messaging: Box::new(InProcessMessageHub::new().connect()),
         memory: Box::new(InProcessMemoryHub::new(Box::new(|| 0)).connect()),
         unix_ms: Box::new(|| NOW),
+        outside: Default::default(),
     }
 }
 

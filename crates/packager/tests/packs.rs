@@ -238,6 +238,40 @@ fn the_baked_baseplate_plays_as_its_place_file_does() {
     );
 }
 
+/// The project's CSV file is a table in the place, asked after the place's own.
+#[test]
+fn the_games_translations_are_a_table_in_each_place() {
+    let mut project = project_for(&test_place("translated"), "translated");
+    let sheet = "Key,Source,de\nHi,Hello,Hallo\nBye,Goodbye,Tschüss\n";
+    let file = folder("translated").join("words.csv");
+    std::fs::write(&file, sheet).unwrap();
+    project.translations = Some("words.csv".into());
+    let built = bake(&project);
+    let id = placewright_assets::content::place_id(7);
+    let baked = load(&built.server, Side::Server, &id);
+    let baked = placewright_assets::content::read_place(&baked, &classes()).unwrap();
+    let world = World::over(baked);
+    world.runtime.run_source(
+        "test",
+        r#"
+        local service = game:GetService("LocalizationService")
+        local own = Instance.new("LocalizationTable")
+        own:SetEntry("Hi", "de", "Servus")
+        own.Parent = service
+        local all = service:GetTranslatorForLocaleAsync("de")
+        print(all:FormatByKey("Bye"), all:Translate(game, "Goodbye"), #service:GetChildren())
+        "#,
+    );
+    world.steps(3);
+    let output = world.output.borrow();
+    let last = output.last().map(|(_, text)| text.as_str());
+    assert_eq!(last, Some("Tschüss Tschüss 2"), "{output:?}");
+
+    std::fs::write(&file, "nothing here").unwrap();
+    let error = placewright_packager::build(&project, BUILD, &mut |_| {}).unwrap_err();
+    assert!(error.contains("no column named Key or Source"), "{error}");
+}
+
 #[test]
 fn the_test_place_prints_what_its_scripts_say() {
     let raw = placewright_place::load(PLACE.as_bytes(), &classes()).unwrap();

@@ -171,6 +171,10 @@ let loaded: Vec<Loaded> = loader.poll(now_seconds);          // each { id, resul
 
 A failure that is tried again waits `RETRY_DELAYS`, 1, 3 and 9 seconds, before the second, third and fourth tries; `MAX_ATTEMPTS` is 4. Each error's words name the file and how many times it was tried. When the index cannot be had, every asset asked for fails with its error.
 
+### Telling what is fetched
+
+A loader made with `report_to(&fetches)` notes in a `Fetches` each asset it asks for and how it ended. One `Fetches` is shared by every loader of a client, which hands it to its runtime each frame: it is what [`ContentProvider`](design/web-services.md#contentprovider) reads.
+
 ### While an image loads
 
 Parts appear plain and fill in, as on Roblox while textures stream: `placewright_scene::images::ImageFeed` asks for each image a picture names the first time it is named, and gives it to the renderer once it has come. Until then a surface naming it is not drawn, so the part shows its own colour, and a sky face shows the clear colour. An image that cannot be had is warned of once and stays undrawn.

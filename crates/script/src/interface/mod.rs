@@ -4,6 +4,7 @@ pub(crate) mod actions;
 mod answer;
 pub(crate) mod bindings;
 mod buttons;
+pub(crate) mod core_gui;
 pub(crate) mod devices;
 pub(crate) mod gui;
 pub(crate) mod handles;
@@ -38,6 +39,8 @@ const METHODS: &[Methods] = &[
     navigation::METHODS,
     haptics::SERVICE_METHODS,
     haptics::EFFECT_METHODS,
+    core_gui::METHODS,
+    core_gui::PLAYER_METHODS,
 ];
 
 /// The signals here, by class.
@@ -52,6 +55,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("InputAction", bindings::SIGNALS),
     ("Mouse", mouse::SIGNALS),
     ("HapticEffect", haptics::SIGNALS),
+    ("PlayerGui", core_gui::PLAYER_SIGNALS),
     HANDLE_SIGNALS[0],
     HANDLE_SIGNALS[1],
     HANDLE_SIGNALS[2],

@@ -102,6 +102,30 @@ impl Runtime {
         crate::playback::sound::hear(&self.shared);
     }
 
+    /// Has `ContentProvider:PreloadAsync` wait for what the host says of each asset, with
+    /// [`content_fetched`](Self::content_fetched). A runtime whose host never says so,
+    /// as a game server's, shows nothing and has every asset at once.
+    pub fn feed_content(&self) {
+        crate::services::fed(&self.shared);
+    }
+
+    /// The assets scripts asked for ahead of need since this was last called.
+    pub fn take_preloads(&self) -> Vec<String> {
+        crate::services::take_wanted(&self.shared)
+    }
+
+    /// Says how far the fetch of an asset has come: `None` as it begins, then whether it
+    /// came. What waits for it goes on at the next step.
+    pub fn content_fetched(&self, id: &str, came: Option<bool>) {
+        crate::services::fetched(&self.shared, id, came);
+    }
+
+    /// Says how many assets are asked for and have not come, which scripts read as
+    /// `ContentProvider.RequestQueueSize`.
+    pub fn set_content_queue(&self, count: usize) {
+        crate::services::queue(&self.shared, count);
+    }
+
     /// What the host's output is to do since this was last called: load clips, read their
     /// waveforms, and play another mix. Every sound is looked at first, so a change a
     /// script made in the render step is in it. The host calls it once a frame.
@@ -148,6 +172,37 @@ impl Runtime {
     /// pixels: `GuiService.TopbarInset` and what is kept to it begin after that.
     pub fn take_of_bar(&self, pixels: f32) {
         self.shared.gui.gui.borrow_mut().taken_of_bar = pixels;
+    }
+
+    /// Says which locale the machine is set to, as the system names it: what
+    /// `LocalizationService.SystemLocaleId` reads. The host does it at startup.
+    pub fn set_locale(&self, locale: &str) {
+        crate::localization::set_system(&self.shared, locale);
+    }
+
+    /// Says which locale a player's machine is set to, which gives its
+    /// `Player.LocaleId` and the country it is in.
+    pub fn set_player_locale(&self, player: InstanceId, locale: &str) {
+        crate::localization::set_player(&self.shared, player, locale);
+    }
+
+    /// Whether scripts want the top bar shown, which the host's own button is in:
+    /// `StarterGui:SetCore("TopbarEnabled")`.
+    pub fn has_top_bar(&self) -> bool {
+        crate::interface::core_gui::has_bar(&self.shared)
+    }
+
+    /// Whether the player may reset the character now: there is one, and scripts have not
+    /// turned it off with `StarterGui:SetCore("ResetButtonCallback")`.
+    pub fn can_reset(&self) -> bool {
+        crate::interface::core_gui::can_reset(&self.shared)
+    }
+
+    /// The player asked to reset the character: it dies, or what scripts put in place of
+    /// that is told.
+    pub fn reset_character(&self) {
+        crate::interface::core_gui::reset(&self.shared);
+        self.resumption_point();
     }
 
     /// Whether a finger that taps there, in the viewport's pixels, begins to type in a

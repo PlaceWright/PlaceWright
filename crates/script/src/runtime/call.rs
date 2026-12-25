@@ -248,6 +248,15 @@ impl Args {
     }
 }
 
+/// The number a script value is, if it is one.
+pub(crate) fn number_of(value: &LuaValue) -> Option<f64> {
+    match value {
+        LuaValue::Integer(n) => Some(*n as f64),
+        LuaValue::Number(n) => Some(*n),
+        _ => None,
+    }
+}
+
 /// The instance a script value refers to, if it is an instance.
 pub(crate) fn instance_of(value: &LuaValue) -> Option<InstanceId> {
     match value {

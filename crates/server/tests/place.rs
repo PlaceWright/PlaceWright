@@ -401,6 +401,72 @@ fn a_server_hears_its_own_messages_without_redis() {
     );
 }
 
+/// A script reaches a web service on this machine, with a secret, once the server is
+/// told it may.
+#[test]
+fn a_script_makes_a_real_request_when_the_server_allows_it() {
+    use std::io::{BufRead, BufReader, Write};
+    let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = web.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in web.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let head: Vec<String> = lines
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .map(|line| line.to_ascii_lowercase())
+                .collect();
+            let knows = head.contains(&"x-key: s3cret".to_owned());
+            let body = format!("{{\"knows\":{knows}}}");
+            let length = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+            );
+        }
+    });
+    let dir = folder("place", "web");
+    let service = r#"<Item class="HttpService" referent="RBX3">
+    <Properties><bool name="HttpEnabled">true</bool></Properties>
+  </Item>
+</roblox>"#;
+    let place = SMALL_PLACE.replace("</roblox>", service);
+    let place = write(&dir, "small.rbxlx", &place);
+    let secrets = "[key]\nvalue = \"s3cret\"\ndomain = \"127.0.0.1\"\n";
+    let secrets = write(&dir, "secrets.toml", secrets);
+    let script = format!(
+        r#"
+        local http = game:GetService("HttpService")
+        local ok, answer = pcall(http.RequestAsync, http, {{
+            Url = "http://{address}/", Headers = {{["X-Key"] = http:GetSecret("key")}},
+        }})
+        print(if ok then http:JSONDecode(answer.Body).knows else answer)
+        "#
+    );
+    let script = write(&dir, "ask.luau", &script);
+    let ask = |more: &[&str]| {
+        let mut args = vec!["place", &place, "--save", dir.to_str().unwrap()];
+        args.extend(["--server-script", &script, "--secrets", &secrets]);
+        args.extend(["--seconds", "3"]);
+        args.extend(more);
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        stdout(&output)
+    };
+    assert_eq!(ask(&["--http-allow-private"]), "true\n");
+    let refused = ask(&[]);
+    assert!(
+        refused.contains("private/reserved IP addresses is not allowed"),
+        "{refused}"
+    );
+    // A file of secrets that is wrong stops the server, and says nothing it holds.
+    let wrong = write(&dir, "wrong.toml", "key = \"s3cret\"");
+    let output = run(&["place", &place, "--secrets", &wrong, "--steps", "1"]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(stderr(&output).contains("wrong.toml") && !stderr(&output).contains("s3cret"));
+}
+
 /// Two game servers, each a process, through a real Redis server: one subscribes,
 /// the other publishes, and a value one puts in the memory store the other reads.
 /// Needs `PLACEWRIGHT_TEST_REDIS`, which `scripts/db-check.sh` gives; skipped

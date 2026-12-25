@@ -18,6 +18,8 @@ pub enum Choice {
     /// The button at the top left: opens the menu, or closes it.
     Toggle,
     Resume,
+    /// Resets the character.
+    Reset,
     Leave,
     /// Fills the screen, or goes back to a window.
     Fullscreen,
@@ -44,10 +46,28 @@ const EDGE: Color32 = Color32::from_rgb(0x55, 0x57, 0x60);
 const TEXT: Color32 = Color32::WHITE;
 const QUIET: Color32 = Color32::from_rgb(0xb8, 0xba, 0xc2);
 
+/// What the game's scripts let the menu have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allowed {
+    /// The button at the top left, which goes with the top bar.
+    pub button: bool,
+    pub reset: bool,
+}
+
+impl Default for Allowed {
+    fn default() -> Self {
+        Allowed {
+            button: true,
+            reset: false,
+        }
+    }
+}
+
 /// The menu, open or closed, and the input it has taken for its own.
 #[derive(Default)]
 pub struct Menu {
     open: bool,
+    allowed: Allowed,
     /// Whose Escape is, while it is down: the menu's or the game's. A key held down is
     /// told of over and over.
     escape_is_ours: Option<bool>,
@@ -60,6 +80,20 @@ pub struct Menu {
 impl Menu {
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// What it has from now on.
+    pub fn allow(&mut self, allowed: Allowed) {
+        self.allowed = allowed;
+    }
+
+    pub fn allowed(&self) -> Allowed {
+        self.allowed
+    }
+
+    /// Whether a place in the picture is on the button, if there is one.
+    fn on_button(&self, at: [f32; 2]) -> bool {
+        self.allowed.button && on_button(at)
     }
 
     /// Opens a closed menu and closes an open one.
@@ -102,7 +136,7 @@ impl Menu {
                 phase,
                 position,
             } => {
-                if phase == TouchPhase::Began && (self.open || on_button(position)) {
+                if phase == TouchPhase::Began && (self.open || self.on_button(position)) {
                     self.fingers.push(id);
                 }
                 let ours = self.fingers.contains(&id);
@@ -111,7 +145,7 @@ impl Menu {
                 }
                 ours || self.open
             }
-            InputEvent::MouseButtonDown(_) => self.open || on_button(pointer),
+            InputEvent::MouseButtonDown(_) => self.open || self.on_button(pointer),
             _ => self.open && event.is_play(),
         }
     }
@@ -123,7 +157,8 @@ impl Menu {
         if self.open {
             ui.painter().rect_filled(whole, CornerRadius::ZERO, DIM);
         }
-        let mut choice = self.button(ui).then_some(Choice::Toggle);
+        let pressed = self.allowed.button && self.button(ui);
+        let mut choice = pressed.then_some(Choice::Toggle);
         if !self.open {
             return choice;
         }
@@ -179,17 +214,18 @@ impl Menu {
             choice = Some(Choice::Fullscreen);
         }
 
-        let wide = (SIZE.x - 16.0) / 2.0;
-        for (left, id, words, hint, chosen) in [
-            (0.0, "core-menu-leave", "Leave", None, Choice::Leave),
-            (
-                wide + 16.0,
-                "core-menu-resume",
-                "Resume",
-                Some("Esc"),
-                Choice::Resume,
-            ),
-        ] {
+        let reset = ("core-menu-reset", "Reset", None, Choice::Reset);
+        let mut choices = vec![
+            ("core-menu-leave", "Leave", None, Choice::Leave),
+            ("core-menu-resume", "Resume", Some("Esc"), Choice::Resume),
+        ];
+        if self.allowed.reset {
+            choices.insert(1, reset);
+        }
+        let many = choices.len() as f32;
+        let wide = (SIZE.x - 16.0 * (many - 1.0)) / many;
+        for (index, (id, words, hint, chosen)) in choices.into_iter().enumerate() {
+            let left = index as f32 * (wide + 16.0);
             let rect = part(left, 140.0, wide, 60.0);
             let (clicked, lit) = pressable(ui, rect, id);
             let round = CornerRadius::same((8.0 * k) as u8);
@@ -436,6 +472,15 @@ mod tests {
             assert_eq!(leave, Some(Choice::Leave));
             let resume = click(&mut menu, size, middle + low + side);
             assert_eq!(resume, Some(Choice::Resume));
+            menu.allow(Allowed {
+                button: false,
+                reset: true,
+            });
+            let reset = click(&mut menu, size, middle + low);
+            assert_eq!(reset, Some(Choice::Reset));
+            assert_eq!(click(&mut menu, size, ON.into()), None, "no button");
+            menu.toggle();
+            assert!(!menu.takes(&InputEvent::MouseButtonDown(MouseButton::Left), ON, false));
         }
     }
 

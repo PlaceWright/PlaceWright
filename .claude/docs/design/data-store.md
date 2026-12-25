@@ -10,16 +10,26 @@ trait DataStore {
 
 enum DataRequest {
     Get(DataKey),
-    Set(DataKey, Vec<u8>),
-    Remove(DataKey),
-    WriteIf { key: DataKey, expected: Option<Version>, value: Option<Vec<u8>> },
+    Set(DataKey, Write),
+    Remove { key, now_ms },
+    WriteIf { key, expected: Option<Version>, write: Write },
+    GetVersion { key, version, now_ms },
+    GetVersionAt { key, at_ms, now_ms },
+    RemoveVersion { key, version },
+    ListVersions(ListVersions),
+    ListKeys(ListKeys),
+    ListStores(ListStores),
+    Sorted(Sorted),
 }
 
 enum DataReply {
     Got(Option<Entry>),
-    Stored(Version),
+    Stored(Version, Info),
     Removed(Option<Entry>),
-    Written(Option<Version>),
+    Versions(Vec<VersionInfo>),
+    Keys(Vec<String>),
+    Stores(Vec<StoreInfo>),
+    Sorted(Vec<(String, i64)>),
 }
 
 type DataResult = Result<DataReply, DataError>;
@@ -27,15 +37,18 @@ type DataResult = Result<DataReply, DataError>;
 
 The store is asked and polled, as a connection is sent on and received from: `request` hands a request over and returns its id at once, before anything is done, and `poll` returns the replies that have arrived since the last call. Neither waits, so a slow store never holds up a frame.
 
-- A `DataKey` is the game id, the store's name, its scope and the key: the last three are the arguments of `GetDataStore` and `GetAsync`.
-- A value is bytes the store does not read. An `Entry` is a value and its `Version`.
+- A `DataKey` is the game id, whether the store is ordered, the store's name, its scope and the key: the last three are the arguments of `GetDataStore` and `GetAsync`. An ordered store and a standard one of the same name share nothing.
+- A `Write` is a value, the user ids it is about, metadata, its `rank` in an ordered store, and the time. Values and metadata are bytes the store does not read. An `Entry` is a value, its `Version` and its `Info`: the user ids, the metadata, and when the key was made and last written.
+- **The time comes with the request**, in milliseconds since 1970: a store has no clock of its own, so a test moves it.
 - Every write gives a key a version it has never had, even after the key was removed, so a stale version never matches.
-- `WriteIf` writes, or removes when the value is `None`, only if the key is still at the `expected` version; `None` expects it absent. The check and the write are one step. Otherwise it fails with `DataError::Conflict`, holding what is there.
+- `WriteIf` writes only if the key is still at the `expected` version; `None` expects it absent. The check and the write are one step. Otherwise it fails with `DataError::Conflict`, holding what is there.
+- **Older versions.** As Roblox documents them, a write in a new hour of the clock keeps what it replaces as an older version, one in the same hour replaces it, and a removal always keeps it, leaving a mark that the key was deleted. An older version, and the mark, is kept for 30 days from when it was replaced (`kept_until`). An ordered store keeps none, and a removal from one leaves nothing.
+- **Lists** give at most `limit` items after a named one, so a page is asked for again from its last item. Keys and stores come in the order of their bytes, sorted entries by rank and then key. `ListKeys` with no scope gives `scope/key` over every scope.
 - A request that could not be carried out is answered with `DataError::Failed`. Every request gets exactly one reply.
 - **Order:** one store carries out its requests in the order they were made, whatever their keys, and `poll` returns the replies in that order. A read made after a write sees it. Two stores on the same data are not ordered with each other; a version check is what keeps them apart.
 - A `RequestId` is a number one store gives once. Replies go to whoever polls the store, so a store has one owner, who routes each reply by its id. A script call that yields keeps its id and is resumed when the reply is polled.
 
-`Update` is what `UpdateAsync` needs, as a state machine over those requests. `Update::start(store, key)` asks for the read. The owner hands the reply to the request `waiting()` names to `step(store, reply, change)`, which returns `None` if it made another request, or the outcome: what the key holds afterwards, or the error. `change` makes the new value from the old; returning `None` writes nothing. A write that loses makes the value again from the entry its conflict holds, with no second read, so `change` runs once for the read and once more for each write lost.
+`Update` is what `UpdateAsync` needs, as a state machine over those requests. `Update::start(store, key)` asks for the read. The owner hands the reply to the request `waiting()` names to `step(store, reply, change)`, which returns `None` if it made another request, or the outcome: what the key holds afterwards, or the error. `change` makes the new write from the old entry; returning `None` writes nothing. A write that loses makes the value again from the entry its conflict holds, with no second read, so `change` runs once for the read and once more for each write lost.
 
 `MemoryDataStore` keeps the entries in a map and is gone when it is dropped. It carries a request out at the next `poll`, never inside `request`, so code written against it cannot come to need an answer at once.
 
@@ -47,13 +60,15 @@ The store is asked and polled, as a connection is sent on and received from: `re
 
 | Table | Columns | Holds |
 |---|---|---|
-| `entries` | `game` integer, `store` text, `scope` text, `key` text, `value` blob, `version` integer; the first four are the primary key | One row for each key that has a value |
+| `records` | `game`, `ordered`, `store`, `scope` and `key`, the primary key; `value` blob, null once removed; `version`, `rank`, `user_ids`, `metadata`, `created_ms`, `updated_ms` | One row for each key that has a value or was removed less than 30 days ago |
+| `old_versions` | The same without `rank`, with `version` in the primary key, and `replaced_ms` | The older versions |
 | `versions` | `id` 0, `last` integer | The last version given out, to any key |
 
 - A write takes the next number from `versions` in the same transaction, so a version is never given twice, to any key, even after a removal or a restart.
+- What is past its 30 days is never given, and is deleted by the first write of each hour.
 - `Set`, `Remove` and `WriteIf` each run in one `BEGIN IMMEDIATE` transaction, which takes the file's write lock before reading, so another connection cannot write between the version check and the write. A conflict rolls back.
 - A game id is kept as the signed 64-bit number with the same bits, since SQLite's integers are signed.
-- The schema's version is SQLite's `user_version`, 1. Opening a file with a newer one fails.
+- The schema is a list of steps, and SQLite's `user_version` the number of those a file has had; opening runs the rest. A file from before times were kept has its values count as written when it is first opened. Opening a file with a newer version fails.
 - The file is in WAL mode with full sync, and a write waits up to 5 seconds for another connection's.
 - Queries are `sqlx::query` with binds, not the macros that need a database at build time. `sqlx` has only `sqlite-bundled` and `runtime-tokio`: SQLite is compiled in, and no system library is needed.
 
@@ -72,13 +87,13 @@ Each game server holds its own `SqliteDataStore`, opened on the game's file in i
 
 | Table | Columns | Holds |
 |---|---|---|
-| `entries` | `game` bigint, `store` text, `scope` text, `key` text, `value` bytea, `version` bigint; the first four are the primary key | One row for each key that has a value |
+| `records`, `old_versions` | As in SQLite, with `user_ids` an array of bigint, and the names in the `"C"` collation, so that they sort by their bytes | As in SQLite |
 | `entry_versions` | A sequence | The versions. A sequence never gives a number twice, even to a transaction that is undone, so a version is never given twice, to any key, even after a removal |
 | `placewright_schema` | `part` text, `version` integer | How many steps of each part's schema have run: `data` here, `users` for the user records |
 
-- **Migrations:** each part's schema is a list of steps; opening runs the steps the database has not, in one transaction that first takes an advisory lock, so servers that start at once take turns. A database at a step this program does not know is refused. The data store is at step 1.
-- **Writes** are one statement each, at Postgres's default isolation, read committed. `Set` is an insert that updates on conflict; `Remove` a delete that returns what it removed.
-- **A checked write** names the expected version in the statement's own condition: an update `WHERE … AND version = expected`, a delete likewise, and, for a key expected absent, an insert that does nothing on conflict. When two servers write one key at once, the second waits on the row the first has locked; once the first commits, Postgres checks the condition again against the row as it now is, finds another version, and writes nothing. So of two checked writes from the same version, on any machines, one wins. One that writes nothing reads what is there for its `Conflict`.
+- **Migrations:** each part's schema is a list of steps; opening runs the steps the database has not, in one transaction that first takes an advisory lock, so servers that start at once take turns. A database at a step this program does not know is refused. The data store is at step 2.
+- **Writes** are one transaction each, which first takes an advisory lock made from the key, so servers that write one key take turns, even when the key has no row yet. The version is then checked, the older version kept and the new one written. So of two checked writes from the same version, on any machines, one wins; the other's `Conflict` holds what the winner wrote.
+- What is past its 30 days is deleted by the first write of each hour, as in SQLite.
 - A game id is kept as the signed 64-bit number with the same bits, as in SQLite. Text in Postgres cannot hold a zero character, so a store name, scope or key with one is a `Failed` reply.
 - `sqlx` has the `postgres` driver added, again without default features or build-time checked macros. It has no TLS: the connection is plain, for a database on a private network.
 

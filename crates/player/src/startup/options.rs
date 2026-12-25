@@ -6,7 +6,7 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>]
-                          [--scale <number>]
+                          [--scale <number>] [--locale <id>]
                           [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10]
                           [--save <folder>]
@@ -77,12 +77,23 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
   --windowed           open in a window. Without either a packaged game opens as
                        its developer chose, and anything else in a window, as does
                        a run with --host or --size. F11 goes from one to the other
+  --locale <id>        the player's language and country, such as de-at, instead of
+                       what the system is set to. A hidden run without it is
+                       en-us, so its pictures are the same on any machine
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --animation <id>=<file>
                        play this animation file, made in Studio, wherever the
                        client loads an animation with this id, such as
                        rbxassetid://1=walk.rbxm
+  --secrets <file>     a TOML file of what HttpService:GetSecret gives scripts to
+                       send: a table for each, with its value and the domain it
+                       may be sent to. For trying a game that is played from a
+                       server; a player's own copy has none
+  --text-filter <url | file>
+                       filter what players write through this web service, or by
+                       this file of words to hide, one a line
+  --http-allow-private let HttpService reach this machine and its network too
   --pack <pack>        read the game from this pack: a folder, a .pwpack file
                        or an http:// URL of either. With a place file, only the
                        images and animations are read from it; with neither,
@@ -109,6 +120,8 @@ pub struct Options {
     pub game_key: Option<String>,
     pub scripts: Vec<String>,
     pub server_scripts: Vec<String>,
+    /// What the game server's scripts may reach outside the game.
+    pub outside: placewright_web::Settings,
     /// Animation files the client plays, each with the id it answers to.
     pub animations: Vec<(String, String)>,
     pub frames: Option<u64>,
@@ -130,6 +143,8 @@ pub struct Options {
     pub size: Option<(u32, u32)>,
     /// The display's scale, if not what the system says.
     pub scale: Option<f64>,
+    /// The player's locale.
+    pub locale: String,
     /// Which graphics adapter draws.
     pub gpu: Gpu,
     /// How much detail is drawn.
@@ -149,6 +164,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut server_scripts = Vec::new();
+    let mut outside = placewright_web::Settings::default();
     let mut animations = Vec::new();
     let mut screenshot = None;
     let mut loading_screenshot = None;
@@ -160,6 +176,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut unpaced = false;
     let mut size = None;
     let mut scale = None;
+    let mut locale = None;
     let mut fullscreen = None;
     let mut gpu = Gpu::Best;
     let mut quality = None;
@@ -217,6 +234,9 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 let given = rest.next().and_then(|given| given.parse::<f64>().ok());
                 scale = Some(given.filter(|n| (0.5..=8.0).contains(n)).ok_or(WORDS)?);
             }
+            "--locale" => {
+                locale = Some(rest.next().ok_or("`--locale` needs a locale's id")?.clone());
+            }
             "--size" => {
                 let given = rest
                     .next()
@@ -253,6 +273,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                     text.parse()
                         .map_err(|_| format!("`--frames` needs a whole number, not `{text}`"))?,
                 );
+            }
+            flag if placewright_web::Settings::is_flag(flag) => {
+                outside.take(flag, |what| {
+                    let word = rest.next().cloned();
+                    word.ok_or_else(|| format!("`{flag}` needs {what}"))
+                })?;
             }
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             path if place.is_none() => place = Some(path.to_owned()),
@@ -291,6 +317,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         game_key,
         scripts,
         server_scripts,
+        outside,
         animations,
         frames,
         screenshot,
@@ -304,6 +331,10 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         fullscreen,
         size,
         scale,
+        locale: locale.unwrap_or_else(|| match hidden {
+            true => "en-us".to_owned(),
+            false => crate::startup::locale::system(),
+        }),
         gpu,
         // A run no one sees is a check, whose pictures are the same on any machine.
         quality: quality.unwrap_or(if hidden {

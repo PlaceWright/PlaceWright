@@ -21,8 +21,7 @@ pub const USERS_FILE_NAME: &str = "users.sqlite";
 /// Every user, and every credential attached to one. `AUTOINCREMENT` makes SQLite
 /// never give an id twice, even after the user with the highest is removed.
 const SCHEMA: Schema = Schema {
-    version: 1,
-    sql: "
+    steps: &["
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -35,7 +34,7 @@ CREATE TABLE IF NOT EXISTS credentials (
     PRIMARY KEY (kind, id)
 ) WITHOUT ROWID;
 PRAGMA user_version = 1;
-",
+"],
 };
 
 /// User records kept in one SQLite file. Ids count up from 1 and are never given

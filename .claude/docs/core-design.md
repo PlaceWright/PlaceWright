@@ -45,6 +45,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [data-store.md](design/data-store.md) | Working on the data store, the SQLite store or the Postgres store |
 | [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on the messaging and memory store roles or Redis |
 | [store-services.md](design/store-services.md) | Working on `DataStoreService`, `MemoryStoreService` or `MessagingService` in Luau, the encoding of their values, or which stores a game server is given |
+| [web-services.md](design/web-services.md) | Working on `HttpService`, `ContentProvider`, `Debris`, `TextService`, secrets, the text filter, or what a game server may reach outside the game |
+| [localization.md](design/localization.md) | Working on `LocalizationService`, tables, translators, the interface's words in the player's language, or how that language is known |
 | [identity.md](design/identity.md) | Working on guests, guest keys, login or the login wire |
 | [server-executable.md](design/server-executable.md) | Working on `placewright-server`, its `run` command or the launcher's control lines |
 | [http-api.md](design/http-api.md) | Working on the coordinator's HTTP API or the game key |
@@ -61,7 +63,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
-| `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types`, `serde_json` | Yes |
+| `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types` | Yes |
 | `placewright-place` | core, classdata, rig, replication, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
@@ -86,6 +88,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-native` | core, classdata, roles, pack, place, sound | No |
 | `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
+| `placewright-web` | roles, `ureq`, `url`, `rustls`, `flate2`, `serde_json`, `toml_edit` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
@@ -99,8 +102,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
-| `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, ticket, server, client, view, quic, http, login, identity, pack, assets, native, simulation, sound, `winit`, `cpal`, `egui`, `pollster`, `rustls`, `toml_edit`; on Windows, `windows-sys` | No |
+| `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, web, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, web, ticket, server, client, view, quic, http, login, identity, pack, assets, native, simulation, sound, `winit`, `cpal`, `egui`, `pollster`, `rustls`, `toml_edit`; on Windows, `windows-sys` | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
 | `placewright-testkit` | core, classdata, place, pack, transport; with its `world` feature, script, physics and character. A dev-dependency only: nothing that ships links it | No |
 

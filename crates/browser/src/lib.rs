@@ -34,7 +34,9 @@ mod storage;
 mod worklet;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds};
+use placewright_client::{
+    limits, AnimationFeed, Client, ContentFeed, Departure, FontFeed, MeshFeed, Sounds,
+};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_pack::Index;
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
@@ -264,13 +266,18 @@ fn client_of(
         Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
     give_page_time(&client.runtime)?;
     page_display().tell(&client.runtime, [width, height]);
+    let language = web_sys::window().and_then(|window| window.navigator().language());
+    client.set_locale(language.as_deref().unwrap_or_default());
     if let Some(pack) = pack {
+        let fetches = client.fetches().clone();
+        let loader = || scene::loader(pack).report_to(&fetches);
         if let Some(audio) = audio {
-            client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
+            client.set_sounds(Sounds::new(loader(), Box::new(audio.clone())));
         }
-        client.set_fonts(FontFeed::new(scene::loader(pack)));
-        client.set_animations(AnimationFeed::new(scene::loader(pack)));
-        client.set_meshes(MeshFeed::new(scene::loader(pack)));
+        client.set_fonts(FontFeed::new(loader()));
+        client.set_animations(AnimationFeed::new(loader()));
+        client.set_meshes(MeshFeed::new(loader()));
+        client.set_content(ContentFeed::new(loader()));
     }
     Ok(client)
 }
@@ -388,7 +395,10 @@ pub async fn start(
     let window = menu::PageWindow::new(options, joining);
     window.tell(&client.runtime);
     let (scene, images) = match (joining, pack.as_deref()) {
-        (true, Some(pack)) => (None, Some(ImageFeed::new(scene::loader(pack)))),
+        (true, Some(pack)) => {
+            let loader = scene::loader(pack).report_to(client.fetches());
+            (None, Some(ImageFeed::new(loader)))
+        }
         (false, Some(pack)) => (Some(PackScene::open(pack)), None),
         (_, None) => (None, None),
     };
@@ -707,8 +717,9 @@ impl BrowserClient {
             .map_err(|error| JsError::new(&error))?;
         self.window.menu_open = false;
         self.window.tell(&client.runtime);
+        let loader = pack.map(|pack| scene::loader(pack).report_to(client.fetches()));
         self.client = Some(client);
-        self.world = WorldView::new(pack.map(|pack| ImageFeed::new(scene::loader(pack))));
+        self.world = WorldView::new(loader.map(ImageFeed::new));
         self.scripts_started = false;
         self.loading = None;
         self.playing = false;

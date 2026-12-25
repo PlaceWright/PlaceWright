@@ -20,12 +20,28 @@ pub struct Fonts {
     game_files: Vec<Rc<str>>,
     wanted: Vec<Rc<str>>,
     generation: u64,
+    /// Whether a host has ever asked what is wanted, and so brings the fonts.
+    fed: bool,
     cuts: Vec<Cut>,
     by_choice: HashMap<(FontRef, u16, u16, usize), usize>,
     /// The lists of features asked for, and which of them, counted from 1, the text being
     /// laid out is shaped with: 0 for none.
     features: Vec<(Box<str>, Rc<[Feature]>)>,
     featured: usize,
+}
+
+/// What a font family has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FamilyInfo {
+    /// It is one of the game's own, and has not come yet.
+    Coming,
+    Known {
+        name: String,
+        /// The weight of each face, and whether it is italic.
+        faces: Vec<(u16, bool)>,
+    },
+    /// There is none at the address.
+    Missing,
 }
 
 /// A font family of the game's own, by asset id.
@@ -124,7 +140,37 @@ impl Fonts {
     /// The content ids of the font files that text laid out so far needed and that have
     /// not been supplied, each told once.
     pub fn take_wanted(&mut self) -> Vec<Rc<str>> {
+        self.fed = true;
         std::mem::take(&mut self.wanted)
+    }
+
+    /// Whether anything has ever asked which fonts are wanted. Where nothing has, as on a
+    /// server, none will come.
+    pub fn is_fed(&self) -> bool {
+        self.fed
+    }
+
+    /// What the family at an address has, asking for it if it is one of the game's own.
+    pub fn family_info(&mut self, address: &str) -> FamilyInfo {
+        if !families::is_asset(address) {
+            return match families::describe(address) {
+                Some((name, faces)) => FamilyInfo::Known { name, faces },
+                None => FamilyInfo::Missing,
+            };
+        }
+        match self.game.get(address) {
+            None => {
+                self.game.insert(address.into(), GameFamily::Asked);
+                self.wanted.push(address.into());
+                FamilyInfo::Coming
+            }
+            Some(GameFamily::Asked) => FamilyInfo::Coming,
+            Some(GameFamily::Refused) => FamilyInfo::Missing,
+            Some(GameFamily::Faces(faces)) => FamilyInfo::Known {
+                name: address.rsplit('/').next().unwrap_or(address).to_owned(),
+                faces: faces.iter().map(|face| (face.0, face.1)).collect(),
+            },
+        }
     }
 
     /// Rises with each font supplied or refused. A layout made at another generation is

@@ -44,11 +44,12 @@ use placewright_roles::{
     RunningServer, ServerAddress, ServerId, ServerNotice, ServerReply, ServerSpec, UserId,
     BUILD_ID,
 };
-use placewright_script::{terminal_output, Stores};
+use placewright_script::{terminal_output, Outside, Stores};
 use placewright_simulation::{sounds::SoundLengths, MeshFeed};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
+use placewright_web::Settings;
 
 use crate::face::{Asked, Face};
 use crate::hearing::Hearing;
@@ -131,6 +132,8 @@ pub struct ServerSetup {
     /// Scripts to run on the server once the place's own have started: each a name
     /// and its source.
     pub scripts: Vec<(String, String)>,
+    /// What the server's scripts may reach outside the game.
+    pub outside: Settings,
     /// Set when a script of the server writes an error, or the server fails.
     pub failed: Arc<AtomicBool>,
 }
@@ -603,12 +606,20 @@ fn start_server(
             (model, loader()?, loader()?, loader()?)
         }
     };
+    let outside = setup
+        .outside
+        .open(|file| placewright_native::files::read_text(file))?;
     let stores = Stores {
         game: spec.game,
         data: Box::new(SqliteDataStore::open_in(save).map_err(|error| error.to_string())?),
         messaging: Box::new(hubs.messaging.connect()),
         memory: Box::new(hubs.memory.connect()),
         unix_ms: Box::new(unix_ms),
+        outside: Outside {
+            web: Some(outside.web),
+            secrets: outside.secrets,
+            filter: outside.filter,
+        },
     };
     let gate = TicketGate::new(
         &spec.ticket_key,

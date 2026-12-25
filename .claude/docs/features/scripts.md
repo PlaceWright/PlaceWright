@@ -32,7 +32,7 @@ Everything here is Built unless its note says otherwise. What is a guess is in [
 |---|---|
 | `LogService` | `MessageOut`, `GetLogHistory`, `ClearOutput`, `Output`, `Info`, `Warn`, `Error`, `Log`, `GetLogger`. `ServerMessageOut` is on no public page and is not there |
 | `ScriptContext` | `Error`, with the message, the trace and the script |
-| `RunService` | Every step and render signal, `IsServer`, `IsClient`, `IsStudio`, `IsRunning`, `IsEdit`, `IsRunMode`, `BindToRenderStep`, `UnbindFromRenderStep` |
-| `Debris` | `AddItem`, `MaxItems` |
+| `RunService` | Every step and render signal, `IsServer`, `IsClient`, `IsStudio`, `IsRunning`, `IsEdit`, `IsRunMode`, `BindToRenderStep`, `UnbindFromRenderStep`, and [the rest](services.md#runservice-beyond-its-signals) |
+| `HttpService`, `ContentProvider`, `Debris`, `TextService`, `LocalizationService` | In [services](services.md) |
 
 Parallel Luau (`Actor`, `ConnectParallel`, `SharedTable`) is [a row of its own](index.md#niche).

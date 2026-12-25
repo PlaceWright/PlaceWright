@@ -31,6 +31,7 @@ use placewright_server::agents::Agents;
 use placewright_server::hearing::Hearing;
 use placewright_store::{place_save_folder, SqliteUserRecords};
 use placewright_ticket::{wall_clock, TicketSigner};
+use placewright_web::Settings;
 
 use crate::commands::agent::Capacity;
 use crate::commands::pack::Places;
@@ -91,8 +92,15 @@ impl Command {
             | "--users-url"
             | "--web-root" => self != Command::Agent,
             // The game servers' side.
-            "--server-bind" | "--server-ports" | "--server-host" | "--data-url" | "--redis-url"
-            | "--server-script" => self != Command::Coordinator,
+            "--server-bind"
+            | "--server-ports"
+            | "--server-host"
+            | "--data-url"
+            | "--redis-url"
+            | "--server-script"
+            | "--secrets"
+            | "--text-filter"
+            | "--http-allow-private" => self != Command::Coordinator,
             "--agent-secret" => self != Command::Run,
             "--coordinator" | "--max-servers" => self == Command::Agent,
             "--config" | "--save" | "--game-key" => true,
@@ -134,6 +142,7 @@ pub struct Options {
     save: Option<String>,
     data_url: Option<String>,
     redis_url: Option<String>,
+    outside: Settings,
     users_url: Option<String>,
     server_scripts: Vec<String>,
     web_root: Option<String>,
@@ -213,12 +222,19 @@ fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
         }
         match field {
             "pack" => args.push(file()?),
-            "game-key" | "save" | "certificate" | "private-key" | "web-root" | "agent-secret" => {
+            "game-key" | "save" | "certificate" | "private-key" | "web-root" | "agent-secret"
+            | "secrets" => {
                 args.extend([flag, file()?]);
             }
             "listen" | "server-bind" | "server-ports" | "server-host" | "coordinator"
             | "data-url" | "users-url" | "redis-url" => {
                 args.extend([flag, text()?]);
+            }
+            // A service's address, or a file of words.
+            "text-filter" => {
+                let given = text()?;
+                let is_url = given.contains("://");
+                args.extend([flag, if is_url { given } else { file()? }]);
             }
             "max-players" | "game-id" | "place-id" | "max-servers" => {
                 let n = item.as_integer().ok_or_else(|| wrong("a whole number"))?;
@@ -238,7 +254,8 @@ fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
             "plain-http"
             | "allow-plain-http-on-network"
             | "keep-empty-servers"
-            | "ready-server" => {
+            | "ready-server"
+            | "http-allow-private" => {
                 if item.as_bool().ok_or_else(|| wrong("true or false"))? {
                     args.push(flag);
                 }
@@ -284,6 +301,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
     let mut save = None;
     let mut data_url = None;
     let mut redis_url = None;
+    let mut outside = Settings::default();
     let mut users_url = None;
     let mut server_scripts = Vec::new();
     let mut web_root = None;
@@ -300,6 +318,9 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
                 format!("unknown option `{arg}`")
             };
             return Err(whose);
+        }
+        if outside.take(arg, &mut value)? {
+            continue;
         }
         match arg.as_str() {
             "--listen" => listen = value("an address")?,
@@ -379,6 +400,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
         // URLs may come from the environment instead, out of the list of processes.
         data_url: data_url.or_else(|| from_env(DATA_URL_VAR)),
         redis_url: redis_url.or_else(|| from_env(REDIS_URL_VAR)),
+        outside: outside.or_from(from_env),
         users_url: users_url.or_else(|| from_env(USERS_URL_VAR)),
         server_scripts,
         web_root,
@@ -583,6 +605,8 @@ fn answer_until_stopped<C: Coordinator>(
 
 /// What a launcher starts each game server with.
 fn child_setup(options: &Options, place: String, save: PathBuf) -> Result<ChildSetup, String> {
+    // Read now, so that a file that is wrong is told of before a player waits.
+    options.outside.open(|file| read_text(file))?;
     let program = std::env::current_exe()
         .map_err(|error| format!("cannot find this executable to start servers with: {error}"))?;
     Ok(ChildSetup {
@@ -594,6 +618,7 @@ fn child_setup(options: &Options, place: String, save: PathBuf) -> Result<ChildS
         server_scripts: options.server_scripts.clone(),
         data_url: options.data_url.clone(),
         redis_url: options.redis_url.clone(),
+        outside: options.outside.clone(),
     })
 }
 
@@ -874,7 +899,8 @@ mod tests {
             "pack = \"server-pack\"\nlisten = \"0.0.0.0:50000\"\n\
              server-ports = \"50001-50004\"\ncoordinator = \"https://a.example:50000\"\n\
              agent-secret = \"agent-secret\"\nmax-servers = 3\nmax-players = 8\n\
-             redis-url = \"redis://shared:6379\"\n",
+             redis-url = \"redis://shared:6379\"\nsecrets = \"secrets.toml\"\n\
+             text-filter = \"words.txt\"\nhttp-allow-private = true\n",
         )
         .unwrap();
         let given = |command| {
@@ -885,6 +911,10 @@ mod tests {
         };
         let run = given(Command::Run).unwrap();
         assert_eq!(run.redis_url.as_deref(), Some("redis://shared:6379"));
+        let beside = |file: &str| Some(dir.join(file).display().to_string());
+        assert_eq!(run.outside.secrets, beside("secrets.toml"));
+        assert_eq!(run.outside.filter, beside("words.txt"));
+        assert!(run.outside.private);
         assert_eq!(
             (run.listen.as_str(), run.coordinator),
             ("0.0.0.0:50000", None)
@@ -892,7 +922,7 @@ mod tests {
         assert!(run.agent_secret.is_none() && run.max_servers.is_none());
         let coordinator = given(Command::Coordinator).unwrap();
         assert_eq!(coordinator.max_players, Some(8));
-        assert!(coordinator.redis_url.is_none());
+        assert!(coordinator.redis_url.is_none() && coordinator.outside.secrets.is_none());
         assert!(coordinator.server_ports.is_none());
         assert_eq!(
             coordinator.agent_secret,

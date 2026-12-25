@@ -44,6 +44,7 @@ pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str
             .or_else(|| crate::solid::worked_out(model, id, key))
             .or_else(|| crate::world::parts::worked_out(shared, id, key))
             .or_else(|| crate::interface::worked_out(shared, model, id, key))
-            .or_else(|| crate::camera::worked_out(model, id, key)),
+            .or_else(|| crate::camera::worked_out(model, id, key))
+            .or_else(|| crate::localization::worked_out(shared, model, id, key)),
     }
 }

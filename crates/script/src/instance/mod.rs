@@ -70,6 +70,8 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::runtime::log::SIGNALS[1],
     crate::runtime::log::SIGNALS[2],
     crate::runtime::settings::SIGNALS[0],
+    crate::services::SIGNALS,
+    crate::runtime::simulating::SIGNALS,
     tree_methods::SIGNALS[0],
     tree_methods::SIGNALS[1],
     tree_methods::SIGNALS[2],
@@ -356,12 +358,11 @@ pub(crate) fn register(
                 return s.to_lua(lua, &value);
             }
             let has_method = match (
-                crate::stores::method_classes(key),
+                s.service_methods.has(&model, id, key),
                 crate::interface::input::has_class_method(&model, id, key),
             ) {
-                (Some(classes), _) => classes
-                    .iter()
-                    .any(|class| model.is_a(id, class).unwrap_or(false)),
+                (Some(true), _) => true,
+                (Some(false), has) => has.unwrap_or(false),
                 (None, Some(has)) => has,
                 (None, None) => {
                     key != "GetService"

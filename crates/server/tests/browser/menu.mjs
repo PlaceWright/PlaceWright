@@ -127,6 +127,19 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await said("up Space");
   await none("space");
 
+  // The game has a say in the reset and in the button.
+  await escape();
+  await said("opened true");
+  await press("core-menu-reset");
+  const resetting = await said("closed false");
+  if (!resetting.some((text) => text.includes("reset"))) await said("reset");
+  await tap("KeyT", "t", 84);
+  await said("up T");
+  await expect("no button without the top bar", "document.getElementById('core-menu-button').hidden");
+  await tap("KeyT", "t", 84);
+  await said("up T");
+  await expect("and one with it", "!document.getElementById('core-menu-button').hidden");
+
   // The browser frees the pointer for an Escape the page does not hear.
   await mouse("mouseMoved", ...AT);
   await mouse("mousePressed", ...AT, { button: "right", buttons: 2, clickCount: 1 });

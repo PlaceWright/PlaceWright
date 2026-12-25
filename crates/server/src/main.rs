@@ -22,8 +22,9 @@ commands:
   place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
         [--game-id N] [--place-id N] [--server-id N] [--job-id <id>]
         [--private-server-id <id>] [--max-players N] [--save <folder>]
-        [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
-        [--steps N] [--seconds S] [--launched]
+        [--data-url <url>] [--redis-url <url>] [--secrets <file>]
+        [--text-filter <url | file>] [--http-allow-private]
+        [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]
                        run one game server for a place file, with no client
                        needed, until stopped (Ctrl+C, or a line `stop` on its
                        input) or a limit is reached
@@ -34,6 +35,7 @@ commands:
         [--server-bind <ip>] [--server-ports <first>-<last>]
         [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...
         [--data-url <url>] [--redis-url <url>] [--users-url <url>]
+        [--secrets <file>] [--text-filter <url | file>] [--http-allow-private]
         [--web-root <folder>]
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
@@ -50,7 +52,9 @@ commands:
   agent [<place>] [--config <file>] --coordinator <url> [--game-key <key>]
         --agent-secret <file> [--max-servers N] [--server-bind <ip>]
         [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>]
-        [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
+        [--data-url <url>] [--redis-url <url>] [--secrets <file>]
+        [--text-filter <url | file>] [--http-allow-private]
+        [--server-script <file.luau>]...
                        join a coordinator from a host machine and start the
                        game servers it asks for as processes, until stopped
   help                 print this text
@@ -92,6 +96,17 @@ place:
                        MemoryStoreService. Without one they reach this server
                        alone. PLACEWRIGHT_REDIS_URL in the environment does the
                        same and keeps the password out of the list of processes
+  --secrets <file>     a TOML file of what HttpService:GetSecret gives scripts to
+                       send: a table for each, with its value and the domain it
+                       may be sent to; or PLACEWRIGHT_SECRETS
+  --text-filter <url | file>
+                       filter what players write through this web service of
+                       yours, or by this file of words to hide, one a line; or
+                       PLACEWRIGHT_TEXT_FILTER. Without it text is shown as it
+                       is written
+  --http-allow-private let HttpService reach this machine and its network, and
+                       every port, for a service of yours that is not on the
+                       internet; or PLACEWRIGHT_HTTP_ALLOW_PRIVATE=1
   --server-script <file>
                        run this script on the server once the place's own
                        scripts have started
@@ -150,6 +165,9 @@ run:
   --users-url <url>    keep guests' user records in this Postgres database,
                        shared with coordinators on other machines, instead of
                        the save folder; or PLACEWRIGHT_USERS_URL
+  --secrets <file>, --text-filter <url | file>, --http-allow-private
+                       as for place, for every game server, handed to them in
+                       the environment
   --server-script <file>
                        run this script on every game server
 
@@ -174,7 +192,7 @@ agent:
   --max-servers N      the most game servers it runs at once (default: the
                        number of --server-ports, or 20)
   --server-bind, --server-ports, --server-host, --save, --data-url,
-  --redis-url, --server-script
+  --redis-url, --secrets, --text-filter, --http-allow-private, --server-script
                        as for run, for the game servers it starts";
 
 fn main() -> ExitCode {

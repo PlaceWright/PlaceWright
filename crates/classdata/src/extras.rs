@@ -179,6 +179,7 @@ fn add_wraps(builder: &mut ClassDbBuilder) {
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_faces(builder);
     crate::sounds::add(builder);
+    crate::services::add(builder);
     add_user_settings(builder);
     add_game(builder);
     add_controllers(builder);

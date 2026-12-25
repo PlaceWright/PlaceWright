@@ -63,7 +63,7 @@ end
 -- A place may take the backpack off the screen, and its keys with it.
 local function isOn()
 	local ok, on = pcall(function()
-		return StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
+		return StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Backpack)
 	end)
 	return not ok or on
 end
