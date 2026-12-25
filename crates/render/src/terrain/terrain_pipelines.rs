@@ -6,6 +6,7 @@ use crate::device::pipeline::{
     each_corner, each_instance, picture_samples, shadow_depth, strip, target, triangles,
     world_depth, Recipe,
 };
+use crate::terrain::fitter::Fitter;
 use crate::terrain::grass::BLADE_BYTES;
 use crate::terrain::vertices::TERRAIN_VERTEX_BYTES;
 
@@ -15,6 +16,8 @@ pub(crate) struct Pipelines {
     pub(super) grass: wgpu::RenderPipeline,
     pub(super) water: wgpu::RenderPipeline,
     pub(super) shadow: wgpu::RenderPipeline,
+    /// What draws an image at a layer's size.
+    pub(super) fitter: Fitter,
 }
 
 /// What the terrain's pipelines are made from.
@@ -98,6 +101,7 @@ impl PipelineMaker {
             grass,
             water,
             shadow,
+            fitter: Fitter::new(device, &self.faults),
         }
     }
 }

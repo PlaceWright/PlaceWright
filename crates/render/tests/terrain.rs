@@ -235,6 +235,40 @@ fn a_variants_metalness_map_makes_the_ground_mirror_in_its_own_colour() {
 }
 
 #[test]
+fn an_image_shows_on_the_ground_whichever_of_the_two_comes_first() {
+    let mesh = wall();
+    // Colour, and roughness, of other sizes than the ground keeps: one larger with a mark
+    // a few pixels wide, one smaller.
+    let marked = Image::from_fn(1200, 700, |x, _| {
+        let n = if x % 300 < 150 { 40 } else { 200 };
+        [n, 90, 30, 255]
+    });
+    let images = [("marked", &marked), ("rough", &plain([90; 3]))];
+    let image = TerrainImage {
+        roughness: Some("rough".into()),
+        tiling: TerrainTiling::Regular,
+        ..TerrainImage::new("marked", 8.0)
+    };
+    let frame = frame(&mesh, image, sun_from(0.4));
+    let Some(mut ground_first) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    let after = draw(&mut ground_first, &frame, &images);
+    let Some(mut images_first) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    for (name, image) in images {
+        images_first.set_image(name, image);
+    }
+    let before = images_first.capture(&frame).unwrap();
+    assert!(before == after);
+    // A tile of 160 pixels holds four of each stripe.
+    let reds: Vec<u8> = (0..SIZE).map(|x| rgb(&after, x, 100)[0]).collect();
+    let (low, high) = (reds.iter().min().unwrap(), reds.iter().max().unwrap());
+    assert!(high - low > 60, "{reds:?}");
+}
+
+#[test]
 fn an_organic_variants_copies_do_not_show_and_a_regular_ones_do() {
     let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
         return;

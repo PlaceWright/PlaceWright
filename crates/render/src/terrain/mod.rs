@@ -7,6 +7,7 @@
 
 pub(crate) mod blades;
 mod chunks;
+mod fitter;
 pub(crate) mod grass;
 pub(crate) mod group;
 mod layers;

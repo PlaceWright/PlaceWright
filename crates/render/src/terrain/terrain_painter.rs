@@ -21,7 +21,6 @@ use crate::terrain::material::material_floats;
 use crate::terrain::terrain_pipelines::{PipelineMaker, Pipelines};
 use crate::terrain::water::{WaveClock, Waves};
 use crate::terrain::{Terrain, TerrainChunk, TerrainMesh};
-use crate::Image;
 
 /// What the painter is made with.
 pub(crate) struct Setup<'a> {
@@ -324,11 +323,10 @@ impl TerrainPainter {
     }
 
     /// An image of this name was given, perhaps again: a layer that holds it is read
-    /// anew. One of another size than a layer, that a material is drawn with, is drawn
-    /// at a layer's size to be read from.
-    pub fn offer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, name: &str, image: &Image) {
-        self.colours.offer(device, queue, name, image);
-        self.maps.offer(device, queue, name, image);
+    /// anew.
+    pub fn offer(&mut self, name: &str) {
+        self.colours.offer(name);
+        self.maps.offer(name);
     }
 
     /// Readies the blades of grass of the chunks near `eye`, while the terrain has
@@ -420,33 +418,30 @@ impl TerrainPainter {
         let mut colours: Vec<Rc<str>> = Vec::new();
         let mut maps: Vec<Rc<str>> = Vec::new();
         for (material, used) in terrain.materials.iter().zip(used) {
-            for (stack, wanted, names) in [
-                (
-                    &mut self.colours,
-                    &mut colours,
-                    material.colour_images().collect::<Vec<_>>(),
-                ),
-                (&mut self.maps, &mut maps, material.maps().collect()),
-            ] {
-                for name in names {
-                    if !stack.named.contains(name) {
-                        stack.named.insert(Rc::clone(name));
-                    }
-                    if used && !wanted.contains(name) {
-                        wanted.push(Rc::clone(name));
-                    }
+            if !used {
+                continue;
+            }
+            for name in material.colour_images() {
+                if !colours.contains(name) {
+                    colours.push(Rc::clone(name));
+                }
+            }
+            for name in material.maps() {
+                if !maps.contains(name) {
+                    maps.push(Rc::clone(name));
                 }
             }
         }
+        let fitter = self.pipelines.get().map(|pipelines| &pipelines.fitter);
         let Some(made) = &mut self.made else {
             return Default::default();
         };
-        let (at, grown) = self
-            .colours
-            .place(device, encoder, &mut made.images, &colours, images);
-        let (maps_at, maps_grown) = self
-            .maps
-            .place(device, encoder, &mut made.maps, &maps, images);
+        let (at, grown) =
+            self.colours
+                .place(device, encoder, &mut made.images, &colours, images, fitter);
+        let (maps_at, maps_grown) =
+            self.maps
+                .place(device, encoder, &mut made.maps, &maps, images, fitter);
         if grown || maps_grown {
             made.group = group(
                 device,

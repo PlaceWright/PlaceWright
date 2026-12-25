@@ -848,3 +848,37 @@ fn a_write_meshes_again_the_chunks_with_less_detail_round_it() {
     let again = cache.meshed() - before;
     assert!(again > 9 && again <= 27, "{again}");
 }
+
+/// The materials place: a slot for each way a variant may be made, and two overrides.
+#[test]
+fn the_materials_place_reads_every_variant_and_has_every_image() {
+    use placewright_testkit::places;
+    let model = places::load("14-materials/Materials.rbxlx");
+    let terrain = TerrainCache::new().read(&model).unwrap();
+    let used = terrain.mesh.used_materials();
+    let drawn: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
+    // Grass and sand, overridden, and the place's own slots 23 to 28.
+    assert_eq!(drawn, [0, 4, 21, 22, 23, 24, 25, 26]);
+    let of = |i: usize| terrain.materials[i].side.as_ref().unwrap();
+    let id = |n: u32| Some(format!("rbxassetid://9001400000000{n:02}"));
+    let name = |name: &Option<Rc<str>>| name.as_deref().map(str::to_owned);
+    assert_eq!(name(&of(21).roughness), id(3));
+    assert_eq!(name(&of(23).metalness), id(9));
+    assert_eq!(name(&of(24).glow), id(11));
+    let [side, top, bottom] = terrain.materials[25].faces();
+    let faces = [side, top, bottom].map(|face| name(&face.unwrap().name));
+    assert_eq!(faces, [id(12), id(13), id(14)]);
+    assert!(of(26).name.is_none() && of(26).normal.is_some());
+    assert_eq!(name(&of(4).name), id(17));
+    assert_eq!(name(&of(0).name), id(16));
+    for i in drawn {
+        for image in terrain.materials[i].images() {
+            let file = image.trim_start_matches("rbxassetid://");
+            let file = places::path(&format!("14-materials/assets/{file}.png"));
+            assert!(file.is_file(), "{}", file.display());
+        }
+    }
+    // What Studio keeps for its own physics is kept as it was, though nothing reads it.
+    let kept = model.get(places::terrain(&model), "PhysicsGrid").unwrap();
+    assert!(matches!(kept, Value::Bytes(bytes) if bytes[..2] == [2, 3]));
+}

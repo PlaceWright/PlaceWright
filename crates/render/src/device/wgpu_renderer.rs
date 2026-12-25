@@ -258,8 +258,8 @@ impl Renderer for WgpuRenderer {
         self.gui.image_changed(name);
         // The sky may have been bound without it.
         self.sky_group = None;
-        // Terrain may hold an older image of this name, or want it at another size.
-        self.terrain.offer(&self.device, &self.queue, name, image);
+        // Terrain may hold an older image of this name.
+        self.terrain.offer(name);
     }
 
     fn set_mesh(&mut self, name: &str, mesh: Option<ModelMesh>) {
