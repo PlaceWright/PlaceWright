@@ -104,6 +104,8 @@ impl Runtime {
         self.resumption_point();
         let started = starting::start_client(&self.shared, &self.lua, player);
         self.resumption_point();
+        crate::world::streaming::started(&self.shared);
+        self.resumption_point();
         first + started
     }
 

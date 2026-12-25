@@ -273,6 +273,6 @@ Seven original images: grid texture, spawn decal, sky side, sky top, sky bottom,
 ## Settled points
 
 1. **The stray PluginToolbar stays in the file.** The loader skips `PluginToolbar` instances, as it must for any developer's file saved with plugins installed.
-2. **Streaming is read, not acted on.** Version 1 loads `StreamingEnabled` and its settings and replicates the whole place to every client.
+2. **Streaming is acted on.** A client has the part of the place near it, as [streaming](design/streaming.md) says; the whole Baseplate is within the least radius.
 3. **Lighting.** Sky, sun, shadows and ambient light are required. Atmosphere, bloom and sun rays are best effort.
 4. **The rig and its walk, jump, fall and idle animations are made in this repo,** as original work written as data.

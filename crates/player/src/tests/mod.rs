@@ -58,6 +58,7 @@ mod services_place;
 mod solid;
 mod sound;
 mod sound_place;
+mod streaming;
 mod teleports;
 mod terrain;
 mod videos;

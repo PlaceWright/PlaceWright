@@ -1,6 +1,7 @@
 //! What the game server tells its clients: what changed, once a turn, and how far away
 //! each of them is.
 
+use placewright_core::streaming::StreamRequests;
 use placewright_core::InstanceId;
 use placewright_replication::{Change, EffectWord, ToClient};
 use placewright_script::TrackMirror;
@@ -86,14 +87,17 @@ impl GameServer {
             let asked = {
                 let model = self.runtime.model().borrow();
                 model
-                    .attached::<placewright_core::streaming::StreamRequests>(player)
+                    .attached::<StreamRequests>(player)
                     .map(|asked| asked.take())
                     .unwrap_or_default()
             };
-            for (position, seconds) in asked {
-                self.clients[index]
-                    .view
-                    .request_stream_around(position, now + seconds);
+            for asked in asked {
+                self.clients[index].view.stream_around(asked);
+            }
+            {
+                let model = self.runtime.model().borrow();
+                self.replicator
+                    .stream(&model, &mut self.clients[index].view, now);
             }
             let changes = {
                 let model = self.runtime.model().borrow();
@@ -128,12 +132,23 @@ impl GameServer {
             for message in &terrain {
                 self.send_to(index, message);
             }
-            let streamed = {
+            let (streamed, persistent) = {
+                let model = self.runtime.model().borrow();
+                self.replicator
+                    .streamed(&model, &mut self.clients[index].view)
+            };
+            for message in &streamed {
+                self.send_to(index, message);
+            }
+            if persistent {
+                self.runtime.persistent_loaded(player);
+            }
+            let moved = {
                 let model = self.runtime.model().borrow();
                 self.replicator
                     .remote(&model, &mut self.clients[index].view, now)
             };
-            for message in streamed {
+            for message in moved {
                 self.send_to(index, &message);
             }
             self.correct(index);
@@ -145,19 +160,6 @@ impl GameServer {
         self.send_remotes();
         self.kick();
         self.followers.forget_gone(&self.runtime.model().borrow());
-    }
-
-    /// Streams the terrain around a point to a player's client for `timeout` seconds,
-    /// as well as the terrain around its focus, as `Player:RequestStreamAroundAsync`
-    /// asks. Nothing for a player with no client here, or while the place does not
-    /// stream.
-    pub fn request_stream_around(&mut self, player: InstanceId, position: [f32; 3], timeout: f64) {
-        let until = self.runtime.time() + timeout;
-        for client in &mut self.clients {
-            if client.view.player() == Some(player) {
-                client.view.request_stream_around(position, until);
-            }
-        }
     }
 
     /// Puts a client's character back where the server has it, if the server moved

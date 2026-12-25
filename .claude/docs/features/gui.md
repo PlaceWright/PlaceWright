@@ -21,9 +21,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `UIDragDetector` | Built | [Its members](#dragging) |
 | `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Built | [Its members](#styles) |
 | `Path2D` | Built | [Its members](#path2d) |
-| `VideoFrame` | Partial | Plays; its methods and events have no binding. [Its members](#videoframe) |
+| `VideoFrame` | Built | [Its members](#videoframe) |
 | `AdGui` | Built | There are no ads: it shows its `FallbackImage`, or nothing. `Status` stays `Inactive` and `OnAdEvent` is never called |
-| `ClickDetector`, `ProximityPrompt`, `DragDetector` | Partial | [Their own list](interaction.md) |
+| `ClickDetector`, `ProximityPrompt`, `DragDetector` | Built | [Their own list](interaction.md) |
 
 ## Every GUI object
 
@@ -100,7 +100,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `CaptureFocus`, `ReleaseFocus`, `IsFocused` | Built | |
 | `Focused`, `FocusLost` | Built | |
 | `ShowNativeInput` | Partial | [Changes nothing](../design/gui.md#the-on-screen-keyboard) |
-| `ReturnPressedFromOnScreenKeyboard` | Partial | No binding |
+| `ReturnPressedFromOnScreenKeyboard` | Built | |
 | `TextInputType`, `ReturnKeyType` | Partial | In a browser; a password is drawn as it is. Not for a game's scripts |
 
 ## Images
@@ -192,8 +192,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Playing`, `Looped`, `TimePosition`, `Volume` | Built | |
 | `IsLoaded`, `TimeLength`, `Resolution` | Built | |
 | `RollOffMode`, `RollOffMinDistance`, `RollOffMaxDistance` | Built | On a `SurfaceGui` on a part |
-| `Play`, `Pause` | Partial | No binding; setting `Playing` does the same |
-| `Loaded`, `Played`, `Paused`, `Ended`, `DidLoop` | Partial | They fire; no binding |
+| `Play`, `Pause` | Built | Setting `Playing` does the same |
+| `Loaded`, `Played`, `Paused`, `Ended`, `DidLoop` | Built | |
 
 ## Dragging
 

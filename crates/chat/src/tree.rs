@@ -11,6 +11,11 @@ pub fn service(model: &DataModel) -> Option<InstanceId> {
     model.service("TextChatService")
 }
 
+/// Whether the place asks for the older chat.
+pub fn is_older(model: &DataModel) -> bool {
+    service(model).is_some_and(|service| model.read(service).item("ChatVersion", 1) == 0)
+}
+
 pub fn is(model: &DataModel, id: InstanceId, class: &str) -> bool {
     model.is_a(id, class) == Ok(true)
 }

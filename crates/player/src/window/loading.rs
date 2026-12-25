@@ -219,6 +219,7 @@ impl App {
             menu_open: false,
             fullscreen: false,
             typing,
+            memory_asked: 0.0,
         })
     }
 }

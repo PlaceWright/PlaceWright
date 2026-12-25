@@ -52,8 +52,11 @@ impl Runtime {
         crate::stores::poll(&self.shared, &self.lua);
         crate::services::poll(&self.shared, &self.lua);
         crate::localization::step(&self.shared);
+        crate::chat::step(&self.shared, &self.lua);
         crate::runtime::services::sweep(&self.shared);
         crate::world::paths::step(&self.shared);
+        crate::world::terrain::step(&self.shared);
+        crate::world::streaming::poll(&self.shared, &self.lua);
         let mut host = StepDriver {
             shared: &self.shared,
         };

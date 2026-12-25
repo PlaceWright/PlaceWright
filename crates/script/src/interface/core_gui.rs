@@ -105,6 +105,8 @@ pub(super) fn worked_out(model: &DataModel, id: InstanceId, key: &str) -> Option
     })
 }
 
+/// The number of `CoreGuiType.Chat`.
+const CHAT: u32 = 3;
 /// The number of `CoreGuiType.All`.
 const ALL: u32 = 4;
 
@@ -115,10 +117,13 @@ const NOTIFICATIONS: &str = "PlaceWrightNotifications";
 /// The most notifications kept for a script to take. One more drops the oldest.
 const MOST_WAITING: usize = 100;
 
+/// Whether the chat's window is open, which the player says too.
+const CHAT_ACTIVE: &str = "ChatActive";
+
 /// The switches, and what each is until a script sets it.
 const SWITCHES: [(&str, bool); 7] = [
     ("TopbarEnabled", true),
-    ("ChatActive", false),
+    (CHAT_ACTIVE, true),
     ("PointsNotificationsActive", true),
     ("BadgesNotificationsActive", true),
     ("AvatarContextMenuEnabled", false),
@@ -133,10 +138,9 @@ const HELD: [&str; 3] = [
     "AvatarContextMenuTarget",
 ];
 
-/// What may be set and does nothing here: there is no chat of the older kind, no friends
-/// and no menu over an avatar.
-const IGNORED: [&str; 9] = [
-    "ChatMakeSystemMessage",
+/// What may be set and does nothing here: there are no friends and no menu
+/// over an avatar.
+const IGNORED: [&str; 8] = [
     "AddAvatarContextMenuOption",
     "RemoveAvatarContextMenuOption",
     "AvatarContextMenuTheme",
@@ -207,6 +211,7 @@ fn set_enabled(_: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<
     s.core_gui
         .off
         .set(if on { off & !bits } else { off | bits });
+    crate::chat::turn(s, s.core_gui.off.get() & (1 << CHAT) == 0);
     nothing()
 }
 
@@ -232,6 +237,9 @@ fn set_core(_: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Mul
     if let Some((name, _)) = SWITCHES.iter().find(|(switch, _)| *switch == name) {
         if value.is_boolean() {
             state.values.borrow_mut().insert(name, value.clone());
+            if *name == CHAT_ACTIVE {
+                crate::chat::open(s, value.as_boolean() == Some(true));
+            }
         }
     } else if let Some(name) = HELD.iter().find(|held| **held == name) {
         state.values.borrow_mut().insert(name, value.clone());
@@ -245,6 +253,10 @@ fn set_core(_: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Mul
             _ => return nothing(),
         };
         state.reset.set(reset);
+    } else if name == "ChatMakeSystemMessage" {
+        if let LuaValue::Table(about) = value {
+            crate::chat::make_system_message(s, about)?;
+        }
     } else if name == "SendNotification" {
         if let LuaValue::Table(note) = value {
             let mut waiting = state.notifications.borrow_mut();
@@ -266,6 +278,9 @@ fn get_core(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<M
     let name = args.string(1)?;
     let state = &s.core_gui;
     let gives = |value: LuaValue| Ok(MultiValue::from_iter([value]));
+    if name == CHAT_ACTIVE {
+        return gives(LuaValue::Boolean(crate::chat::is_open(s)));
+    }
     if let Some((name, first)) = SWITCHES.iter().find(|(switch, _)| *switch == name) {
         let set = state.values.borrow().get(name).cloned();
         return gives(set.unwrap_or(LuaValue::Boolean(*first)));

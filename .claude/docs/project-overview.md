@@ -100,7 +100,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 
 - The GUI system, chat and player list
 - Terrain, particles and sound; see [sound](design/sound.md)
-- Instance streaming. The Baseplate has it switched on, as every new place does; version 1 reads the setting and replicates the whole place to every client
+- Instance streaming, which the Baseplate has switched on, as every new place does; see [streaming](design/streaming.md)
 - Datastores in real use (the interface exists; nothing in the Baseplate calls it)
 - Asset download from Roblox (the Baseplate references only Roblox defaults, which are replaced, not downloaded)
 - Broad API coverage for developers' own scripts

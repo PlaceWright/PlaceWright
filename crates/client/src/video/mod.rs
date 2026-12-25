@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
+use placewright_core::value::CFrame;
 use placewright_core::video::{self, Pictures};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::Loader;
@@ -313,12 +314,13 @@ impl Videos {
         self.films.pending()
     }
 
-    /// Goes on by a frame. `player` is whose interface shows, `now` the host's clock and
-    /// `passed` the seconds since the last frame.
+    /// Goes on by a frame. `player` is whose interface shows, `listener` where that player
+    /// hears from, `now` the host's clock and `passed` the seconds since the last frame.
     pub(crate) fn run(
         &mut self,
         model: &mut DataModel,
         player: Option<InstanceId>,
+        listener: Option<CFrame>,
         now: f64,
         passed: f64,
     ) -> Turn {
@@ -355,7 +357,7 @@ impl Videos {
             stays
         });
 
-        let ear = Ear::of(model, &mut self.ear, passed);
+        let ear = Ear::of(model, listener, &mut self.ear, passed);
         let mut wanted = HashSet::new();
         for (id, (layer, shows)) in frames {
             let fresh = !self.showing.contains_key(&id);

@@ -49,6 +49,7 @@ mod remotes;
 mod sending;
 mod smooth;
 pub mod sound;
+mod streaming;
 mod teleports;
 mod turns;
 pub mod video;
@@ -128,6 +129,8 @@ pub struct Client {
     sounds: Option<Sounds>,
     /// What its videos come from, if the host gave it anything.
     videos: Option<Videos>,
+    /// What it knows of a place that streams.
+    streamed: streaming::Streamed,
     /// What the player brought from the server it was teleported from, until the scripts
     /// are given it.
     luggage: Option<teleports::Luggage>,
@@ -187,16 +190,22 @@ impl Client {
         runtime.feed_details();
         runtime.feed_content();
         runtime.carry_remotes();
+        runtime.carry_streaming();
         runtime.carry_teleports();
         // A client moves its own player's character, and those the server gives it
         // that are no player's.
-        let (entered, world) = simulation::attach_client(&runtime, |model, character| {
+        let streamed = streaming::Streamed::default();
+        let held = streamed.held.clone();
+        let mine = move |model: &DataModel, character| {
             let owner = simulation::player_of(model, character);
             match owner {
-                Some(owner) => Some(owner) == simulation::local_player(model),
+                // One that stands still is held where it is, as another player's is.
+                Some(owner) => Some(owner) == simulation::local_player(model) && !held.own.get(),
                 None => Ownership::of(model).is_some_and(|owners| owners.is_given(character)),
             }
-        });
+        };
+        let all = Rc::clone(&streamed.held.all);
+        let (entered, world) = simulation::attach_client(&runtime, mine, all);
         Ok(Client {
             runtime,
             sink,
@@ -230,6 +239,7 @@ impl Client {
             meshes: None,
             sounds: None,
             videos: None,
+            streamed,
             luggage: None,
             departure: None,
             interact: Interact::default(),
@@ -330,6 +340,7 @@ impl Client {
         self.animations.run(&self.runtime, (self.clock)());
         self.details.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
+        self.tell_of_pause();
         self.reach(passed);
         self.chat(passed);
         self.look();

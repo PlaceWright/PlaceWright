@@ -18,9 +18,11 @@ pub(crate) mod layouts;
 pub(crate) mod mouse;
 pub(crate) mod navigation;
 mod paths;
+pub(crate) mod reaching;
 mod report;
 pub(crate) mod styles;
 pub(crate) mod touch;
+pub(crate) mod videos;
 
 use std::rc::Rc;
 
@@ -75,6 +77,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("Path2D", paths::SIGNALS),
     ("StyleBase", styles::BASE_SIGNALS),
     ("Instance", styles::INSTANCE_SIGNALS),
+    videos::SIGNALS,
     HANDLE_SIGNALS[0],
     HANDLE_SIGNALS[1],
     HANDLE_SIGNALS[2],
@@ -112,6 +115,7 @@ pub(crate) fn worked_out(
 pub(crate) fn was_set(shared: &Shared, id: InstanceId, property: &str) {
     navigation::was_set(shared, id, property);
     bindings::was_set(shared, id, property);
+    videos::was_set(shared, id, property);
 }
 
 /// A frame of `seconds` begins, before its input is delivered.

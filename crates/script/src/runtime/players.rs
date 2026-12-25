@@ -45,8 +45,7 @@ impl Runtime {
         };
         if let Ok(player) = player {
             known(&self.shared, player);
-            // The whole place goes to its client at once.
-            crate::world::persistent_loaded(&self.shared, player);
+            crate::world::streaming::has_all(&self.shared, player);
         }
         // The listeners of `PlayerAdded` run before the character is loaded.
         self.resumption_point();

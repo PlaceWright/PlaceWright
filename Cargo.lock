@@ -4401,9 +4401,11 @@ name = "placewright-script"
 version = "0.0.0"
 dependencies = [
  "mlua",
+ "placewright-chat",
  "placewright-classdata",
  "placewright-core",
  "placewright-gui",
+ "placewright-interact",
  "placewright-mesh",
  "placewright-pack",
  "placewright-path",

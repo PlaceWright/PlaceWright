@@ -103,8 +103,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 99. How terrain streams: in what pieces, and whether a piece is in range by its nearest point or its centre. The design [streams](client-and-server.md#streaming-the-terrain) chunks of 128 studs, in range when their nearest point is within `StreamingTargetRadius` of a focus.
 100. What a joining client is given of the terrain before it plays. The design gives the chunks within `StreamingMinRadius` with the tree, and the rest of the range after, nearest first.
 101. Whether a client keeps being sent changes to terrain it holds beyond its range under `LowMemory`. The design does not send them, and sends the terrain as it is once the client is in range again.
-102. What a player with no character and no `ReplicationFocus` is streamed. The design streams around its last focus, and nothing to one that never had one.
-103. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design streams the point for the time the script gives, and for 30 seconds when it gives none; the call does not wait.
 104. How terrain water looks in light other than the terrain place's 14:30 and with an `Atmosphere` of another density. The design's [water](rendering.md#terrain) was held to [Studio's](../terrain-place.md#the-water) on the pond at 14:30, over time and at several values of each property; `WaterTransparency` between 0.3 and 1, a low sun, night, and the haze at a `Density` other than 0.3 are not compared. Studio also mirrors banks from closer in than ours, and shows more glints low across the pond, facing away from the sun.
 105. At what speed a swimmer goes from treading water to stroking, and which way it faces with the mouse locked. The design strokes above 2 studs a second, and turns it the way it swims.
 140. The curves of [tweens](tweens.md#curves): how far `Back` goes past the end, the period of `Elastic`, how `Elastic` and `Exponential` begin and end, and whether `InOut` is half of `In` and half of `Out` for `Back` and `Elastic`. `TweenService:GetValue` at steps of 0.05 for every style and direction settles it.
@@ -478,13 +476,21 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 510. Whether `SendAsync` in `RBXSystem` is refused, and with which `Status`.
 511. How the health bar looks, and whether it goes at once when the character is whole.
 512. How the backpack opens on a touch screen, and how long a finger rests before it drags a tool.
-513. What `TargetShaping` does. The design has a patch that a fitting map holds keep that share of the size it was made at, in place of the size the body gives it.
-514. What the image of a `Decal` with a `WrapTextureTransfer` shows where the part has no `WrapTarget`, and where the transfer cannot be made. The design draws it on its face in the first case and not at all in the second.
-515. How a triangle over a seam of a cage's image is laid by a `WrapTextureTransfer`. The design keeps it whole on the side its middle is on.
-516. How large the image is that `CreateTextureInCageSpaceAsync` or `CreateTextureInTargetSpaceAsync` gives, and what it holds beside the mesh's surface. The design makes it as large as the one given, clear but for two pixels past each edge.
-517. What a `MakeupDescription` whose asset holds several images puts on the head. The design makes a `Decal` of each.
-518. What `require` of an asset id says on a client, and of a model with no `MainModule`. The design raises an error in words of its own.
-519. Whether `LoadAsset` keeps the `Model` it gives out of the tree until a script parents it, and with which name. The design gives a `Model` named `Model` with no parent.
-520. What `GetProductInfo` raises for an asset there is none of, and `GetBundleDetailsAsync` for a bundle.
-521. What `GetCharacterAppearanceAsync` holds for a user who wears nothing, and the order of what `GetCharacterAppearanceInfoAsync` lists.
-522. Where the image of a shirt or trousers shows between two parts of an R15 limb that is bent. The design shows the row of the image at the joint on the faces that touch.
+513. How the notice that gameplay is paused looks, and after how long it shows. The design shows it at once, in the middle of the window.
+514. What `StreamingIntegrityMode` `Default` does, and how far beyond what has come a character may be before the game pauses. The design pauses nothing for the first and leaves 16 studs.
+515. How a model with `LevelOfDetail` `StreamingMesh` or `SLIM` looks from afar. The design draws its 64 largest parts as bare shapes.
+516. How low on memory a client must be to stream out under `LowMemory`, and how much it gives up. The design starts under 512 MB free and takes a quarter off the radius at a time.
+517. What the errors say of the chat's methods called on the wrong side, `CanUserChatAsync` for a user who is not here, a callback set to what is no function, and a `TextChatMessage` written to. The last two the design refuses. Studio was seen to end while a callback was a number, so do not try that one there.
+518. In what order a client hears `SendingMessage`, `OnIncomingMessage` and the rest, and whether the words that explain a refused message fire `MessageReceived`. The design fires it.
+519. What `GetChatGroupsAsync` gives for players of one group. The design gives each a list of one id, the same for all.
+520. Whether `AddConstraintFunction` hands a function the motion when an earlier one failed, and whether a permission function that fails allows. The design goes on with the motion as it was, and does not allow.
+521. What `TargetShaping` does. The design has a patch that a fitting map holds keep that share of the size it was made at, in place of the size the body gives it.
+522. What the image of a `Decal` with a `WrapTextureTransfer` shows where the part has no `WrapTarget`, and where the transfer cannot be made. The design draws it on its face in the first case and not at all in the second.
+523. How a triangle over a seam of a cage's image is laid by a `WrapTextureTransfer`. The design keeps it whole on the side its middle is on.
+524. How large the image is that `CreateTextureInCageSpaceAsync` or `CreateTextureInTargetSpaceAsync` gives, and what it holds beside the mesh's surface. The design makes it as large as the one given, clear but for two pixels past each edge.
+525. What a `MakeupDescription` whose asset holds several images puts on the head. The design makes a `Decal` of each.
+526. What `require` of an asset id says on a client, and of a model with no `MainModule`. The design raises an error in words of its own.
+527. Whether `LoadAsset` keeps the `Model` it gives out of the tree until a script parents it, and with which name. The design gives a `Model` named `Model` with no parent.
+528. What `GetProductInfo` raises for an asset there is none of, and `GetBundleDetailsAsync` for a bundle.
+529. What `GetCharacterAppearanceAsync` holds for a user who wears nothing, and the order of what `GetCharacterAppearanceInfoAsync` lists.
+530. Where the image of a shirt or trousers shows between two parts of an R15 limb that is bent. The design shows the row of the image at the joint on the faces that touch.

@@ -95,6 +95,21 @@ pub(crate) struct ViewStreams {
     states: HashMap<InstanceId, HumanoidState>,
 }
 
+impl ViewStreams {
+    /// The client has an instance no more: what it is told of it when it is back is told
+    /// as anew.
+    pub(crate) fn out(&mut self, id: InstanceId) {
+        self.tracks.remove(&id);
+        self.states.remove(&id);
+        if let Some(moved) = self.moved.get_mut(&id) {
+            // No place is the same as this one, so where it is then is told, with a later
+            // number than any before.
+            moved.cframe.position = [f32::NAN; 3];
+            moved.rest = false;
+        }
+    }
+}
+
 /// Whether two lists of tracks differ in more than time passing: a track started,
 /// stopped, changed speed, began a fade or had a parameter set.
 pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {

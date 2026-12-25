@@ -40,6 +40,7 @@ impl Client {
         let said = self.player.map_or(Vec::new(), |player| {
             word::take_said(&self.runtime.model().borrow(), player)
         });
+        self.send_streaming()?;
         let requests = self.runtime.take_requests().into_iter();
         for request in requests.chain(said.into_iter().map(Request::Word)) {
             let (what, about, numbers) = request.parts();

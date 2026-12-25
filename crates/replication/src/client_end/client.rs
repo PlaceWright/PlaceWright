@@ -1,7 +1,7 @@
 //! The client's end: the copy of the server's tree, built from the changes that
 //! arrive and from nothing else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use placewright_core::word;
@@ -42,6 +42,8 @@ pub enum Applied {
     Parented { id: InstanceId, parent: InstanceId },
     /// An instance was destroyed, and everything under it.
     Removed(InstanceId),
+    /// An instance went out of the tree, and everything under it, and may come back.
+    StreamedOut(InstanceId),
     /// The server said something that is no change to the tree; it waits with the tree
     /// for whoever it is for.
     Heard,
@@ -53,6 +55,11 @@ pub struct Mirror {
     instances: HashMap<NetId, InstanceId>,
     names: HashMap<InstanceId, NetId>,
     decode_other: Option<DecodeOther>,
+    /// Those that streamed out and are kept aside.
+    out: HashSet<InstanceId>,
+    /// Those of them that are coming back, until they are in the tree: the properties
+    /// each was told since.
+    back: HashMap<InstanceId, HashSet<String>>,
 }
 
 impl Mirror {
@@ -97,6 +104,36 @@ impl Mirror {
         self.names.insert(id, name);
     }
 
+    /// The client has let go of an instance.
+    pub fn forget(&mut self, id: InstanceId) {
+        self.out.remove(&id);
+        self.back.remove(&id);
+        if let Some(name) = self.names.remove(&id) {
+            self.instances.remove(&name);
+        }
+    }
+
+    /// Has an instance that comes back be as the server has it: what the client did to its
+    /// properties is undone, and what it had under it that is still out is taken from it.
+    fn bring_back(&mut self, model: &mut DataModel, id: InstanceId) {
+        let Some(told) = self.back.remove(&id) else {
+            return;
+        };
+        let stored: Vec<String> = match model.properties(id) {
+            Ok(stored) => stored.map(|(name, _)| name.to_owned()).collect(),
+            Err(_) => Vec::new(),
+        };
+        for name in stored.iter().filter(|name| !told.contains(*name)) {
+            // One that cannot be is left as it is.
+            let _ = model.reset(id, name);
+        }
+        for child in model.children(id).unwrap_or_default() {
+            if self.out.contains(&child) {
+                let _ = model.set_parent(child, None);
+            }
+        }
+    }
+
     /// Puts the chunks of a [`ToClient::Terrain`](crate::ToClient::Terrain) into the
     /// grid of the terrain it names. Returns whether it did: a terrain the client was
     /// never told of, or bytes that do not read, change nothing.
@@ -116,8 +153,16 @@ impl Mirror {
                 Ok(Applied::Created(service))
             }
             Change::Create { id, class } => {
-                if self.instances.contains_key(&id) {
-                    return Err(ApplyError(format!("instance {} was made twice", id.0)));
+                if let Some(kept) = self.instances.get(&id).copied() {
+                    // One that streamed out and is back; or was let go of meanwhile.
+                    if model.is_destroyed(kept) == Ok(false) {
+                        if !self.out.remove(&kept) {
+                            return Err(ApplyError(format!("instance {} was made twice", id.0)));
+                        }
+                        self.back.insert(kept, HashSet::new());
+                        return Ok(Applied::Created(kept));
+                    }
+                    self.forget(kept);
                 }
                 let instance = model.create_unchecked(&class).map_err(tree)?;
                 self.remember(id, instance);
@@ -135,6 +180,9 @@ impl Mirror {
                     return Ok(Applied::Heard);
                 }
                 let id = self.known(id)?;
+                if let Some(told) = self.back.get_mut(&id) {
+                    told.insert(property.clone());
+                }
                 let old = model.get(id, &property).unwrap_or(Value::Nil);
                 let value = value
                     .into_value(|target| self.instance(target), self.decode_other)
@@ -144,21 +192,33 @@ impl Mirror {
             }
             Change::Parent { id, parent } => {
                 let (id, parent) = (self.known(id)?, self.known(parent)?);
+                self.bring_back(model, id);
                 model.set_parent(id, Some(parent)).map_err(tree)?;
                 Ok(Applied::Parented { id, parent })
             }
             Change::Remove { id } => {
                 let instance = self.known(id)?;
+                if model.is_destroyed(instance) != Ok(false) {
+                    // Let go of while it was out.
+                    self.forget(instance);
+                    return Ok(Applied::Removed(instance));
+                }
                 let mut gone = vec![instance];
                 gone.extend(model.descendants(instance).unwrap_or_default());
                 for instance in gone {
-                    if let Some(name) = self.names.remove(&instance) {
-                        self.instances.remove(&name);
-                    }
+                    self.forget(instance);
                 }
                 // Already destroyed if something above it went first.
                 model.destroy(instance).map_err(tree)?;
                 Ok(Applied::Removed(instance))
+            }
+            Change::StreamOut { id } => {
+                let instance = self.known(id)?;
+                let under = model.descendants(instance).unwrap_or_default();
+                let known = under.into_iter().filter(|id| self.names.contains_key(id));
+                self.out.extend(known.chain([instance]));
+                model.set_parent(instance, None).map_err(tree)?;
+                Ok(Applied::StreamedOut(instance))
             }
         }
     }

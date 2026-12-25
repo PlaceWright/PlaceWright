@@ -78,6 +78,7 @@ impl Runtime {
             bindings: Default::default(),
             mouse: Default::default(),
             drags: Default::default(),
+            chat: Default::default(),
             layouts: Default::default(),
             styles: Default::default(),
             ads: Default::default(),
@@ -111,7 +112,7 @@ impl Runtime {
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
             collections: crate::instance::collections::CollectionState::default(),
-            persistent: RefCell::default(),
+            streaming: crate::world::streaming::StreamState::default(),
             given_primary: RefCell::default(),
             closing: closing::ClosingState::default(),
             frames: Cell::new(0),
@@ -148,6 +149,7 @@ impl Runtime {
         crate::instance::attributes::register(&lua, &shared, &raw)?;
         crate::world::params::register(&lua, &shared, &raw, &libraries)?;
         crate::world::terrain::register(&lua, &shared, &raw)?;
+        crate::world::cells::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
         crate::lighting::register(&lua, &shared, &raw)?;
@@ -199,6 +201,11 @@ impl Runtime {
         lists.push(crate::characters::dressing::METHODS);
         lists.push(&crate::runtime::simulating::METHODS);
         lists.push(crate::localization::METHODS);
+        lists.push(crate::world::streaming::METHODS);
+        lists.push(crate::interface::reaching::METHODS);
+        lists.push(crate::interface::videos::METHODS);
+        lists.push(crate::chat::METHODS);
+        lists.push(crate::chat::OLDER_METHODS);
         lists.push(crate::instance::refused::METHODS);
         crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(

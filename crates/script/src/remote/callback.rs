@@ -18,11 +18,16 @@ use crate::runtime::{Outcome, OutputLevel, Shared};
 
 /// The callbacks a script may set. Roblox calls that of an `AdGui` no more, and nothing
 /// here does.
-const CALLBACKS: [(&str, &str); 4] = [
+const CALLBACKS: [(&str, &str); 4 + crate::chat::CALLBACKS.len()] = [
     (REMOTE_FUNCTION, ON_SERVER_INVOKE),
     (REMOTE_FUNCTION, ON_CLIENT_INVOKE),
     (BINDABLE_FUNCTION, ON_INVOKE),
     ("AdGui", "OnAdEvent"),
+    crate::chat::CALLBACKS[0],
+    crate::chat::CALLBACKS[1],
+    crate::chat::CALLBACKS[2],
+    crate::chat::CALLBACKS[3],
+    crate::chat::CALLBACKS[4],
 ];
 
 pub(super) fn callback(shared: &Shared, id: InstanceId, name: &'static str) -> Option<Function> {
@@ -70,6 +75,10 @@ pub(crate) fn set_callback(
     }
     let function = match value {
         LuaValue::Function(function) => function.clone(),
+        LuaValue::Nil if is_of_chat(name) => {
+            crate::chat::set_callback(shared, id, name, None);
+            return Some(Ok(()));
+        }
         LuaValue::Nil => {
             shared.remote.callbacks.borrow_mut().remove(&(id, name));
             return Some(Ok(()));
@@ -81,6 +90,10 @@ pub(crate) fn set_callback(
             )))
         }
     };
+    if is_of_chat(name) {
+        crate::chat::set_callback(shared, id, name, Some(function));
+        return Some(Ok(()));
+    }
     {
         let model = shared.model.borrow();
         let mut callbacks = shared.remote.callbacks.borrow_mut();
@@ -92,6 +105,11 @@ pub(crate) fn set_callback(
     }));
     shared.schedule(task, |scheduler, task| scheduler.defer(task));
     Some(Ok(()))
+}
+
+/// Whether the chat keeps the callback, and not this.
+fn is_of_chat(name: &str) -> bool {
+    crate::chat::CALLBACKS.iter().any(|(_, own)| *own == name)
 }
 
 /// Hands a callback what was invoked before it was set.

@@ -4,14 +4,13 @@
 //! [`Server`](placewright_players::Server), the methods here call into it, and each
 //! step runs it once the simulation has moved the characters.
 
-use mlua::{IntoLuaMulti, Lua, MultiValue, Value as LuaValue};
+use mlua::{IntoLuaMulti, Lua, MultiValue};
 use placewright_core::humanoid::CLASS as HUMANOID;
-use placewright_core::streaming::StreamRequests;
 use placewright_core::value::vector::{length, sub};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use super::{list, nothing, optional, Methods};
-use crate::runtime::call::{fail, missing, Args};
+use crate::runtime::call::{fail, Args};
 use crate::runtime::Shared;
 
 const PLAYERS: &str = "Players";
@@ -32,7 +31,6 @@ pub(super) const PLAYERS_METHODS: Methods = (
 pub(super) const PLAYER_METHODS: Methods = (
     PLAYER,
     &[
-        ("RequestStreamAroundAsync", stream_around),
         ("LoadCharacter", load_character),
         ("LoadCharacterAsync", load_character),
         ("DistanceFromCharacter", distance),
@@ -40,10 +38,6 @@ pub(super) const PLAYER_METHODS: Methods = (
         ("HasAppearanceLoaded", has_character),
     ],
 );
-
-/// How long a point asked for with `RequestStreamAroundAsync` is streamed round when
-/// the script gives no time.
-const STREAM_AROUND_SECONDS: f64 = 30.0;
 
 /// The signals the server fires on `Players`, and those that nothing here gives cause
 /// for, listed so that a script can connect to them.
@@ -124,31 +118,6 @@ fn load_character(
         Ok(_) => nothing(),
         Err(error) => fail(format!("LoadCharacter failed: {error}")),
     }
-}
-
-fn stream_around(
-    _: &Lua,
-    shared: &Shared,
-    player: InstanceId,
-    args: &Args,
-) -> mlua::Result<MultiValue> {
-    let given = args.get(1);
-    if given.is_nil() {
-        return missing(1);
-    }
-    let Ok(Value::Vector3(position)) = crate::values::from_lua(given) else {
-        return fail("Unable to cast value to Vector3");
-    };
-    // With no time given, or none above zero, the point is kept this long.
-    let seconds = match args.get(2) {
-        LuaValue::Number(n) if *n > 0.0 => *n,
-        LuaValue::Integer(n) if *n > 0 => *n as f64,
-        _ => STREAM_AROUND_SECONDS,
-    };
-    if let Ok(asked) = shared.model.borrow().attached::<StreamRequests>(player) {
-        asked.ask(position, seconds);
-    }
-    nothing()
 }
 
 fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {

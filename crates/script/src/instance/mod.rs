@@ -64,7 +64,7 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::playback::effects::SIGNALS[2],
     crate::lighting::SIGNALS,
     crate::world::paths::SIGNALS,
-    crate::world::SIGNALS,
+    crate::world::streaming::SIGNALS,
     ("BasePart", &placewright_core::touch::SIGNALS),
     ("BodyPosition", &["ReachedTarget"]),
     ("RocketPropulsion", &["ReachedTarget"]),
@@ -164,6 +164,8 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
                 .iter()
                 .chain(crate::interface::gui::SIGNALS)
                 .chain(crate::interface::SIGNALS)
+                .chain(crate::interface::reaching::SIGNALS)
+                .chain(crate::chat::SIGNALS)
                 .chain([&crate::camera::SIGNALS])
                 .chain(&crate::remote::SIGNALS)
                 .chain(&crate::teleport::SIGNALS)
@@ -422,6 +424,9 @@ pub(crate) fn register(
             if let Some(why) = refused::of(&s.model.borrow(), id, &key, "write") {
                 return fail(why);
             }
+            if crate::chat::is_message(&s.model.borrow(), id) {
+                return or_fail(Err(TreeError::ReadOnly { property: key }));
+            }
             if let Some(set) = crate::remote::set_callback(&s, id, &key, args.get(2)) {
                 return set;
             }
@@ -451,10 +456,15 @@ pub(crate) fn register(
             let placed = constraint::placed(&s.model.borrow(), id, &key, &value);
             let (key, value) = match placed {
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
-                None => match effects::spread_set(&s.model.borrow(), id, &key, &value) {
-                    Some((name, both)) => (name.to_owned(), both),
-                    None => (key, value),
-                },
+                None => {
+                    let model = s.model.borrow();
+                    let other = effects::spread_set(&model, id, &key, &value)
+                        .or_else(|| constraint::drag_turned(&model, id, &key, &value));
+                    match other {
+                        Some((name, value)) => (name.to_owned(), value),
+                        None => (key, value),
+                    }
+                }
             };
             let value = match (value, &*key) {
                 (Value::String(name), "Name") => Value::String(short_name(name)),

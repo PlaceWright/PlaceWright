@@ -37,6 +37,9 @@ const FIRST_SERVICE: &str = "ReplicatedFirst";
 const CLIENT_SERVICES: [&str; 2] = ["Workspace", SHARED_SERVICE];
 const STARTER_CONTAINERS: [&str; 2] = ["StarterPlayerScripts", "StarterCharacterScripts"];
 
+/// The properties that decide whether a script runs.
+const SETTINGS: [&str; 3] = ["Disabled", "Enabled", "RunContext"];
+
 /// The numbers of `Enum.RunContext`.
 const LEGACY: u32 = 0;
 const SERVER: u32 = 1;
@@ -64,6 +67,16 @@ impl ScriptState {
     /// script ran.
     pub(crate) fn is_loading(&self) -> bool {
         self.loading.get()
+    }
+
+    /// How many connections to the instance are the runtime's own, to hear of the settings
+    /// of a script.
+    pub(crate) fn own_connections(&self, id: InstanceId) -> usize {
+        if self.watched.borrow().contains(&id) {
+            SETTINGS.len() + 1
+        } else {
+            0
+        }
     }
 }
 
@@ -187,7 +200,7 @@ fn watch(shared: &Rc<Shared>, id: InstanceId) {
     let changed = listener(shared, move |shared, lua, _| {
         consider(shared, lua, id);
     });
-    for property in ["Disabled", "Enabled", "RunContext"] {
+    for property in SETTINGS {
         // Fails only for an instance that is gone.
         let _ = model.connect(id, Signal::property_changed(property), changed.clone());
     }
@@ -201,7 +214,7 @@ fn watch(shared: &Rc<Shared>, id: InstanceId) {
 
 /// Whether the property is one that decides whether a script runs.
 pub(crate) fn is_setting(property: &str) -> bool {
-    matches!(property, "Disabled" | "Enabled" | "RunContext")
+    SETTINGS.contains(&property)
 }
 
 /// Stops a script at once if its settings are no longer those it started with. A script
@@ -338,7 +351,7 @@ pub(crate) fn loaded(shared: &Rc<Shared>, player: InstanceId) {
         }
     }
     let root = shared.model.borrow().root();
-    crate::world::persistent_loaded(shared, player);
+    crate::world::streaming::has_all(shared, player);
     crate::runtime::signal::fire(shared, root, "Loaded", &[]);
 }
 

@@ -428,3 +428,34 @@ fn a_client_is_told_what_to_play_and_plays_it_by_itself() {
     assert_eq!(get(&screen, "Looped"), Value::Bool(true));
     assert_eq!(get(&screen, "Playing"), Value::Bool(true));
 }
+
+#[test]
+fn a_script_plays_a_video_and_hears_of_it() {
+    let mut screen = Screen::on_screen();
+    screen.load();
+    screen.pair.client.runtime.run_source(
+        "test",
+        "local video = game.Players.LocalPlayer.PlayerGui:FindFirstChildWhichIsA('VideoFrame', true)
+        for _, name in {'Loaded', 'Played', 'Paused', 'Ended', 'DidLoop'} do
+            video[name]:Connect(function(content) print('video', name, content) end)
+        end
+        video:Play()
+        task.wait(0.2)
+        video:Pause()
+        video.Playing = true
+        video.Playing = false
+        video:Play()",
+    );
+    screen.seconds(3.0);
+    let printed = screen.pair.printed();
+    let told = lines_of(&printed, &["video"]);
+    let expected = ["Played", "Paused", "Played", "Paused", "Played", "Ended"];
+    assert_eq!(told, expected.map(|name| format!("video {name} {CLIP}")));
+    // What a script hears from is what a video is heard from too.
+    let runtime = &screen.pair.client.runtime;
+    runtime.run_source(
+        "test",
+        "game:GetService('SoundService'):SetListener(Enum.ListenerType.CFrame, CFrame.new(1, 2, 3))",
+    );
+    assert_eq!(runtime.listener().unwrap().position, [1.0, 2.0, 3.0]);
+}

@@ -106,3 +106,70 @@ fn a_weld_is_made_and_let_go_by_a_script() {
         &["true true true true", "false"],
     );
 }
+
+const DRAG: &str = "local part = Instance.new('Part', workspace)
+    part.CFrame = CFrame.new(1, 2, 3) * CFrame.Angles(0, math.rad(90), 0)
+    local drag = Instance.new('DragDetector', part)
+    local function near(a, b) return (a - b).Magnitude < 1e-4 end ";
+
+#[test]
+fn an_axis_in_the_world_turns_the_detector() {
+    let printed = World::real().printed(&format!(
+        "{DRAG}
+        for _, axis in {{Vector3.xAxis, Vector3.zAxis, Vector3.new(1, 1, 0).Unit}} do
+            drag.WorldAxis = axis
+            print(near(drag.WorldAxis, axis),
+                near(part.CFrame:VectorToWorldSpace(drag.Axis), axis))
+        end
+        drag.WorldAxis = Vector3.yAxis
+        drag.WorldSecondaryAxis = Vector3.xAxis
+        print(near(drag.WorldAxis, Vector3.yAxis), near(drag.WorldSecondaryAxis, Vector3.xAxis))
+        local other = Instance.new('Part', workspace)
+        other.CFrame = CFrame.new(4, 5, 6)
+        drag.ReferenceInstance = other
+        print(drag:GetReferenceFrame() == other.CFrame)"
+    ));
+    assert_eq!(
+        printed,
+        ["true true", "true true", "true true", "true true", "true"]
+    );
+}
+
+#[test]
+fn what_is_no_function_is_refused_and_a_connection_ends_with_its_detector() {
+    let world = World::real();
+    world.run(&format!("{DRAG} _G.drag = drag"));
+    world.refuses(&[
+        (
+            "_G.drag:AddConstraintFunction()",
+            "Argument 1 missing or nil",
+        ),
+        (
+            "_G.drag:AddConstraintFunction(1)",
+            "Argument 2 missing or nil",
+        ),
+        (
+            "_G.drag:AddConstraintFunction(1, 2)",
+            "Unable to cast double to Function",
+        ),
+        (
+            "_G.drag:SetDragStyleFunction()",
+            "Argument 1 missing or nil",
+        ),
+        (
+            "_G.drag:SetPermissionPolicyFunction('a')",
+            "Unable to cast string to Function",
+        ),
+    ]);
+    let printed = world.printed(
+        "local held = _G.drag:AddConstraintFunction(1, function() end)
+        print(held.Connected)
+        held:Disconnect()
+        print(held.Connected)
+        held = _G.drag:AddConstraintFunction(1, function() end)
+        _G.drag:SetDragStyleFunction(nil)
+        _G.drag:Destroy()
+        print(held.Connected)",
+    );
+    assert_eq!(printed, ["true", "false", "false"]);
+}

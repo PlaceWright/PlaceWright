@@ -61,6 +61,7 @@ pub(crate) struct Shared {
     pub(crate) handles: crate::interface::handles::HandleState,
     /// What scripts say of dragging, of the order of layouts and of styles.
     pub(crate) drags: crate::interface::drags::DragState,
+    pub(crate) chat: crate::chat::ChatState,
     pub(crate) layouts: crate::interface::layouts::LayoutState,
     pub(crate) styles: crate::interface::styles::StyleState,
     /// What is selected in the interface.
@@ -122,8 +123,8 @@ pub(crate) struct Shared {
     pub(crate) remote: crate::remote::RemoteState,
     /// The groups of instances that follow a selector.
     pub(crate) collections: crate::instance::collections::CollectionState,
-    /// The players each model was said to be persistent for.
-    pub(crate) persistent: RefCell<HashMap<InstanceId, Vec<InstanceId>>>,
+    /// Who waits for a place to be streamed.
+    pub(crate) streaming: crate::world::streaming::StreamState,
     /// The models a script gave a `PrimaryPart` since the last step.
     pub(crate) given_primary: RefCell<Vec<InstanceId>>,
     /// What runs when the game closes.

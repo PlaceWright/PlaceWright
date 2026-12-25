@@ -1,6 +1,6 @@
 # Click detectors, prompts and drags
 
-Part of the [headless core design](../core-design.md): what a player reaches for in the world. `placewright-interact` does it all, over the tree, the [interface](gui.md) and whatever says which parts a ray meets. It runs no script: a function a script gave is a closure in `Functions`, called with nothing borrowed. Members are listed in [the feature's file](../features/interaction.md).
+Part of the [headless core design](../core-design.md): what a player reaches for in the world. `placewright-interact` does it all, over the tree, the [interface](gui.md) and whatever says which parts a ray meets. It runs no script: a function a script gave is a closure in `Functions`, called with nothing borrowed. `crates/script/src/interface/reaching.rs` is the binding: the signals' names, the methods, and the closures over a script's functions. One that fails or waits leaves a drag as it was, and one that was to say who may drag says no. Members are listed in [the feature's file](../features/interaction.md).
 
 | File | Holds |
 |---|---|
@@ -32,4 +32,4 @@ A press on what has a `DragDetector` begins a drag at once. Each frame the curso
 
 Unless `RunLocally` is set the server drags too, from the same cursor, and what it moves replicates; the client moves its own copy meanwhile, so the player sees no delay.
 
-**Proposed:** the click on letting go; a click of a `DragDetector` only when the pointer moved 5 pixels at most; a disabled `DragDetector` is passed over; one player at a time to a detector; the slack of 10 studs and half a second; prompts chosen by the angle to the camera; a permission function that is not given allows; the physical response of an anchored part; the hand of our own; and cards that do not fade. What of these Studio may do otherwise is in [to verify](to-verify.md).
+**Proposed:** the click on letting go; a click of a `DragDetector` only when the pointer moved 5 pixels at most; a disabled `DragDetector` is passed over; one player at a time to a detector; the slack of 10 studs and half a second; prompts chosen by the angle to the camera; a permission function that is not given allows, and so does that of a script that was stopped; the physical response of an anchored part; the hand of our own; and cards that do not fade. What of these Studio may do otherwise is in [to verify](to-verify.md).

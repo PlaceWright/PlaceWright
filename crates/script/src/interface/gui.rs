@@ -48,7 +48,10 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
         ],
     ),
     ("UIDragDetector", &DRAG_SIGNALS),
-    ("TextBox", &["Focused", "FocusLost"]),
+    (
+        "TextBox",
+        &["Focused", "FocusLost", "ReturnPressedFromOnScreenKeyboard"],
+    ),
     ("UIPageLayout", &["PageEnter", "PageLeave", "Stopped"]),
     (
         "UserInputService",
@@ -108,6 +111,8 @@ pub(crate) fn is_worked_out(property: &str) -> bool {
             | "OpenTypeFeaturesError"
             | "SelectorError"
             | "IsActive"
+            | "CursorPosition"
+            | "SelectionStart"
     )
 }
 
@@ -263,7 +268,7 @@ pub(crate) fn take(shared: &Shared, event: InputEvent) -> Response {
             sunk: gui.type_text(&mut model, letter.encode_utf8(&mut [0; 4])),
         },
         InputEvent::FocusLost | InputEvent::Menu(true) => {
-            let mut fires = gui.release(false);
+            let mut fires = gui.release_now(&mut model, false);
             for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
                 fires.extend(gui.button_up(button, &|_, _| None).fires);
             }
@@ -372,7 +377,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let fires = {
             let mut gui = s.gui.gui.borrow_mut();
             if gui.focused() == Some(id) {
-                gui.release(entered)
+                gui.release_now(&mut s.model.borrow_mut(), entered)
             } else {
                 Vec::new()
             }

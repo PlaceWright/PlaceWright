@@ -55,8 +55,6 @@ pub(super) const PLAYER_METHODS: Methods = (
         ("waitForDataReady", yes),
         ("GetNetworkPing", ping),
         ("PromptAgeCheck", nothing_shown),
-        ("AddReplicationFocus", nothing_shown),
-        ("RemoveReplicationFocus", nothing_shown),
     ],
 );
 

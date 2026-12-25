@@ -21,6 +21,13 @@ const PROPERTIES: [(&str, &str, &str); 3] = [
 pub(crate) const METHODS: &[ServiceMethod] = &[
     ("WorldRoot", "IKMoveTo", Does::Answers(ik_move_to)),
     ("WorldRoot", "StepPhysics", Does::Answers(step_physics)),
+    ("Terrain", "ConvertToSmooth", Does::Answers(convert)),
+    ("TerrainRegion", "ConvertToSmooth", Does::Answers(convert)),
+    (
+        "Workspace",
+        "ApplyRecommendedStreamingSettings",
+        Does::Answers(apply_streaming_settings),
+    ),
 ];
 
 /// Why a script may not `read` or `write` a property, if it may not.
@@ -44,6 +51,19 @@ pub(crate) fn call<T>(name: &str) -> mlua::Result<T> {
 
 fn ik_move_to(_: &Lua, _: &Rc<Shared>, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
     call("IKMoveTo")
+}
+
+fn convert(_: &Lua, _: &Rc<Shared>, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
+    call("ConvertToSmooth")
+}
+
+fn apply_streaming_settings(
+    _: &Lua,
+    _: &Rc<Shared>,
+    _: InstanceId,
+    _: &Args,
+) -> mlua::Result<MultiValue> {
+    call("ApplyRecommendedStreamingSettings")
 }
 
 fn step_physics(_: &Lua, _: &Rc<Shared>, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {

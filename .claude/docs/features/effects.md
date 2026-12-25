@@ -36,7 +36,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `EmissionDirection` | Built | |
 | `Shape`, `ShapeStyle`, `ShapeInOut`, `ShapePartial` | Built | |
 | `FlipbookLayout`, `FlipbookMode`, `FlipbookFramerate`, `FlipbookStartRandom`, `FlipbookBlendFrames`, `FlipbookSizeX`, `FlipbookSizeY` | Built | |
-| `FlipbookIncompatible` | Not built | The message Studio shows for an image that does not fit |
+| `FlipbookIncompatible` | Kept | The words Studio's own windows show for an image that does not fit. A script reads and sets them, and nothing in a game shows them |
 | `TimeScale`, `Enabled` | Built | |
 | `LocalTransparencyModifier` | Built | |
 | `AlphaErosion` | Built | In the reflection data and on no public page |

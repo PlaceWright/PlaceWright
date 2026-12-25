@@ -48,6 +48,7 @@ impl Client {
                                 remote::property_set(&mut model, player, "Character", &old);
                             }
                         }
+                        self.streamed.changed = true;
                         applied = true;
                     }
                 }
@@ -71,6 +72,7 @@ impl Client {
                     remote::set_local_player(&mut self.runtime.model().borrow_mut(), player)
                         .map_err(|error| error.to_string())?;
                     self.player = Some(player);
+                    self.known_to_streaming(player);
                     applied = true;
                 }
                 Ok(ToClient::Correct {
@@ -137,6 +139,13 @@ impl Client {
                     let model = self.runtime.model().borrow();
                     Made::of(&model).told(&model, &name, bytes);
                 }
+                Ok(ToClient::Areas(areas)) => self.streamed.told(areas),
+                Ok(ToClient::Distant { model, parts }) => self.streamed.stand_in(model, parts),
+                Ok(ToClient::StreamedAround(number)) => self.streamed.answered(number),
+                Ok(ToClient::PersistentLoaded) => {
+                    self.persistent_came();
+                    applied = true;
+                }
                 Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
                 Ok(ToClient::Ping { seconds, time }) => {
                     // It was half the way there and back on its way here.
@@ -156,6 +165,9 @@ impl Client {
             applied |= self.smooth.pose(&mut model, &self.mirror, now);
         }
         self.carry_joined();
+        applied |= self.look_at_streaming();
+        self.let_go();
+        self.show_distant();
         if applied {
             self.runtime.deliver();
         }
@@ -276,7 +288,8 @@ impl Client {
     /// this list is not announced: it is returned, with what `Character` read before,
     /// for the caller to announce once `PlayerAdded` has been heard.
     fn apply(&mut self, now: f64) -> Vec<(InstanceId, Value)> {
-        let mut model = self.runtime.model().borrow_mut();
+        let tree = std::rc::Rc::clone(self.runtime.model());
+        let mut model = tree.borrow_mut();
         let mut made = std::collections::HashSet::new();
         let step = self.runtime.step_count();
         let mut later = Vec::new();
@@ -308,6 +321,7 @@ impl Client {
                 Ok(Applied::Created(id)) => {
                     made.insert(id);
                 }
+                Ok(Applied::StreamedOut(id)) => self.went_out(&mut model, id),
                 Ok(Applied::Removed(_) | Applied::Heard) => {}
                 Err(error) => self.warn(&error.to_string()),
             }

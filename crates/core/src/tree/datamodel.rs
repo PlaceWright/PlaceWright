@@ -1028,7 +1028,7 @@ impl DataModel {
         if !instance.connections.is_empty() {
             if !self.classes.is_a(&instance.class, value_objects::CLASS) {
                 // Attributes have signals of their own.
-                if property != "Attributes" {
+                if !matches!(property, "Attributes" | "AttributesMore") {
                     self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
                 }
             } else if property == value_objects::VALUE {
@@ -1311,6 +1311,12 @@ impl DataModel {
     /// Whether the connection is still connected.
     pub fn is_connected(&self, connection: ConnectionId) -> bool {
         self.connections.contains_key(&connection)
+    }
+
+    /// How many connections there are to the signals of an instance.
+    pub fn connection_count(&self, id: InstanceId) -> usize {
+        self.inst(id)
+            .map_or(0, |instance| instance.connections.len())
     }
 
     /// Whether anything is connected to a signal of an instance.

@@ -68,6 +68,8 @@ pub(crate) enum ConnectionRef {
     Bound(u64),
     /// One that `UIDragDetector:AddConstraintFunction` gave.
     Drag(u64),
+    /// One that `DragDetector:AddConstraintFunction` gave.
+    Constraint(InstanceId, u64),
 }
 
 impl UserData for ConnectionRef {
@@ -298,6 +300,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Contacts(id)) => crate::world::contacts::unbind(&s, id),
                 Some(Connection::Bound(id)) => crate::runtime::simulating::unbind(&s, id),
                 Some(Connection::Drag(id)) => crate::interface::drags::unbind(&s, id),
+                Some(Connection::Constraint(detector, id)) => {
+                    crate::interface::reaching::unbind(&s, detector, id);
+                }
                 None => return not_its_method("Disconnect"),
             }
             Ok(())
@@ -315,6 +320,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(Connection::Contacts(id)) => crate::world::contacts::is_bound(&s, id),
                 Some(Connection::Bound(id)) => crate::runtime::simulating::is_bound(&s, id),
                 Some(Connection::Drag(id)) => crate::interface::drags::is_bound(&s, id),
+                Some(Connection::Constraint(detector, id)) => {
+                    crate::interface::reaching::is_bound(&s, detector, id)
+                }
                 None => false,
             })
         })?,
@@ -328,6 +336,7 @@ enum Connection {
     Contacts(u64),
     Bound(u64),
     Drag(u64),
+    Constraint(InstanceId, u64),
 }
 
 fn connection_of(value: &LuaValue) -> Option<Connection> {
@@ -341,5 +350,6 @@ fn connection_of(value: &LuaValue) -> Option<Connection> {
         ConnectionRef::Contacts(id) => Connection::Contacts(*id),
         ConnectionRef::Bound(id) => Connection::Bound(*id),
         ConnectionRef::Drag(id) => Connection::Drag(*id),
+        ConnectionRef::Constraint(detector, id) => Connection::Constraint(*detector, *id),
     })
 }

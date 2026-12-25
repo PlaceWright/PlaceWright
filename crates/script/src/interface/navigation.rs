@@ -582,7 +582,7 @@ pub(super) fn menu(shared: &Shared, open: bool) {
 }
 
 /// The size of the picture, in pixels.
-pub(super) fn screen(model: &DataModel) -> [f32; 2] {
+pub(crate) fn screen(model: &DataModel) -> [f32; 2] {
     let camera = crate::world::camera::current(model);
     let size = camera.and_then(|camera| model.read(camera).pair("ViewportSize"));
     size.unwrap_or_default()
@@ -706,4 +706,12 @@ fn remove_group(_: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result
     let mut groups = s.navigation.groups.borrow_mut();
     groups.retain(|(own, _)| *own != name);
     nothing()
+}
+
+impl crate::Runtime {
+    /// Whether the player is told when the game stands still for want of the place, as
+    /// `GuiService:SetGameplayPausedNotificationEnabled` says.
+    pub fn tells_of_pauses(&self) -> bool {
+        self.shared.navigation.paused.get()
+    }
 }

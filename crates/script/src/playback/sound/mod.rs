@@ -43,6 +43,7 @@ use crate::runtime::Shared;
 
 pub(crate) use playing::{play_for_client, PlayedAs};
 pub(crate) use ranges::constrained;
+pub(crate) use space::listener;
 
 /// The class.
 const SOUND: &str = "Sound";

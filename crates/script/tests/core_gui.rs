@@ -34,7 +34,7 @@ fn a_switch_is_what_a_script_set_and_ignores_what_is_no_switch() {
         r#"
         local gui = _G.gui
         local first = {
-            TopbarEnabled = true, ChatActive = false, PointsNotificationsActive = true,
+            TopbarEnabled = true, ChatActive = true, PointsNotificationsActive = true,
             BadgesNotificationsActive = true, AvatarContextMenuEnabled = false,
             DevConsoleVisible = false, ResetButtonCallback = true,
         }

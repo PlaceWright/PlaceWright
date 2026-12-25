@@ -126,7 +126,7 @@ A fill is one `edit` over the box of voxels the shape may touch, each voxel's am
 - **Block**: the voxel's centre in the block's own axes; along each axis, how much of the voxel's 4 studs the block covers; the least of the three. Only voxels within the block's box along the world's axes are touched, so the voxels off a turned block's corners are not.
 - **Ball**: `(radius − distance) / 4 + 0.5`, so half full where the surface crosses the centre. A negative radius is not refused.
 - **Cylinder**, along its frame's Y: only voxels whose centre is within its height, which counts whole; then `(radius − distance from the axis) / 4`.
-- **Wedge**, rising along its frame's Z: every voxel the wedge's box touches, filled `(top − y) / 4 + 0.5`, where `top` is the slope's height at the voxel's side nearer the low end.
+- **Wedge**, rising along its frame's Z: every voxel the wedge's box touches, filled `(top − y) / 4 + 0.5`, where `top` is the slope's height at the voxel's side nearer the low end, and no more than the share of the voxel's width that the wedge covers along its own X. A size of 0 or less is refused, `Extents cannot be empty`.
 - **Region**: `FillRegion` sets whole voxels, water to water alone and air to nothing, whatever they held.
 
 ### Meeting what a voxel holds
@@ -137,7 +137,7 @@ A voxel holding only water counts as made of water. With `n` the fill's amount:
 - Water raises the voxel's water to `n`; a voxel full of solid takes none.
 - Air empties a voxel if `n` is at least its solid, or its water when it has no solid, water and all. Otherwise it lowers that one to what it leaves.
 - `WriteVoxels` sets each voxel; a solid less than full written over water alone keeps the water. `WriteVoxelChannels` sets only the channels given, and a full solid drops the water.
-- `ReplaceMaterial` changes the material and keeps the amount; from air it fills empty voxels full.
+- `ReplaceMaterial` changes the material and keeps the amount; from air it fills empty voxels full. Water sits beside a solid that is less than full, so replacing air with water fills it full there too, and replacing water with air takes it from there. Replacing water with a solid turns voxels of water alone. A solid replaced with water leaves as much water as there was solid, whatever water was beside it, and so does `WriteVoxelChannels` when it makes a solid water.
 
 A material terrain cannot be made of, such as `Plastic`, is grass. `GetMaterialColor` and `SetMaterialColor` refuse air and water, and read and write `MaterialColors`; see [material slots](#slots-from-a-script) for what else `SetMaterialColor` does.
 
@@ -145,15 +145,24 @@ A material terrain cannot be made of, such as `Plastic`, is grass. `GetMaterialC
 
 A region covers voxels from the one holding its low corner, as many along each axis as there are between the voxels holding its two corners, so it need not lie on the grid. More than 4194304 voxels, or a high corner below the low one, is refused. Resolution must be 4. `ReadVoxels` and `ReadVoxelChannels` give arrays indexed `[x][y][z]` from 1, with `Size`; `ReadVoxels` gives water alone as `Water` and `ReadVoxelChannels` gives it as `Air` with its water in `LiquidOccupancy`.
 
-`WorldToCellPreferSolid` and `WorldToCellPreferEmpty` give the voxel holding the point if it is solid, or empty, as asked; else the nearest of its 26 neighbours that is; else the voxel holding the point.
+`WorldToCellPreferSolid` and `WorldToCellPreferEmpty` give the voxel holding the point if it is solid, or empty, as asked; else the nearest of its 26 neighbours that is, the first along X, then Y, then Z of those equally near; else the voxel holding the point. Water alone counts as solid. A place too far for a 16-bit number wraps round, here and in `WorldToCell`, `CellCenterToWorld` and `CellCornerToWorld`.
 
 ### Slots from a script
 
 What Studio does, from calls in the terrain place; the script tests hold its messages and results.
 
 - `GetMaterialSlot(i)` gives the base's `Enum.Material` item, the variant's name and the colour, or nil for a slot unset or freed. Air and water give themselves, an empty name and black. `SetMaterialSlot(i, base, variant, colour)` and `ResetMaterialSlot(i)` set and free a slot, and write `Materials`. A slot's number is rounded half up, so 2.5 is 3; one outside 0 to 63 is refused, `slotIndex is out of range`.
-- `SetMaterialSlot` refuses slots 0 and 1, `Air and water slots cannot be set`; a base of air or water, `Custom air and water slots cannot be set`; one terrain cannot be made of, `baseMaterial is not a terrain material`; and a variant no `MaterialVariant` under `MaterialService` has with that base, `MaterialVariant 'name' not found for the specified base material`. The colour is clamped. `ResetMaterialSlot` refuses 0 and 1, `Air and water slots cannot be reset`; freeing a slot never set leaves it unset.
+- `SetMaterialSlot` refuses slots 0 and 1, `Air and water slots cannot be set`; a base of air or water, `Custom air and water slots cannot be set`; one terrain cannot be made of, `baseMaterial is not a terrain material`; and a variant no `MaterialVariant` under `MaterialService` has with that base, `MaterialVariant 'name' not found for the specified base material`. The colour is clamped. A slot loses the name, and keeps its base and colour, when its variant is destroyed, moved out of the service, renamed or given another base, unless another variant fits; one that comes back is not found again. `ResetMaterialSlot` refuses 0 and 1, `Air and water slots cannot be reset`; freeing a slot never set leaves it unset.
 - The `SolidMaterialIndex` channel of `ReadVoxelChannels` gives each voxel's slot. Written with `WriteVoxelChannels`, each value is a number or a string that reads as one, cut to a whole number, checked in order before anything is written: `SolidMaterialIndex value must be a number, got string`, `SolidMaterialIndex value -1 out of range [0, 255]`, `Out-of-bounds slot index can not be written` for 64 to 255, and `Empty slot can not be written` for a slot never set. Slot 1 writes water. With `SolidMaterial` in the same write it is refused, `Cannot specify both SolidMaterial and SolidMaterialIndex in the same write`.
 - `ReadVoxels` and the `SolidMaterial` channel give a slot of a place's own as `Grass`. `ReplaceMaterial` and the fills write and match the default slots only, so they leave a custom slot alone, whatever its base. `SetMaterialColor` sets the default slot's colour as well as `MaterialColors`; `SetMaterialSlot` on a default leaves `MaterialColors` as it was. **Proposed:** that last, not tried in Studio.
 
 `MaterialService`'s methods are in `crates/script/src/world/materials.rs`. `GetBaseMaterialOverride` and `SetBaseMaterialOverride` read and write the service's property for the material, such as `RockName`, which holds the material's own name until set and is not checked against the variants there are. A material with no such property is refused, `GetBaseMaterialOverride failed: Material 'Neon' is not supported.` `GetMaterialVariant(material, name)` gives the first `MaterialVariant` under the service of that name and base, or nil.
+
+### Cells and copies
+
+`crates/script/src/world/cells.rs` has the copying of a box and the methods from before voxels held amounts. All of it is as Studio answered.
+
+- `CopyRegion(Region3int16)` gives a `TerrainRegion` with no parent, both corners counted in. It stores the corners as `ExtentsMin` and `ExtentsMax` and the voxels as `SmoothGrid`, so a clone is a copy too. `PasteRegion(region, corner, pasteEmptyCells)` puts the lowest corner at `corner`; an empty voxel of the copy empties one there only when asked.
+- `GetCell` reads the shape from the amount of solid: `Solid` from 214, `InverseCornerWedge` from 129, `VerticalWedge` from 86, `CornerWedge` from 44, and an empty cell below. The orientation is always `NegZ`. Water alone reads as a `Solid` cell of `Water`. A material without a cell material of its own reads as `Grass`.
+- `SetCell` and `SetCells` write 255 for `Solid`, 171 for `InverseCornerWedge`, 128 for either wedge and 86 for `CornerWedge`; water is always full. `SetWaterCell` makes the voxel full water, and `GetWaterCell` always gives `None` and `NegX`.
+- `AutowedgeCell` and `AutowedgeCells` change nothing, and the first gives false.

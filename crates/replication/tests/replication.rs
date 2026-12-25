@@ -606,6 +606,7 @@ fn a_subtree_built_from_the_bottom_up_arrives_whole() {
             Applied::Set { .. } => "set",
             Applied::Parented { .. } => "parent",
             Applied::Removed(_) => "removed",
+            Applied::StreamedOut(_) => "out",
             Applied::Heard => "heard",
         })
         .collect();

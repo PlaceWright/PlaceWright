@@ -15,6 +15,7 @@ use crate::instance::{instances, not_a_member, scriptable};
 use crate::runtime::call::{fail, guard, missing, or_fail, share_method, Args};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
+use crate::world::streaming::{keep_for_player, kept_players};
 
 const PLACED: &str = "PVInstance";
 const PROVIDER: &str = "ServiceProvider";
@@ -234,23 +235,11 @@ const CHANGES: &[(&str, Change)] = &[
     ("ResetOrientationToIdentity", |_, _, _, _| Ok(())),
     ("Remove", |_, model, id, _| remove(model, id)),
     ("remove", |_, model, id, _| remove(model, id)),
-    ("AddPersistentPlayer", |s, _, id, args| {
-        if let Some(player) = args.optional_instance(1)? {
-            let mut kept = s.persistent.borrow_mut();
-            let players = kept.entry(id).or_default();
-            if !players.contains(&player) {
-                players.push(player);
-            }
-        }
-        Ok(())
+    ("AddPersistentPlayer", |s, model, id, args| {
+        keep_for_player(s, model, id, args, true)
     }),
-    ("RemovePersistentPlayer", |s, _, id, args| {
-        if let Some(player) = args.optional_instance(1)? {
-            if let Some(players) = s.persistent.borrow_mut().get_mut(&id) {
-                players.retain(|kept| *kept != player);
-            }
-        }
-        Ok(())
+    ("RemovePersistentPlayer", |s, model, id, args| {
+        keep_for_player(s, model, id, args, false)
     }),
     ("ResetPropertyToDefault", |_, model, id, args| {
         let name = args.string(1)?;
@@ -342,7 +331,7 @@ const ASKS: &[(&str, Ask)] = &[
         Ok(LuaValue::Number(f64::from(scale)))
     }),
     ("GetPersistentPlayers", |lua, s, id, _| {
-        let players = s.persistent.borrow().get(&id).cloned().unwrap_or_default();
+        let players = kept_players(&s.model.borrow(), id);
         instances(lua, s, &players).map(LuaValue::Table)
     }),
     ("FindService", |lua, s, id, args| {

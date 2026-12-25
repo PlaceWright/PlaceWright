@@ -848,6 +848,76 @@ impl Grid {
         }
     }
 
+    /// A grid of its own that holds what this one does in a box, from voxel `low` to voxel
+    /// `high`, both counted in, each voxel in the place it has here. It costs by what the
+    /// box holds, not by its size.
+    pub fn copy(&self, low: [i32; 3], high: [i32; 3]) -> Grid {
+        let mut copied = Grid::new();
+        for (at, chunk) in self.chunks_in(low, high) {
+            let (from, to) = part(at, low, high);
+            if from == [0; 3] && to == [CHUNK - 1; 3] {
+                copied.insert(at, chunk.clone());
+                continue;
+            }
+            let base = at.map(|v| v * CHUNK);
+            let global = |p: [i32; 3]| std::array::from_fn(|a| base[a] + p[a]);
+            copied.edit(global(from), global(to), |place, _| self.voxel(place));
+        }
+        copied.pack();
+        copied
+    }
+
+    /// Puts what `copied` holds in a box, from voxel `low` to voxel `high`, into this grid,
+    /// with `low` going to `to`. `empties` says whether its empty voxels empty those here;
+    /// without, they leave them. What would go further than `reach` voxels from the origin
+    /// is left out.
+    pub fn paste(
+        &mut self,
+        copied: &Grid,
+        low: [i32; 3],
+        high: [i32; 3],
+        to: [i32; 3],
+        reach: i32,
+        empties: bool,
+    ) {
+        let by: [i32; 3] = std::array::from_fn(|a| to[a] - low[a]);
+        let least = |v: [i32; 3]| std::array::from_fn(|a| (v[a] + by[a]).max(-reach));
+        let most = |v: [i32; 3]| std::array::from_fn(|a| (v[a] + by[a]).min(reach - 1));
+        if empties {
+            // The chunks here that nothing is put in: the rest are written below.
+            let (from, to): ([i32; 3], [i32; 3]) = (least(low), most(high));
+            let held: Vec<[i32; 3]> = self.chunks_in(from, to).map(|(at, _)| at).collect();
+            for at in held {
+                let (first, last) = part(at, from, to);
+                let base = at.map(|v| v * CHUNK);
+                let global = |p: [i32; 3]| std::array::from_fn(|a| base[a] + p[a]);
+                self.edit(global(first), global(last), |place, _| {
+                    copied.voxel(std::array::from_fn(|a| place[a] - by[a]))
+                });
+            }
+        }
+        for (at, _) in copied.chunks_in(low, high) {
+            let (first, last) = part(at, low, high);
+            let base = at.map(|v| v * CHUNK);
+            let global = |p: [i32; 3]| std::array::from_fn(|a| base[a] + p[a]);
+            self.edit(least(global(first)), most(global(last)), |place, old| {
+                let new = copied.voxel(std::array::from_fn(|a| place[a] - by[a]));
+                if new == Voxel::EMPTY && !empties {
+                    old
+                } else {
+                    new
+                }
+            });
+        }
+    }
+
+    /// The chunks that hold anything of those a box of voxels touches.
+    fn chunks_in(&self, low: [i32; 3], high: [i32; 3]) -> impl Iterator<Item = ([i32; 3], &Chunk)> {
+        let (from, to) = (chunk_of(low), chunk_of(high));
+        self.chunks()
+            .filter(move |(at, _)| (0..3).all(|a| from[a] <= at[a] && at[a] <= to[a]))
+    }
+
     /// Empties the grid.
     pub fn clear(&mut self) {
         self.begin();

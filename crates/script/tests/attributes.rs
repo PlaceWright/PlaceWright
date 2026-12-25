@@ -115,3 +115,44 @@ fn attributes_set_by_the_host() {
         Ok(Value::Other(_))
     ));
 }
+
+#[test]
+fn a_tween_info_and_a_point_of_a_path_are_attributes_too() {
+    let world = World::real();
+    let printed = world.printed(&format!(
+        "{PART}
+        part.AttributeChanged:Connect(function(name) print('any', name) end)
+        part:GetAttributeChangedSignal('T'):Connect(function() print('one') end)
+        local info = TweenInfo.new(2, Enum.EasingStyle.Sine, Enum.EasingDirection.In, 3, true, 0.5)
+        part:SetAttribute('T', info)
+        part:SetAttribute('T', info)
+        part:SetAttribute('P', Path2DControlPoint.new(UDim2.new(0, 1, 0, 2)))
+        part:SetAttribute('N', 1)
+        local back = part:GetAttribute('T')
+        print(back.Time, back.EasingStyle, back.EasingDirection, back.RepeatCount, back.Reverses, back.DelayTime)
+        print(part:GetAttribute('P').Position)
+        local count = 0
+        for name in part:GetAttributes() do count += 1 end
+        print(count, part:Clone():GetAttribute('T') == back)
+        part:SetAttribute('T', 5)
+        print(part:GetAttribute('T'))
+        part:SetAttribute('P', nil)
+        print(part:GetAttribute('P'))
+        task.wait()"
+    ));
+    let mut told: Vec<&str> = printed.iter().map(String::as_str).collect();
+    let signals = told.split_off(7.min(told.len()));
+    assert_eq!(
+        told,
+        [
+            "2 Enum.EasingStyle.Sine Enum.EasingDirection.In 3 true 0.5",
+            "{0, 1}, {0, 2}",
+            "3 true",
+            "5",
+            "nil",
+            "any T",
+            "one",
+        ]
+    );
+    assert_eq!(signals, ["any P", "any N", "any T", "one", "any P"]);
+}

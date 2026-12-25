@@ -60,13 +60,11 @@ The sound of a video is a voice of the client's [mix](sound.md#the-engine), stra
 
 On a `SurfaceGui` on a part, its `Adornee` or its parent, a video is heard from the part's `Position`: it fades by `RollOffMode`, `RollOffMinDistance` and `RollOffMaxDistance`, and has the Doppler effect, as a `Sound` in the part would. Anywhere else, on a `BillboardGui` too, it is as loud everywhere, as documented. `Volume` goes from 0 to 100, and 1 plays the file as it is.
 
-The listener is what the properties of `SoundService` say. `RolloffScale`, `DistanceFactor` and `DopplerScale` count.
+The listener is that of every `Sound`: what `SoundService:SetListener` was given, or what the service's properties say. `RolloffScale`, `DistanceFactor` and `DopplerScale` count.
 
 ## Not built
 
 | What | Why |
 |---|---|
-| `VideoFrame:Play()`, `Pause()` and the events in Luau | The binding in `crates/script` is still to be written. The properties work from scripts: `Playing` plays and pauses |
-| `SoundService:SetListener` for videos | The runtime keeps what it was given to itself, so a video is heard from where the properties say |
 | A `VideoCapture` as `VideoContent` | It is a recording in the platform's gallery |
 | The sound of a video no longer shown let go of | The output keeps every clip it was given, a sound's too |

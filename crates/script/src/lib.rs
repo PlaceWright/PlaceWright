@@ -12,6 +12,7 @@
 mod assets;
 mod camera;
 mod characters;
+mod chat;
 mod instance;
 mod interface;
 mod lighting;

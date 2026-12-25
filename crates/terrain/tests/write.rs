@@ -392,3 +392,43 @@ fn a_mesh_with_less_detail_shows_what_the_top_of_the_ground_is_made_of() {
         }
     }
 }
+
+#[test]
+fn a_box_copied_and_pasted_is_as_voxel_by_voxel() {
+    let mut dice = Dice(0x5eed);
+    let mut grid = Grid::new();
+    for _ in 0..60 {
+        let low: [i32; 3] = std::array::from_fn(|_| dice.below(90) - 45);
+        let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(40));
+        let voxel = dice.voxel();
+        grid.fill(low, high, voxel);
+    }
+    for round in 0..12 {
+        let low: [i32; 3] = std::array::from_fn(|_| dice.below(80) - 45);
+        let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(50));
+        let to: [i32; 3] = std::array::from_fn(|_| dice.below(80) - 60);
+        // Some reach past the terrain's edge, where nothing goes.
+        let (reach, empties) = (50, round % 2 == 0);
+        let copied = grid.copy(low, high);
+        let before = grid.clone();
+        grid.paste(&copied, low, high, to, reach, empties);
+        for x in -64..64 {
+            for y in -64..64 {
+                for z in -64..64 {
+                    let at = [x, y, z];
+                    let from: [i32; 3] = std::array::from_fn(|a| at[a] - to[a] + low[a]);
+                    let inside = (0..3).all(|a| {
+                        low[a] <= from[a] && from[a] <= high[a] && (-reach..reach).contains(&at[a])
+                    });
+                    let new = before.voxel(from);
+                    let wanted = if inside && (empties || new != Voxel::EMPTY) {
+                        new
+                    } else {
+                        before.voxel(at)
+                    };
+                    assert_eq!(grid.voxel(at), wanted, "round {round} at {at:?}");
+                }
+            }
+        }
+    }
+}

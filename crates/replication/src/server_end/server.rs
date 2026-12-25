@@ -13,9 +13,11 @@ use placewright_core::humanoid;
 use placewright_core::{DataModel, InstanceId, TreeChange};
 
 use crate::messages::message::ToClient;
-use crate::messages::terrain::{TerrainSends, Unwritten};
+use crate::messages::terrain::{Streaming, TerrainSends, Unwritten};
 use crate::messages::wire::{EncodeOther, NetId};
+use crate::server_end::distant::Distant;
 use crate::server_end::remote::Streams;
+use crate::server_end::units::Units;
 
 pub use crate::server_end::movement::{MovementLimits, Verdict};
 pub use crate::server_end::view::ClientView;
@@ -49,6 +51,10 @@ pub struct Replicator {
     pub(super) encode_other: Option<EncodeOther>,
     /// The players' characters, which are streamed rather than told as changes.
     pub(crate) streams: Streams,
+    /// What streams as one, while the place streams.
+    pub(super) units: Option<Units>,
+    /// What stands for models a client does not have.
+    pub(super) distant: Distant,
     /// What has been sent of the terrain's changed chunks.
     pub(super) terrain: TerrainSends,
     /// Whether the terrain has been written to since its `SmoothGrid` was set.
@@ -78,6 +84,8 @@ impl Replicator {
             skip: None,
             encode_other: None,
             streams: Streams::default(),
+            units: None,
+            distant: Distant::default(),
             terrain: TerrainSends::default(),
             unwritten: Unwritten::default(),
         }
@@ -109,8 +117,12 @@ impl Replicator {
         if view.whole {
             return Vec::new();
         }
+        if let Some(streaming) = Streaming::of(model) {
+            view.foci.step(model, view.player, &streaming, now);
+        }
+        let foci = view.foci.all(model, view.player);
         let mut sends = std::mem::take(&mut self.terrain);
-        let messages = sends.for_view(model, &mut view.terrain, view.player, now, |terrain| {
+        let messages = sends.for_view(model, &mut view.terrain, &foci, view.limit, |terrain| {
             self.name(terrain)
         });
         self.terrain = sends;
@@ -172,10 +184,24 @@ impl Replicator {
     /// Whether this client is told of the instance: it is under a service clients
     /// are told of, and neither it nor anything above it is kept from the client.
     pub(super) fn visible(&self, model: &DataModel, view: &ClientView, id: InstanceId) -> bool {
+        self.is_there(model, view, id, false)
+    }
+
+    /// The same, or with `anywhere` what it would be if the client were near everything.
+    pub(super) fn is_there(
+        &self,
+        model: &DataModel,
+        view: &ClientView,
+        id: InstanceId,
+        anywhere: bool,
+    ) -> bool {
         let root = model.root();
         let mut at = id;
         loop {
-            if model.is_destroyed(at) != Ok(false) || self.hidden(model, view, at) {
+            if model.is_destroyed(at) != Ok(false)
+                || self.hidden(model, view, at)
+                || (!anywhere && self.is_out(view, at))
+            {
                 return false;
             }
             match model.parent(at) {
@@ -197,6 +223,20 @@ impl Replicator {
     ) {
         let journal = model.take_changes();
         self.streams.refresh(model);
+        if Streaming::of(model).is_none() {
+            self.units = None;
+        } else if let Some(units) = &mut self.units {
+            units.begin();
+            for change in &journal {
+                match change {
+                    TreeChange::Parent { id, from } => units.parented(model, *id, *from),
+                    TreeChange::Property { id, property } => units.set(model, *id, property),
+                }
+            }
+            units.settle(model);
+        } else {
+            self.units = Some(Units::of(model));
+        }
         if journal.is_empty() {
             return;
         }
@@ -213,9 +253,7 @@ impl Replicator {
                         }
                     }
                     for view in &mut views {
-                        if view.moved_seen.insert(id) {
-                            view.moved.push(id);
-                        }
+                        view.note_moved(id);
                     }
                 }
                 TreeChange::Property { id, property } => {

@@ -63,8 +63,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Terrain in the browser client | Built | The same code as the native client's. `scripts/check-web.sh` draws the terrain place in a headless browser, with its grass, water and snow |
 | Changes to terrain reaching a client | Built | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place |
 | Streaming terrain by distance: `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamOutBehavior`, `Player.ReplicationFocus` | Built | A client is sent the chunks within the target radius of its focus, nearest first, and under `Opportunistic` drops those it leaves behind. How Studio pieces and orders terrain is [not compared](../design/to-verify.md) |
-| `Player:RequestStreamAroundAsync` | Partial | Streams terrain round the point for the time given, or 30 seconds; the call does not wait for it to arrive, and no test runs it end to end |
-| `AddReplicationFocus`, `StreamingIntegrityMode` | Not built | |
+| `Player:RequestStreamAroundAsync` | Built | Waits until the terrain round the point has come; it stays 5 seconds |
+| `AddReplicationFocus`, `StreamingIntegrityMode` | Built | As for [everything that streams](../design/streaming.md) |
 | Distant terrain kept visible when it is not streamed in | Built | A client is told a few bytes of each chunk out of its range, [from which it draws it](../design/client-and-server.md#terrain-out-of-range) as it draws far terrain: in voxels 8 times as wide, with nothing to collide with. How Studio's looks is [not compared](../design/to-verify.md) |
 
 ## Properties of Terrain
@@ -110,21 +110,22 @@ Every property can be read and set from a script unless the note says otherwise,
 |---|---|---|
 | `Workspace.Terrain` | Built | |
 | `FillBall`, `FillBlock`, `FillCylinder`, `FillRegion` | Built | Each voxel gets the amount Studio gives it, and solid, water and air meet as they do there |
-| `FillWedge` | Partial | Matches the upright wedges tried in Studio; turned ones were not compared |
+| `FillWedge` | Built | Upright, turned, thin and between voxels, each voxel as Studio fills it |
 | `ReplaceMaterial` | Built | Keeps each voxel's amount |
 | `Clear` | Built | |
 | `ReadVoxels`, `WriteVoxels` | Built | Studio's region rules, limit of 4,194,304 voxels and error messages |
 | `ReadVoxelChannels`, `WriteVoxelChannels` | Built | Channels `SolidMaterial`, `SolidMaterialIndex`, `SolidOccupancy` and `LiquidOccupancy` |
 | `Region3`, `Region3int16`, `Vector3int16`, `Region3:ExpandToGrid` | Built | |
 | `WorldToCell`, `CellCenterToWorld`, `CellCornerToWorld` | Built | |
-| `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Partial | Compared with Studio beside one full voxel only |
-| `CountCells` | Partial | Counts voxels that hold anything; not compared with Studio |
+| `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Built | Water and any amount of a solid count as solid, and of neighbours equally near the first along X, then Y, then Z is given, as in Studio |
+| `CountCells` | Built | Counts every voxel that holds anything, water too. Studio's count is a little off for blocks of odd size: 2 for one voxel alone, and 29,680 for 29,791 |
 | `GetMaterialColor`, `SetMaterialColor` | Built | Read and write `MaterialColors`, with Studio's errors and Studio's colours for a terrain made new |
-| `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Built | |
+| `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Built | A slot loses its variant's name when the variant goes |
 | `MaterialService:GetBaseMaterialOverride`, `SetBaseMaterialOverride`, `GetMaterialVariant` | Built | |
-| `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells` | Not built | |
+| `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells`, `IsSmooth` | Built | A copy costs by what it holds, so all of `MaxExtents` can be copied |
 | `RaycastParams.IgnoreWater` | Built | |
-| `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells`, `ConvertToSmooth` | Not built | Deprecated, from the terrain before voxels with occupancy |
+| `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells` | Built | Deprecated, from the terrain before voxels with occupancy; each reads and writes [the voxels there are now](../design/terrain.md#cells-and-copies) as Studio does |
+| `ConvertToSmooth` | Refused | Deprecated, and for plugins alone |
 
 ## Not from a script
 

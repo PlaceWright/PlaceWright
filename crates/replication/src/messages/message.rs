@@ -2,6 +2,8 @@
 //! client tells its game server.
 
 use placewright_core::effects::EffectCommand;
+use placewright_core::part::PartShape;
+use placewright_core::streaming::DistantPart;
 use placewright_core::value::CFrame;
 use placewright_core::word::{Details, MOST_BYTES, MOST_NUMBERS, MOST_TEXTS};
 use placewright_core::InstanceId;
@@ -45,7 +47,32 @@ pub enum Change {
     Parent { id: NetId, parent: NetId },
     /// An instance is gone, and everything under it.
     Remove { id: NetId },
+    /// An instance is too far off for the client to have it, or what is under it. The
+    /// client takes it out of its tree and keeps it aside for as long as a script may know
+    /// it; made again under the same name, it is the same instance.
+    StreamOut { id: NetId },
 }
+
+/// A ball round a point within which the client has everything that is streamed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub centre: [f32; 3],
+    pub radius: f32,
+}
+
+/// The most areas a client is told of.
+const MAX_AREAS: usize = 256;
+
+/// The most parts that stand for a model a client does not have. **Proposed.**
+pub(crate) const MAX_DISTANT: usize = 64;
+
+const SHAPES: [PartShape; 5] = [
+    PartShape::Block,
+    PartShape::Ball,
+    PartShape::Cylinder,
+    PartShape::Wedge,
+    PartShape::CornerWedge,
+];
 
 /// From a game server to a client.
 #[derive(Clone, Debug, PartialEq)]
@@ -112,6 +139,19 @@ pub enum ToClient {
     /// A script of the server asked something of an effect by a method: see
     /// [`EffectWord`].
     Effect { effect: NetId, word: EffectWord },
+    /// How far round each of its foci the client has everything now, its own first, in a
+    /// place that streams.
+    Areas(Vec<Area>),
+    /// The client has what is round the point it asked for under this number.
+    StreamedAround(u32),
+    /// The client has every model it is to have wherever it is.
+    PersistentLoaded,
+    /// What stands for a model where the client does not have it: some of its parts, each
+    /// under its own name, in place of what was said before. With none, nothing does.
+    Distant {
+        model: NetId,
+        parts: Vec<(NetId, DistantPart)>,
+    },
 }
 
 /// What is asked of an effect by a method, which leaves nothing in the tree.
@@ -284,6 +324,13 @@ pub enum ToServer {
     },
     /// A script of the client has its player go to another place.
     Teleport(TeleportWish),
+    /// A script of the client asked for what is round a point to be streamed, under a
+    /// number that the answer names.
+    StreamAround { number: u32, position: [f32; 3] },
+    /// The client's game stands still, or goes on, because of what is not streamed yet.
+    Paused(bool),
+    /// The client runs short of memory, said again while it does, or no longer does.
+    LowMemory(bool),
 }
 
 const CHANGES: u8 = 1;
@@ -301,6 +348,10 @@ const CLOCK: u8 = 12;
 const MADE: u8 = 13;
 const TELEPORT: u8 = 14;
 const EFFECT: u8 = 15;
+const AREAS: u8 = 17;
+const STREAMED_AROUND: u8 = 18;
+const PERSISTENT: u8 = 19;
+const DISTANT: u8 = 20;
 
 const EMIT: u8 = 1;
 const CLEAR: u8 = 2;
@@ -315,12 +366,16 @@ const PARTS: u8 = 6;
 const SOUND: u8 = 7;
 const ASK: u8 = 8;
 const WISH: u8 = 9;
+const STREAM_AROUND: u8 = 11;
+const PAUSED: u8 = 12;
+const LOW_MEMORY: u8 = 13;
 
 const SERVICE: u8 = 1;
 const CREATE: u8 = 2;
 const SET: u8 = 3;
 const PARENT: u8 = 4;
 const REMOVE: u8 = 5;
+const STREAM_OUT: u8 = 6;
 
 /// The numbers of a word from the one `from` on, and its texts.
 pub(crate) fn write_details(out: &mut Writer, details: &Details, from: usize) {
@@ -398,6 +453,10 @@ fn write_change(out: &mut Writer, change: &Change) {
             out.u8(REMOVE);
             out.u64(id.0);
         }
+        Change::StreamOut { id } => {
+            out.u8(STREAM_OUT);
+            out.u64(id.0);
+        }
     }
 }
 
@@ -423,6 +482,7 @@ fn read_change(payload: &mut Reader<'_>) -> Result<Change, FrameError> {
             parent: NetId(payload.u64()?),
         },
         REMOVE => Change::Remove { id },
+        STREAM_OUT => Change::StreamOut { id },
         other => return Err(FrameError::Payload(format!("a change of kind {other}"))),
     })
 }
@@ -445,6 +505,10 @@ impl Message for ToClient {
             ToClient::Made { .. } => MADE,
             ToClient::Teleport(_) => TELEPORT,
             ToClient::Effect { .. } => EFFECT,
+            ToClient::Areas(_) => AREAS,
+            ToClient::StreamedAround(_) => STREAMED_AROUND,
+            ToClient::PersistentLoaded => PERSISTENT,
+            ToClient::Distant { .. } => DISTANT,
         }
     }
 
@@ -514,6 +578,29 @@ impl Message for ToClient {
                 out.bytes(bytes);
             }
             ToClient::Teleport(word) => word.write(out),
+            ToClient::Areas(areas) => {
+                let areas = &areas[..areas.len().min(MAX_AREAS)];
+                out.u32(areas.len() as u32);
+                for area in areas {
+                    floats(out, &area.centre);
+                    out.f32(area.radius);
+                }
+            }
+            ToClient::StreamedAround(number) => out.u32(*number),
+            ToClient::PersistentLoaded => {}
+            ToClient::Distant { model, parts } => {
+                out.u64(model.0);
+                let parts = &parts[..parts.len().min(MAX_DISTANT)];
+                out.u32(parts.len() as u32);
+                for (name, part) in parts {
+                    out.u64(name.0);
+                    write_cframe(out, &part.cframe);
+                    floats(out, &part.size);
+                    floats(out, &part.color);
+                    let shape = SHAPES.iter().position(|shape| *shape == part.shape);
+                    out.u8(shape.unwrap_or_default() as u8);
+                }
+            }
             ToClient::Effect { effect, word } => {
                 out.u64(effect.0);
                 match word {
@@ -597,6 +684,36 @@ impl Message for ToClient {
                 bytes: payload.bytes()?.to_vec(),
             },
             TELEPORT => ToClient::Teleport(TeleportWord::read(payload)?),
+            AREAS => ToClient::Areas(
+                (0..count(payload, MAX_AREAS, "areas")?)
+                    .map(|_| {
+                        Ok(Area {
+                            centre: read_floats(payload)?,
+                            radius: payload.f32()?,
+                        })
+                    })
+                    .collect::<Result<_, FrameError>>()?,
+            ),
+            STREAMED_AROUND => ToClient::StreamedAround(payload.u32()?),
+            PERSISTENT => ToClient::PersistentLoaded,
+            DISTANT => ToClient::Distant {
+                model: NetId(payload.u64()?),
+                parts: (0..count(payload, MAX_DISTANT, "parts")?)
+                    .map(|_| {
+                        let name = NetId(payload.u64()?);
+                        let part = DistantPart {
+                            cframe: read_cframe(payload)?,
+                            size: read_floats(payload)?,
+                            color: read_floats(payload)?,
+                            shape: SHAPES
+                                .get(usize::from(payload.u8()?))
+                                .copied()
+                                .unwrap_or_default(),
+                        };
+                        Ok((name, part))
+                    })
+                    .collect::<Result<_, FrameError>>()?,
+            },
             EFFECT => ToClient::Effect {
                 effect: NetId(payload.u64()?),
                 word: match payload.u8()? {
@@ -732,6 +849,9 @@ impl Message for ToServer {
             ToServer::Sound { .. } => SOUND,
             ToServer::Ask { .. } => ASK,
             ToServer::Teleport(_) => WISH,
+            ToServer::StreamAround { .. } => STREAM_AROUND,
+            ToServer::Paused(_) => PAUSED,
+            ToServer::LowMemory(_) => LOW_MEMORY,
         }
     }
 
@@ -773,6 +893,11 @@ impl Message for ToServer {
             }
             ToServer::Remote(remote) => remote.write(out),
             ToServer::Teleport(wish) => wish.write(out),
+            ToServer::StreamAround { number, position } => {
+                out.u32(*number);
+                floats(out, position);
+            }
+            ToServer::Paused(yes) | ToServer::LowMemory(yes) => out.u8(u8::from(*yes)),
             ToServer::Sound {
                 sound,
                 playing,
@@ -841,6 +966,12 @@ impl Message for ToServer {
             },
             CLIENT_REMOTE => ToServer::Remote(WireRemote::read(payload)?),
             WISH => ToServer::Teleport(TeleportWish::read(payload)?),
+            STREAM_AROUND => ToServer::StreamAround {
+                number: payload.u32()?,
+                position: read_floats(payload)?,
+            },
+            PAUSED => ToServer::Paused(payload.u8()? != 0),
+            LOW_MEMORY => ToServer::LowMemory(payload.u8()? != 0),
             SOUND => ToServer::Sound {
                 sound: NetId(payload.u64()?),
                 playing: payload.u8()? != 0,

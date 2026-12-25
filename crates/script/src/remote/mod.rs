@@ -118,7 +118,7 @@ pub(crate) fn has_a_player(shared: &Shared) -> bool {
 }
 
 /// Fails unless the method was called on a side that has it.
-fn needs(side: bool, name: &str, what: &str) -> mlua::Result<()> {
+pub(crate) fn needs(side: bool, name: &str, what: &str) -> mlua::Result<()> {
     if side {
         return Ok(());
     }

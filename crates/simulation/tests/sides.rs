@@ -32,7 +32,7 @@ impl Sides {
         let client = World::over(DataModel::new(classes));
         let nobody = |_: &DataModel, _: InstanceId| false;
         client.runtime.follow_server();
-        placewright_simulation::attach_client(&client.runtime, nobody);
+        placewright_simulation::attach_client(&client.runtime, nobody, Rc::default());
         let mut sides = Sides {
             server,
             client,
