@@ -22,22 +22,16 @@ fn a_script_keeps_its_lines_after_the_kit() {
 fn an_error_in_a_default_script_names_the_line_of_its_file() {
     let world = World::new();
     world.frames(2);
-    // A copy of what may not be copied is nil, which the script does not expect.
-    world.eval(
-        r#"
-        local gui = Instance.new("ScreenGui", game.Players.LocalPlayer.PlayerGui)
-        local button = Instance.new("TextButton", gui)
-        local own = Instance.new("Frame")
-        own.Archivable = false
-        button.SelectionImageObject = own
-        game:GetService("GuiService").SelectedObject = button
-        "#,
-    );
+    // A game takes away the ring of the gamepad's pointer, which the script does not
+    // expect.
+    world.eval(r#"game:GetService("GamepadService"):EnableGamepadCursor()"#);
+    world.frames(2);
+    world.eval("game.Players.LocalPlayer.PlayerGui.DefaultCursor.Ring:Destroy()");
     world.runtime.step(STEP);
     world.runtime.render_step(STEP);
     let at = SELECTION_FILE
         .lines()
-        .position(|line| line.trim() == "image.Visible = true");
+        .position(|line| line.trim().starts_with("cursor.Ring.Position = "));
     let named = format!("{}:{}:", SELECTION.name, at.unwrap() + 1);
     let output = world.output.borrow();
     let error = output
@@ -45,6 +39,39 @@ fn an_error_in_a_default_script_names_the_line_of_its_file() {
         .find(|(level, _)| *level != OutputLevel::Print);
     let (_, error) = error.expect("an error");
     assert!(error.contains(&named), "{error}, not {named}");
+}
+
+#[test]
+fn a_selection_image_that_may_not_be_copied_leaves_the_usual_outline() {
+    let world = World::new();
+    world.frames(2);
+    world.eval(
+        r#"
+        local gui = Instance.new("ScreenGui", game.Players.LocalPlayer.PlayerGui)
+        _G.button = Instance.new("TextButton", gui)
+        _G.own = Instance.new("Frame")
+        _G.own.Name = "Own"
+        _G.button.SelectionImageObject = _G.own
+        game:GetService("GuiService").SelectedObject = _G.button
+        "#,
+    );
+    world.frames(2);
+    let shown = r#"
+        local selection = game.Players.LocalPlayer.PlayerGui.DefaultSelection.Selection
+        print(selection.Outline.Visible, selection:FindFirstChild("Own") ~= nil)
+    "#;
+    assert_eq!(world.eval(shown), ["false true"]);
+    // Selected again, now that no copy of it can be made.
+    world.eval(
+        r#"
+        _G.own.Archivable = false
+        game:GetService("GuiService").SelectedObject = nil
+        "#,
+    );
+    world.frames(2);
+    world.eval(r#"game:GetService("GuiService").SelectedObject = _G.button"#);
+    world.frames(2);
+    assert_eq!(world.eval(shown), ["true false"]);
 }
 
 #[test]

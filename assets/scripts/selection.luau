@@ -67,10 +67,11 @@ local function dress(object)
 		image:Destroy()
 		image = nil
 	end
+	-- One that may not be copied, for its Archivable is false, leaves the usual outline.
 	local own = imageOf(object)
-	usual.Visible = own == nil
-	if own then
-		image = own:Clone()
+	image = own and own:Clone()
+	usual.Visible = image == nil
+	if image then
 		image.Visible = true
 		image.Parent = frame
 	end
