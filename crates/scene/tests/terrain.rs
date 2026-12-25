@@ -35,7 +35,8 @@ fn side(terrain: &placewright_render::Terrain, material: usize) -> String {
     terrain.materials[material]
         .side
         .as_ref()
-        .map_or(String::new(), |image| image.name.to_string())
+        .and_then(|image| image.name.as_ref())
+        .map_or(String::new(), |name| name.to_string())
 }
 
 fn model(smooth_grid: Vec<u8>) -> (DataModel, InstanceId) {
@@ -63,7 +64,7 @@ fn the_terrain_is_meshed_into_ground_and_water() {
     let faces = |i: usize| {
         terrain.materials[i]
             .faces()
-            .map(|image| image.unwrap().name.to_string())
+            .map(|image| image.unwrap().name.as_ref().unwrap().to_string())
     };
     // Soil shows on grass's steep faces and under it, and moss on pavement's sides
     // alone; mud is the same all round.
@@ -543,9 +544,15 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert_eq!(freed.color, Color::new(1.0, 0.0, 254.0 / 255.0));
     // The variant's colour map at its tile, and its detail's on top.
     let moss = &terrain.materials[23];
-    assert_eq!(moss.side.as_ref().unwrap().name.as_ref(), "rbxassetid://1");
+    assert_eq!(
+        moss.side.as_ref().unwrap().name.as_deref().unwrap(),
+        "rbxassetid://1"
+    );
     assert_eq!(moss.side.as_ref().unwrap().studs, 8.0);
-    assert_eq!(moss.top.as_ref().unwrap().name.as_ref(), "rbxassetid://2");
+    assert_eq!(
+        moss.top.as_ref().unwrap().name.as_deref().unwrap(),
+        "rbxassetid://2"
+    );
     assert_eq!(moss.top.as_ref().unwrap().studs, 10.0);
     assert!(moss.bottom.is_none());
     // Grass, overridden: on every face, its own soil gone.
@@ -553,6 +560,75 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert!(terrain.materials[0].top.is_none() && terrain.materials[0].bottom.is_none());
     // Rock, not overridden: its own name names no variant.
     assert_eq!(side(&terrain, 6), image_id("Rock"));
+}
+
+#[test]
+fn every_map_of_a_variant_and_of_its_details_is_read_by_face() {
+    use placewright_render::TerrainTiling;
+    let (mut model, _) = model(grid(1));
+    let service = model.create_service("MaterialService").unwrap();
+    let lush = instance(&mut model, "MaterialVariant", "Lush", service);
+    let grass = enum_value(&model, "Material", "Grass");
+    model.set(lush, "BaseMaterial", grass).unwrap();
+    model
+        .set_unchecked(service, "GrassName", Value::string("Lush"))
+        .unwrap();
+    // With no image at all, the variant leaves the material as it was.
+    let before = TerrainCache::new().read(&model).unwrap().materials[0].clone();
+    assert_eq!(
+        before.faces()[1].unwrap().name.as_deref(),
+        Some(image_id("Grass")).as_deref()
+    );
+
+    let fill = |model: &mut DataModel, id: InstanceId, maps: &[&str], of: &str| {
+        for map in maps {
+            let name = Value::Content(Some(format!("rbxassetid://{of}{map}").as_str().into()));
+            model.set(id, &format!("{map}Content"), name).unwrap();
+        }
+    };
+    const MAPS: [&str; 5] = [
+        "ColorMap",
+        "NormalMap",
+        "RoughnessMap",
+        "MetalnessMap",
+        "EmissiveMask",
+    ];
+    fill(&mut model, lush, &MAPS, "all");
+    let organic = enum_value(&model, "MaterialPattern", "Organic");
+    model.set(lush, "MaterialPattern", organic).unwrap();
+    model
+        .set(lush, "EmissiveStrength", Value::Number(3.0))
+        .unwrap();
+    model
+        .set(lush, "EmissiveTint", Value::Color3([1.0, 0.5, 0.0]))
+        .unwrap();
+    // The bottom has a normal map of its own and nothing else.
+    let under = instance(&mut model, "TerrainDetail", "Under", lush);
+    let face = enum_value(&model, "TerrainFace", "Bottom");
+    model.set(under, "Face", face).unwrap();
+    fill(&mut model, under, &MAPS[1..2], "under");
+
+    let terrain = TerrainCache::new().read(&model).unwrap();
+    let material = &terrain.materials[0];
+    let [side, top, bottom] = material.faces().map(Option::unwrap);
+    assert_eq!(side, top);
+    let named = |name: &Option<Rc<str>>| name.as_deref().map(str::to_owned);
+    let all = |map: &str| Some(format!("rbxassetid://all{map}"));
+    assert_eq!(named(&side.name), all("ColorMap"));
+    assert_eq!(named(&side.normal), all("NormalMap"));
+    assert_eq!(named(&side.roughness), all("RoughnessMap"));
+    assert_eq!(named(&side.metalness), all("MetalnessMap"));
+    assert_eq!(named(&side.glow), all("EmissiveMask"));
+    assert_eq!(side.light, [3.0, 1.5, 0.0]);
+    assert_eq!(side.tiling, TerrainTiling::Organic);
+    assert_eq!(
+        named(&bottom.normal),
+        Some("rbxassetid://underNormalMap".into())
+    );
+    assert!(bottom.name.is_none() && bottom.roughness.is_none() && bottom.glow.is_none());
+    assert_eq!(bottom.tiling, TerrainTiling::Regular);
+    // All of them are asked for.
+    assert_eq!(material.images().count(), 6);
 }
 
 #[test]

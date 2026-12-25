@@ -18,7 +18,8 @@ use placewright_core::workspace::wind;
 use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_render::{
     Color, Detail, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
-    TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
+    TerrainTiling, TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS,
+    TERRAIN_MATERIALS,
 };
 use placewright_terrain::far::{Drawn, FAR_LEVEL};
 use placewright_terrain::{
@@ -483,9 +484,9 @@ fn materials(model: &DataModel, slots: &Slots) -> Vec<TerrainMaterial> {
         .collect()
 }
 
-/// A material drawn with a `MaterialVariant`'s images: its colour map at its
-/// `StudsPerTile` on every face, and a `TerrainDetail` under it in place of that on the
-/// face it names. A face with no colour map keeps the base material's image.
+/// A material drawn with a `MaterialVariant`'s images on every face, and those of a
+/// `TerrainDetail` under it in place of them on the face it names. One that names no
+/// image at all leaves the base material's as they were.
 fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) -> TerrainMaterial {
     let mut drawn = plain;
     if let Some(image) = variant_image(model, variant) {
@@ -529,17 +530,33 @@ fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) 
     drawn
 }
 
-/// The colour map of a `MaterialVariant` or `TerrainDetail`, at its `StudsPerTile`.
+/// The images of a `MaterialVariant` or `TerrainDetail`, at its `StudsPerTile` and in its
+/// `MaterialPattern`, if it names any. With no `ColorMap` the ground is its slot's
+/// colour alone under the other maps.
 fn variant_image(model: &DataModel, id: InstanceId) -> Option<TerrainImage> {
     let of = model.read(id);
     let name = of
         .content("ColorMapContent")
-        .or_else(|| of.text("ColorMap").filter(|name| !name.is_empty()))?;
+        .or_else(|| of.text("ColorMap").filter(|name| !name.is_empty()));
+    let maps = crate::look::maps(of);
+    let any = [&maps.normal, &maps.roughness, &maps.metalness, &maps.glow];
+    if name.is_none() && any.into_iter().all(Option::is_none) {
+        return None;
+    }
     let studs = of.number("StudsPerTile", 10.0);
-    Some(TerrainImage::new(
+    Some(TerrainImage {
         name,
-        if studs > 0.0 { studs } else { 10.0 },
-    ))
+        studs: if studs > 0.0 { studs } else { 10.0 },
+        tiling: match of.item_name("MaterialPattern").as_deref() {
+            Some("Organic") => TerrainTiling::Organic,
+            _ => TerrainTiling::Regular,
+        },
+        normal: maps.normal,
+        roughness: maps.roughness,
+        metalness: maps.metalness,
+        glow: maps.glow,
+        light: maps.light,
+    })
 }
 
 /// The `MaterialVariant` that overrides a base material, by the number of its

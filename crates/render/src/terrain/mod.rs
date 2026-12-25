@@ -20,8 +20,8 @@ mod water;
 use std::rc::Rc;
 
 pub use material::{
-    TerrainImage, TerrainMaterial, DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS,
-    TERRAIN_MATERIALS,
+    TerrainImage, TerrainMaterial, TerrainTiling, DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS,
+    DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
 pub use mesh::{TerrainChunk, TerrainMesh, TerrainTriangles};
 pub use water::Water;

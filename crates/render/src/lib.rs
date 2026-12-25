@@ -56,8 +56,9 @@ pub use parts::mesh::shape_mesh;
 pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
 pub use terrain::grass::Grass;
 pub use terrain::{
-    Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
-    DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
+    Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTiling,
+    TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS,
+    TERRAIN_MATERIALS,
 };
 
 /// Why a renderer could not be made, or could not do what was asked.

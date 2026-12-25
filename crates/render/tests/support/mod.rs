@@ -37,11 +37,13 @@ pub fn rgb(image: &Image, x: u32, y: u32) -> [u8; 3] {
 }
 
 /// Whether two colours are within `by` of each other in every channel.
+#[allow(dead_code)]
 pub fn near(got: [u8; 3], wanted: [u8; 3], by: u8) -> bool {
     got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= by)
 }
 
 #[track_caller]
+#[allow(dead_code)]
 pub fn close(got: [u8; 3], wanted: [u8; 3], by: u8) {
     assert!(near(got, wanted, by), "got {got:?}, wanted {wanted:?}");
 }

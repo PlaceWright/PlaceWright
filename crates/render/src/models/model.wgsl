@@ -225,9 +225,6 @@ fn face_out(face: u32) -> vec3<f32> {
 // How much of plastic's share of the sky a smooth face with a roughness image mirrors.
 const SMOOTH_MIRROR: f32 = 1.7;
 
-// How rough metal may be and still mirror sharply.
-const SHARP_METAL: f32 = 0.1;
-
 fn has(look: u32, flag: u32) -> bool {
     return (look & flag) != 0u;
 }
