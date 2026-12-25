@@ -338,7 +338,17 @@ fn a_spawn_starts_the_interface_afresh_but_for_what_outlives_it() {
     let own = find(&model, "Players.Ada.PlayerGui").unwrap();
     let label = find(&model, "Players.Ada.PlayerGui.SpawnCounter.SpawnLabel").unwrap();
     assert_eq!(model.get(label, "Text"), Ok(Value::string("Spawns: 2")));
-    let count = model.children(own).unwrap().len();
+    // The engine's own layers, such as the player list's button, are not the place's.
+    let count = model
+        .children(own)
+        .unwrap()
+        .iter()
+        .filter(|id| {
+            !model
+                .name(**id)
+                .is_ok_and(|name| name.starts_with("Default"))
+        })
+        .count();
     let starter = model.service("StarterGui").unwrap();
     assert_eq!(count, model.children(starter).unwrap().len());
 }

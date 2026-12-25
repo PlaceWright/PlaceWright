@@ -45,6 +45,9 @@ local people = {}
 local NEUTRAL = {}
 local headers = {}
 local gui, back, head, list
+-- The button in the top bar that opens and closes the list, and how wide it is.
+local bar, button
+local BUTTON = 44
 -- Whether something shown may have changed, and how many labels this frame may still make.
 local dirty = true
 local budget = 0
@@ -557,6 +560,51 @@ local function arrange()
 	return whole
 end
 
+-- The button in the top bar: a round one with three lines, each after a dot. It is always
+-- there while the list may be, so a list that was closed can be opened by mouse or finger.
+local function makeButton()
+	bar = Instance.new("ScreenGui")
+	bar.Name = "DefaultPlayerListButton"
+	bar.ResetOnSpawn = false
+	bar.ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets
+	bar.DisplayOrder = 1
+	button = Instance.new("TextButton")
+	button.Name = "Button"
+	button.Text = ""
+	button.AutoButtonColor = false
+	button.Selectable = false
+	button.AnchorPoint = Vector2.new(0, 0.5)
+	-- These insets begin after the host's own buttons, wherever they end.
+	button.Position = UDim2.new(0, 0, 0.5, 0)
+	button.Size = UDim2.fromOffset(BUTTON, BUTTON)
+	button.BackgroundColor3 = BACK
+	button.BackgroundTransparency = 0.08
+	button.BorderSizePixel = 0
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = button
+	for row = -1, 1 do
+		local dot = Instance.new("Frame")
+		dot.Name = "Dot"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = UDim2.new(0.5, -8, 0.5, row * 6)
+		dot.Size = UDim2.fromOffset(2, 2)
+		dot.BackgroundColor3 = LIGHT
+		dot.BorderSizePixel = 0
+		dot.Parent = button
+		local line = Instance.new("Frame")
+		line.Name = "Line"
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.Position = UDim2.new(0.5, 2, 0.5, row * 6)
+		line.Size = UDim2.fromOffset(14, 2)
+		line.BackgroundColor3 = LIGHT
+		line.BorderSizePixel = 0
+		line.Parent = button
+	end
+	button.Parent = bar
+	bar.Parent = playerGui
+end
+
 -- A place may take the list off the screen.
 local function isOn()
 	local ok, on = pcall(function()
@@ -590,11 +638,22 @@ UserInputService.InputBegan:Connect(function(input, taken)
 	end
 end)
 
+makeButton()
+button.Activated:Connect(function()
+	if isOn() then
+		open = not isOpen()
+	end
+end)
+
 local since = EVERY
 local size = nil
 RunService.Heartbeat:Connect(function(dt)
 	since += dt
-	local show = isOn() and isOpen()
+	local on = isOn()
+	local show = on and isOpen()
+	if bar.Enabled ~= on then
+		bar.Enabled = on
+	end
 	if gui and gui.Enabled ~= show then
 		gui.Enabled = show
 	end
