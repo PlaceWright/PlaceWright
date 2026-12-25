@@ -5,10 +5,10 @@ use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId};
-use placewright_terrain::Live;
+use placewright_terrain::{Live, Material, SLOTS};
 
 use super::water::{TerrainWater, WaterChunks};
-use super::TerrainMaterials;
+use super::{slot_surfaces, SlotSurfaces, TerrainMaterials};
 use crate::solids::TERRAIN_CLASS;
 use crate::sync::Physics;
 use crate::terrain;
@@ -16,6 +16,9 @@ use crate::world::{BodyId, PhysicsWorld};
 
 /// The property that holds the terrain's grid.
 const TERRAIN_GRID: &str = "SmoothGrid";
+
+/// The property that holds the terrain's material slots.
+const TERRAIN_SLOTS: &str = "Materials";
 
 /// The most chunks of the terrain's body one [`Physics::sync`] builds again, once the
 /// body is there: the rest wait for the next. A body built new is built whole.
@@ -33,6 +36,9 @@ pub(crate) struct TerrainBody {
     /// the oldest change first, and the same as a set.
     waiting: VecDeque<[i32; 3]>,
     waiting_set: BTreeSet<[i32; 3]>,
+    /// How each slot's ground rubs and bounces, and what it was worked out from: the
+    /// slots' revision, and how often `MaterialService` had changed.
+    made_of: Option<((u64, u64), SlotSurfaces)>,
     /// The chunks that hold water.
     pub(crate) water: WaterChunks,
     /// The chunks whose voxels changed at the last sync and that held water or hold
@@ -139,6 +145,7 @@ impl<W: PhysicsWorld> Physics<W> {
             revision: 0,
             waiting: VecDeque::new(),
             waiting_set: BTreeSet::new(),
+            made_of: None,
             water: WaterChunks::default(),
             water_changed: BTreeSet::new(),
         });
@@ -150,6 +157,16 @@ impl<W: PhysicsWorld> Physics<W> {
                 return;
             };
             live.sync(&bytes);
+        }
+        // The slots a place stores; with none stored they are the defaults, or what a
+        // script set.
+        if let Some(bytes) = model.read(id).bytes(TERRAIN_SLOTS) {
+            if !bytes.is_empty() {
+                let Ok(mut live) = terrain.live.try_borrow_mut() else {
+                    return;
+                };
+                live.sync_slots(&bytes, || None);
+            }
         }
         let Ok(live) = terrain.live.try_borrow() else {
             return;
@@ -165,11 +182,36 @@ impl<W: PhysicsWorld> Physics<W> {
         if !terrain.water_changed.is_empty() {
             terrain.water.rebound();
         }
-        for chunk in grid.meshes_changed_since(terrain.revision) {
+        let mut wait = |chunk| {
             if terrain.waiting_set.insert(chunk) {
                 terrain.waiting.push_back(chunk);
             }
+        };
+        grid.meshes_changed_since(terrain.revision)
+            .for_each(&mut wait);
+        let from = (live.slots_revision(), self.solids.material_changes);
+        if terrain.made_of.as_ref().is_none_or(|(was, _)| *was != from) {
+            let made_of = slot_surfaces(model, live.slots());
+            if let Some((_, was)) = &terrain.made_of {
+                // Ground of a slot that now rubs otherwise is built again: its chunk,
+                // and those before it, whose faces reach into it.
+                let differs = |slot: Material| {
+                    let slot = usize::from(slot.0).min(SLOTS - 1);
+                    was[slot] != made_of[slot]
+                };
+                for (at, chunk) in grid.chunks() {
+                    if chunk.holds_any(differs) {
+                        (0..8).for_each(|i| {
+                            wait([at[0] - (i & 1), at[1] - ((i >> 1) & 1), at[2] - (i >> 2)])
+                        });
+                    }
+                }
+            }
+            terrain.made_of = Some((from, made_of));
         }
+        let Some((_, made_of)) = &terrain.made_of else {
+            return;
+        };
         terrain.revision = now;
         let body = BodyId::Instance(id);
         if grid.is_empty() {
@@ -187,7 +229,7 @@ impl<W: PhysicsWorld> Physics<W> {
             };
             terrain.waiting_set.remove(&chunk);
             let surfaces = if terrain::may_have_ground(grid, chunk) {
-                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid, grid)
+                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid, made_of)
             } else {
                 Vec::new()
             };

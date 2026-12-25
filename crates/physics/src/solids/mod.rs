@@ -31,7 +31,7 @@ use crate::rapier::pose;
 use crate::shape::{self, HullId, Hulls, MeshShape};
 use crate::sync::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::world::{Form, Motion};
-pub(crate) use describe::surface_of;
+pub(crate) use describe::{of_variant, surface_of};
 use joints::Joints;
 pub(crate) use query::Sieve;
 
@@ -129,6 +129,8 @@ pub(crate) struct Solids {
     /// The joints between parts, read again when one changed.
     joints: Joints,
     joints_changed: bool,
+    /// How often what `MaterialService` says of materials may have changed.
+    pub(crate) material_changes: u64,
     /// The older motors that may have further to turn.
     pub(crate) turning: BTreeSet<InstanceId>,
     /// The parts that moved, came or changed since this was last taken, if anyone
@@ -273,6 +275,7 @@ impl Solids {
             }
         }
         if materials {
+            self.material_changes += 1;
             self.read_again(model, |part| part.varied);
         }
     }

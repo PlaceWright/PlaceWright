@@ -42,9 +42,24 @@ impl From<CustomPhysicalProperties> for Surface {
     }
 }
 
+/// The `CustomPhysicalProperties` of a base material's `MaterialVariant` of a name, if
+/// there is one and it has any.
+pub(crate) fn of_variant(
+    model: &DataModel,
+    base: u32,
+    name: &str,
+) -> Option<CustomPhysicalProperties> {
+    let variant = variants::find_variant(model, base, name)?;
+    match model.get(variant, "CustomPhysicalProperties") {
+        Ok(Value::PhysicalProperties(custom)) => custom,
+        _ => None,
+    }
+}
+
 /// What a part is made of, and whether `MaterialService` has a say in it: its own
 /// `CustomPhysicalProperties`, then those of the `MaterialVariant` it names, then
-/// those of the variant that overrides its material, then its material's.
+/// those of the variant that overrides its material, then its material's. One with none
+/// of its own passes the question on.
 pub(crate) fn surface_of(model: &DataModel, id: InstanceId) -> (CustomPhysicalProperties, bool) {
     if let Ok(Value::PhysicalProperties(Some(custom))) = model.get(id, "CustomPhysicalProperties") {
         return (custom, false);
@@ -53,17 +68,14 @@ pub(crate) fn surface_of(model: &DataModel, id: InstanceId) -> (CustomPhysicalPr
     let name = part.item_name("Material");
     let base = part.item("Material", 256);
     let named = part.text("MaterialVariant").unwrap_or_default();
-    let over = || variants::override_of(model, name.as_deref()?);
-    let variant = Some(named)
-        .filter(|name| !name.is_empty())
-        .or_else(over)
-        .and_then(|name| variants::find_variant(model, base, &name));
-    let custom = variant.and_then(
-        |variant| match model.get(variant, "CustomPhysicalProperties") {
-            Ok(Value::PhysicalProperties(custom)) => custom,
-            _ => None,
-        },
-    );
+    let over = || {
+        of_variant(
+            model,
+            base,
+            &variants::override_of(model, name.as_deref()?)?,
+        )
+    };
+    let custom = of_variant(model, base, &named).or_else(over);
     let plain = || variants::physical(name.as_deref().unwrap_or("Plastic"));
     (custom.unwrap_or_else(plain), true)
 }
