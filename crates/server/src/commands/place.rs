@@ -373,6 +373,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         println!("{} {address}", control::ADDRESS);
     }
 
+    served.most_steps = options.steps;
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
         // A new certificate is a new address, which new clients must be given.

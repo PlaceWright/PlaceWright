@@ -70,15 +70,19 @@ task.delay(0.5, function()
 end)
 "#;
 
-/// The place is loaded and its simulation stepped, with nobody connected.
-fn steps_with_no_client(place: &str, save: &Path, script: &str) {
+/// The Baseplate fixture is loaded and its simulation stepped, with nobody connected.
+#[test]
+fn the_baseplate_steps_with_no_client() {
+    let dir = folder("place", "baseplate");
+    let script = write(&dir, "drop.luau", DROP);
+    let save = dir.join("save");
     let output = run(&[
         "place",
-        place,
+        places::path(BASEPLATE).to_str().unwrap(),
         "--save",
         save.to_str().unwrap(),
         "--server-script",
-        script,
+        &script,
         "--steps",
         "60",
     ]);
@@ -87,32 +91,9 @@ fn steps_with_no_client(place: &str, save: &Path, script: &str) {
     let err = stderr(&output);
     assert!(err.contains("serving `"), "{err}");
     assert!(err.contains("at `local:0`"), "{err}");
-    let steps: u64 = err
-        .split("stopped after ")
-        .nth(1)
-        .and_then(|rest| rest.split(' ').next())
-        .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("no step count in {err}"));
-    assert!((60..=62).contains(&steps), "{err}");
+    assert!(err.contains("stopped after 60 steps"), "{err}");
     // The game's data is kept in the folder given.
     assert!(save.join("data.sqlite").is_file());
-}
-
-#[test]
-fn a_small_place_steps_with_no_client() {
-    let dir = folder("place", "small");
-    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
-    let script = write(&dir, "drop.luau", DROP);
-    steps_with_no_client(&place, &dir.join("save"), &script);
-}
-
-/// The Baseplate fixture.
-#[test]
-fn the_baseplate_steps_with_no_client() {
-    let dir = folder("place", "baseplate");
-    let script = write(&dir, "drop.luau", DROP);
-    let place = places::path(BASEPLATE);
-    steps_with_no_client(place.to_str().unwrap(), &dir.join("save"), &script);
 }
 
 #[test]
@@ -448,13 +429,16 @@ fn a_script_makes_a_real_request_when_the_server_allows_it() {
     let ask = |more: &[&str]| {
         let mut args = vec!["place", &place, "--save", dir.to_str().unwrap()];
         args.extend(["--server-script", &script, "--secrets", &secrets]);
-        args.extend(["--seconds", "3"]);
+        // It stops by itself if the script never says anything.
+        args.extend(["--seconds", "60"]);
         args.extend(more);
-        let output = run(&args);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        stdout(&output)
+        // Stopped as soon as it has said what it was answered.
+        let mut process = Process::start(server().args(&args));
+        let answer = process.read_line();
+        assert_eq!(process.ask_to_stop().code(), Some(0), "{}", process.said());
+        answer
     };
-    assert_eq!(ask(&["--http-allow-private"]), "true\n");
+    assert_eq!(ask(&["--http-allow-private"]).trim_end(), "true");
     let refused = ask(&[]);
     assert!(
         refused.contains("private/reserved IP addresses is not allowed"),

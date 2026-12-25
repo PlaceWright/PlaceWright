@@ -101,7 +101,7 @@ fn joined(coordinator: &Coordinator, number: u32) {
 #[test]
 fn players_are_placed_on_servers_of_both_agents_and_a_dead_agents_are_dropped() {
     let dir = folder("agents", "placement");
-    let coordinator = coordinator(&dir, &["--max-players", "1"]);
+    let coordinator = coordinator(&dir, &["--max-players", "1", "--agent-timeout", "3"]);
     let secret = secret(&coordinator);
     let first = agent(
         &coordinator,
@@ -147,7 +147,7 @@ fn players_are_placed_on_servers_of_both_agents_and_a_dead_agents_are_dropped() 
     second.kill();
     coordinator
         .process
-        .wait_for("agent 2 has not been heard from in 10 seconds");
+        .wait_for("agent 2 has not been heard from in 3 seconds");
     assert_eq!(coordinator.servers(), 2);
     // A new player goes to the agent that is left, which has room for one more.
     // Both its servers are full, so it says the game is full for now.
