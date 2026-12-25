@@ -32,7 +32,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [input-and-camera.md](design/input-and-camera.md) | Working on input, `UserInputService`, the host's side of a frame or value arithmetic |
 | [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
-| [game-models.md](design/game-models.md) | Loading a game's own models by asset id: what the pack holds of one, and the calls that bring it to a server's tree |
+| [game-models.md](design/game-models.md) | Loading a game's own models by asset id, for scripts and descriptions, or on what a pack says of assets, bundles, outfits and users: what the pack holds, and the calls that bring it to a game |
 | [sound.md](design/sound.md) | Working on sound: `Sound`, its groups and effects, the audio instances and their wires, the mix and the engine that renders it, the native or browser output, or the characters' sounds |
 | [video.md](design/video.md) | Working on `VideoFrame`, the format of a video, its decoder, or how a video keeps time and is heard |
 | [interaction.md](design/interaction.md) | Working on `ClickDetector`, `ProximityPrompt` or `DragDetector` |
@@ -79,7 +79,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
 | `placewright-starter` | core | Yes |
-| `placewright-players` | core, rig | Yes |
+| `placewright-players` | core, rig, `serde_json` | Yes |
 | `placewright-sound` | `lewton`, `nanomp3` | Yes |
 | `placewright-video` | sound, `vp8-decoder` | Yes |
 | `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
@@ -90,9 +90,9 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio`, `bytes`, `time` | No |
 | `placewright-replication` | core, terrain, transport | Yes |
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png`, `zune-jpeg` | Yes |
-| `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text, http1, native | No |
+| `placewright-assets` | core, classdata, mesh, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-native` | core, classdata, roles, pack, place, sound | No |
+| `placewright-native` | core, classdata, roles, pack, place, players, sound, `serde_json` | No |
 | `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-web` | roles, `ureq`, `url`, `rustls`, `flate2`, `serde_json`, `toml_edit` | No |
@@ -106,7 +106,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |
-| `placewright-client` | core, classdata, script, interact, chat, character, players, starter, transport, replication, roles, simulation, pack, sound, video | Yes |
+| `placewright-client` | core, classdata, script, interact, chat, gui, character, players, starter, transport, replication, roles, simulation, pack, sound, video | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, web, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |

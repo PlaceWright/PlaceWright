@@ -2,7 +2,7 @@
 //! it shows at a moment.
 //!
 //! VP8, Vorbis and WebM are free of royalties; the formats uploads take, MP4 and MOV, hold
-//! codecs that are not, so a game's videos are made WebM before they are packed. See
+//! codecs that are not, so the packager has a game's videos made WebM. See
 //! `.claude/docs/design/video.md`.
 //!
 //! This crate is client-safe: no files, threads or clocks.
@@ -12,10 +12,6 @@ mod film;
 mod webm;
 
 pub use film::{Film, Picture, Projector, Soundtrack};
-
-/// How a developer makes a file the engine plays of any other.
-pub const HOW_TO_MAKE: &str = "Make a WebM of VP8 and Vorbis of it, as with `ffmpeg -i video.mp4 \
-     -c:v libvpx -b:v 2M -c:a libvorbis video.webm`";
 
 /// Checks a whole file: what it says of itself, its first picture and its sound.
 pub fn check(bytes: Vec<u8>) -> Result<(), String> {

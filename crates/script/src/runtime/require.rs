@@ -10,8 +10,10 @@ use mlua::thread::ThreadStatus;
 use mlua::{Lua, MultiValue, Table, Thread, Value as LuaValue};
 use placewright_core::{DataModel, InstanceId};
 
+use crate::assets::models;
 use crate::instance::source_of;
-use crate::runtime::call::{fail, guard, instance_of, Args};
+use crate::runtime::call::{fail, guard, instance_of, or_fail, Args};
+use crate::runtime::services::settle;
 use crate::runtime::Shared;
 
 const INVALID_ARGUMENT: &str = "Attempted to call require with invalid argument(s).";
@@ -37,6 +39,8 @@ pub(crate) struct Modules {
     threads: RefCell<HashMap<usize, (Thread, InstanceId)>>,
     /// The module each loading module waits for.
     needs: RefCell<HashMap<InstanceId, InstanceId>>,
+    /// The module of each asset that was required by its id.
+    of_assets: RefCell<HashMap<i64, InstanceId>>,
 }
 
 impl Modules {
@@ -66,39 +70,109 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     raw.raw_set(
         "require",
         guard(lua, "require", move |lua, args| {
-            let id = asked_for(&s, &args)?;
-            if s.model.borrow().is_a(id, "ModuleScript") != Ok(true) {
-                return fail(INVALID_ARGUMENT);
+            if let LuaValue::Integer(_) | LuaValue::Number(_) = args.get(0) {
+                return by_asset(lua, &s, args.number(0)? as i64);
             }
-            let asker = s
-                .running
-                .current_script()
-                .filter(|asker| s.modules.is_loading(*asker));
-            let is_new = !s.modules.all.borrow().contains_key(&id);
-            if is_new {
-                if let Some(asker) = asker {
-                    s.modules.needs.borrow_mut().insert(asker, id);
-                }
-                begin(lua, &s, id);
+            let id = asked_for(&s, &args)?;
+            required(lua, &s, id)
+        })?,
+    )
+}
+
+/// The module of a model of the game's own, by the model's asset id: the `ModuleScript`
+/// named `MainModule` at its top. It is run once, however often it is asked for.
+fn by_asset(lua: &Lua, s: &Rc<Shared>, asset: i64) -> mlua::Result<(bool, LuaValue)> {
+    if !crate::remote::decides(s) {
+        return fail("require by asset id can only be called by the server");
+    }
+    if !models::ask(s, asset) {
+        let module = main_module(s, asset)?;
+        return required(lua, s, module);
+    }
+    let thread = s.waiting_thread(lua);
+    models::when(s, lua, vec![asset], move |s, lua| {
+        // The thread waits already, for the model, and may go on to wait for the module.
+        let module = main_module(s, asset);
+        let ready = module.and_then(|module| {
+            if !s.modules.all.borrow().contains_key(&module) {
+                begin(lua, s, module);
             }
             let mut all = s.modules.all.borrow_mut();
-            match all.get_mut(&id) {
-                Some(Module::Loaded(value)) => Ok((true, value.clone())),
+            match all.get_mut(&module) {
+                Some(Module::Loaded(value)) => Ok(Some(value.clone())),
                 Some(Module::Failed(message)) => fail(std::mem::replace(message, LOAD_ERROR)),
                 Some(Module::Loading(waiting)) => {
-                    if let Some(asker) = asker {
-                        if s.modules.waits_for(id, asker) {
-                            return fail("Requested module was required recursively");
-                        }
-                        s.modules.needs.borrow_mut().insert(asker, id);
-                    }
-                    waiting.push(s.waiting_thread(lua));
-                    Ok((false, LuaValue::Nil))
+                    waiting.push(thread.clone());
+                    Ok(None)
                 }
                 None => fail(LOAD_ERROR),
             }
-        })?,
-    )
+        });
+        match ready {
+            Ok(Some(value)) => settle(s, lua, thread, Ok(vec![value])),
+            Ok(None) => {}
+            Err(error) => settle(s, lua, thread, Err(error)),
+        }
+    });
+    Ok((false, LuaValue::Nil))
+}
+
+/// The copy of a model's `MainModule` that is run, which is made when it is first asked
+/// for and stays out of the tree, with the model around it.
+fn main_module(s: &Shared, asset: i64) -> mlua::Result<InstanceId> {
+    if let Some(module) = s.modules.of_assets.borrow().get(&asset) {
+        return Ok(*module);
+    }
+    let holder = or_fail(models::get(s, asset))?;
+    let mut model = s.model.borrow_mut();
+    let copy = or_fail(model.clone_tree(holder))?;
+    let named = or_fail(model.find_first_child(copy, "MainModule"))?;
+    match named.filter(|named| model.is_a(*named, "ModuleScript") == Ok(true)) {
+        Some(module) => {
+            s.modules.of_assets.borrow_mut().insert(asset, module);
+            Ok(module)
+        }
+        None => {
+            or_fail(model.destroy(copy))?;
+            fail(format!(
+                "the asset {asset} has no ModuleScript named MainModule at its top"
+            ))
+        }
+    }
+}
+
+/// `require` of a module that is there.
+fn required(lua: &Lua, s: &Rc<Shared>, id: InstanceId) -> mlua::Result<(bool, LuaValue)> {
+    if s.model.borrow().is_a(id, "ModuleScript") != Ok(true) {
+        return fail(INVALID_ARGUMENT);
+    }
+    let asker = s
+        .running
+        .current_script()
+        .filter(|asker| s.modules.is_loading(*asker));
+    let is_new = !s.modules.all.borrow().contains_key(&id);
+    if is_new {
+        if let Some(asker) = asker {
+            s.modules.needs.borrow_mut().insert(asker, id);
+        }
+        begin(lua, s, id);
+    }
+    let mut all = s.modules.all.borrow_mut();
+    match all.get_mut(&id) {
+        Some(Module::Loaded(value)) => Ok((true, value.clone())),
+        Some(Module::Failed(message)) => fail(std::mem::replace(message, LOAD_ERROR)),
+        Some(Module::Loading(waiting)) => {
+            if let Some(asker) = asker {
+                if s.modules.waits_for(id, asker) {
+                    return fail("Requested module was required recursively");
+                }
+                s.modules.needs.borrow_mut().insert(asker, id);
+            }
+            waiting.push(s.waiting_thread(lua));
+            Ok((false, LuaValue::Nil))
+        }
+        None => fail(LOAD_ERROR),
+    }
 }
 
 /// The module a call names: the instance itself, or the one at a path.
@@ -111,12 +185,6 @@ fn asked_for(shared: &Shared, args: &Args) -> mlua::Result<InstanceId> {
             };
             at_path(&shared.model.borrow(), from, &path.to_string_lossy())
         }
-        // An asset id names a module kept by the platform, which a game that runs by
-        // itself cannot reach.
-        LuaValue::Integer(_) | LuaValue::Number(_) => fail(
-            "require by asset id is not available: put the ModuleScript in the place and \
-             require the instance",
-        ),
         other => match instance_of(other) {
             Some(id) => Ok(id),
             None => fail(INVALID_ARGUMENT),

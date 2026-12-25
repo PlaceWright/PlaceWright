@@ -9,10 +9,10 @@ use placewright_classdata::Record;
 use placewright_core::made::DRAWN;
 use placewright_core::{InstanceId, Value};
 use placewright_mesh::EditMesh;
-use placewright_solid::{apply_mesh, mesh_part, read_mesh};
+use placewright_solid::{apply_mesh, mesh_part, read_mesh, Options};
 
 use super::image::{self, pair_of};
-use super::{add_waiting, editable, flag, options, single, table, Try, ASSETS};
+use super::{add_waiting, editable, flag, item, options, single, table, Try, ASSETS, INSERTS};
 use crate::characters::wraps::{deformed_mesh, DEFORMER};
 use crate::runtime::call::{add_methods, cannot_cast, fail, instance_of, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
@@ -22,6 +22,7 @@ use crate::values::from_lua;
 pub(super) const METHODS: &[(&str, &str)] = &[
     ("ApplyMesh", "MeshPart"),
     ("CreateMeshPartAsync", ASSETS),
+    ("CreateMeshPartAsync", INSERTS),
     ("CreateEditableMesh", ASSETS),
     ("CreateEditableMeshAsync", ASSETS),
     ("CreateDataModelContentAsync", ASSETS),
@@ -31,7 +32,14 @@ pub(super) const METHODS: &[(&str, &str)] = &[
 
 pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     let own = &[ASSETS];
-    add_waiting(lua, shared, raw, "CreateMeshPartAsync", own, create_part)?;
+    add_waiting(
+        lua,
+        shared,
+        raw,
+        "CreateMeshPartAsync",
+        &[ASSETS, INSERTS],
+        create_part,
+    )?;
     add_waiting(
         lua,
         shared,
@@ -109,11 +117,20 @@ pub(crate) fn source(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Source
     }
 }
 
-fn create_part(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
+fn create_part(s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<Try> {
     let Some(source) = source(s, args.get(1))? else {
         return cannot_cast(args.get(1), "Content");
     };
-    let options = options(s, args.get(2))?;
+    let options = if s.model.borrow().is_a(id, INSERTS) == Ok(true) {
+        // `InsertService` takes the two apart from any table.
+        Options {
+            collision: item(s, args.get(2), "CollisionFidelity")?,
+            render: item(s, args.get(3), "RenderFidelity")?,
+            ..Options::default()
+        }
+    } else {
+        options(s, args.get(2))?
+    };
     Ok(single(move |lua, s| {
         let name = match &source {
             Source::File(name) => name.clone(),

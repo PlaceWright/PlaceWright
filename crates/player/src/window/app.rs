@@ -1,6 +1,7 @@
 //! The window's state: which phase it is in, and how it goes from one to the next.
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -42,6 +43,8 @@ pub struct Setup {
     pub title: String,
     /// The pack the game's images come from, if not the engine's own.
     pub found: Option<pack::Found>,
+    /// The folder the player's saves are in here.
+    pub save: PathBuf,
     /// The animations the client plays, each with the id it answers to, given on
     /// the command line or beside the place: they take the place of the pack's.
     pub clips: Vec<(String, Clip)>,

@@ -12,7 +12,9 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds, Videos};
+use crate::client::{
+    AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed, Sounds, Videos,
+};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::typing::TextEntry;
@@ -20,6 +22,7 @@ use crate::machine::{audio, graphics, input};
 use crate::screens::menu;
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
+use crate::session::saves;
 
 /// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
@@ -36,6 +39,7 @@ impl App {
                 failed,
                 client_started,
                 locale,
+                setup,
                 ..
             } = self;
             let mut make = |connection: Box<dyn Connection>| {
@@ -49,6 +53,7 @@ impl App {
                 )?;
                 give_real_time(&client.runtime);
                 client.set_locale(locale);
+                client.set_look(saves::look(&setup.save));
                 Ok(client)
             };
             self.timings.part("join", || {
@@ -145,6 +150,7 @@ impl App {
         client.set_videos(videos);
         client.set_fonts(FontFeed::new(open()?));
         client.set_animations(AnimationFeed::new(open()?));
+        client.set_details(DetailFeed::new(open()?));
         client.set_meshes(MeshFeed::new(open()?));
         client.set_content(ContentFeed::new(open()?));
         let typing = TextEntry::new(self.setup.hidden);

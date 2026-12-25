@@ -100,6 +100,8 @@ pub(crate) struct Shared {
     pub(crate) stores: crate::stores::StoreState,
     /// What scripts reach outside the game, and the other utility services.
     pub(crate) services: crate::services::ServiceState,
+    /// The game's own models, and what its pack says of its assets.
+    pub(crate) assets: crate::assets::AssetState,
     /// The teleports asked for and what players brought here.
     pub(crate) teleport: crate::teleport::TeleportState,
     /// Every `Sound` in the game and what the host's output was told of it.

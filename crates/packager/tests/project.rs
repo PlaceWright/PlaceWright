@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use placewright_packager::project::{self, Outputs, PlaceEntry, DEFAULT_MAX_PLAYERS};
+use placewright_packager::project::{self, Avatar, Outputs, PlaceEntry, DEFAULT_MAX_PLAYERS};
 
 fn parse(text: &str) -> Result<project::Project, project::ProjectError> {
     project::parse(Path::new("game/placewright.toml"), text)
@@ -35,7 +35,7 @@ standalone = true
 server = true
 sign = "signtool sign"     # run on the attached exe
 
-[avatar]                   # a later version reads this table
+[avatar]                   # how players look
 scale = 1
 "#;
 
@@ -78,7 +78,10 @@ fn a_project_file_is_read_with_every_field() {
         .iter()
         .map(|note| (note.field.as_str(), note.line, note.later))
         .collect();
-    assert_eq!(notes, [("avatar", 23, true), ("game.flavour", 6, false),]);
+    assert_eq!(
+        notes,
+        [("game.flavour", 6, false), ("avatar.scale", 24, false)]
+    );
     assert_eq!(
         project.sign,
         Some(vec!["signtool".to_owned(), "sign".to_owned()])
@@ -245,7 +248,7 @@ fn a_project_written_back_keeps_what_it_does_not_know() {
         "# The game.",
         "flavour = \"sweet\"          # not a field: kept",
         "sign = \"signtool sign\"     # run on the attached exe",
-        "[avatar]                   # a later version reads this table",
+        "[avatar]                   # how players look",
         "scale = 1",
     ] {
         assert!(text.contains(kept), "`{kept}` was lost:\n{text}");
@@ -285,6 +288,52 @@ fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
     assert_eq!(back.to_toml(), text);
     assert!(project::check_name("Fresh").is_ok());
     assert!(project::check_name("a/b").is_err());
+}
+
+#[test]
+fn the_path_of_ffmpeg_is_read_written_and_cleared() {
+    let start = "[game]\nname = \"G\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    let text = format!("{start}\n[assets]\nffmpeg = \"C:/tools/ffmpeg.exe\"   # ours\n");
+    let mut project = parse(&text).unwrap();
+    assert_eq!(project.ffmpeg, Some(PathBuf::from("C:/tools/ffmpeg.exe")));
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.ffmpeg = None;
+    assert!(!project.to_toml().contains("ffmpeg"));
+    let mut plain = parse(start).unwrap();
+    plain.ffmpeg = Some(PathBuf::from("bin/ffmpeg"));
+    assert_eq!(parse(&plain.to_toml()).unwrap().ffmpeg, plain.ffmpeg);
+    let empty = parse(&format!("{start}\n[assets]\nffmpeg = \"\"\n")).unwrap_err();
+    assert!(empty.message.contains("assets.ffmpeg is empty"), "{empty}");
+}
+
+#[test]
+fn how_players_look_is_read_and_written() {
+    let start = "[game]\nname = \"G\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    assert_eq!(parse(start).unwrap().avatar, Avatar::default());
+    let text = format!(
+        "{start}\n[avatar]\nsize = false   # one size\neveryone = 12\n\
+         hair = [2000001, 2000002]\naccessories = [2000003]\n"
+    );
+    let mut project = parse(&text).unwrap();
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    let [hair, _, _, _, accessories] = &project.avatar.offered;
+    assert_eq!((hair.len(), accessories.as_slice()), (2, &[2_000_003][..]));
+    assert_eq!(project.avatar.everyone, Some(12));
+    assert!(project.avatar.choose && project.avatar.colors && !project.avatar.size);
+    assert_eq!(project.to_toml(), text);
+    project.avatar.choose = false;
+    project.avatar.everyone = None;
+    let written = project.to_toml();
+    assert!(written.contains("choose = false") && !written.contains("everyone"));
+    assert_eq!(parse(&written).unwrap().avatar, project.avatar);
+    let wrong = |line: &str| {
+        let text = format!("{start}\n[avatar]\n{line}\n");
+        parse(&text).unwrap_err().message
+    };
+    assert!(wrong("hair = 5").contains("avatar.hair must be a list"));
+    assert!(wrong("everyone = 0").contains("avatar.everyone"));
+    assert!(wrong("choose = 1").contains("avatar.choose must be true or false"));
 }
 
 #[test]

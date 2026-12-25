@@ -20,6 +20,9 @@ pub const GAME_ICON: &str = "placewright://game/icon";
 /// the sounds.
 pub const SOUND_LENGTHS: &str = "placewright://sounds/lengths";
 
+/// What the game says of its assets, bundles, places and people, which both sides hold.
+pub const DETAILS: &str = "placewright://game/details";
+
 /// The content id of a baked place: the whole place as its game server holds it.
 pub fn place(place: u64) -> String {
     format!("{SCHEME}places/{place}")

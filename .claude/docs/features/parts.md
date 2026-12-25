@@ -158,7 +158,7 @@ An `EditableMesh` stays on the side that made it, as on Roblox: a part made of o
 | `ReadPixelsBuffer`, `WritePixelsBuffer` | Built | |
 | `DrawCircle`, `DrawLine`, `DrawRectangle` | Built | Each `ImageCombineType`, `ImageAlphaType` and `AntiAliasing` |
 | `DrawImage`, `DrawImageTransformed` | Built | `CombineType`, `AlphaBlendType`, `SamplingMode`, `PivotPoint` |
-| `DrawImageProjected`, `SampleImageProjected` | Partial | Of an `EditableMesh`. A `WrapTextureTransfer` raises an error |
+| `DrawImageProjected`, `SampleImageProjected` | Built | Of an `EditableMesh`, or of a `WrapTextureTransfer` that was [prepared](characters.md#layered-clothing) |
 | `Destroy` | Built | What shows the image shows none |
 | `ReadPixels`, `WritePixels` | Not built | On no public page |
 
@@ -170,7 +170,7 @@ An `EditableMesh` stays on the side that made it, as on Roblox: a part made of o
 | `AssetService:ComposeDecalAsync`, `GetComposedDecalLayers` | Built | The maps of a composed decal read as `Opaque` content |
 | `AssetService:PromptCreateAssetAsync`, `PromptCreatePlatformContentAsync`, `CreateAssetAsync`, `CreateAssetVersionAsync` | Platform only | Each gives `UploadFailed` and no asset, and warns |
 | `AssetService:CreatePlatformContentAsync` | Platform only | Raises an error, as it does for every failure |
-| `AssetService:CreateTextureAsync` | Not built | |
+| `AssetService:CreateTextureAsync` | Not built | On no public page |
 
 ## Adornments
 

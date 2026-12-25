@@ -13,7 +13,9 @@ use placewright_place::{
     load_with_report, make_unions, may_hold_unions, pack_animation, supply, ModelFile, Report,
     StandsFor, Unions,
 };
+use placewright_roles::PlaceId;
 
+use crate::details::Details;
 use crate::{files, sounds};
 
 /// The assets folder beside a place file.
@@ -148,7 +150,17 @@ pub fn add_place(
     if may_hold_unions(&files::read(place)?) {
         add_unions(builder, &open(place, classes)?.2);
     }
-    add(builder, &folder(place), |_| true)
+    add(builder, &folder(place), |_| true)?;
+    details(place).add(builder, &folder(place))
+}
+
+/// What is said of a place played with no pack, but for what the folder beside it does.
+fn details(place: &Path) -> Details {
+    let name = place.file_stem().unwrap_or_default().to_string_lossy();
+    Details {
+        places: vec![(name.into_owned(), PlaceId::default().0)],
+        ..Details::default()
+    }
 }
 
 /// What a host that draws nothing reads of the assets beside a place file while it runs:
@@ -161,6 +173,7 @@ pub struct Beside {
 
 /// Reads the assets beside a place file and the meshes of its unions, for a host that draws nothing.
 pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<Beside, String> {
+    let place = place.as_ref();
     let mut builder = PackBuilder::new();
     builder.store_plain();
     add_unions(&mut builder, unions);
@@ -170,6 +183,7 @@ pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<B
             Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound
         )
     })?;
+    details(place).add(&mut builder, &folder(place))?;
     sounds::list(&mut builder);
     let pack = builder
         .build(build, Side::Server.into())

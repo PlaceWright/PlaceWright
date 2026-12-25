@@ -23,7 +23,10 @@ use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
 use crate::game::teleports::{Departing, Replies};
 use crate::pace::Pace;
-use crate::simulation::{self, animations::AnimationFeed, sounds::SoundLengths, MeshFeed};
+use crate::simulation::{
+    self, animations::AnimationFeed, details::DetailFeed, models::ModelFeed, sounds::SoundLengths,
+    MeshFeed,
+};
 
 /// One connected client.
 pub(super) struct Remote {
@@ -86,6 +89,9 @@ pub struct GameServer {
     animations: AnimationFeed,
     /// What brings the list of how long the game's sounds are.
     sounds: SoundLengths,
+    /// What brings the game's own models, and what its pack says of its assets.
+    models: ModelFeed,
+    details: DetailFeed,
     /// The loose parts the clients simulate.
     pub(super) owners: Owners,
     /// What brings the meshes parts collide as, if the host gave it anything.
@@ -182,6 +188,8 @@ impl GameServer {
                 && Ownership::of(model).is_none_or(|owners| !owners.is_given(character))
         });
         runtime.feed_animations();
+        runtime.feed_models();
+        runtime.feed_details();
         if let Some(most) = door.max_players {
             let mut model = runtime.model().borrow_mut();
             let players = model.create_service("Players");
@@ -203,6 +211,8 @@ impl GameServer {
             limits: MovementLimits::default(),
             animations: AnimationFeed::default(),
             sounds: SoundLengths::default(),
+            models: ModelFeed::default(),
+            details: DetailFeed::default(),
             owners: Owners::new(world),
             meshes: None,
             clock,
@@ -225,6 +235,19 @@ impl GameServer {
     /// host does it as it starts the server. In one given nothing, sounds never end.
     pub fn set_sounds(&mut self, sounds: SoundLengths) {
         self.sounds = sounds;
+    }
+
+    /// Gives the server the pack the game's own models come from, which scripts and
+    /// descriptions name by asset id. The host does it as it starts the server. A server
+    /// given nothing has none.
+    pub fn set_models(&mut self, models: ModelFeed) {
+        self.models = models;
+    }
+
+    /// Gives the server what the game's pack says of its assets, its bundles, its places
+    /// and its people. The host does it as it starts the server.
+    pub fn set_details(&mut self, details: DetailFeed) {
+        self.details = details;
     }
 
     /// Runs a file of source on the server, as a `Script`'s.
@@ -252,7 +275,10 @@ impl GameServer {
 
     /// As [`pump`](Self::pump), with the number of steps given.
     pub fn pump_steps(&mut self, steps: u32) {
+        // Before anybody is let in, who may look as the pack says.
+        self.details.run(&self.runtime, self.runtime.time());
         self.receive();
+        self.models.run(&self.runtime, self.runtime.time());
         self.animations.run(&self.runtime, self.runtime.time());
         self.sounds.run(&self.runtime, self.runtime.time());
         self.load_meshes();

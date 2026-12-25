@@ -159,6 +159,11 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
     set(false);
     client.reset_character();
   });
+  const look = document.getElementById("core-menu-look");
+  look.addEventListener("click", () => {
+    set(false);
+    client.choose_look();
+  });
   for (const over of [button, box]) {
     over.addEventListener("contextmenu", (event) => event.preventDefault());
     // The page is not zoomed under the game.
@@ -196,6 +201,7 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
       if (gone) return;
       button.hidden = !client.has_menu_button();
       reset.hidden = !client.can_reset();
+      look.hidden = !client.offers_look();
     },
     /** The game has gone, and the menu with it. */
     gone() {

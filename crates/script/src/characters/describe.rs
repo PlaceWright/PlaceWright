@@ -5,7 +5,7 @@ use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::value::OtherValue;
 use placewright_core::{InstanceId, Value};
 use placewright_players::appearance::description::{self, Worn};
-use placewright_players::appearance::DESCRIPTION;
+use placewright_players::appearance::{DESCRIPTION, MAKEUP_DECAL};
 
 use super::{nothing, optional, Methods};
 use crate::runtime::call::{cannot_cast, fail, instance_of, missing, or_fail, Args};
@@ -29,6 +29,11 @@ pub(super) const METHODS: Methods = (
 pub(super) const ACCESSORY_METHODS: Methods = (
     "AccessoryDescription",
     &[("GetAppliedInstance", applied_instance)],
+);
+
+pub(super) const MAKEUP_METHODS: Methods = (
+    "MakeupDescription",
+    &[("GetAppliedInstance", applied_makeup)],
 );
 
 /// The signals of a description, each with a table: see [`emote_table`].
@@ -57,6 +62,23 @@ fn applied_instance(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Ans
         let model = shared.model.borrow();
         let made = model.read(id).instance("AppliedInstance");
         made.filter(|made| model.contains(*made))
+    };
+    optional(lua, shared, made)
+}
+
+/// The make-up on the head of the character that wears the description: the piece that
+/// lies on top, where there are several.
+fn applied_makeup(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
+    let made = {
+        let model = shared.model.borrow();
+        let up = |id: Option<InstanceId>| model.parent(id?).ok()?;
+        let humanoid = up(up(Some(id)));
+        let humanoid = humanoid.filter(|id| model.is_a(*id, "Humanoid") == Ok(true));
+        let head = up(humanoid).and_then(|of| model.find_first_child(of, "Head").ok()?);
+        let all = head.and_then(|head| model.children(head).ok());
+        let named = |id: &InstanceId| model.name(*id).is_ok_and(|name| &*name == MAKEUP_DECAL);
+        let all = all.unwrap_or_default().into_iter().filter(named);
+        all.max_by_key(|id| model.read(*id).whole("ZIndex", 0))
     };
     optional(lua, shared, made)
 }

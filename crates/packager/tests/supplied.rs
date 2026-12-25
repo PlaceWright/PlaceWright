@@ -392,6 +392,67 @@ fn what_a_character_wears_is_found_by_its_numbers() {
     assert!(built.server.index.resolve(&hat).is_some());
 }
 
+/// Outfits, users, bundles and what is said of assets are files too, and with what the
+/// project file offers they answer in the game for what Roblox's platform would.
+#[test]
+fn how_players_look_and_what_is_known_of_assets_reach_both_packs() {
+    let avatar = "[avatar]\neveryone = 7\nhair = [60]\nshirts = [61]\n";
+    let project = project_with("looks", "", avatar);
+    let number = |name: &str, id: u64| format!("<int64 name=\"{name}\">{id}</int64>");
+    let look_of = |shirt: u64| {
+        model(&item(
+            "HumanoidDescription",
+            "Look",
+            &number("Shirt", shirt),
+        ))
+    };
+    supply(&project, "outfits/7.rbxmx", &look_of(62));
+    supply(&project, "users/42.rbxmx", &look_of(63));
+    supply(
+        &project,
+        "bundles/5.json",
+        br#"{"Name": "All", "Items": []}"#,
+    );
+    supply(&project, "details/60.json", br#"{"Name": "Long Hair"}"#);
+    supply(&project, "60.rbxmx", &model(&item("Accessory", "Hair", "")));
+    for id in [61, 62] {
+        supply(&project, &format!("{id}.png"), &png(id as u8));
+    }
+    // What a look or the project file names is an asset like any other.
+    let list = look(&project);
+    let used = |id: u64| (find(&list, id).kinds_text(), find(&list, id).uses_text());
+    assert_eq!(used(60).0, "model");
+    assert!(used(60).1.contains("[avatar] hair in placewright.toml"));
+    assert_eq!(used(61).0, "clothing");
+    assert!(used(62).1.contains("outfits/7.rbxmx"), "{}", used(62).1);
+    assert!(used(63).1.contains("users/42.rbxmx"), "{}", used(63).1);
+    assert_eq!(find(&list, 63).status, Status::Missing);
+
+    let built = bake(&project);
+    let details = placewright_pack::ids::DETAILS;
+    let told = load(&built.server, Side::Server, details);
+    assert_eq!(load(&built.client, Side::Client, details), told);
+    let told: serde_json::Value = serde_json::from_slice(&told).unwrap();
+    assert_eq!(told["Everyone"]["Shirt"], 62);
+    assert_eq!(told["Outfits"]["7"]["Shirt"], 62);
+    assert_eq!(told["Users"]["42"]["Shirt"], 63);
+    assert_eq!(told["Bundles"]["5"]["Name"], "All");
+    assert_eq!(told["Assets"]["60"]["Name"], "Long Hair");
+    assert_eq!(told["Assets"]["61"]["AssetTypeId"], 1);
+    assert_eq!(told["Places"][0]["PlaceId"], 1);
+    assert_eq!(told["Choice"]["Hair"], serde_json::json!([60]));
+    assert_eq!(told["Choice"]["Shirts"], serde_json::json!([61]));
+
+    // One that players may not choose offers nothing, and everyone's has to be there.
+    let shut = project_with("looks-shut", "", "[avatar]\nchoose = false\n");
+    let told = load(&bake(&shut).client, Side::Client, details);
+    let told: serde_json::Value = serde_json::from_slice(&told).unwrap();
+    assert!(told.get("Choice").is_none());
+    let lost = project_with("looks-lost", "", "[avatar]\neveryone = 9\n");
+    let why = placewright_packager::build(&lost, common::BUILD, &mut |_| {}).unwrap_err();
+    assert!(why.contains("outfits/9.rbxm"), "{why}");
+}
+
 #[test]
 fn what_cannot_be_used_says_exactly_why() {
     let project = project_with(
@@ -402,13 +463,7 @@ fn what_cannot_be_used_says_exactly_why() {
     let list = look(&project);
     assert!(find(&list, 60).kinds.contains(&AssetKind::Video));
     for (name, bytes, why) in [
-        ("60.mp4", &b"\0\0\0\x18ftypmp42"[..], "MP4 or MOV"),
-        (
-            "67.webm",
-            include_bytes!("../../video/tests/clips/vp9.webm"),
-            "decodes VP8 alone",
-        ),
-        ("61.fbx", b"Kaydara FBX Binary  \0", "as it was made"),
+        ("61.fbx", &b"Kaydara FBX Binary  \0"[..], "as it was made"),
         ("62.glb", b"glTF\x02\0\0\0", "as it was made"),
         ("63.dds", b"DDS |\0\0\0", "graphics card"),
         (

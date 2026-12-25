@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::cage::{Known, Outside};
+use super::plain::{is_plain, Plain};
 use super::{bone_in_limb, limb_bone, Garment, Limb, Vector};
 use crate::edit::near::{apart, sub};
 use crate::{Bone, Frame, Mesh};
@@ -128,11 +129,14 @@ impl Skins {
         self.bones.clone()
     }
 
-    /// The surfaces of the body, each point with the bones that move the body there.
-    pub fn surfaces(&self, limbs: &[Limb]) -> Vec<Outside> {
-        let caged = limbs.iter().enumerate();
-        let surfaces = caged.filter_map(|(number, limb)| {
-            let cage = limb.cage.as_ref()?;
+    /// The surfaces of the body, each point with the bones that move the body there:
+    /// those that garments pair with by their image, and the plain ones.
+    pub fn surfaces(&self, limbs: &[Limb]) -> (Vec<Outside>, Vec<Plain>) {
+        let (mut paired, mut plain) = (Vec::new(), Vec::new());
+        for (number, limb) in limbs.iter().enumerate() {
+            let Some(cage) = limb.cage.as_ref() else {
+                continue;
+            };
             let bent = limb.mesh.as_ref().filter(|(mesh, _)| {
                 let these = &self.in_limbs[number];
                 !mesh.weights.is_empty() && these.iter().any(|bone| *bone != self.limbs[number])
@@ -153,9 +157,13 @@ impl Skins {
                 let alone = [(self.limbs[number], 1.0), (0, 0.0), (0, 0.0), (0, 0.0)];
                 Known::still(at, near.map_or(alone, |(_, shares)| *shares))
             });
-            Some(Outside::new(cage, known.collect()))
-        });
-        surfaces.collect()
+            if is_plain(&cage.mesh) {
+                plain.push(Plain::new(known.collect(), &cage.mesh.triangles));
+            } else {
+                paired.push(Outside::new(cage, known.collect()));
+            }
+        }
+        (paired, plain)
     }
 
     /// The limbs a point is near, by their boxes, for one that is on no cage.

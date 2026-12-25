@@ -25,6 +25,6 @@ The images each say what type of file they are.
 - Four thumbnails: a pass (a pink star), an asset (the GIF), a person (our figure), and the WebP by its id.
 - Three buttons that play a tone each from a FLAC, an Ogg and an MP3 file, from low to high.
 
-`ServerScriptService.LoadCrate` loads a model by its id: a crate with a decal and a script that turns it, at (0, 3, -10). Until [a script can load one](design/game-models.md#not-built) it warns instead.
+`ServerScriptService.LoadCrate` loads a model by its id: a crate with a decal and a script that turns it, at (0, 3, -10). In Studio, where there is no such asset, it warns instead.
 
 `crates/packager/tests/supplied.rs` checks that every asset of the place reaches its packs.

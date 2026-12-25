@@ -22,6 +22,8 @@ struct Editing {
     live: RefCell<Option<Rc<str>>>,
     /// Whether it has changed since it was last given out to be shown.
     is_stale: Cell<bool>,
+    /// How many times it was changed.
+    edits: Cell<u64>,
 }
 
 fn editing(s: &Shared, id: InstanceId) -> mlua::Result<Rc<Editing>> {
@@ -52,6 +54,11 @@ pub(crate) fn copy_of(s: &Shared, id: InstanceId) -> mlua::Result<EditMesh> {
     Ok(editing(s, id)?.mesh.borrow().clone())
 }
 
+/// How many times the mesh a content shows was changed, for one that a script edits.
+pub(super) fn edits_of(s: &Shared, content: &str) -> Option<u64> {
+    Some(editing(s, editor_of(s, content)?).ok()?.edits.get())
+}
+
 /// Asks something of the mesh.
 pub(super) fn ask<T>(
     s: &Shared,
@@ -69,6 +76,7 @@ pub(super) fn change<T>(
 ) -> mlua::Result<T> {
     let editing = editing(s, id)?;
     let done = of(&mut editing.mesh.borrow_mut());
+    editing.edits.set(editing.edits.get() + 1);
     if editing.live.borrow().is_some() && !editing.is_stale.replace(true) {
         // Once for all that is changed before this script and the rest have had their
         // turn.

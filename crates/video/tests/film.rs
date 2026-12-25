@@ -78,12 +78,12 @@ fn the_sound_is_read_a_stretch_at_a_time() {
 }
 
 #[test]
-fn other_codecs_are_turned_away_with_what_to_do() {
+fn other_codecs_are_turned_away_by_name() {
     let why = |bytes: &[u8]| Film::open(bytes.to_vec()).unwrap_err();
     let mp4 = why(include_bytes!("clips/h264.mp4"));
-    assert!(mp4.contains("MP4") && mp4.contains("ffmpeg"), "{mp4}");
+    assert!(mp4.contains("MP4"), "{mp4}");
     let vp9 = why(include_bytes!("clips/vp9.webm"));
-    assert!(vp9.contains("VP9") && vp9.contains("ffmpeg"), "{vp9}");
+    assert!(vp9.contains("VP9"), "{vp9}");
     assert!(!why(b"nothing of the kind").is_empty());
 }
 

@@ -3,7 +3,8 @@
 
 use placewright_pack::{FetchState, Fetches};
 
-use crate::{limits, AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds, Videos};
+use crate::{limits, AnimationFeed, Client, ContentFeed, DetailFeed, FontFeed, MeshFeed};
+use crate::{Sounds, Videos};
 
 impl Client {
     /// Gives the client the pack its interface's fonts come from. The host does it at
@@ -48,6 +49,13 @@ impl Client {
     /// engine's own alone.
     pub fn set_animations(&mut self, animations: AnimationFeed) {
         self.animations = animations;
+    }
+
+    /// Gives the client what the game's pack says of its assets, its bundles and its
+    /// places. The host does it at startup. In a client given nothing, nothing is known
+    /// of any.
+    pub fn set_details(&mut self, details: DetailFeed) {
+        self.details = details;
     }
 
     /// Whether the game has the default loading screen taken away before the world is

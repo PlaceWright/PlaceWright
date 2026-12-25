@@ -25,6 +25,10 @@ pub enum Request {
     Drive([f32; 2]),
     /// It died by its own side's doing.
     Die,
+    /// The player says what it chose to look like, as
+    /// [`Choice::write`](crate::appearance::choice::Choice::write) has it; nothing if it
+    /// has not chosen yet.
+    Look(String),
     /// What another part of the engine says to its server side.
     Word(Word),
 }
@@ -41,6 +45,13 @@ impl Request {
             Request::Deactivate(tool) => (5, Some(tool), none),
             Request::Drive(pedals) => (6, None, pedals),
             Request::Die => (7, None, none),
+            Request::Look(ref text) => {
+                let details = Details {
+                    numbers: Vec::new(),
+                    texts: vec![text.clone()],
+                };
+                return (8, None, details);
+            }
             Request::Word(ref word) => return (word.what, word.about, word.details.clone()),
         };
         (kind, about, numbers.into())
@@ -64,6 +75,7 @@ impl Request {
             5 => Request::Deactivate(about?),
             6 => Request::Drive(numbers.map(|n| n.clamp(-1.0, 1.0))),
             7 => Request::Die,
+            8 => Request::Look(details.text(0).to_owned()),
             _ => return None,
         })
     }
@@ -75,6 +87,9 @@ impl Server {
     pub fn answer(&mut self, model: &mut DataModel, player: InstanceId, request: Request) {
         if let Request::Word(said) = request {
             return word::hear(model, Some(player), said);
+        }
+        if let Request::Look(text) = request {
+            return self.hear_choice(player, text);
         }
         let Some(character) = model.read(player).instance("Character") else {
             return;
@@ -111,7 +126,7 @@ impl Server {
             Request::Die => {
                 let _ = model.set(humanoid, "Health", Value::Number(0.0));
             }
-            Request::Word(_) => {}
+            Request::Look(_) | Request::Word(_) => {}
         }
     }
 }

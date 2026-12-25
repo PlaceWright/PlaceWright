@@ -62,7 +62,10 @@ pub fn build(
 ) -> Result<Built, String> {
     let icon_path = project.icon_path();
     let translations = project.translations_path();
+    let mut seen = Seen::default();
+    let mut files = Files::of(project, &mut seen)?;
     let steps = 3
+        + files.unconverted()
         + 2 * project.places.len()
         + usize::from(icon_path.is_some())
         + usize::from(translations.is_some());
@@ -93,8 +96,7 @@ pub fn build(
         None => None,
     };
 
-    let mut seen = Seen::default();
-    let files = Files::read(&project.assets_folder(), &mut seen)?;
+    files.convert(project, &mut seen, &mut say);
     let mut boxes = Vec::new();
     let mut places = Vec::new();
     for entry in &project.places {
@@ -127,9 +129,19 @@ pub fn build(
     }
 
     say("the project's own assets");
-    let (assets, files) = assets::of_project(project, &places, &mut seen)?;
+    let assets = assets::list(project, &assets::uses(project, &places), &files);
     boxes.extend(assets::pack(&mut builder, &assets, &files)?);
     placewright_native::sounds::list(&mut builder);
+    let named = |entry: &PlaceEntry| {
+        let stem = entry.file.file_stem().unwrap_or_default();
+        (stem.to_string_lossy().into_owned(), entry.id)
+    };
+    let details = placewright_native::details::Details {
+        places: project.places.iter().map(named).collect(),
+        everyone: project.avatar.everyone,
+        choice: project.avatar.offer(),
+    };
+    details.add(&mut builder, &project.assets_folder())?;
 
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);

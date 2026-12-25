@@ -6,12 +6,10 @@
 //! a server's pack has any, as only a server loads one.
 //!
 //! ```ignore
+//! runtime.feed_models();
 //! let mut models = ModelFeed::new(loader);
-//! models.request(123);
-//! // Each step, until it comes:
-//! for (id, model) in models.poll(&classes, now) {
-//!     let copies = model?.copy_into(&mut runtime.model().borrow_mut())?;
-//! }
+//! // Each step:
+//! models.run(&runtime, now);
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +18,7 @@ use std::rc::Rc;
 use placewright_core::{ClassDb, DataModel, Error, InstanceId};
 use placewright_pack::{ids, LoadError, Loader};
 use placewright_replication::snapshot;
+use placewright_script::Runtime;
 
 /// A model as the pack holds it. Copies of it go into a game's tree.
 #[derive(Debug)]
@@ -106,6 +105,23 @@ impl ModelFeed {
             if let Some(loader) = &mut self.loader {
                 loader.request(&ids::model(id));
             }
+        }
+    }
+
+    /// Asks for the models a runtime first named since the last call and hands over those
+    /// that have come. `now` is the host's clock in seconds.
+    pub fn run(&mut self, runtime: &Runtime, now: f64) {
+        for id in runtime.take_wanted_models() {
+            self.request(id);
+        }
+        let classes = Rc::clone(runtime.model().borrow().class_db());
+        for (id, model) in self.poll(&classes, now) {
+            let holder = model.and_then(|model| {
+                let mut tree = runtime.model().borrow_mut();
+                let copied = model.copy_as_model(&mut tree, "Model");
+                copied.map_err(|error| error.to_string())
+            });
+            runtime.model_loaded(id, holder);
         }
     }
 

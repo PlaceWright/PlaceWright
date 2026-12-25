@@ -306,6 +306,12 @@ const RULES: &[Rule] = &[
                 why: "finds the user's configuration folder, for the wizard's API keys, which no \
                       running game reads",
             },
+            Allow {
+                path: "crates/packager/src/asset_refs/videos.rs",
+                item: Some("fn ready"),
+                why: "finds the developer's own `ffmpeg` on the PATH, for the packager, which no \
+                      running game holds",
+            },
         ],
     },
 ];

@@ -106,6 +106,25 @@ impl Runtime {
         self.shared.players.borrow_mut().take_requests()
     }
 
+    /// What players may choose to look like in this game, if they choose: what the pack's
+    /// details say, once they have come.
+    pub fn look_offer(&self) -> Option<placewright_players::appearance::choice::Offer> {
+        self.shared.players.borrow().offer().cloned()
+    }
+
+    /// Whether what the player chooses is what its characters show.
+    pub fn wears_choice(&self, player: InstanceId) -> bool {
+        let model = self.shared.model.borrow();
+        self.shared.players.borrow().wears_choice(&model, player)
+    }
+
+    /// On a side that follows a server: tells it what the local player chose to look
+    /// like, as a [`Choice`](placewright_players::appearance::choice::Choice) is written,
+    /// or nothing if it has not chosen yet.
+    pub fn tell_look(&self, text: String) {
+        self.shared.players.borrow_mut().tell_choice(text);
+    }
+
     /// Gives the server of the players the host's random numbers, which choose among
     /// several spawn locations. Without them the choices follow a fixed sequence.
     pub fn set_spawn_random(&self, random: impl FnMut() -> u32 + 'static) {

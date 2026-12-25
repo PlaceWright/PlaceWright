@@ -1,6 +1,8 @@
 //! The methods of `EditableImage`: what they take, and what goes wrong. The drawing
 //! itself is beside this file.
 
+use std::rc::Rc;
+
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::picture::{Area, Canvas};
 use placewright_core::Value;
@@ -12,7 +14,7 @@ use super::project::{self, Projector};
 use super::{canvas, canvas_given};
 use crate::runtime::call::{cannot_cast, fail, instance_of, missing, or_fail, Args, Method};
 use crate::runtime::Shared;
-use crate::solid::{editable, item, number, table};
+use crate::solid::{editable, item, number, table, transfers};
 use crate::values::from_lua;
 
 const COMBINE: &str = "ImageCombineType";
@@ -216,14 +218,14 @@ fn needed(args: &Args, n: usize) -> mlua::Result<&Table> {
 }
 
 /// The mesh an image is thrown onto.
-fn projected_on(s: &Shared, given: &LuaValue) -> mlua::Result<Mesh> {
+fn projected_on(s: &Shared, given: &LuaValue) -> mlua::Result<Rc<Mesh>> {
     let Some(id) = instance_of(given) else {
         return cannot_cast(given, "Object");
     };
-    if s.model.borrow().is_a(id, "WrapTextureTransfer") == Ok(true) {
-        return fail("the WrapTextureTransfer has no projection data prepared");
+    if s.model.borrow().is_a(id, transfers::CLASS) == Ok(true) {
+        return transfers::prepared(s, id);
     }
-    editable::copy_of(s, id).map(|mesh| mesh.to_mesh())
+    editable::copy_of(s, id).map(|mesh| Rc::new(mesh.to_mesh()))
 }
 
 fn projector(given: &Table) -> mlua::Result<Projector> {

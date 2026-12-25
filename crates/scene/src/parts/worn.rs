@@ -1,5 +1,6 @@
 //! Which parts are drawn as meshes fitted to others: layered clothing on what wears it,
-//! and a `MeshPart` that a `WrapDeformer` reshapes.
+//! a `MeshPart` that a `WrapDeformer` reshapes, and the mesh an image drawn for a cage is
+//! laid on by a `WrapTextureTransfer`.
 //!
 //! What a garment is fitted to and how is a [`Recipe`], read from the tree once and again
 //! when something it is read from changes, which the tree's journal tells. A picture
@@ -25,12 +26,13 @@ use crate::placed;
 pub(super) const LAYER: &str = "WrapLayer";
 pub(super) const TARGET: &str = "WrapTarget";
 pub(super) const DEFORMER: &str = "WrapDeformer";
+pub(super) const TRANSFER: &str = "WrapTextureTransfer";
 
 /// The property of `StarterPlayer` that turns layered clothing off.
 pub(super) const LAYERED: &str = "LoadCharacterLayeredClothing";
 
 /// The properties a recipe is read from.
-const READ: [&str; 25] = [
+const READ: [&str; 30] = [
     "Attachment0",
     "Attachment1",
     "AutoSkin",
@@ -49,12 +51,17 @@ const READ: [&str; 25] = [
     "Part0",
     "Part1",
     "Puffiness",
+    "ReferenceCageMeshContent",
     "ReferenceMeshContent",
     "ReferenceOrigin",
     "RotateUniformScaleContent",
     "ShrinkFactor",
     "Size",
+    "TargetShaping",
+    "UVMaxBound",
+    "UVMinBound",
     "UniformScaleContent",
+    "ZIndex",
     LAYERED,
 ];
 
@@ -90,11 +97,11 @@ pub(crate) struct Look {
 struct State {
     follower: Option<Follower>,
     moves: Option<u64>,
-    /// What each `WrapLayer` and `WrapDeformer` is on: a model, or a part in none.
+    /// What each `WrapLayer`, `WrapDeformer` and `WrapTextureTransfer` is on: a model, or a part in none.
     wearers: HashMap<InstanceId, InstanceId>,
     /// The wearer each instance that was read is of.
     watched: HashMap<InstanceId, InstanceId>,
-    /// The parts of each wearer that are fitted.
+    /// The parts of each wearer that are fitted, and the `Decal`s laid on their cages.
     parts: HashMap<InstanceId, Vec<InstanceId>>,
     fits: HashMap<InstanceId, Fits>,
     /// The meshes that were made, and whether they could be.
@@ -143,7 +150,7 @@ impl Worn {
     pub fn refresh(&self, model: &DataModel) {
         let state = &mut *self.state.borrow_mut();
         let none = |class: &str| model.instances_of(class).next().is_none();
-        if none(LAYER) && none(DEFORMER) {
+        if none(LAYER) && none(DEFORMER) && none(TRANSFER) {
             if let Some(follower) = state.follower.take() {
                 model.unfollow(follower);
                 *state = State::default();
@@ -182,6 +189,18 @@ impl Worn {
         let fits = &state.fits;
         state.made.retain(|name, _| named(name, fits));
         self.revision.set(self.revision.get() + 1);
+    }
+
+    /// The mesh that the image of a `Decal` with a `WrapTextureTransfer` is laid on.
+    /// `None` for a `Decal` that is drawn as any other, and `None` inside while there is
+    /// nothing of it to see.
+    pub fn laid(&self, decal: InstanceId) -> Option<Option<Rc<str>>> {
+        let state = self.state.borrow();
+        let fits = state.fits.get(&decal)?;
+        if state.made.get(&fits.wanted.name) == Some(&false) {
+            return Some(None);
+        }
+        Some(fits.shown.as_ref().map(|fit| fit.name.clone()))
     }
 
     /// What a part is drawn as, if it is fitted. A part whose fit cannot be made is
@@ -245,7 +264,7 @@ impl State {
     /// Finds what each wrap is on, as things have moved in the tree.
     fn find_wearers(&mut self, model: &DataModel, dirty: &mut HashSet<InstanceId>) {
         let mut now = HashMap::new();
-        for class in [LAYER, DEFORMER] {
+        for class in [LAYER, DEFORMER, TRANSFER] {
             for wrap in model.instances_of(class) {
                 if let Some(wearer) = wearer_of(model, wrap) {
                     now.insert(wrap, wearer);
@@ -310,7 +329,7 @@ impl Fit {
     fn new(recipe: Recipe, limbs: &[InstanceId]) -> Fit {
         let of = match &recipe {
             Recipe::Worn(outfit) => &outfit.limbs[..],
-            Recipe::Reshaped { .. } => &[],
+            Recipe::Reshaped { .. } | Recipe::Transferred { .. } => &[],
         };
         let follow = |(number, (part, limb)): (usize, (&InstanceId, &LimbOf))| Followed {
             part: *part,
@@ -336,7 +355,10 @@ fn wearer_of(model: &DataModel, wrap: InstanceId) -> Option<InstanceId> {
             .any(|class| model.is_a(id, class) == Ok(true))
     };
     let up = |id: InstanceId| model.parent(id).ok().flatten();
-    let part = up(wrap)?;
+    let mut part = up(wrap)?;
+    if model.is_a(part, "Decal") == Ok(true) {
+        part = up(part)?;
+    }
     let mut wearer = None;
     let mut at = part;
     while !is_top(at) {

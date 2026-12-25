@@ -43,11 +43,11 @@ const SIZE: u32 = 256;
 
 /// The skin's colour, as the rig file has it: what shows in the shirt's neckline.
 const SKIN: [u8; 3] = [234, 178, 136];
-const INK: [u8; 3] = [44, 36, 38];
-const WHITE: [u8; 3] = [255, 255, 255];
-const BROW: [u8; 3] = [78, 52, 38];
-const MOUTH: [u8; 3] = [96, 38, 44];
-const TONGUE: [u8; 3] = [226, 110, 112];
+pub(super) const INK: [u8; 3] = [44, 36, 38];
+pub(super) const WHITE: [u8; 3] = [255, 255, 255];
+pub(super) const BROW: [u8; 3] = [78, 52, 38];
+pub(super) const MOUTH: [u8; 3] = [96, 38, 44];
+pub(super) const TONGUE: [u8; 3] = [226, 110, 112];
 const BLUSH: [u8; 3] = [236, 128, 118];
 /// The shirt's band, its darker trim, and the belt, buckle and sole.
 const BAND: [u8; 3] = [240, 236, 220];
@@ -63,12 +63,12 @@ const CHEST_BAND: [f32; 2] = [0.40, 0.54];
 const SLEEVE_BAND: [f32; 2] = [0.507, 0.699];
 
 /// A picture being painted: straight colour and coverage for each pixel.
-struct Canvas {
+pub(super) struct Canvas {
     pixels: Vec<[f32; 4]>,
 }
 
 impl Canvas {
-    fn clear() -> Canvas {
+    pub(super) fn clear() -> Canvas {
         Canvas {
             pixels: vec![[0.0; 4]; (SIZE * SIZE) as usize],
         }
@@ -77,7 +77,12 @@ impl Canvas {
     /// Paints a shape over what is there. `inside` says how far inside the shape a
     /// point is, where the picture is 1 across and 1 down and its top left is 0, 0;
     /// outside the shape it is below zero. `strength` is how solid the paint is.
-    fn paint(&mut self, color: [u8; 3], strength: f32, inside: impl Fn(f32, f32) -> f32) {
+    pub(super) fn paint(
+        &mut self,
+        color: [u8; 3],
+        strength: f32,
+        inside: impl Fn(f32, f32) -> f32,
+    ) {
         let size = SIZE as f32;
         for (index, pixel) in self.pixels.iter_mut().enumerate() {
             let x = (index as u32 % SIZE) as f32 + 0.5;
@@ -97,7 +102,7 @@ impl Canvas {
         }
     }
 
-    fn image(&self) -> Image {
+    pub(super) fn image(&self) -> Image {
         Image::from_fn(SIZE, SIZE, |x, y| {
             let [r, g, b, a] = self.pixels[(y * SIZE + x) as usize];
             [
@@ -111,18 +116,18 @@ impl Canvas {
 }
 
 /// How far inside a disc a point is.
-fn disc(x: f32, y: f32, middle: [f32; 2], radius: f32) -> f32 {
+pub(super) fn disc(x: f32, y: f32, middle: [f32; 2], radius: f32) -> f32 {
     radius - (x - middle[0]).hypot(y - middle[1])
 }
 
 /// How far inside an oval a point is, near enough for a soft edge.
-fn oval(x: f32, y: f32, middle: [f32; 2], radii: [f32; 2]) -> f32 {
+pub(super) fn oval(x: f32, y: f32, middle: [f32; 2], radii: [f32; 2]) -> f32 {
     let (dx, dy) = ((x - middle[0]) / radii[0], (y - middle[1]) / radii[1]);
     (1.0 - dx.hypot(dy)) * radii[0].min(radii[1])
 }
 
 /// How far inside a line with round ends a point is.
-fn stroke(x: f32, y: f32, from: [f32; 2], to: [f32; 2], half_width: f32) -> f32 {
+pub(super) fn stroke(x: f32, y: f32, from: [f32; 2], to: [f32; 2], half_width: f32) -> f32 {
     let (ax, ay) = (to[0] - from[0], to[1] - from[1]);
     let along = ((x - from[0]) * ax + (y - from[1]) * ay) / (ax * ax + ay * ay);
     let along = along.clamp(0.0, 1.0);
@@ -135,7 +140,7 @@ fn band(y: f32, [top, bottom]: [f32; 2]) -> f32 {
 }
 
 /// How far inside a box with rounded corners a point is.
-fn rounded(x: f32, y: f32, middle: [f32; 2], half: [f32; 2], corner: f32) -> f32 {
+pub(super) fn rounded(x: f32, y: f32, middle: [f32; 2], half: [f32; 2], corner: f32) -> f32 {
     let dx = (x - middle[0]).abs() - (half[0] - corner);
     let dy = (y - middle[1]).abs() - (half[1] - corner);
     corner - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0)

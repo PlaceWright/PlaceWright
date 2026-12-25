@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use super::near::Near;
+use super::plain::{place, Plain};
 use super::skin::{mixed_shares, Shares};
 use super::{Cage, Vector, THERE};
 use crate::edit::near::{apart, cross, dot, mixed, sub};
@@ -205,12 +206,14 @@ impl Inner {
     }
 
     /// The point of the topmost surface that each point belongs on, `lift` of the way
-    /// there from the body. What belongs on none goes as those beside it do, and `still`
+    /// there from the body. What belongs on none goes on the `plain` limbs by where it is;
+    /// with none of those it goes as those beside it do, and `still`
     /// says of one that has none where it is.
     pub fn lay_on(
         &self,
         surfaces: &[Outside],
         lift: f32,
+        plain: &[Plain],
         still: impl Fn(Vector) -> Known,
     ) -> Vec<Known> {
         let mut found: Vec<Option<(Known, f32)>> = vec![None; self.points.len()];
@@ -245,6 +248,14 @@ impl Inner {
                 })
             })
             .collect();
+        if !plain.is_empty() && found.iter().any(Option::is_none) {
+            let faces = self.faces_of(&self.points);
+            for ((found, at), way) in found.iter_mut().zip(&self.points).zip(faces) {
+                if found.is_none() {
+                    *found = place(plain, *at, way);
+                }
+            }
+        }
         self.spread(&mut found, &still);
         let all = found.into_iter().zip(&self.points);
         all.map(|(known, at)| known.unwrap_or_else(|| still(*at)))
@@ -324,21 +335,8 @@ impl Inner {
         self
     }
 
-    /// Which way the surface faces at each point.
     fn faces_of(&self, places: &[Vector]) -> Vec<Vector> {
-        let mut sums = vec![[0.0; 3]; places.len()];
-        for triangle in &self.triangles {
-            let [a, b, c] = triangle.map(|n| places[n as usize]);
-            let way = cross(sub(b, a), sub(c, a));
-            for n in triangle {
-                let sum = &mut sums[*n as usize];
-                *sum = [0, 1, 2].map(|axis| sum[axis] + way[axis]);
-            }
-        }
-        // A cage corner is far less than a stud wide: its sums are small numbers.
-        sums.into_iter()
-            .map(|sum| unit(sum.map(|n| n * 1e6)))
-            .collect()
+        faces(places, &self.triangles)
     }
 
     /// Leaves this share of the height over the body.
@@ -444,6 +442,23 @@ impl Inner {
             ..moved
         }
     }
+}
+
+/// Which way a surface faces at each of its points.
+pub(super) fn faces(places: &[Vector], triangles: &[[u32; 3]]) -> Vec<Vector> {
+    let mut sums = vec![[0.0; 3]; places.len()];
+    for triangle in triangles {
+        let [a, b, c] = triangle.map(|n| places[n as usize]);
+        let way = cross(sub(b, a), sub(c, a));
+        for n in triangle {
+            let sum = &mut sums[*n as usize];
+            *sum = [0, 1, 2].map(|axis| sum[axis] + way[axis]);
+        }
+    }
+    // A cage corner is far less than a stud wide: its sums are small numbers.
+    sums.into_iter()
+        .map(|sum| unit(sum.map(|n| n * 1e6)))
+        .collect()
 }
 
 const IDENTITY: Matrix = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

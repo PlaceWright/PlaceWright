@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use placewright_core::made::{Made as GameMeshes, SCHEME};
 use placewright_core::value::CFrame;
-use placewright_mesh::{fit, AutoSkin, Cage, FitMap, Frame, Garment, Keeps, Layer, Limb, Mesh};
-use placewright_mesh::{Reshape, Stretch};
+use placewright_mesh::{
+    fit, is_plain, AutoSkin, Cage, FitMap, Frame, Garment, Keeps, Layer, Limb, Mesh,
+};
+use placewright_mesh::{Reshape, Stretch, Transfer};
 
 use super::recipe::{CageOf, Outfit, Recipe, Shape};
 use super::worn::Worn;
@@ -229,6 +231,31 @@ fn work(recipe: &Recipe, find: Find<'_>) -> Option<Work> {
                 Some(Reshape::new(&from, &to)?.mesh(&own, stretch))
             }))
         }
+        Recipe::Transferred {
+            shape,
+            cage: of,
+            reference,
+            bounds,
+            lift,
+        } => {
+            let own = mesh(find, &shape.mesh)?;
+            let round = mesh(find, &of.mesh)?;
+            let drawn_for = match reference {
+                Some(name) => Some(mesh(find, name)?),
+                None => None,
+            };
+            let (Some(own), Some(round), None | Some(Some(_))) = (own, round, &drawn_for) else {
+                return Some(Box::new(|| None));
+            };
+            let stretch = stretch(&own, shape);
+            let round = cage(round, of, stretch.by);
+            let (bounds, lift) = (*bounds, *lift);
+            Some(Box::new(move || {
+                let drawn_for = drawn_for.flatten();
+                let made = Transfer::new(&own, stretch, &round, drawn_for.as_deref(), bounds);
+                Some(made.ok()?.lifted(lift))
+            }))
+        }
     }
 }
 
@@ -252,7 +279,10 @@ fn dressing(outfit: &Outfit, find: Find<'_>) -> Option<Work> {
         };
         let by = own.as_ref().map_or([1.0; 3], |(_, stretch)| stretch.by);
         let surface = match &limb.cage {
-            Some(of) => mesh(find, &of.mesh)?.map(|mesh| cage(mesh, of, by)),
+            Some(of) => mesh(find, &of.mesh)?.map(|mesh| {
+                let fills = own.is_none() && is_plain(&mesh);
+                cage(mesh, of, if fills { limb.size } else { by })
+            }),
             None => None,
         };
         limbs.push(Limb {
@@ -311,6 +341,7 @@ fn dressing(outfit: &Outfit, find: Find<'_>) -> Option<Work> {
                 },
                 bones: outfit.bones.iter().map(|name| name.to_string()).collect(),
                 maps: std::mem::take(&mut maps),
+                shaping: outfit.shaping,
             });
         }
         layers.push(Layer {
