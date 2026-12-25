@@ -11,6 +11,7 @@ mod facs;
 mod image;
 mod operations;
 mod platform;
+mod transfers;
 
 pub(crate) use editable::content_field;
 
@@ -38,7 +39,8 @@ pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
     let known = operations::METHODS.iter().chain(assets::METHODS);
     let known = known.chain(decals::METHODS).chain(platform::METHODS);
     let edits = editing::methods().chain(image::methods());
-    known.copied().chain(edits)
+    let transfers = transfers::METHODS.iter().copied();
+    known.copied().chain(edits).chain(transfers)
 }
 
 /// The content that shows what an `EditableImage` or an `EditableMesh` is of.
@@ -64,6 +66,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     decals::register(lua, shared, raw)?;
     platform::register(lua, shared, raw)?;
     image::register(lua, shared, raw)?;
+    transfers::register(lua, shared, raw)?;
     editing::register(lua, shared, raw)
 }
 

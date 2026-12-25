@@ -276,6 +276,90 @@ fn a_wrap_deformer_gives_a_part_another_shape_and_clothes_fit_that() {
     }
 }
 
+/// The image of a `Decal` with a `WrapTextureTransfer` is laid on the head's mesh as the
+/// cage has it, on a block of its own over the head.
+#[test]
+fn an_image_drawn_for_a_cage_is_laid_on_what_the_cage_is_round() {
+    let mut room = Room::new(1.0);
+    let head = room.part("upper");
+    let mut paint = |image: &str, order: i64| {
+        let decal = room.model.create("Decal").unwrap();
+        let named = Value::Content(Some(image.into()));
+        room.set(decal, "TextureContent", named);
+        room.set(decal, "ZIndex", Value::Int(order));
+        room.model.set_parent(decal, Some(head)).unwrap();
+        decal
+    };
+    let (over, under) = (paint("lips", 2), paint("cheeks", 1));
+    let usual = room.drawn(head).surfaces.len();
+    assert_eq!(usual, 2, "a decal without one is drawn on a face");
+    let transfers = [over, under].map(|decal| {
+        let transfer = room.model.create("WrapTextureTransfer").unwrap();
+        room.model.set_parent(transfer, Some(decal)).unwrap();
+        transfer
+    });
+    let laid = |room: &Room| -> Vec<Block> {
+        let shows = |block: &Block, image: &str| {
+            let skin = block.model.as_ref().and_then(|model| model.skin.as_ref());
+            skin.is_some_and(|skin| skin.color.as_deref() == Some(image))
+        };
+        let blocks = crate::blocks(&room.model);
+        let named = ["cheeks", "lips"].map(|image| {
+            let found = blocks.iter().find(|block| shows(block, image));
+            found.cloned()
+        });
+        named.into_iter().flatten().collect()
+    };
+    assert_eq!(room.drawn(head).surfaces.len(), 0);
+    assert!(laid(&room).is_empty(), "it is still to be made");
+    room.make();
+    let far = |room: &Room, block: &Block| {
+        let mesh = room.made[&block.model.as_ref().unwrap().mesh].clone();
+        let at = mesh.unwrap().vertices[0].position;
+        at[0].hypot(at[2])
+    };
+    let both = laid(&room);
+    assert_eq!(both.len(), 2);
+    assert!(both.iter().all(|block| block.size == [1.0; 3]));
+    assert!(both.iter().all(|block| !block.cast_shadow));
+    assert!(both.iter().all(|block| block.transparency > 0.0));
+    assert!(far(&room, &both[1]) > far(&room, &both[0]));
+
+    // With bounds, only what is within them is left.
+    let count = |room: &Room, block: &Block| {
+        let name = &block.model.as_ref().unwrap().mesh;
+        room.made[name].as_ref().unwrap().triangles.len()
+    };
+    let whole = count(&room, &both[1]);
+    room.set(transfers[0], "UVMinBound", Value::Vector2([0.0, 0.0]));
+    room.set(transfers[0], "UVMaxBound", Value::Vector2([0.2, 1.0]));
+    room.make();
+    assert!(count(&room, &laid(&room)[1]) < whole);
+
+    // It goes where the head goes, and shows nothing once the decal is clear or the
+    // cage it was drawn for is not to be had.
+    room.set(
+        head,
+        "CFrame",
+        Value::CFrame(CFrame {
+            position: [5.0, 6.0, 7.0],
+            ..CFrame::IDENTITY
+        }),
+    );
+    assert_eq!(laid(&room)[0].transform.position, [5.0, 6.0, 7.0]);
+    room.set(under, "Transparency", Value::Number(1.0));
+    assert_eq!(laid(&room).len(), 1);
+    let lost = Value::Content(Some("lost".into()));
+    room.set(transfers[0], "ReferenceCageMeshContent", lost);
+    room.make();
+    assert!(laid(&room).is_empty());
+    // With no transfer it is a decal like any other.
+    for transfer in transfers {
+        room.model.destroy(transfer).unwrap();
+    }
+    assert_eq!(room.drawn(head).surfaces.len(), usual);
+}
+
 /// Room is made among the meshes of the game once there are many, and what a cage names
 /// stays.
 #[test]

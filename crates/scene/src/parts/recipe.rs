@@ -82,6 +82,16 @@ pub(crate) enum Recipe {
         from: CageOf,
         to: CageOf,
     },
+    /// The mesh laid out as its cage is, for an image a `WrapTextureTransfer` puts on it.
+    Transferred {
+        shape: Shape,
+        cage: CageOf,
+        reference: Option<Rc<str>>,
+        /// The bounds of the image. One that is not finite is that of the cage.
+        bounds: [[f32; 2]; 2],
+        /// How far off the mesh it is, in studs.
+        lift: f32,
+    },
 }
 
 impl Recipe {
@@ -110,6 +120,15 @@ impl Recipe {
                 limbs.chain(layers).collect()
             }
             Recipe::Reshaped { shape, from, to } => vec![&shape.mesh, &from.mesh, &to.mesh],
+            Recipe::Transferred {
+                shape,
+                cage,
+                reference,
+                ..
+            } => [&shape.mesh, &cage.mesh]
+                .into_iter()
+                .chain(reference)
+                .collect(),
         }
     }
 
@@ -117,7 +136,7 @@ impl Recipe {
     pub fn images(&self) -> impl Iterator<Item = &Rc<str>> {
         let maps = match self {
             Recipe::Worn(outfit) => &outfit.maps[..],
-            Recipe::Reshaped { .. } => &[],
+            Recipe::Reshaped { .. } | Recipe::Transferred { .. } => &[],
         };
         maps.iter().flatten()
     }

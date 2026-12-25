@@ -9,7 +9,7 @@ use placewright_render::Transform;
 
 use super::models::{bones, file};
 use super::recipe::{CageOf, LayerOf, LimbOf, Outfit, Recipe, Shape, MAPS};
-use super::worn::{Fits, DEFORMER, LAYER, LAYERED, TARGET};
+use super::worn::{Fits, DEFORMER, LAYER, LAYERED, TARGET, TRANSFER};
 
 /// `LoadCharacterLayeredClothing` where it is off.
 const DISABLED: u32 = 1;
@@ -264,8 +264,51 @@ impl Body {
                 recipes.push((*part, Recipe::Reshaped { shape, from, to }, Vec::new()));
             }
         }
+        for part in &self.all {
+            let transferred = transferred(model, *part).into_iter();
+            recipes.extend(transferred.map(|(decal, recipe)| (decal, recipe, Vec::new())));
+        }
         recipes
     }
+}
+
+/// How far the first image a `WrapTextureTransfer` lays on a part is off its mesh, and
+/// each more than the last, in studs.
+const LIFT: f32 = 0.004;
+
+/// What the images that `WrapTextureTransfer`s lay on a part are on, each by its `Decal`.
+/// The lowest `ZIndex` is the nearest to the mesh.
+fn transferred(model: &DataModel, part: InstanceId) -> Vec<(InstanceId, Recipe)> {
+    let children = model.children(part).unwrap_or_default().into_iter();
+    let decals = children.filter(|child| model.is_a(*child, "Decal") == Ok(true));
+    let mut found: Vec<_> = decals
+        .filter_map(|decal| Some((decal, child_of(model, decal, TRANSFER)?)))
+        .collect();
+    let Some((shape, cage)) = (!found.is_empty())
+        .then(|| shape_of(model, part).zip(cage_in(model, part, TARGET)))
+        .flatten()
+    else {
+        return Vec::new();
+    };
+    found.sort_by_key(|(decal, _)| model.read(*decal).whole("ZIndex", 1));
+    let recipe = |(above, (decal, transfer)): (usize, (InstanceId, InstanceId))| {
+        let read = model.read(transfer);
+        let reference = read.content("ReferenceCageMeshContent");
+        let made = Recipe::Transferred {
+            shape: shape.clone(),
+            cage: cage.clone(),
+            reference: reference
+                .filter(|name| !name.is_empty())
+                .map(|name| file(&name)),
+            bounds: [
+                read.pair("UVMinBound").unwrap_or([f32::INFINITY; 2]),
+                read.pair("UVMaxBound").unwrap_or([f32::NEG_INFINITY; 2]),
+            ],
+            lift: LIFT * (above + 1) as f32,
+        };
+        (decal, made)
+    };
+    found.into_iter().enumerate().map(recipe).collect()
 }
 
 /// A frame with what is too small to tell left off, so that alike bodies have alike

@@ -11,7 +11,7 @@ use placewright_core::value::CFrame;
 use placewright_mesh::{
     fit, is_plain, AutoSkin, Cage, FitMap, Frame, Garment, Keeps, Layer, Limb, Mesh,
 };
-use placewright_mesh::{Reshape, Stretch};
+use placewright_mesh::{Reshape, Stretch, Transfer};
 
 use super::recipe::{CageOf, Outfit, Recipe, Shape};
 use super::worn::Worn;
@@ -229,6 +229,31 @@ fn work(recipe: &Recipe, find: Find<'_>) -> Option<Work> {
             };
             Some(Box::new(move || {
                 Some(Reshape::new(&from, &to)?.mesh(&own, stretch))
+            }))
+        }
+        Recipe::Transferred {
+            shape,
+            cage: of,
+            reference,
+            bounds,
+            lift,
+        } => {
+            let own = mesh(find, &shape.mesh)?;
+            let round = mesh(find, &of.mesh)?;
+            let drawn_for = match reference {
+                Some(name) => Some(mesh(find, name)?),
+                None => None,
+            };
+            let (Some(own), Some(round), None | Some(Some(_))) = (own, round, &drawn_for) else {
+                return Some(Box::new(|| None));
+            };
+            let stretch = stretch(&own, shape);
+            let round = cage(round, of, stretch.by);
+            let (bounds, lift) = (*bounds, *lift);
+            Some(Box::new(move || {
+                let drawn_for = drawn_for.flatten();
+                let made = Transfer::new(&own, stretch, &round, drawn_for.as_deref(), bounds);
+                Some(made.ok()?.lifted(lift))
             }))
         }
     }

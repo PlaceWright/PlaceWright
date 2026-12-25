@@ -184,3 +184,39 @@ fn a_game_with_nothing_to_choose_asks_nobody() {
     frames(&mut pair, 2);
     assert!(!is_open(&pair));
 }
+
+/// The place in `fixtures/places/13-assets`, built and hosted: its script loads a model by
+/// its id, and the client has the crate with what the model names.
+#[test]
+fn a_hosted_game_loads_a_model_of_its_pack_by_its_id() {
+    let file = places::path("13-assets/placewright.toml");
+    let project = placewright_packager::project::read(&file).unwrap();
+    let built = placewright_packager::build(&project, "test", &mut |_| {}).unwrap();
+    let mut fetch = MemoryFetch::new();
+    fetch.insert_folder("pack", built.server.folder());
+    let loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()));
+    let place = places::load("13-assets/Assets.rbxlx");
+    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    pair.server.set_models(ModelFeed::new(loader));
+    pair.join();
+    pair.frames(20);
+    let model = pair.client.runtime.model().borrow();
+    let made = model.children(find(&model, "Workspace").unwrap()).unwrap();
+    let is_loaded = |id: &InstanceId| {
+        let inside = model.descendants(*id).unwrap();
+        let shows = |id: InstanceId| model.is_a(id, "Decal") == Ok(true);
+        let is_player = model.find_first_child_of_class(*id, "Humanoid").unwrap();
+        model.is_a(*id, "Model") == Ok(true) && is_player.is_none() && inside.into_iter().any(shows)
+    };
+    let loaded: Vec<_> = made.into_iter().filter(is_loaded).collect();
+    let [crate_of] = loaded[..] else {
+        panic!("{loaded:?} were loaded");
+    };
+    let part = model.descendants(crate_of).unwrap().into_iter();
+    let mut part = part.filter(|id| model.is_a(*id, "BasePart") == Ok(true));
+    let at = part
+        .next()
+        .and_then(|part| model.read(part).cframe("CFrame"));
+    let [x, _, z] = at.unwrap().position;
+    assert!(x.abs() < 0.5 && (z + 10.0).abs() < 0.5, "{at:?}");
+}

@@ -35,7 +35,7 @@ pub use pose::{Frame, Pose};
 pub use read::read;
 pub use wrap::{
     bone_in_limb, fit, is_plain, limb_bone, plain_cage, AutoSkin, Cage, FitMap, Garment, Keeps,
-    Layer, Limb, Reshape, Stretch,
+    Layer, Limb, Reshape, Stretch, Transfer,
 };
 
 /// The most triangles and vertices a mesh may have, far above what a mesh may be

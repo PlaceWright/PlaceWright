@@ -67,6 +67,7 @@ pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) 
     };
     let mut blocks = Vec::new();
     let mut pins = Vec::new();
+    let mut laid = Vec::new();
     let variants = Variants::default();
     let worn = worn::Worn::of(model);
     worn.refresh(model);
@@ -76,12 +77,14 @@ pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) 
         if let Some(part) = block(model, id, &variants, &worn) {
             highlights.note(model, id, blocks.len());
             look::pins(model, id, &part, &mut pins);
+            laid.extend(look::laid(model, id, &part, &worn));
             blocks.push(part);
         } else {
             blocks.extend(force_field(model, id));
         }
     }
     blocks.append(&mut pins);
+    blocks.append(&mut laid);
     for id in all {
         constraints::draw(model, id, &mut blocks);
     }
@@ -274,6 +277,7 @@ fn block(
     // A truss shows no images.
     if !is("TrussPart") {
         let decals = model.children(id).unwrap_or_default().into_iter();
+        let decals = decals.filter(|decal| worn.laid(*decal).is_none());
         surfaces.extend(decals.filter_map(|child| look::surface(model, child)));
     }
     // What only a mesh shows makes a mesh of a part's own shape.
