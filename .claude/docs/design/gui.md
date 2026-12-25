@@ -10,6 +10,7 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 |---|---|
 | `crates/starter/src/interface.rs` | Copies `StarterGui` into `PlayerGui` |
 | `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, dresses it by its style sheets, lays it out, finds what is under the pointer, drags, and types in text boxes. It draws nothing and knows no Luau |
+| `build.rs` and `bar.rs` in it | What the engine's own interfaces share: making instances, rounding corners, the palette, and the numbers of the top bar |
 | `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
 | `drags.rs`, `paths.rs`, `layouts.rs`, `styles.rs` beside it | The members of `UIDragDetector`, of `Path2D`, of layouts and scrolling, and of style sheets |
 | `core_gui.rs`, `cursor.rs`, `ads.rs` beside it | `StarterGui` and `PlayerGui`'s settings; the [gamepad's pointer](#the-gamepads-pointer); [`AdGui`](#ads) |
