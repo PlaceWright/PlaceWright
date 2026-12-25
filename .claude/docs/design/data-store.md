@@ -81,9 +81,11 @@ Each store has a thread of its own, `placewright-store`, which owns a current-th
 
 Each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it each step; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Scripts reach it through [`DataStoreService`](store-services.md).
 
+How a request is carried out on the tables, the queries and the hourly removal of what is past its days, is in `placewright-datasql`, which this store and the Postgres store share. It links no database: each store gives it the few steps that differ, as its `Tables`, and keeps its own schema, connection and locks.
+
 ## The Postgres store
 
-`placewright-netstore` holds the stores reached over the network: `PostgresDataStore` and `PostgresUserRecords` here, and the [Redis memory store and messaging](messaging-and-memory-store.md). It is a crate of its own, not part of `placewright-store`, so that the player, which links the SQLite store, links no Postgres or Redis client; only the server executable links it. `PostgresDataStore::connect(url)` connects to `postgres://user:password@host:port/database`, makes or updates the schema, and returns once that is done, so a database that cannot be reached is an error of `connect`. The URL may carry Postgres options, such as `options[search_path]=<schema>` to keep the tables in a schema of their own. It passes the conformance checks unchanged.
+`placewright-netstore` holds the stores reached over the network: `PostgresDataStore` and `PostgresUserRecords` here, and the [Redis memory store and messaging](messaging-and-memory-store.md). It is a crate of its own, not part of `placewright-store`, so that the player, which links the SQLite store, links no Postgres or Redis client; only the server executable links it. `PostgresDataStore::connect(url)` connects to `postgres://user:password@host:port/database`, makes or updates the schema, and returns once that is done, so a database that cannot be reached is an error of `connect`; `connect_within(url, wait)` takes another limit than `NETWORK_TIMEOUT`. The URL may carry Postgres options, such as `options[search_path]=<schema>` to keep the tables in a schema of their own. It passes the conformance checks unchanged.
 
 | Table | Columns | Holds |
 |---|---|---|

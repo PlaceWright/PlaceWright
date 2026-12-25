@@ -36,6 +36,7 @@ placewright-mesh = { path = "crates/mesh" }
 placewright-solid = { path = "crates/solid" }
 placewright-path = { path = "crates/path" }
 placewright-store = { path = "crates/store" }
+placewright-datasql = { path = "crates/datasql" }
 placewright-web = { path = "crates/web" }
 placewright-ticket = { path = "crates/ticket" }
 placewright-login = { path = "crates/login" }
