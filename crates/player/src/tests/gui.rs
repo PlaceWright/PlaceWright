@@ -376,3 +376,45 @@ fn a_button_in_the_world_is_pressed_through_the_camera() {
         "Pressed in the world: 1"
     );
 }
+
+#[test]
+fn what_an_input_method_makes_and_a_paste_come_in_turn_among_the_keys() {
+    use placewright_gui::Edit;
+    let mut g = Gallery::open();
+    g.click("NavBar.NavInteraction");
+    let at = |path: &str| format!("Pages.Interaction.Typing.{path}");
+    g.click(&at("EchoBox"));
+    let hand = |g: &mut Gallery, edit: Edit| {
+        let due = g.pair.client.runtime.gui().hand(edit);
+        g.input(due);
+    };
+    let compose = |text: &str| Edit::Compose {
+        text: text.to_owned(),
+        clause: Some((text.len(), text.len())),
+    };
+    // All in one frame, as when the picture is slow.
+    g.input(InputEvent::Text('a'));
+    hand(&mut g, Edit::Paste("b\nc".to_owned()));
+    g.input(InputEvent::Text('d'));
+    hand(&mut g, compose("ni"));
+    g.frames(1);
+    assert!(g.pair.client.runtime.gui().is_composing());
+    // Scripts hear of what is composed once it is text.
+    assert_eq!(g.text(&at("EchoLabel")), "ab cd");
+    hand(&mut g, compose(""));
+    hand(&mut g, Edit::Commit("に".to_owned()));
+    g.input(InputEvent::Text('e'));
+    g.frames(1);
+    assert_eq!(g.text(&at("EchoLabel")), "ab cdにe");
+    let entry = g.pair.client.runtime.gui().entry().unwrap();
+    assert!(entry.caret.is_some());
+    g.key(Key::Return);
+    assert_eq!(g.pair.client.runtime.gui().entry(), None);
+    assert_eq!(g.get(&at("EchoBox"), "CursorPosition"), Value::Int(-1));
+    // An edit with no box to go to goes nowhere, and does not hold up the next.
+    hand(&mut g, Edit::Paste("lost".to_owned()));
+    g.click(&at("EchoBox"));
+    g.write("f");
+    assert!(g.text(&at("EchoLabel")).ends_with('f'));
+    assert!(!g.text(&at("EchoLabel")).contains("lost"));
+}

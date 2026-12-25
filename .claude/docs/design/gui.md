@@ -168,9 +168,37 @@ Positions a script is given, `InputObject.Position` and the numbers of the mouse
 A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and loses it by a press elsewhere, Enter in a single-line box, Escape or `ReleaseFocus`. While it has it every key is sunk, and the default controls and camera ignore the keyboard.
 
 - Letters come as `InputEvent::Text`, one character at a time, as the system's keyboard layout makes them; keys such as the arrows come as `KeyDown`, repeated when held.
-- The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. The clipboard is the interface's own, not the system's.
+- The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. See [the clipboard](#the-clipboard).
 - `CursorPosition` and `SelectionStart` are byte positions from 1, and -1 with no focus or no selection.
 - A single-line box scrolls sideways to keep the caret in view.
+- `ClearTextOnFocus` clears the text of a box with `TextEditable` off too, as the public documentation has it.
+
+### What the host serves
+
+`Gui` holds the state of typing, and a host serves it, natively and in a browser alike. After each frame it reads `Gui::entry()`: the box, its caret in the window, the keyboard it asks for, and a `session` that changes when the box took or dropped what was being composed. What the system does to the text, other than by keys, it hands over with `Gui::hand(Edit)`: `Compose`, `Commit`, `Paste` or `Cut`. That returns an `InputEvent` to push, so an edit keeps its place among the keys.
+
+**Proposed:** that event is `InputEvent::EDIT`, a `Text` of a character that is no text, so nothing between the host and the interface has to know of it.
+
+### The clipboard
+
+A host gives `Gui::clipboard`. The native player's is the system's, through `arboard`; a hidden run's is the interface's own, so that a test leaves the system's alone. In a browser it is none: the page's own `copy`, `cut` and `paste` events carry the text, so nothing asks for permission, and Command works on a Mac.
+
+- **Proposed:** in a single-line box each line break of what is pasted becomes a space, and one at the end is dropped, as Chrome does.
+- Tabs stay, and other control characters are dropped.
+
+### Input methods
+
+What an input method composes is drawn at the caret with a line under it, thicker under the part being chosen, and is not in `Text` until it is done. The keys it uses reach neither the box nor scripts. Its window of candidates opens at the caret.
+
+**Proposed:** leaving the box, or pressing in it, keeps what was composed so far as text.
+
+### The on-screen keyboard
+
+It comes up when a finger taps a box, and again when it taps the box being typed in. In a browser it is the [phone's](browser-client.md#input), and natively that of Windows; a Linux desktop brings its own up. Putting it away natively leaves the box as it is.
+
+- `TextInputType` and `ReturnKeyType` pick the keyboard in a browser. A game's scripts cannot set either in Roblox. The native player's system gives no such choice. What is typed as a password is drawn as it is.
+- `ReturnPressedFromOnScreenKeyboard` fires for Return while the keyboard is up, before `FocusLost`. Return on a real keyboard at that time cannot be told from it.
+- **Proposed:** `ShowNativeInput` is kept and changes nothing: the system's keyboard comes up either way, and what is typed shows in the box.
 
 ## Tests
 
@@ -178,4 +206,5 @@ A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and
 - `crates/gui/tests/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
 - `crates/simulation/tests/viewports.rs` holds that a viewport's camera and rig reach a client.
 - `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
+- `crates/gui/tests/typing.rs` holds the clipboard, composing and the on-screen keyboard; `crates/player/src/machine/typing.rs` what the native host does for them. `scripts/typing-check.mjs`, a part of `check-web.sh`, holds the page's side in headless Chrome over a client that only writes down what it is told.
 - `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part. `viewports_place.rs` beside it does the viewports place.

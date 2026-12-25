@@ -520,7 +520,7 @@ impl<'a> Brush<'a> {
         look.words_box = look.words_box.map(|n| n * by);
         if let Some(caret) = &mut look.caret {
             caret.bar = caret.bar.map(|bar| bar.map(|n| n * by));
-            for selected in &mut caret.selected {
+            for selected in caret.selected.iter_mut().chain(&mut caret.composed) {
                 *selected = selected.map(|n| n * by);
             }
         }
@@ -1153,6 +1153,10 @@ impl<'a> Brush<'a> {
         }
         for rect in words.rects.iter().filter(over) {
             self.push(mark(rect));
+        }
+        for [l, t, r, b] in look.caret.iter().flat_map(|caret| &caret.composed) {
+            let edges = [at[0] + l, at[1] + t, at[0] + r, at[1] + b].map(f32::round);
+            self.push(plain.quad(edges, alpha(style.colour, 0.0), GuiPaint::Solid));
         }
         if let Some([l, t, r, b]) = look.caret.as_ref().and_then(|caret| caret.bar) {
             let edges = [at[0] + l, at[1] + t, at[0] + r, at[1] + b].map(f32::round);

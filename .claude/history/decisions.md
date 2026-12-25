@@ -486,3 +486,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
 - 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
 - 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.
+- 2026-12-25: The clipboard, input methods and the on-screen keyboard are the host's to serve: the interface holds the state of typing, and a host reads `Gui::entry` and hands over edits. The native player uses `arboard` and `windows`, both in the build already.
+- 2026-12-25: Proposed: an edit from the host travels as a `Text` event of a character that is no text, to keep its place among the keys.
+- 2026-12-25: Proposed: line breaks pasted into a single-line text box become spaces, but for one at the end, which is dropped.
+- 2026-12-25: Proposed: what an input method was composing stays as text when its box is left or pressed in.
+- 2026-12-25: Proposed: `ShowNativeInput` changes nothing, since there is no keyboard but the system's.

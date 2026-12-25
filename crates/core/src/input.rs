@@ -415,6 +415,12 @@ pub enum InputEvent {
 }
 
 impl InputEvent {
+    /// The next edit the host handed to the interface is due: what an input method made,
+    /// or a paste. An event holds no words, so the edit waits in the interface, and this
+    /// says when its turn is among the keys. It is a character that Unicode keeps from
+    /// ever being text.
+    pub const EDIT: InputEvent = InputEvent::Text('\u{10ffff}');
+
     /// Whether this is the player working the game, which a host's own menu over the game
     /// keeps from it. What lets go of a key or a button is not: the game always hears it.
     pub fn is_play(&self) -> bool {

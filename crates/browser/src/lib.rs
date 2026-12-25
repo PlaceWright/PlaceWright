@@ -31,6 +31,7 @@ mod input;
 mod menu;
 mod scene;
 mod storage;
+mod typing;
 mod worklet;
 
 use coordinator::FetchCoordinator;

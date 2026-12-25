@@ -15,6 +15,7 @@ use super::app::{App, Coming, Phase};
 use crate::client::{AnimationFeed, Client, ContentFeed, FontFeed, MeshFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
+use crate::machine::typing::TextEntry;
 use crate::machine::{audio, graphics, input};
 use crate::screens::menu;
 use crate::session::game::Game;
@@ -143,6 +144,10 @@ impl App {
         client.set_animations(AnimationFeed::new(open()?));
         client.set_meshes(MeshFeed::new(open()?));
         client.set_content(ContentFeed::new(open()?));
+        let typing = TextEntry::new(self.setup.hidden);
+        if let Some(clipboard) = typing.clipboard() {
+            client.runtime.gui().clipboard = Some(clipboard);
+        }
         // Before any script asks where the top bar begins.
         if self.menu.is_some() {
             client.runtime.take_of_bar(menu::TAKEN_OF_BAR);
@@ -203,6 +208,7 @@ impl App {
             held: false,
             menu_open: false,
             fullscreen: false,
+            typing,
         })
     }
 }

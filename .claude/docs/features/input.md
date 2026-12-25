@@ -27,7 +27,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `GetGamepadState`, `GetSupportedGamepadKeyCodes`, `GamepadSupports`, `IsGamepadButtonDown` | Built | |
 | `GetNavigationGamepads`, `IsNavigationGamepad`, `SetNavigationGamepad` | Built | |
 | `GetDeviceAcceleration`, `GetDeviceGravity`, `GetDeviceRotation` and their three `Changed` events | Partial | From a browser on a phone. An iPhone tells only a page that has asked the player, which ours does not. A desktop has no sensors |
-| `OnScreenKeyboardVisible`, `OnScreenKeyboardPosition`, `OnScreenKeyboardSize` | Built | In a browser |
+| `OnScreenKeyboardVisible`, `OnScreenKeyboardPosition`, `OnScreenKeyboardSize` | Built | In a browser and on Windows; a Linux desktop does not tell |
 | `GetFocusedTextBox`, `TextBoxFocused`, `TextBoxFocusReleased` | Built | |
 | `VREnabled`, `UserHeadCFrame`, `GetUserCFrame`, `UserCFrameChanged`, `RecenterUserHeadCFrame` | Platform | There is no headset: false, no turn, and the event never fires |
 

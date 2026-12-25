@@ -439,3 +439,9 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 471. What `FilterStringAsync` says when the service fails, and whether a `TextFilterResult` made in the middle of a game may be asked after its writer has left.
 472. How `ContentProvider:PreloadAsync` orders its callbacks. The design calls each as its asset ends.
 473. Which weights `GetFamilyInfoAsync` lists for each of Studio's families. The design lists those of the font each is drawn with.
+474. What a single-line `TextBox` makes of the line breaks in what is pasted. The design makes each a space, and drops one at the end.
+475. Whether `Text` holds what an input method is composing before it is done, on a desktop and on a phone, and what becomes of it when the box is left or pressed in meanwhile.
+476. What `ShowNativeInput` changes on a phone and on a desktop.
+477. Whether `ReturnPressedFromOnScreenKeyboard` fires before `FocusLost`, whether it fires in a `MultiLine` box, and whether Return on a real keyboard fires it while the on-screen one is up.
+478. Whether `ClearTextOnFocus` clears a box whose `TextEditable` is off.
+479. Not against Studio but on real machines: composing Japanese, Chinese and Korean natively on Windows and Linux and in a browser on Windows, a Mac and phones, with the candidates at the caret; and the touch keyboard of Windows on a touch screen scaled past 100%, where the design takes the place it reports to be in the screen's scaled pixels.
