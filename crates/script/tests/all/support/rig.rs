@@ -1,16 +1,18 @@
 //! The default rig in a world, and what the animation tests do with it.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::ops::Deref;
 
-use placewright_script::{OutputLevel, Runtime};
+use placewright_script::OutputLevel;
 
-use super::STEP;
+/// A world of the real class data with the default rig in it.
+pub struct World(super::World);
 
-/// A tree with the real class data, a runtime over it and what it printed.
-pub struct World {
-    pub runtime: Runtime,
-    pub output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
+impl Deref for World {
+    type Target = super::World;
+
+    fn deref(&self) -> &super::World {
+        &self.0
+    }
 }
 
 /// Puts the default rig in the workspace with its root part held still, and shares
@@ -49,10 +51,7 @@ impl World {
     }
 
     pub fn with_behavior(behavior: &str) -> World {
-        let super::World {
-            runtime, output, ..
-        } = super::World::real_with(behavior);
-        let world = World { runtime, output };
+        let world = World(super::World::real_with(behavior));
         world.runtime.run_source("setup", SETUP);
         world
     }
@@ -63,23 +62,8 @@ impl World {
         self.runtime.run_source("test", &chunk);
     }
 
-    pub fn steps(&self, count: usize) {
-        for _ in 0..count {
-            self.runtime.step(STEP);
-        }
-    }
-
-    pub fn of(&self, level: OutputLevel) -> Vec<String> {
-        let output = self.output.borrow();
-        let of_level = output.iter().filter(|(l, _)| *l == level);
-        of_level.map(|(_, text)| text.clone()).collect()
-    }
-
+    /// What scripts printed so far.
     pub fn prints(&self) -> Vec<String> {
         self.of(OutputLevel::Print)
-    }
-
-    pub fn assert_no_errors(&self) {
-        assert_eq!(self.of(OutputLevel::Error), Vec::<String>::new());
     }
 }

@@ -1,18 +1,26 @@
 //! Client scripts: which scripts run for the local player, and when they start.
 //! Also `Workspace:Raycast`, which the default camera script stands on.
 
-use std::cell::RefCell;
+use std::ops::Deref;
 use std::rc::Rc;
 
 use placewright_core::world::{Filter, PartHit, PartWorld};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_script::{OutputLevel, Runtime};
+use placewright_script::OutputLevel;
+
+use crate::support;
 
 struct World {
-    model: Rc<RefCell<DataModel>>,
-    runtime: Runtime,
-    output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
+    inner: support::World,
     player: InstanceId,
+}
+
+impl Deref for World {
+    type Target = support::World;
+
+    fn deref(&self) -> &support::World {
+        &self.inner
+    }
 }
 
 impl World {
@@ -35,15 +43,8 @@ impl World {
         model.set_unchecked(players, "LocalPlayer", local).unwrap();
         model.take_pending();
 
-        let crate::support::World {
-            model,
-            runtime,
-            output,
-        } = crate::support::World::on(model);
         World {
-            model,
-            runtime,
-            output,
+            inner: support::World::on(model),
             player,
         }
     }
@@ -54,10 +55,6 @@ impl World {
             .find_first_child_of_class(self.player, class)
             .unwrap()
             .unwrap()
-    }
-
-    fn service(&self, class: &str) -> InstanceId {
-        self.model.borrow_mut().create_service(class).unwrap()
     }
 
     /// A script of `class` named `name` that prints its name, not yet in the tree.
@@ -95,11 +92,8 @@ impl World {
     }
 
     fn printed(&self) -> Vec<String> {
-        let output = self.output.borrow();
-        for (level, text) in output.iter() {
-            assert_ne!(*level, OutputLevel::Error, "{text}");
-        }
-        output.iter().map(|(_, text)| text.clone()).collect()
+        self.assert_no_errors();
+        self.lines()
     }
 }
 

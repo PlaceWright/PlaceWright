@@ -1,15 +1,11 @@
 //! `LocalizationService`, `LocalizationTable` and `Translator` from Luau, and the words
 //! of the interface in the player's language. The answers are what Studio gives.
 
-use crate::support::World;
+use crate::support::{World, FAILS};
 use placewright_core::Value;
 
 const PRELUDE: &str = r#"
-    _G.fails = function(words, f, ...)
-        local ok, message = pcall(f, ...)
-        assert(not ok, "it should fail with: " .. words)
-        assert(string.find(tostring(message), words, 1, true), tostring(message))
-    end
+    _G.fails = shared.fails
     _G.is = function(a, b)
         assert(a == b, `{a} is not {b}`)
     end
@@ -25,7 +21,7 @@ const PRELUDE: &str = r#"
 
 fn world() -> World {
     let world = World::played();
-    world.printed(PRELUDE);
+    world.printed(&format!("{FAILS}{PRELUDE}"));
     world
 }
 

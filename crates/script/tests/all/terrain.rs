@@ -2,17 +2,25 @@
 //! same calls in the scratch area of the terrain fixture.
 
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_script::{OutputLevel, Runtime};
 use placewright_terrain::{Live, Material, Voxel};
 
+use crate::support;
+
 struct World {
-    model: Rc<RefCell<DataModel>>,
-    runtime: Runtime,
-    output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
+    inner: support::World,
     terrain: InstanceId,
+}
+
+impl Deref for World {
+    type Target = support::World;
+
+    fn deref(&self) -> &support::World {
+        &self.inner
+    }
 }
 
 /// Prints every voxel of a region that holds anything, as `x y z material solid
@@ -59,32 +67,16 @@ impl World {
         let terrain = model.create_unchecked("Terrain").unwrap();
         model.set_parent(terrain, Some(workspace)).unwrap();
         model.take_pending();
-        let crate::support::World {
-            model,
-            runtime,
-            output,
-        } = crate::support::World::on(model);
         World {
-            model,
-            runtime,
-            output,
+            inner: support::World::on(model),
             terrain,
         }
     }
 
     /// Runs a chunk after the prelude and gives what it printed, failing on an error.
+    #[track_caller]
     fn run(&self, source: &str) -> Vec<String> {
-        self.output.borrow_mut().clear();
-        self.runtime
-            .run_source("test", &format!("{PRELUDE}\n{source}"));
-        let output = self.output.borrow();
-        let errors: Vec<&String> = output
-            .iter()
-            .filter(|(level, _)| *level == OutputLevel::Error)
-            .map(|(_, text)| text)
-            .collect();
-        assert!(errors.is_empty(), "{errors:?}");
-        output.iter().map(|(_, text)| text.clone()).collect()
+        self.printed(&format!("{PRELUDE}\n{source}"))
     }
 
     /// The message of the error a call raises.

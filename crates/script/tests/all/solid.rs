@@ -19,11 +19,7 @@ const SETUP: &str = "
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {
-    let world = World::real();
-    world.run(&format!("{SETUP}{source}"));
-    world.steps(3);
-    world.assert_no_errors();
-    assert_eq!(world.lines(), expected);
+    World::real().prints_in(3, &format!("{SETUP}{source}"), expected);
 }
 
 #[test]

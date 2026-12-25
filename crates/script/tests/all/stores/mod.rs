@@ -8,6 +8,7 @@ mod memory;
 mod messaging;
 
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -17,41 +18,34 @@ use placewright_roles::{
     DataRequest, DataResult, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub,
     MemoryDataStore, RequestId,
 };
-use placewright_script::{OutputLevel, Runtime, Stores};
+use placewright_script::{OutputLevel, Stores};
 
-const STEP: f64 = 1.0 / 60.0;
+use crate::support::{self, FAILS, STEP};
 
 /// When the tests' clock starts: 00:13 of a day, in milliseconds since 1970.
 const START_MS: u64 = 1_700_000_000_500;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 
-/// What each test's scripts have: `fails(words, f)`, and the services by short names.
+/// What each test's scripts have beside `fails`: the services by short names.
 const PRELUDE: &str = r#"
-    shared.fails = function(words, f, ...)
-        local ok, message = pcall(f, ...)
-        assert(not ok, "it should fail with: " .. words)
-        assert(string.find(tostring(message), words, 1, true), message)
-    end
     shared.data = game:GetService("DataStoreService")
     shared.memory = game:GetService("MemoryStoreService")
     shared.messaging = game:GetService("MessagingService")
 "#;
 
-type Lines = Rc<RefCell<Vec<(OutputLevel, String)>>>;
+/// A server of the game: a world with nothing in it.
+struct Game(support::World);
 
-struct Game {
-    runtime: Runtime,
-    lines: Lines,
+impl Deref for Game {
+    type Target = support::World;
+
+    fn deref(&self) -> &support::World {
+        &self.0
+    }
 }
 
 impl Game {
-    fn of(&self, level: OutputLevel) -> Vec<String> {
-        let lines = self.lines.borrow();
-        let of = lines.iter().filter(|(of, _)| *of == level);
-        of.map(|(_, text)| text.clone()).collect()
-    }
-
     fn printed(&self) -> Vec<String> {
         self.of(OutputLevel::Print)
     }
@@ -70,14 +64,14 @@ impl Game {
     /// Runs a script that must reach its end without an error, giving it a second.
     #[track_caller]
     fn check(&self, source: &str) {
-        self.lines.borrow_mut().clear();
+        self.clear();
         let source = format!(
             "local fails, data, memory, messaging = \
              shared.fails, shared.data, shared.memory, shared.messaging {source}\nprint('done')"
         );
         self.run(&source);
         self.seconds(1.0);
-        assert_eq!(self.of(OutputLevel::Error), Vec::<String>::new());
+        self.assert_no_errors();
         let last = self.printed().last().cloned();
         assert_eq!(last.as_deref(), Some("done"), "the script did not finish");
     }
@@ -86,12 +80,7 @@ impl Game {
 /// A runtime with no stores, its output captured.
 fn bare() -> Game {
     let model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-    let crate::support::World {
-        runtime,
-        output: lines,
-        ..
-    } = crate::support::World::on(model);
-    Game { runtime, lines }
+    Game(support::World::on(model))
 }
 
 /// What the servers of a test share, and the clock, which the test moves.
@@ -137,7 +126,7 @@ impl Backing {
             unix_ms: Box::new(move || clock.load(Ordering::SeqCst)),
             outside: Default::default(),
         });
-        game.run(PRELUDE);
+        game.run(&format!("{FAILS}{PRELUDE}"));
         game
     }
 }
@@ -165,7 +154,7 @@ impl DataStore for SharedData {
 fn a_client_cannot_reach_the_stores() {
     let game = bare();
     game.runtime.follow_server();
-    game.run(PRELUDE);
+    game.run(&format!("{FAILS}{PRELUDE}"));
     game.check(
         r#"
         fails("DataStore can't be accessed from client", function() data:GetDataStore("x") end)
@@ -180,7 +169,7 @@ fn a_client_cannot_reach_the_stores() {
 #[test]
 fn a_runtime_given_no_stores_says_so() {
     let game = bare();
-    game.run(PRELUDE);
+    game.run(&format!("{FAILS}{PRELUDE}"));
     game.check(r#"fails("started with no stores", function() data:GetDataStore("x") end)"#);
 }
 

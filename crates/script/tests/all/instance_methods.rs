@@ -6,7 +6,7 @@ use placewright_script::User;
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {
-    assert_eq!(World::real().printed(source), expected);
+    World::real().prints(source, expected);
 }
 
 #[test]

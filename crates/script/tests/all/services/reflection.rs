@@ -14,9 +14,7 @@ const PRELUDE: &str = r#"
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {
-    let world = world();
-    world.clear();
-    assert_eq!(world.printed(&format!("{PRELUDE}{source}")), expected);
+    world().prints(&format!("{PRELUDE}{source}"), expected);
 }
 
 #[test]

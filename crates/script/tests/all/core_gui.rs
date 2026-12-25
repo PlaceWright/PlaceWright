@@ -1,14 +1,11 @@
 //! `StarterGui:SetCore` and `GetCore`, the older top bar members, and what the host asks
 //! of them.
 
-use crate::support::World;
+use crate::support::{World, FAILS};
 use placewright_core::Value;
 
-const FAILS: &str = r#"
-    _G.fails = function(words, f, ...)
-        local ok, message = pcall(f, ...)
-        assert(not ok and string.find(tostring(message), words, 1, true), tostring(message))
-    end
+const GUI: &str = r#"
+    _G.fails = shared.fails
     _G.gui = game:GetService("StarterGui")
 "#;
 
@@ -21,6 +18,7 @@ fn ok(world: &World, source: &str) {
 fn world() -> World {
     let world = World::played();
     ok(&world, FAILS);
+    ok(&world, GUI);
     world
 }
 

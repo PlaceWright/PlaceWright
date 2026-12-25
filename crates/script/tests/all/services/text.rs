@@ -6,7 +6,7 @@ use std::rc::Rc;
 use placewright_roles::{FilterRequest, RequestId, TextContext, TextFilter, UserId};
 use placewright_script::Outside;
 
-use crate::support::World;
+use crate::support::{World, FAILS};
 
 type Answer = (RequestId, Result<String, String>);
 
@@ -36,11 +36,6 @@ impl TextFilter for FakeFilter {
 }
 
 const PRELUDE: &str = r#"
-    shared.fails = function(words, f, ...)
-        local ok, message = pcall(f, ...)
-        assert(not ok, "it should fail with: " .. words)
-        assert(string.find(tostring(message), words, 1, true), tostring(message))
-    end
     shared.is = function(a, b)
         assert(a == b, `{a} is not {b}`)
     end
@@ -61,7 +56,7 @@ fn check(world: &World, source: &str) {
 
 fn world() -> World {
     let world = World::played();
-    world.printed(PRELUDE);
+    world.printed(&format!("{FAILS}{PRELUDE}"));
     world
 }
 

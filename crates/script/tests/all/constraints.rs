@@ -17,7 +17,7 @@ const TWO: &str = "local a, b = Instance.new('Part'), Instance.new('Part')
 
 #[track_caller]
 fn prints(source: &str, expected: &[&str]) {
-    assert_eq!(World::real().printed(&format!("{TWO}{source}")), expected);
+    World::real().prints(&format!("{TWO}{source}"), expected);
 }
 
 #[test]

@@ -11,7 +11,7 @@ mod text;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::support::World;
+use crate::support::{World, FAILS};
 use placewright_core::DataModel;
 use placewright_roles::{RequestId, Web, WebAnswer, WebError, WebRequest, WebSecret};
 use placewright_script::{OutputLevel, Outside};
@@ -69,18 +69,13 @@ impl FakeWeb {
 }
 
 const PRELUDE: &str = r#"
-    shared.fails = function(words, f, ...)
-        local ok, message = pcall(f, ...)
-        assert(not ok, "it should fail with: " .. words)
-        assert(string.find(tostring(message), words, 1, true), message)
-    end
     shared.http = game:GetService("HttpService")
 "#;
 
 /// A world of the real classes with `fails` and `http` in `shared`.
 fn world() -> World {
     let world = World::on(DataModel::new(Rc::new(placewright_classdata::class_db())));
-    world.run(PRELUDE);
+    world.run(&format!("{FAILS}{PRELUDE}"));
     world
 }
 
@@ -92,7 +87,7 @@ fn check(world: &World, source: &str) {
         "local fails, http = shared.fails, shared.http {source}\nprint('done')"
     ));
     world.steps(60);
-    assert_eq!(world.of(OutputLevel::Error), Vec::<String>::new());
+    world.assert_no_errors();
     let ended = world
         .of(OutputLevel::Print)
         .iter()

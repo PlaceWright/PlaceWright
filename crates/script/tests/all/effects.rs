@@ -1,39 +1,42 @@
 //! Effects from scripts: their methods reach what shows them, their properties read
 //! and write, and an explosion hits, throws and breaks what is near it.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::ops::Deref;
 
 use placewright_core::effects::EffectCommand;
-use placewright_script::{OutputLevel, Runtime};
 
-const STEP: f64 = 1.0 / 60.0;
+use crate::support::{self, STEP};
 
+/// A world whose explosions go off after each step, as its host sets them off.
 struct World {
-    runtime: Runtime,
-    output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
+    inner: support::World,
+}
+
+impl Deref for World {
+    type Target = support::World;
+
+    fn deref(&self) -> &support::World {
+        &self.inner
+    }
 }
 
 impl World {
     fn new() -> World {
-        let crate::support::World {
-            runtime, output, ..
-        } = crate::support::World::real();
-        World { runtime, output }
+        World {
+            inner: support::World::real(),
+        }
     }
 
     /// Runs a script and gives what has been printed since the last time.
     fn run(&self, source: &str) -> Vec<String> {
-        self.runtime.run_source("test", source);
+        self.inner.run(source);
         self.printed()
     }
 
     fn printed(&self) -> Vec<String> {
-        self.output
-            .take()
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect()
+        let lines = self.lines();
+        self.clear();
+        lines
     }
 
     fn steps(&self, count: usize) {

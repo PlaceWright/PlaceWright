@@ -13,27 +13,28 @@ use std::cell::RefCell;
 use placewright_sound::mix::{Kind, Link, Place, Voice};
 use placewright_sound::{Command, Mix, NodeId, Reading};
 
-const STEP: f64 = 1.0 / 60.0;
+use crate::support::{self, STEP};
+
 const BELL: &str = "placewright://sounds/bell";
 
 /// A world whose host hears its sounds, with the mix it was last given.
 struct World {
-    inner: crate::support::World,
+    inner: support::World,
     mix: RefCell<Mix>,
 }
 
 impl World {
     /// A world in which nobody plays.
     fn new() -> World {
-        World::over(crate::support::World::real())
+        World::over(support::World::real())
     }
 
     /// One in which somebody does.
     fn played() -> World {
-        World::over(crate::support::World::played())
+        World::over(support::World::played())
     }
 
-    fn over(inner: crate::support::World) -> World {
+    fn over(inner: support::World) -> World {
         inner.runtime.hear_sounds();
         World {
             inner,

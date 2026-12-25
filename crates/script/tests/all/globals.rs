@@ -4,12 +4,9 @@ use crate::support::World;
 use placewright_core::Value;
 use placewright_script::OutputLevel;
 
+#[track_caller]
 fn check(source: &str, expected: &[&str]) {
-    let w = World::real();
-    w.run(source);
-    w.steps(10);
-    w.assert_no_errors();
-    assert_eq!(w.lines(), expected);
+    World::real().prints_in(10, source, expected);
 }
 
 #[test]

@@ -11,6 +11,16 @@ use placewright_script::{Outcome, OutputLevel, Runtime};
 
 pub const STEP: f64 = 1.0 / 60.0;
 
+/// Gives scripts `shared.fails(words, f, ...)`: calling `f` raises an error with those
+/// words in it.
+pub const FAILS: &str = r#"
+    shared.fails = function(words, f, ...)
+        local ok, message = pcall(f, ...)
+        assert(not ok, "it should fail with: " .. words)
+        assert(string.find(tostring(message), words, 1, true), tostring(message))
+    end
+"#;
+
 pub fn class_db() -> Rc<ClassDb> {
     let none = ClassTags::default();
     let abstract_class = ClassTags {
@@ -411,6 +421,22 @@ impl World {
         self.run(source);
         self.assert_no_errors();
         self.lines()
+    }
+
+    /// Runs `source` and checks that it printed just that.
+    #[track_caller]
+    pub fn prints(&self, source: &str, expected: &[&str]) {
+        self.prints_in(0, source, expected);
+    }
+
+    /// The same, for a script given some steps to end in.
+    #[track_caller]
+    pub fn prints_in(&self, steps: usize, source: &str, expected: &[&str]) {
+        self.clear();
+        self.run(source);
+        self.steps(steps);
+        self.assert_no_errors();
+        assert_eq!(self.lines(), expected);
     }
 
     /// Runs each expression in a protected call and compares its error's message.

@@ -13,11 +13,9 @@ fn world() -> World {
     world
 }
 
+#[track_caller]
 fn prints(source: &str, expected: &[&str]) {
-    let world = world();
-    let out = world.printed(&format!("{PRELUDE}\n{source}"));
-    world.assert_no_errors();
-    assert_eq!(out, expected, "{source}");
+    world().prints(&format!("{PRELUDE}\n{source}"), expected);
 }
 
 const PRELUDE: &str = r#"
