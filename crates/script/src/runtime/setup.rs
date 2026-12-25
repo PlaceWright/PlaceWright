@@ -110,7 +110,7 @@ impl Runtime {
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
             collections: crate::instance::collections::CollectionState::default(),
-            persistent: RefCell::default(),
+            streaming: crate::world::streaming::StreamState::default(),
             given_primary: RefCell::default(),
             closing: closing::ClosingState::default(),
             frames: Cell::new(0),
@@ -197,6 +197,7 @@ impl Runtime {
         let mut lists = [&crate::stores::METHODS[..], &crate::services::METHODS].concat();
         lists.push(&crate::runtime::simulating::METHODS);
         lists.push(crate::localization::METHODS);
+        lists.push(crate::world::streaming::METHODS);
         lists.push(crate::instance::refused::METHODS);
         crate::runtime::services::register(&lua, &shared, &raw, &lists)?;
         raw.raw_set(

@@ -170,6 +170,7 @@ impl GameServer {
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         runtime.set_stores(stores);
         runtime.carry_remotes();
+        runtime.carry_streaming();
         runtime.set_here(&Self::here(&door));
         if door.replies.is_some() {
             runtime.carry_teleports();

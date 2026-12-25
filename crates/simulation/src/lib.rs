@@ -11,7 +11,7 @@ pub mod pace;
 pub mod sounds;
 pub mod tracks;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use placewright_character::Characters;
@@ -35,7 +35,7 @@ pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
 /// [`MeshFeed`].
 pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) -> World {
     chat::serve(&mut runtime.model().borrow_mut());
-    attach_with(runtime, Physics::new(), mine, None)
+    attach_with(runtime, Physics::new(), mine, None, Rc::default())
 }
 
 /// The physics world a side's simulation runs, for what its host does between steps.
@@ -44,15 +44,17 @@ pub type World = Rc<RefCell<Physics>>;
 /// As [`attach`], for a client: the unanchored parts are the server's to move until it
 /// gives the client some, and are held where it puts them, and the states its own character enters are kept
 /// for it to tell the server. Returns the states, and the world, which the client
-/// may build the terrain's body in itself, between steps.
+/// may build the terrain's body in itself, between steps. Nothing moves while `held` is
+/// set.
 pub fn attach_client(
     runtime: &Runtime,
     mine: impl Fn(&DataModel, InstanceId) -> bool + 'static,
+    held: Rc<Cell<bool>>,
 ) -> (Entered, World) {
     let mut physics = Physics::new();
     physics.follow_unanchored();
     let entered = Entered::default();
-    let world = attach_with(runtime, physics, mine, Some(Rc::clone(&entered)));
+    let world = attach_with(runtime, physics, mine, Some(Rc::clone(&entered)), held);
     (entered, world)
 }
 
@@ -61,6 +63,7 @@ fn attach_with(
     physics: Physics,
     mine: impl Fn(&DataModel, InstanceId) -> bool + 'static,
     entered: Option<Entered>,
+    held: Rc<Cell<bool>>,
 ) -> World {
     // Physics runs inside each step, where the runtime says the simulation goes.
     let physics = Rc::new(RefCell::new(physics));
@@ -68,6 +71,9 @@ fn attach_with(
     characters.move_only(mine);
     let world = Rc::clone(&physics);
     runtime.set_simulation(move |model, dt| {
+        if held.get() {
+            return;
+        }
         characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
         let (hangs, heard) = (world.borrow().hangs(), world.borrow().is_heard());
         if hangs || heard {

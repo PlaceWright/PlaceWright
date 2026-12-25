@@ -208,6 +208,22 @@ impl GameServer {
                 }
             }
             ToServer::Remote(call) => self.remote_arrived(index, call),
+            ToServer::StreamAround { number, position } => {
+                if self.clients[index].here().is_some() {
+                    let view = &mut self.clients[index].view;
+                    view.stream_around_for_client(position, number);
+                }
+            }
+            ToServer::Paused(paused) => {
+                if self.clients[index].here().is_some() {
+                    let mut model = self.runtime.model().borrow_mut();
+                    self.clients[index].view.accept_paused(&mut model, paused);
+                }
+            }
+            ToServer::LowMemory(low) => {
+                let model = self.runtime.model().borrow();
+                self.clients[index].view.set_low_memory(&model, low);
+            }
             ToServer::Teleport(wish) => self.teleport_wished(index, wish),
             ToServer::Moved(movement) => {
                 let Some(part) = self.replicator.instance(movement.root) else {

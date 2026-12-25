@@ -5,4 +5,5 @@ pub(crate) mod audio;
 pub(crate) mod gamepads;
 pub(crate) mod graphics;
 pub(crate) mod input;
+pub(crate) mod memory;
 pub(crate) mod typing;

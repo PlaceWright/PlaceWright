@@ -462,6 +462,7 @@ impl BrowserClient {
             LOADING_WORK
         };
         let budget = Budget::of(&clock, length);
+        client.set_low_memory(is_short_of_memory());
         self.world
             .step(client, now, &budget, &mut ())
             .map_err(error)?;
@@ -699,6 +700,17 @@ impl BrowserClient {
     pub fn renderer(&self) -> String {
         self.renderer.description()
     }
+}
+
+/// How much memory the page may have taken before it runs short, in bytes: a page has no
+/// more than four gigabytes. **Proposed.**
+const MOST_MEMORY: usize = 3 << 30;
+
+/// Whether the page has taken nearly all the memory a page may have. It never gives any
+/// back, so it stays short of it from then on.
+fn is_short_of_memory() -> bool {
+    const PAGE: usize = 65536;
+    core::arch::wasm32::memory_size(0) >= MOST_MEMORY / PAGE
 }
 
 impl BrowserClient {

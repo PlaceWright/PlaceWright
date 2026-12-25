@@ -1313,6 +1313,12 @@ impl DataModel {
         self.connections.contains_key(&connection)
     }
 
+    /// How many connections there are to the signals of an instance.
+    pub fn connection_count(&self, id: InstanceId) -> usize {
+        self.inst(id)
+            .map_or(0, |instance| instance.connections.len())
+    }
+
     /// Whether anything is connected to a signal of an instance.
     pub fn is_listened(&self, id: InstanceId, signal: &Signal) -> bool {
         self.inst(id).is_ok_and(|instance| {

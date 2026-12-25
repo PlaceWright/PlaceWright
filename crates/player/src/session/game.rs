@@ -12,6 +12,7 @@ use crate::client::Client;
 use crate::dev::fly_camera::FlyCamera;
 use crate::dev::replay::Replay;
 use crate::dev::timings::Timings;
+use crate::machine::memory;
 use crate::machine::typing::TextEntry;
 use crate::window::view::View;
 
@@ -50,7 +51,12 @@ pub struct Game {
     pub fullscreen: bool,
     /// What the system does for a text box that is typed in.
     pub typing: TextEntry,
+    /// When the machine was last asked whether it runs short of memory.
+    pub memory_asked: f64,
 }
+
+/// How often the machine is asked whether it runs short of memory, in seconds.
+const MEMORY_ASKED_EVERY: f64 = 2.0;
 
 impl Game {
     /// Runs the client's frame and the steps that are due, and says what to draw.
@@ -69,6 +75,10 @@ impl Game {
                 position: self.mouse.at(),
                 delta,
             });
+        }
+        if now >= self.memory_asked + MEMORY_ASKED_EVERY {
+            self.memory_asked = now;
+            self.client.set_low_memory(memory::is_low());
         }
         let passed = self.world.step(&mut self.client, now, budget, timings)?;
         self.camera.advance(passed as f32);

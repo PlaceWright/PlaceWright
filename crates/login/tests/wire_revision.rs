@@ -14,8 +14,8 @@ use placewright_core::{ClassDbBuilder, DataModel, Value};
 use placewright_login::servers::{Ask, Reply};
 use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
 use placewright_replication::{
-    Change, EffectWord, Movement, NetId, PartReport, RemoteMovement, ServerFacts, TeleportWish,
-    ToClient, ToServer, TrackReport, WireRemote, WireValue,
+    Area, Change, EffectWord, Movement, NetId, PartReport, RemoteMovement, ServerFacts,
+    TeleportWish, ToClient, ToServer, TrackReport, WireRemote, WireValue,
 };
 use placewright_roles::build::WIRE_REVISION;
 use placewright_roles::{
@@ -27,7 +27,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("12", 1_410_574_194);
+const RECORDED: (&str, u32) = ("13", 3_793_143_508);
 
 /// The gist of a chunk of flat ground, as a server sends it.
 fn far_chunks() -> Vec<u8> {
@@ -155,6 +155,7 @@ fn frames() -> Vec<Vec<u8>> {
             parent: NetId(1),
         },
         Change::Remove { id: NetId(2) },
+        Change::StreamOut { id: NetId(2) },
     ];
     for value in values() {
         changes.push(Change::Set {
@@ -212,6 +213,12 @@ fn frames() -> Vec<Vec<u8>> {
             time: 1.5e9,
         },
         ToClient::Clock { time: 2.5 },
+        ToClient::Areas(vec![Area {
+            centre: [1.0, 2.0, 3.0],
+            radius: 64.0,
+        }]),
+        ToClient::StreamedAround(3),
+        ToClient::PersistentLoaded,
         ToClient::Own {
             group: 4,
             epoch: 2,
@@ -265,6 +272,12 @@ fn frames() -> Vec<Vec<u8>> {
             velocity: [0.5, -1.0, 16.0],
             move_direction: [0.0, 0.0, -1.0],
         }),
+        ToServer::StreamAround {
+            number: 3,
+            position: [1.0, 2.0, 3.0],
+        },
+        ToServer::Paused(true),
+        ToServer::LowMemory(false),
         ToServer::Humanoid {
             humanoid: NetId(4),
             states: vec![3],

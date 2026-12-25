@@ -45,7 +45,7 @@ pollster.workspace = true
 toml_edit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Globalization"] }
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Globalization", "Win32_System_SystemInformation"] }
 windows.workspace = true
 
 [lints]
