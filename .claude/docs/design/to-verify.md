@@ -400,3 +400,12 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 432. Which picture of a moving GIF an image asset shows. The design takes the first.
 433. What an image shows whose id is a model with several decals. The design takes the first in the file's order.
 434. Whether `rbxasset://` and `rbxgameasset://` are matched without regard to case. The design matches a file of the assets folder so.
+435. How far terrain that is not streamed in looks in Studio, and how soon it shows. The design draws it in voxels 32 studs wide, told nearest first at 4 KiB a turn.
+436. Whether a `MaterialVariant`'s `ColorMap` on terrain is tinted by `MaterialColors` and by its slot's colour. The design tints it by the colour over the base's default, as the base's own image is.
+437. What terrain shows whose variant has maps but no `ColorMap`, and whose variant has no image at all. The design shows the slot's colour under the maps, and the base material as it is.
+438. How `MaterialPattern.Organic` looks on terrain and at what scale. The design mixes copies of the image turned aside, in patches of about a tile and a half, as on parts.
+439. Which `TerrainDetail` counts where two name one face. The design takes the first child.
+440. Whether grass blades grow on a slot of a place's own whose base is grass, and in what colour under an override. The design grows them on the grass material alone, in its colour.
+441. What a slot shows once the `MaterialVariant` it names is deleted and one of that name is made again. The public page says the slot loses the name; the design finds the new one by it.
+442. Which material a corner of terrain takes where three or more meet as equals. The design's rule gives another than Studio's at five cells of the terrain place, and no simple change of the rule gives all five.
+443. How the stations of [the materials place](../materials-place.md) look in Studio, with their images uploaded: metal, glow and relief on terrain beside the same on parts.

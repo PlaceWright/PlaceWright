@@ -12,7 +12,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Solid materials, grass to pavement | Built | |
 | Occupancy | Built | In 255ths, as `ReadVoxelChannels` gives |
 | Water, and water with solid in one voxel | Built | |
-| `Terrain.PhysicsGrid` | Not built | Not read; collision comes from the voxels |
+| `Terrain.PhysicsGrid` | Built | Kept as the place stores it. It is what Studio saves for its own physics, which no page describes and no script sees; collision here is made from the voxels |
 | Writing voxels: one, a box, or a box changed voxel by voxel | Built | In the grid; a write records which chunks and which meshes it changed |
 | Writing a grid, or some of its chunks, back to bytes | Built | Reads back as the same voxels |
 
@@ -22,7 +22,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | The mesh of the ground | Built | Within a stud of Studio's ray casts on the terrain place, 0.06 studs off on average |
 | Brick and wood planks as cubes | Built | |
-| Rough materials: slate, rock, basalt, cracked lava, ice | Partial | Each lattice point is pushed about by its own amount, as measured in Studio. Away from ice the fixture is within 0.02 studs of Studio's; some corners where four materials meet take a different material |
+| Rough materials: slate, rock, basalt, cracked lava, ice | Built | Each lattice point is pushed about, as far as measured in Studio, by a noise of our own: Studio's is not known, so a point is up to a stud from Studio's, and some corners where three or more materials meet as equals [take another of them](../design/to-verify.md) |
 | Concrete, pavement and cobblestone | Built | Flattened into steps, by the amounts measured in Studio |
 | The mesh of water | Built | |
 | Less detail far away | Built | Beyond 384, 768 and 1536 studs of the camera a chunk is meshed with voxels 2, 4 and 8 times as wide. The distances are ours, not compared with Studio |
@@ -35,10 +35,10 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Parts on terrain | Built | Loose parts land, rest and slide on it |
 | Characters on terrain | Built | They stand, walk up hills and are held back by `MaxSlopeAngle` |
 | `Workspace:Raycast` against terrain | Built | Gives the `Terrain` and the material of the voxel hit; matches Studio's record of the terrain place within a stud |
-| Friction and elasticity by material | Built | From the same table parts use |
+| Friction and elasticity by material | Built | From the same table parts use, or those of the `MaterialVariant` that overrides the material |
 | `Humanoid.FloorMaterial` on terrain | Built | Read under the middle of the character, not at the point it touches |
 | Rays and water: `RaycastParams.IgnoreWater` | Built | A ray stops at water and names it, or passes through when asked to |
-| Water pushing parts | Partial | Parts float or sink by their density and are slowed; the drag is ours, not compared with Studio |
+| Water pushing parts | Built | Parts float or sink by their density and are slowed; how much is ours, [not compared with Studio](../design/to-verify.md) |
 | Swimming | Built | A character in water swims, floats, dives, leaps and walks out [as Studio's does](../terrain-place.md#swimming), its body lying along the way it swims, with a stroke and treading water; `SetStateEnabled` can turn it off. Its capsule stays upright |
 | Rebuilding only the chunks that changed | Built | A write rebuilds the colliders of the chunks whose surface it changed, at most 32 chunks a step and the rest in the steps after |
 
@@ -51,21 +51,21 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
 | Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
-| Relief of each material | Built | Each material has a normal and a roughness image of its own, drawn within 110 studs. Cracked lava glows |
+| Relief of each material | Built | Each material has a normal and a roughness image of its own, and a `MaterialVariant` its own, drawn within 110 studs. Cracked lava glows |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | A surface that swells, ripples that play in place, the sky and the banks mirrored, what lies under it bent, the sun's glints, and the same seen from below, [set against Studio over many frames](../terrain-place.md#the-water). No foam; [other light is not compared](../design/to-verify.md) |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Built | A surface that swells, ripples that play in place, the sky and the banks mirrored, what lies under it bent, the sun's glints, and the same seen from below, [set against Studio over many frames](../terrain-place.md#the-water). The shore is a hard edge with no foam, as in Studio; [other light is not compared](../design/to-verify.md) |
 
 ## Client and server
 
 | Feature | Status | Note |
 |---|---|---|
 | Terrain reaching a client | Built | A client that joins gets the grid as it is then, writes among it |
-| Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
+| Terrain in the browser client | Built | The same code as the native client's. `scripts/check-web.sh` draws the terrain place in a headless browser, with its grass, water and snow |
 | Changes to terrain reaching a client | Built | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place |
 | Streaming terrain by distance: `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamOutBehavior`, `Player.ReplicationFocus` | Built | A client is sent the chunks within the target radius of its focus, nearest first, and under `Opportunistic` drops those it leaves behind. How Studio pieces and orders terrain is [not compared](../design/to-verify.md) |
 | `Player:RequestStreamAroundAsync` | Partial | Streams terrain round the point for the time given, or 30 seconds; the call does not wait for it to arrive, and no test runs it end to end |
 | `AddReplicationFocus`, `StreamingIntegrityMode` | Not built | |
-| Distant terrain kept visible when it is not streamed in | Not built | |
+| Distant terrain kept visible when it is not streamed in | Built | A client is told a few bytes of each chunk out of its range, [from which it draws it](../design/client-and-server.md#terrain-out-of-range) as it draws far terrain: in voxels 8 times as wide, with nothing to collide with. How Studio's looks is [not compared](../design/to-verify.md) |
 
 ## Properties of Terrain
 
@@ -84,8 +84,8 @@ Every property can be read and set from a script unless the note says otherwise,
 | `MaxExtents` | Built | Read only; -32000 to 32000 |
 | `SmoothGrid` | Built | The voxels a place stores; hidden |
 | `Materials` | Built | The material slots a place stores; hidden. Read and written byte for byte as Studio stores them |
-| `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
-| `IsSmooth` | Not built | Deprecated |
+| `PhysicsGrid` | Built | Hidden. [Kept, of no effect](#the-voxels) |
+| `IsSmooth` | Built | Deprecated. Always true, read only |
 | `Workspace.GlobalWind` on grass | Built | Leans the blades further as the wind grows and sends ripples downwind, set against Studio at several wind speeds; in still air the blades sway gently |
 
 ## Materials
@@ -93,16 +93,16 @@ Every property can be read and set from a script unless the note says otherwise,
 | Feature | Status | Note |
 |---|---|---|
 | The 21 solid materials and water | Built | Each solid one with our own image |
-| Density, friction and elasticity by material | Built | From the table parts use |
+| Density, friction and elasticity by material | Built | From the table parts use, or an override's `CustomPhysicalProperties`. A slot of a place's own keeps its base's, whatever its variant says, as the public page has it |
 | A colour for each material: `MaterialColors`, `GetMaterialColor`, `SetMaterialColor` | Built | The colours tint the images, and a script reads and sets them |
 | Material slots: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Built | 64 slots: air, water, the 21 defaults, and 41 free for custom materials, with Studio's errors. A custom slot collides and reads in a ray cast as the material it is made from. Setting a default's slot is not compared with Studio |
 | Painting a slot: the `SolidMaterialIndex` channel | Built | |
 | A freed slot drawn bright purple | Built | |
-| `MaterialService` overrides of a base material: `SetBaseMaterialOverride`, `GetBaseMaterialOverride`, `GetMaterialVariant`, the `…Name` properties | Partial | An override gives terrain of that material the variant's image. Its physical properties are not applied to terrain |
-| `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Partial | `ColorMap` and `StudsPerTile` are drawn, for a slot that names the variant and for an override. The normal, roughness, metalness and emissive maps and `MaterialPattern` are not |
-| `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Partial | The colour image and its studs per tile; no other map |
-| `MaterialService.Use2022Materials` | Not built | We have one set of images |
-| Grass blades on grass, moved by the wind | Partial | On the Grass material only, in tufts out to 360 studs, thinning with distance, with size, density and motion set against Studio. None on slopes over 45 degrees, as in Studio. Blades cast no shadow and a character does not push them aside |
+| `MaterialService` overrides of a base material: `SetBaseMaterialOverride`, `GetBaseMaterialOverride`, `GetMaterialVariant`, the `…Name` properties | Built | An override gives terrain of that material the variant's images and its physical properties |
+| `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Built | For a slot that names the variant and for an override. Images of any size. With no `ColorMap` the ground is its slot's colour under the other maps. `AlphaMode` is of no effect on terrain, as the alpha of its `ColorMap` is not used there. The physical properties are an override's alone |
+| `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Built | Every map, `StudsPerTile`, `MaterialPattern` and the emissive properties of its own. Of several for one face the first counts |
+| `MaterialService.Use2022Materials` | Built | Of no effect, on terrain and on parts. It picks between Studio's older images and its newer; no script may read or set it, and our one set of images stands for the newer |
+| Grass blades on grass, moved by the wind | Built | On the Grass material only, in tufts out to 360 studs, thinning with distance, with size, density and motion set against Studio. None on slopes over 45 degrees, and a character does not push them aside, as in Studio. Blades cast no shadow |
 
 ## The script API
 

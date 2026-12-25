@@ -456,3 +456,7 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: every image and sound type is made into what the client reads as the game is packed (`image` and `claxon`, in the packager alone), so the browser client links no new decoder.
 - 2026-12-25: Proposed: models are a pack kind of their own, for servers alone, with their scripts compiled; a decal's or a shirt's id stands for the image it names.
 - 2026-12-25: Proposed: a reference with no id takes a file in a folder of the assets folder named for its scheme, and one figure of our own stands for every person's thumbnail.
+- 2026-12-25: Proposed: a client that streams terrain is told each chunk out of its range as voxels 8 times as wide, at most 4 KiB a turn, and draws it from that, as Roblox keeps such terrain in view.
+- 2026-12-25: Proposed: on terrain, a `MaterialVariant` with maps but no `ColorMap` is its slot's colour under them, and one with no image leaves the base material as it is.
+- 2026-12-25: Proposed: `Use2022Materials` has no effect. No script may set it, and our one set of images stands for the newer of Studio's two.
+- 2026-12-25: Proposed: `Terrain.PhysicsGrid` is kept as stored and read by nothing; collision is made from the voxels.
