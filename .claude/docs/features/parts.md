@@ -78,7 +78,7 @@ On any face of any shape, on a `MeshPart`, a `SpecialMesh` and a union.
 | `MeshSize` | Built | Of a mesh made by a script, and of one whose place states it |
 | `ApplyMesh` | Built | Mesh, image and fidelities. `Size` stays |
 | `FluidFidelity` | Built | In [physics](physics.md#part-properties) |
-| `CollisionFidelity` | Built | In [physics](physics.md) |
+| `CollisionFidelity` | Built | In [physics](physics.md). Where a file does not state it, it is [told by the shape saved](../design/place-loading.md#place-loading) |
 | `Bone`s in it | Built | They bend the mesh on the graphics device, by `CFrame` and `Transform` |
 
 ## `SurfaceAppearance`

@@ -7,6 +7,7 @@
 //! - **Attachments.** The same three of an attachment, with `Axis` and `SecondaryAxis`,
 //!   and an `AlignOrientation`'s `PrimaryAxis` and `SecondaryAxis`.
 //! - **Friction.** A ball socket's `MaxFrictionTorque` is stored under another name.
+//! - **Fluid fidelity and trusses.** So are a mesh's `FluidFidelity` and a truss's `Style`.
 //! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
 //!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
 //! - **Meshes.** `MeshSize` is a view of `InitialSize`, the one files store.
@@ -88,6 +89,17 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("MaxFrictionTorqueXml", same, set_same_number)
             .with_fires(["MaxFrictionTorque"]),
     );
+    for (class, name, stored) in [
+        ("TriangleMeshPart", "FluidFidelity", "FluidFidelityInternal"),
+        ("TrussPart", "Style", "style"),
+    ] {
+        builder.add_link(
+            class,
+            PropertyLink::new(name)
+                .with_view(stored, same, set_same_item)
+                .with_fires([name]),
+        );
+    }
     // A file stores a part's velocities under their older names.
     builder.add_link(
         "BasePart",

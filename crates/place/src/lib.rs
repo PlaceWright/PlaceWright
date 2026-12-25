@@ -6,6 +6,7 @@
 //! database, never one found on the machine.
 
 mod animation;
+mod fidelity;
 mod model;
 mod supply;
 mod unions;
@@ -149,6 +150,9 @@ pub fn load(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Error> {
 /// - A property that is a view of another (`Texture` of `TextureContent`, `Position` of
 ///   `CFrame`) sets the one it is a view of. Where a file states both, the stored one
 ///   wins.
+/// - A `MeshPart` or a union whose file does not state its `CollisionFidelity`, as Studio's
+///   do not, has the one its saved collision shape was cut for. A `MeshPart` with no shape
+///   saved has `Box`.
 /// - `UniqueId`, `HistoryId`, `SourceAssetId`, `Capabilities`, `DefinesCapabilities`,
 ///   `SerializedOverrides`, and empty `Tags` and `Attributes` are dropped.
 /// - A reference becomes the `InstanceId` of the instance it names, or none if that
@@ -434,6 +438,9 @@ fn set_properties(
             continue;
         }
         model.set_unchecked(id, name, value)?;
+    }
+    if let Some(told) = fidelity::told_by_shape(instance, model.read(id)) {
+        model.set_unchecked(id, fidelity::FIDELITY, told)?;
     }
     Ok(())
 }

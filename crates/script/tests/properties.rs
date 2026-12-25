@@ -320,3 +320,25 @@ fn values_and_signals_have_the_observed_text() {
         ]
     );
 }
+
+#[test]
+fn a_property_no_file_states_reads_as_its_default() {
+    let w = World::real();
+    w.run(
+        r#"
+        local mesh = Instance.new("MeshPart")
+        print(mesh.CollisionFidelity, mesh.CollisionFidelity == Enum.CollisionFidelity.Default)
+        print(mesh.FluidFidelity, mesh.RenderFidelity, mesh.LocalTransparencyModifier)
+        print(Instance.new("TrussPart").Style, Instance.new("Decal").LocalTransparencyModifier)
+        "#,
+    );
+    w.assert_no_errors();
+    assert_eq!(
+        w.lines(),
+        [
+            "Enum.CollisionFidelity.Default true",
+            "Enum.FluidFidelity.Automatic Enum.RenderFidelity.Automatic 0",
+            "Enum.Style.AlternatingSupports 0",
+        ]
+    );
+}

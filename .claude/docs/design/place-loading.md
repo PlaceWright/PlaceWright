@@ -11,6 +11,7 @@ Part of the [headless core design](../core-design.md): reading place files into 
 - The readers are built with the feature that forces the bundled database, because by default they consult the machine before any database can be passed in.
 - A truncated or corrupted file returns an error; see [known gaps](known-gaps.md) for the limit of that.
 - Properties are stored under their script names. Unknown properties are kept as `Other` in both formats.
+- **`CollisionFidelity`** (`fidelity.rs`). Files from Studio do not state it, and the reflection database marks it as not saved, so Rojo leaves it out of a binary place even where a model's text states it. A `MeshPart` or a union has the fidelity its saved collision shape, `PhysicalConfigData`, was cut for, which the start of the shape gives: the text `CSGPHS`, a four-byte version, then in version 8 the number 1 for `Hull`, 2 for `Default` and 3 for `PreciseConvexDecomposition`; in version 0 the text `BLOCK` for `Box`. A shape of another version does not say, and is `Default`. A `MeshPart` with no shape saved is `Box`, as in Studio. **Proposed:** a file that does state it is believed, where Studio goes by the shape alone; and a union with no shape saved is `Default`.
 - Per-instance bookkeeping (`UniqueId`, `HistoryId`, `SourceAssetId`, `Capabilities`, `DefinesCapabilities`, `SerializedOverrides`) is dropped.
 - References are resolved to `InstanceId`s after every instance exists.
 - The result is deterministic: children keep file order.

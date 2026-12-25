@@ -535,6 +535,7 @@ fn a_mesh_beside_the_place_is_what_its_part_collides_as() {
       <Properties>
         <string name="Name">Trough</string>
         <bool name="Anchored">true</bool>
+        <token name="CollisionFidelity">0</token>
         <Content name="MeshId"><url>rbxassetid://1</url></Content>
         <Vector3 name="size"><X>8</X><Y>8</Y><Z>8</Z></Vector3>
       </Properties>

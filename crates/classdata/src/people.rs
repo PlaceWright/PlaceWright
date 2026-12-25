@@ -72,6 +72,13 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
                 .with_fires([stored, view]),
         );
     }
+    // The name files store it under.
+    builder.add_link(
+        humanoid::CLASS,
+        PropertyLink::new("Health")
+            .with_view("Health_XML", same, set_same)
+            .with_fires(["Health"]),
+    );
 }
 
 /// Adds the defaults, and the properties that are our own.

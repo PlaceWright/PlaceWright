@@ -52,6 +52,9 @@ The core only runs links; it names no class. The classdata crate registers them:
 | `Attachment` | `CFrame` | `Position`, `Orientation`, `Rotation`, `Axis`, `SecondaryAxis` | `CFrame`, then the views |
 | `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store; a script's is [of one place](physics.md#keeping-it-in-step-with-the-tree) | `AssemblyLinearVelocity`, `Velocity` |
 | `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store; the same | `AssemblyAngularVelocity`, `RotVelocity` |
+| `TriangleMeshPart` | `FluidFidelity` | `FluidFidelityInternal`, the name files store | `FluidFidelity` |
+| `TrussPart` | `Style` | `style`, the name files store | `Style` |
+| `Humanoid` | `Health` | `Health_XML`, the name files store | `Health` |
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
 | `BasePart` | `Color` | `BrickColor`, the palette colour nearest it | `Color`, `BrickColor` |
 | `TextLabel`, `TextButton`, `TextBox` | `FontFace` | `Font`, the item with that face, or `Unknown` | `FontFace`, `Font` |
@@ -76,6 +79,6 @@ The database has no methods or events. Those are listed by hand in the script cr
 
 Three more things are listed by hand in the classdata crate, from observed behaviour:
 
-- **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseIcon` (empty), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for a part's `AssemblyLinearVelocity` and `AssemblyAngularVelocity` (zero), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty).
+- **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseIcon` (empty), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for a part's `AssemblyLinearVelocity` and `AssemblyAngularVelocity` (zero), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty), nor for a mesh's `CollisionFidelity` (Default) and `FluidFidelity` (Automatic), `TrussPart.Style` (AlternatingSupports), and `LocalTransparencyModifier` of a part or a decal (0). A property that has no default here and that nothing works out reads `nil` in a script; [known gaps](known-gaps.md) says which are left.
 - **The parts of a `Tween`.** `Tween.TweenInfo`, that a `Tween` is not creatable, and `PlaybackState`'s default, `Begin`.
 - **Older names of enum items.** The database lists an item under its current name only. `Enum.KeyCode.Unknown` finds the item numbered 0, which reads back as `Enum.KeyCode.None`, as in Studio.

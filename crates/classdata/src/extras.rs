@@ -195,6 +195,22 @@ fn add_shown(builder: &mut ClassDbBuilder) {
         .add_default(ad, "Status", Value::enum_item("AdUnitStatus", 0));
 }
 
+/// Adds what a new part says that no file states: how closely it collides and meets the
+/// air, and that nothing hides it from one client alone.
+fn add_parts(builder: &mut ClassDbBuilder) {
+    let mesh = "TriangleMeshPart";
+    for (class, name, of) in [
+        (mesh, "CollisionFidelity", "CollisionFidelity"),
+        (mesh, "FluidFidelity", "FluidFidelity"),
+        ("TrussPart", "Style", "Style"),
+    ] {
+        builder.add_default(class, name, Value::enum_item(of, 0));
+    }
+    for class in ["BasePart", "Decal"] {
+        builder.add_default(class, "LocalTransparencyModifier", Value::Number(0.0));
+    }
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_faces(builder);
@@ -205,6 +221,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_controllers(builder);
     add_wraps(builder);
     add_shown(builder);
+    add_parts(builder);
     crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder
