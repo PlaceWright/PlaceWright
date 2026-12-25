@@ -50,9 +50,6 @@ local MOST_TRIES = 3
 local CLICK_REACH = 1000
 local LOOK_AHEAD = 2.5
 
-local WHITE = Color3.new(1, 1, 1)
-local BLACK = Color3.new(0, 0, 0)
-
 local humanoid = nil
 -- Whether the last frame steered the character, so that it is stopped once when the
 -- place takes the controls away.
@@ -133,23 +130,6 @@ local dots = {}
 local walkTouch, centre = nil, nil
 local touchMode = nil
 
--- A disc about a point of its parent, of a colour that shows through.
-local function disc(class, name, parent, size, color, transparency)
-	local made = Instance.new(class)
-	made.Name = name
-	made.AnchorPoint = Vector2.new(0.5, 0.5)
-	made.Position = UDim2.fromScale(0.5, 0.5)
-	made.Size = UDim2.fromOffset(size, size)
-	made.BackgroundColor3 = color
-	made.BackgroundTransparency = transparency
-	made.BorderSizePixel = 0
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = made
-	made.Parent = parent
-	return made
-end
-
 -- A ring round a disc, so far from its edge.
 local function ring(round, apart, thickness, color, transparency)
 	local made = Instance.new("UIStroke")
@@ -174,7 +154,7 @@ local function addArrow(parent, size, position, turned)
 		local bar = Instance.new("Frame")
 		bar.Name = "Bar"
 		bar.AnchorPoint = Vector2.new(0.5, 0.5)
-		bar.BackgroundColor3 = WHITE
+		bar.BackgroundColor3 = kit.WHITE
 		bar.BackgroundTransparency = 0.15
 		bar.BorderSizePixel = 0
 		bar.Size = UDim2.fromScale(0.72, 0.16)
@@ -256,7 +236,7 @@ local function addJumpSign(button)
 		made.AnchorPoint = Vector2.new(0.5, 0)
 		made.Position = UDim2.fromScale(0.5, y)
 		made.Size = UDim2.fromScale(width, height)
-		made.BackgroundColor3 = WHITE
+		made.BackgroundColor3 = kit.WHITE
 		made.BackgroundTransparency = 0.4
 		made.BorderSizePixel = 0
 		made.Parent = button
@@ -271,13 +251,11 @@ local function addJumpSign(button)
 	square.Position = UDim2.fromScale(0.5, 0.9)
 	square.Size = UDim2.fromScale(0.72, 0.72)
 	square.SizeConstraint = Enum.SizeConstraint.RelativeXX
-	square.BackgroundColor3 = WHITE
+	square.BackgroundColor3 = kit.WHITE
 	square.BackgroundTransparency = 0.4
 	square.BorderSizePixel = 0
 	square.Rotation = 45
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.08, 0)
-	corner.Parent = square
+	kit.round(square, 0.08, 0)
 	square.Parent = head
 	box("Stem", 0.53, 0.13, 0.09)
 	box("Line", 0.635, 0.13, 0.015)
@@ -314,15 +292,15 @@ local function makeTouchControls(mode)
 	area.Visible = walks
 	area.Parent = controls
 	local wide = (if mode == "DPad" or mode == "Thumbpad" then STICK * 1.4 else STICK) * scale
-	base = disc("Frame", "Thumbstick", controls, wide, BLACK, 1)
+	base = kit.disc("Frame", "Thumbstick", controls, wide, kit.BLACK, 1)
 	base.Position = UDim2.new(0, STICK_AT.X * scale, 1, -STICK_AT.Y * scale)
 	base.Visible = walks
-	local ground = disc("Frame", "Ground", base, wide - 9 * scale, BLACK, 0.5)
-	ring(ground, 0, 2.5 * scale, BLACK, 0.75)
-	ring(ground, 2.5 * scale, 2 * scale, BLACK, 0.5)
-	knob = disc("Frame", "Knob", base, 29 * scale, WHITE, 0.5)
-	ring(knob, 0, 1.5 * scale, BLACK, 0.7)
-	ring(knob, 1.5 * scale, 1 * scale, WHITE, 0.7)
+	local ground = kit.disc("Frame", "Ground", base, wide - 9 * scale, kit.BLACK, 0.5)
+	ring(ground, 0, 2.5 * scale, kit.BLACK, 0.75)
+	ring(ground, 2.5 * scale, 2 * scale, kit.BLACK, 0.5)
+	knob = kit.disc("Frame", "Knob", base, 29 * scale, kit.WHITE, 0.5)
+	ring(knob, 0, 1.5 * scale, kit.BLACK, 0.7)
+	ring(knob, 1.5 * scale, 1 * scale, kit.WHITE, 0.7)
 	knob.Visible = mode ~= "DPad"
 	if mode == "DPad" or mode == "Thumbpad" then
 		addArrows(base)
@@ -335,26 +313,26 @@ local function makeTouchControls(mode)
 	trail.Visible = false
 	trail.Parent = controls
 	for index = 1, DOTS do
-		local dot = disc("Frame", "Dot", trail, (if index == 1 then 3 else DOT) * scale, WHITE, 0.8 - index * 0.05)
-		ring(dot, 0, 0.6 * scale, BLACK, 0.9)
+		local dot = kit.disc("Frame", "Dot", trail, (if index == 1 then 3 else DOT) * scale, kit.WHITE, 0.8 - index * 0.05)
+		ring(dot, 0, 0.6 * scale, kit.BLACK, 0.9)
 		dots[index] = dot
 	end
-	local held = disc("Frame", "Knob", trail, (KNOB - 6) * scale, BLACK, 0.6)
-	ring(held, 0, 2 * scale, BLACK, 0.8)
-	ring(held, 2 * scale, 1 * scale, BLACK, 0.6)
+	local held = kit.disc("Frame", "Knob", trail, (KNOB - 6) * scale, kit.BLACK, 0.6)
+	ring(held, 0, 2 * scale, kit.BLACK, 0.8)
+	ring(held, 2 * scale, 1 * scale, kit.BLACK, 0.6)
 
 	local size, at = JUMP_LARGE, JUMP_LARGE_AT
 	if small then
 		size, at = JUMP_SMALL, JUMP_SMALL_AT
 	end
-	jumpButton = disc("ImageButton", "JumpButton", controls, size, BLACK, 1)
+	jumpButton = kit.disc("ImageButton", "JumpButton", controls, size, kit.BLACK, 1)
 	jumpButton.AutoButtonColor = false
 	jumpButton.Selectable = false
 	jumpButton.Position = UDim2.new(1, size / 2 - at.X, 1, size / 2 - at.Y)
 	jumpButton.Visible = mode ~= "Scriptable"
-	local face = disc("Frame", "Face", jumpButton, size * 0.874, BLACK, 0.5)
-	ring(face, 0, size * 0.04, WHITE, 0.8)
-	ring(face, size * 0.04, size * 0.023, BLACK, 0.5)
+	local face = kit.disc("Frame", "Face", jumpButton, size * 0.874, kit.BLACK, 0.5)
+	ring(face, 0, size * 0.04, kit.WHITE, 0.8)
+	ring(face, size * 0.04, size * 0.023, kit.BLACK, 0.5)
 	addJumpSign(jumpButton)
 
 	area.InputBegan:Connect(function(input)

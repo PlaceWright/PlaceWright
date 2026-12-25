@@ -5,7 +5,6 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local StarterGui = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -21,12 +20,6 @@ local gui, fill
 -- How full the bar shows itself, from 0 to 1.
 local shown = 1
 
-local function round(parent)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = parent
-end
-
 local function make()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "DefaultHealth"
@@ -37,25 +30,17 @@ local function make()
 	back.AnchorPoint = Vector2.new(1, 0.5)
 	back.Position = UDim2.new(1, -EDGE, 0.5, 0)
 	back.Size = UDim2.fromOffset(WIDE, HIGH)
-	back.BackgroundColor3 = Color3.fromRGB(31, 32, 37)
+	back.BackgroundColor3 = kit.PANEL
 	back.BackgroundTransparency = 0.3
 	back.BorderSizePixel = 0
-	round(back)
+	kit.round(back, 1, 0)
 	fill = Instance.new("Frame")
 	fill.Name = "Fill"
 	fill.BorderSizePixel = 0
-	round(fill)
+	kit.round(fill, 1, 0)
 	fill.Parent = back
 	back.Parent = gui
 	gui.Parent = playerGui
-end
-
--- A place may take it off the screen.
-local function isOn()
-	local ok, on = pcall(function()
-		return StarterGui:GetCore("TopbarEnabled") and StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Health)
-	end)
-	return not ok or on
 end
 
 RunService.RenderStepped:Connect(function(passed)
@@ -65,7 +50,7 @@ RunService.RenderStepped:Connect(function(passed)
 	if humanoid and humanoid.MaxHealth > 0 then
 		share = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
 	end
-	local hurt = share < 1 and isOn()
+	local hurt = share < 1 and kit.isOn(Enum.CoreGuiType.Health)
 	if not hurt then
 		shown = share
 		if gui then

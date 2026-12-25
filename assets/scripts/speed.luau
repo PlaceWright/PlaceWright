@@ -17,41 +17,22 @@ local WIDTH = ROW + PADDING * 2
 -- How far the panel is from the bottom of the screen: over the row of tools.
 local RAISED = 72
 
-local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local UNLIT = Color3.fromRGB(74, 74, 74)
 local SLOW, MIDDLE, FAST = Color3.fromRGB(248, 231, 28), Color3.fromRGB(238, 157, 38), Color3.fromRGB(222, 75, 57)
 
 local gui, lit, number
 
-local function frame(name, parent, x, y, width, height, color, transparency)
-	local made = Instance.new("Frame")
-	made.Name = name
-	made.Position = UDim2.fromOffset(x, y)
-	made.Size = UDim2.fromOffset(width, height)
-	made.BackgroundColor3 = color
-	made.BackgroundTransparency = transparency
-	made.BorderSizePixel = 0
-	made.Parent = parent
-	return made
-end
-
 local function words(name, parent, align)
-	local made = Instance.new("TextLabel")
-	made.Name = name
-	made.BackgroundTransparency = 1
+	local made = kit.words("TextLabel", name, parent, Enum.Font.SourceSans, 18, kit.WHITE)
 	made.Size = UDim2.new(1, 0, 0, WORDS)
-	made.Font = Enum.Font.SourceSans
-	made.TextSize = 18
-	made.TextColor3 = WHITE
 	made.TextStrokeTransparency = 0.5
 	made.TextXAlignment = align
-	made.Parent = parent
 	return made
 end
 
 local function marks(parent, colorOf)
 	for index = 0, MARKS - 1 do
-		frame("Mark", parent, index * PITCH, 0, MARK, TALL, colorOf(index / (MARKS - 1)), 0)
+		kit.frame("Mark", parent, index * PITCH, 0, MARK, TALL, colorOf(index / (MARKS - 1)), 0)
 	end
 end
 
@@ -69,14 +50,14 @@ local function make()
 	words("Title", back, Enum.TextXAlignment.Left).Text = "Speed"
 	number = words("Speed", back, Enum.TextXAlignment.Right)
 	for index, transparency in { 0.8, 0.9, 0.96 } do
-		frame("Shadow", back, 0, WORDS + PANEL + index - 1, WIDTH, 1, BLACK, transparency)
+		kit.frame("Shadow", back, 0, WORDS + PANEL + index - 1, WIDTH, 1, kit.BLACK, transparency)
 	end
-	local panel = frame("Panel", back, 0, WORDS, WIDTH, PANEL, Color3.fromRGB(50, 50, 50), 0.5)
-	local track = frame("Track", panel, PADDING, 3, ROW, TALL, BLACK, 1)
+	local panel = kit.frame("Panel", back, 0, WORDS, WIDTH, PANEL, Color3.fromRGB(50, 50, 50), 0.5)
+	local track = kit.frame("Track", panel, PADDING, 3, ROW, TALL, kit.BLACK, 1)
 	marks(track, function()
 		return UNLIT
 	end)
-	lit = frame("Lit", track, 0, 0, 0, TALL, BLACK, 1)
+	lit = kit.frame("Lit", track, 0, 0, 0, TALL, kit.BLACK, 1)
 	lit.ClipsDescendants = true
 	marks(lit, function(along)
 		return if along < 0.5 then SLOW:Lerp(MIDDLE, along * 2) else MIDDLE:Lerp(FAST, along * 2 - 1)

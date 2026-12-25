@@ -4526,6 +4526,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-gui",
  "placewright-rig",
  "placewright-script",
  "placewright-simulation",

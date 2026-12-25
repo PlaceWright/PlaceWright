@@ -32,7 +32,7 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Eleven `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Eleven `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. Those that show something share `kit.luau`: colours, frames, discs, labels, rounded corners, and whether a part of the core interface is on. The build puts it before a script on the script's own first line, so errors name the lines of the script's file, and no game sees it as a module. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|

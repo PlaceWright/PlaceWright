@@ -50,14 +50,7 @@ local function colorAt(share)
 end
 
 local function frame(name, parent, x, y, width, height)
-	local made = Instance.new("Frame")
-	made.Name = name
-	made.Position = UDim2.fromOffset(x, y)
-	made.Size = UDim2.fromOffset(width, height)
-	made.BackgroundColor3 = GREY
-	made.BorderSizePixel = 0
-	made.Parent = parent
-	return made
+	return kit.frame(name, parent, x, y, width, height, GREY, 0)
 end
 
 -- The top of the bar is a stud and a half over the middle of the head, and the name over it.
@@ -68,16 +61,10 @@ local function makeSign(head)
 	sign.Size = UDim2.fromOffset(WIDTH, HEIGHT)
 	sign.StudsOffsetWorldSpace = Vector3.new(0, 1.5, 0)
 	sign.ResetOnSpawn = false
-	local label = Instance.new("TextLabel")
-	label.Name = "Label"
-	label.BackgroundTransparency = 1
+	local label = kit.words("TextLabel", "Label", sign, Enum.Font.SourceSans, 18, kit.WHITE)
 	label.Position = UDim2.fromOffset(0, HEIGHT / 2 - 20)
 	label.Size = UDim2.new(1, 0, 0, 22)
-	label.Font = Enum.Font.SourceSans
-	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextStrokeTransparency = 0.5
-	label.TextSize = 18
-	label.Parent = sign
 	local wide = BAR + END * 2
 	local health = frame("Health", sign, (WIDTH - wide) / 2, HEIGHT / 2, wide, TALL)
 	health.BackgroundTransparency = 1

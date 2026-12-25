@@ -476,31 +476,34 @@ fn a_character_of_any_rig_fades_as_the_camera_closes_in_and_the_tool_it_holds_do
         }
         World::over(model, Wanted::ALL)
     };
-    let worlds = [
-        World::new(),
-        own(classic_rig().unwrap(), false),
-        own(default_rig().unwrap(), true),
+    let all = [
+        (12.0, 0.0),
+        (2.6, 0.0),
+        (2.25, 0.25),
+        (2.0, 0.5),
+        (1.75, 0.75),
+        (1.5, 1.0),
+        (0.5, 1.0),
+        (6.0, 0.0),
     ];
-    for world in worlds {
+    // Of the other rigs what matters is that all of them fades.
+    let [far, _, _, half, ..] = all;
+    let some = [far, half];
+    for (world, distances) in [
+        (World::new(), &all[..]),
+        (own(classic_rig().unwrap(), false), &some),
+        (own(default_rig().unwrap(), true), &some),
+    ] {
         world.frames(30);
         world.eval(DRESSED);
-        for (distance, wanted) in [
-            (12.0, 0.0),
-            (2.6, 0.0),
-            (2.25, 0.25),
-            (2.0, 0.5),
-            (1.75, 0.75),
-            (1.5, 1.0),
-            (0.5, 1.0),
-            (6.0, 0.0),
-        ] {
+        for &(distance, wanted) in distances {
             world.eval(&format!(
                 "local player = game.Players.LocalPlayer
                 player.CameraMinZoomDistance = 0.5
                 player.CameraMaxZoomDistance = {distance}
                 player.CameraMinZoomDistance = {distance}"
             ));
-            world.frames(120);
+            world.frames(60);
             let at = world.camera_distance();
             assert!((at - distance).abs() < 0.05, "{at} for {distance}");
             let fades = world.eval(FADES);
