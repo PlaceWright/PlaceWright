@@ -24,21 +24,31 @@ fn a_pointer_of_the_games_is_drawn_by_its_middle_and_ours_only_while_held() {
         world.pointer(&pair.client, &mouse, Display::default()),
         None
     );
-    assert_eq!(
-        world.worn(&pair.client).unwrap().0,
-        "placewright://cursors/arrow"
-    );
+    assert_eq!(world.worn(&pair.client), "placewright://cursors/arrow");
     // Held where it is, as while the right button turns the camera, the picture has the
     // same arrow in the same place, as large.
     mouse.follow(MouseBehavior::LockCurrentPosition, [300.0, 200.0]);
     let held = world
         .pointer(&pair.client, &mouse, Display::default())
         .unwrap();
-    let (name, image, hot) = world.worn(&pair.client).unwrap();
-    assert_eq!(&*held.image, *name);
+    let worn = |scale| {
+        let mut ours = placewright_scene::cursors::all(scale).into_iter();
+        ours.find(|(name, ..)| *name == "placewright://cursors/arrow")
+            .unwrap()
+    };
+    let (name, image, hot) = worn(1.0);
+    assert_eq!(&*held.image, name);
     assert_eq!(held.size, [image.width() as f32, image.height() as f32]);
     let point = [0, 1].map(|axis| held.position[axis] + hot[axis] as f32);
     assert_eq!(point, [100.0, 80.0]);
+    // On a display that shows things larger it is larger too, its point in the same place.
+    let large = world
+        .pointer(&pair.client, &mouse, Display::new(1.75))
+        .unwrap();
+    let (_, image, hot) = worn(1.75);
+    assert_eq!((large.size, image.width()), ([image.width() as f32; 2], 43));
+    let point = [0, 1].map(|axis| large.position[axis] + hot[axis] as f32);
+    assert_eq!(point, [175.0, 140.0]);
     // Held at the middle, as in first person, there is no arrow, and the game's own
     // setting stays as it was. An image that a script chose shows, as mouse lock's does.
     mouse.follow(MouseBehavior::LockCenter, [300.0, 200.0]);

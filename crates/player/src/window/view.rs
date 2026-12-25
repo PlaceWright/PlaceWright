@@ -6,6 +6,7 @@ use placewright_pack::image::{encode_png_with, Effort};
 use placewright_render::{Frame, Image, Renderer};
 use placewright_view::Display;
 use winit::dpi::PhysicalPosition;
+use winit::event_loop::ActiveEventLoop;
 use winit::window::{CustomCursor, Window};
 
 use crate::screens::ui::Ui;
@@ -50,6 +51,29 @@ pub struct Cursor {
     /// Its content name.
     pub name: &'static str,
     pub system: CustomCursor,
+}
+
+impl Cursor {
+    /// Every one of ours, as large as `display` shows things.
+    pub fn all(event_loop: &ActiveEventLoop, display: Display) -> Vec<Cursor> {
+        placewright_scene::cursors::all(display.scale())
+            .into_iter()
+            .filter_map(|(name, image, hot)| {
+                let source = CustomCursor::from_rgba(
+                    image.rgba().to_vec(),
+                    u16::try_from(image.width()).ok()?,
+                    u16::try_from(image.height()).ok()?,
+                    u16::try_from(hot[0]).ok()?,
+                    u16::try_from(hot[1]).ok()?,
+                )
+                .ok()?;
+                Some(Cursor {
+                    name,
+                    system: event_loop.create_custom_cursor(source),
+                })
+            })
+            .collect()
+    }
 }
 
 /// Draws `frame` off screen, with the overlay, and writes it to `path`.

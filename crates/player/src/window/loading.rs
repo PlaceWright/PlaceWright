@@ -9,7 +9,7 @@ use placewright_script::{terminal_output, InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::Connection;
 use placewright_view::join::Step;
-use placewright_view::{empty_frame, Loading, Mouse, WorldView};
+use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
 use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
@@ -184,7 +184,12 @@ impl App {
             replay: self.setup.replay.take(),
             mouse: Mouse::default(),
             // Not what a runtime starts with, so the first frame sets the pointer up.
-            pointer_mode: (MouseBehavior::Default, false, String::new()),
+            pointer_mode: (
+                MouseBehavior::Default,
+                false,
+                String::new(),
+                Display::default(),
+            ),
             motion: [0.0, 0.0],
             loading: Loading::new(let_in),
             warmed: false,

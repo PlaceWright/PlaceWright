@@ -38,7 +38,6 @@ These are not built. Each is needed by the milestone named.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.
 43. **One thin ray finds what is in the camera's way,** so the edge of the view can still cut into a wall or the ground.
-44. **Our own pointers are drawn at their image's size in pixels** whatever the display's scale, in the player and in a browser alike. One of the game's is scaled as its interface is.
 46. **Not everything is shown between steps.** What a tween or a script does to the interface, a size, a colour or the controls of a face also goes once a step.
 47. **A track a script registered an animation for is seen on one side,** as on Roblox.
 49. **QUIC's limits.** A client that joins in the moment a certificate is renewed may hold the old address and be refused until it asks again, an address without a certificate hash is refused, a browser client has no WebTransport fallback where UDP is blocked, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.

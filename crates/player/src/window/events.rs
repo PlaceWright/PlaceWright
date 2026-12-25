@@ -11,7 +11,7 @@ use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CustomCursor, Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId};
 
 use super::app::{App, Phase};
 use super::view::{Cursor, View};
@@ -77,24 +77,8 @@ impl App {
         renderer.set_runner(graphics::runner());
         renderer.set_detail(self.detail);
         self.timings.mark("made the renderer");
-        let cursors = placewright_scene::cursors::all()
-            .into_iter()
-            .filter_map(|(name, image, hot)| {
-                let source = CustomCursor::from_rgba(
-                    image.rgba().to_vec(),
-                    u16::try_from(image.width()).ok()?,
-                    u16::try_from(image.height()).ok()?,
-                    u16::try_from(hot[0]).ok()?,
-                    u16::try_from(hot[1]).ok()?,
-                )
-                .ok()?;
-                Some(Cursor {
-                    name,
-                    system: event_loop.create_custom_cursor(source),
-                })
-            })
-            .collect();
         let display = self.display(window.scale_factor());
+        let cursors = Cursor::all(event_loop, display);
         let ui = Ui::new(display.scale());
         let view = View {
             renderer: Box::new(renderer),
@@ -159,6 +143,7 @@ impl ApplicationHandler for App {
             let display = self.display(*scale_factor);
             if let Some(view) = self.view.as_mut() {
                 view.display = display;
+                view.cursors = Cursor::all(event_loop, display);
                 view.ui.set_scale(display.scale());
                 // The menu is laid out anew.
                 self.menu_drawn = None;

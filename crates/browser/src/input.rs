@@ -157,15 +157,16 @@ impl BrowserClient {
     /// The name of the pointer the page's own is to wear, which
     /// [`pointer_image`](Self::pointer_image) draws.
     pub fn pointer_name(&self) -> Option<String> {
-        let worn = self.world.worn(self.client.as_ref()?)?;
-        Some(worn.0.to_owned())
+        Some(self.world.worn(self.client.as_ref()?).to_owned())
     }
 
     /// The image of the pointer the page's own is to wear: its width and its height, the
     /// pixel that is its point, and then its pixels, four numbers to each. It is as many
     /// of the canvas's pixels large as the one drawn in the picture while it is held.
     pub fn pointer_image(&self) -> Option<Vec<u32>> {
-        let (_, image, hot) = self.world.worn(self.client.as_ref()?)?;
+        let worn = self.world.worn(self.client.as_ref()?);
+        let ours = placewright_scene::cursors::all(page_display().scale());
+        let (_, image, hot) = ours.into_iter().find(|(name, ..)| *name == worn)?;
         let shape = [image.width(), image.height(), hot[0], hot[1]];
         let pixels = image.rgba().iter().map(|byte| u32::from(*byte));
         Some(shape.into_iter().chain(pixels).collect())

@@ -6,7 +6,7 @@ use placewright_render::{Camera, Frame};
 use placewright_roles::{ServerId, UserId};
 use placewright_script::{InputEvent, MouseBehavior};
 use placewright_view::work::Budget;
-use placewright_view::{Loading, Mouse, Shot, WorldView};
+use placewright_view::{Display, Loading, Mouse, Shot, WorldView};
 
 use crate::client::Client;
 use crate::dev::fly_camera::FlyCamera;
@@ -31,7 +31,7 @@ pub struct Game {
     /// Where the pointer is, in pixels from the window's top left.
     pub mouse: Mouse,
     /// What the pointer was last made to do, so the window is told only of changes.
-    pub pointer_mode: (MouseBehavior, bool, String),
+    pub pointer_mode: (MouseBehavior, bool, String, Display),
     /// How far the mouse has moved while held, since the last frame told of it.
     pub motion: [f32; 2],
     /// The wait for the world to be ready to be shown.

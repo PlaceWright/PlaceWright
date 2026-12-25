@@ -36,7 +36,7 @@ On the script crate's `Runtime`:
 | `text_box_at(pixel)`, `is_typing()` | Whether a tap there begins to type, and whether the player types, for a host with an on-screen keyboard |
 | `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, and the `CFrame` and vertical field of view to draw it with, half its height in studs if it is [orthographic](#the-camera), and how much more it takes in across and up for its `ViewStretch`. None if there is no current camera |
 
-A host shows one pointer of one size. A free pointer is the system's, wearing our image (`WorldView::worn`). One held where it is, as while the right button turns the camera, is the same image drawn in the picture at the same place and size, and the system's is hidden. One held at the middle (`LockCenter`), as in first person, does not show, unless a script gave it an image, as mouse lock does; `MouseIconEnabled` stays as the game set it.
+A host shows one pointer of one size, which goes by the display's scale as the interface does: ours are drawn anew for it (`cursors::all`), so they are sharp. A free pointer is the system's, wearing our image (`WorldView::worn`). One held where it is, as while the right button turns the camera, is the same image drawn in the picture at the same place and size, and the system's is hidden. One held at the middle (`LockCenter`), as in first person, does not show, unless a script gave it an image, as mouse lock does; `MouseIconEnabled` stays as the game set it.
 
 While the mouse is locked the host reports the movement the user tried to make as `delta` and leaves `position` where the pointer is held.
 

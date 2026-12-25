@@ -112,7 +112,8 @@ impl Game {
         } else {
             self.world.pointer(&self.client, &self.mouse, view.display)
         };
-        let wanted = (behavior, shown && drawn.is_none(), icon);
+        // With the display, as the pointers are made anew for another.
+        let wanted = (behavior, shown && drawn.is_none(), icon, view.display);
         if wanted != self.pointer_mode {
             // A platform that cannot hold the pointer leaves it free.
             let _ = view.window.set_cursor_grab(match held_at {

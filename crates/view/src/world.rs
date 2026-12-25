@@ -87,8 +87,9 @@ pub struct WorldView {
     graphics_left: usize,
     /// How many images have been given to the renderer.
     images_given: usize,
-    /// The pointers of our own, each with the pixel that is its point, and whether the
-    /// renderer has them.
+    /// The pointers of our own, each with the pixel that is its point, as large as this
+    /// display shows them, and whether the renderer has them.
+    cursors_for: Display,
     cursors: Vec<(&'static str, Image, [u32; 2])>,
     cursors_given: bool,
 }
@@ -111,7 +112,8 @@ impl WorldView {
             // Not known to be ready until a picture has been.
             graphics_left: 1,
             images_given: 0,
-            cursors: placewright_scene::cursors::all(),
+            cursors_for: Display::default(),
+            cursors: placewright_scene::cursors::all(1.0),
             cursors_given: false,
         }
     }
@@ -165,11 +167,16 @@ impl WorldView {
     /// its own size; or one of ours where the pointer is held. The arrow does not show
     /// while the pointer is held at the middle, as in first person: only an image a
     /// script chose does. `None` where scripts hid it too. The system's pointer stands
-    /// in for an image until it has come. An image of the game's is as large as its
-    /// pixels are in the interface; ours is as large as the system's shows it.
+    /// in for an image until it has come. Either is as
+    /// large as its pixels are in the interface.
     pub fn pointer(&mut self, client: &Client, mouse: &Mouse, display: Display) -> Option<Pointer> {
         if !client.runtime.mouse_icon_enabled() {
             return None;
+        }
+        if self.cursors_for != display {
+            self.cursors_for = display;
+            self.cursors = placewright_scene::cursors::all(display.scale());
+            self.cursors_given = false;
         }
         let icon = client.runtime.mouse_icon();
         let ours = |name: &str| self.cursors.iter().find(|(ours, ..)| *ours == name);
@@ -201,12 +208,11 @@ impl WorldView {
     }
 
     /// The pointer of our own that the system's is to wear while it shows: the one a
-    /// script chose by its name, or the arrow. Its name, its image and the pixel that is
-    /// its point.
-    pub fn worn(&self, client: &Client) -> Option<&(&'static str, Image, [u32; 2])> {
+    /// script chose by its name, or the arrow. A name `placewright_scene::cursors` has.
+    pub fn worn(&self, client: &Client) -> &'static str {
         let icon = client.runtime.mouse_icon();
-        let named = |name: &str| self.cursors.iter().find(|(ours, ..)| *ours == name);
-        named(&icon).or_else(|| named(ARROW))
+        let named = self.cursors.iter().find(|(ours, ..)| *ours == icon);
+        named.map_or(ARROW, |(name, ..)| name)
     }
 
     /// The picture of the client's tree after [`step`](Self::step), from `shot`'s
