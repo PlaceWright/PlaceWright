@@ -26,6 +26,16 @@ pub fn class_db() -> Rc<ClassDb> {
         .add_class("ObjectValue", Some("Instance"), none)
         .add_class("Workspace", Some("Instance"), service)
         .add_class("Lighting", Some("Instance"), service)
+        .add_class("Players", Some("Instance"), service)
+        .add_class("Player", Some("Instance"), none)
+        .add_property(
+            "Players",
+            PropertyInfo::new("LocalPlayer", ValueType::Instance),
+        )
+        .add_property(
+            "Player",
+            PropertyInfo::new("Character", ValueType::Instance),
+        )
         .add_property(
             "Instance",
             PropertyInfo::new("Archivable", ValueType::Bool).with_default(Value::Bool(true)),

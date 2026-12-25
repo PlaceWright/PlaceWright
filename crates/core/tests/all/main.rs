@@ -4,6 +4,7 @@ mod cframe_math;
 mod classdb_lookup;
 mod easing_and_tweens;
 mod linked_properties;
+mod players;
 mod scheduler_steps;
 mod tree_basics;
 mod tree_clone;

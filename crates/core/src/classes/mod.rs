@@ -15,6 +15,7 @@ pub mod older_names;
 pub mod ownership;
 pub mod part;
 pub mod picture;
+pub mod players;
 pub mod remote;
 pub mod scale;
 pub mod sensor;
