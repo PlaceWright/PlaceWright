@@ -297,7 +297,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 329. Which face's normal, colour and UV a new corner takes when its vertex has several, whether two faces that share one vertex are adjacent, and what `RemoveBone` does to the bones under it. The design takes the oldest face's, says no, and hangs them from the bone above.
 330. The words of the errors of solid modelling and of `EditableMesh`, and what a part shows once its `EditableMesh` is destroyed. The design draws it no more, and it still collides.
 331. What a loose part feels of a character that stands, walks, jumps and lands on it, and how hard a character pushes one it walks into. The design presses with its weight, up to 4 of them, gives a landing's blow, and pushes with at most 20,000.
-332. How a character with `BreakJointsOnDeath` off falls: which way, how fast, and whether it lies on its back or its front. The design tips it backwards at 5 radians a second.
+332. How a character of `Motor6D`s with `BreakJointsOnDeath` off falls: whether it stays whole, which way and how fast it goes. The design keeps it whole and tips it backwards at 5 radians a second.
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
 334. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
 335. Whether characters feel the air.

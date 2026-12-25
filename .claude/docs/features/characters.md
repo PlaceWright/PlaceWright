@@ -41,7 +41,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Healing | Built | A hundredth a second for a player's character, unless it holds a script named `Health` |
 | `ForceField` | Built | In the character, its root part or a model around it |
 | `RequiresNeck` | Built | |
-| `BreakJointsOnDeath` | Built | Off, the body falls over with its joints whole |
+| `BreakJointsOnDeath` | Built | Off, a player's R15 character goes [limp](../design/players.md#health-and-death); any other falls over whole |
 | `GetCanCollideOnDeath` | Built | Gives the fallback it was asked with, as documented for a place with no avatar rules |
 
 ## Humanoid: name and health on the screen

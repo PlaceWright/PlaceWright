@@ -32,7 +32,7 @@ These are not built. Each is needed by the milestone named.
 33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, and there is no darkening in corners. Of the lights in the world, 24 shadow maps' worth cast shadows, a `PointLight` taking six of them, and parts that can be seen through cast none.
 34. **Reflections are only the sky.** Smooth and reflective things mirror its images or its six colours, and nothing mirrors the scene.
 36. **No model reaches a game by its asset id.** An accessory, a classic shirt's model or a limb that a `HumanoidDescription` names by id needs `Runtime::add_model`, which no host calls: the packager bakes no models, and the pack has no kind for one. The default character has no `WrapTarget`s, so a game's own garment is not fitted to it: the image coordinates of the cages Roblox garments are made for are in Roblox's own files, which this repo does not hold.
-37. **A dead character whose joints are kept** (`BreakJointsOnDeath` false) falls over as one stiff body, and not limb by limb.
+37. **A dead character built with `AnimationConstraint`s** does not go limp: they hold as they did, with `BreakJointsOnDeath` on or off. One that did goes on stirring by about 0.02 studs a second, so its parts are sent until it is gone.
 38. **`Player.Presence` says `Connected` from the start.**
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.

@@ -221,14 +221,14 @@ fn damage_and_the_dead_state_kill_too() {
     );
     world.steps(2);
     assert_eq!(world.printed(), ["health 0", "died 0 Dead"]);
-    // The joints were kept, so the rig is whole.
+    // The joints were kept, though they no longer hold.
     let second = world.character().unwrap();
     let neck = world.child(world.child(second, "Head").unwrap(), "Neck");
     assert!(neck.is_some());
 }
 
 #[test]
-fn a_death_that_is_not_the_classic_one_leaves_the_body_whole() {
+fn a_death_that_is_not_the_classic_one_keeps_the_joints() {
     let world = World::joined();
     world.run(
         r#"

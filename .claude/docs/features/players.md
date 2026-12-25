@@ -57,7 +57,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `DevComputerMovementMode`, `DevComputerCameraMovementMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` | Built | |
 | `StarterCharacter`, `StarterHumanoid`, `StarterHumanoidDescription` | Built | |
 | `StarterCharacterScripts`, `StarterPlayerScripts`, `CreateDefaultPlayerModule` | Built | |
-| `ClassicDeath` | Built | Off, `BreakJointsOnDeath` is off for each character, which falls over whole |
+| `ClassicDeath` | Built | Off, `BreakJointsOnDeath` is off for each character, which goes [limp](../design/players.md#health-and-death) |
 | `UserEmotesEnabled` | Platform | Emotes a user owns. A game's own play whatever it says |
 | `LuaCharacterController` | Not built | Held |
 | `LoadCharacterLayeredClothing` | Built | See [layered clothing](characters.md#layered-clothing) |

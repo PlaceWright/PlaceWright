@@ -14,6 +14,8 @@ use placewright_core::value::vector::{add, cross, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::limp;
+
 /// The class every part derives from.
 const PART_CLASS: &str = "BasePart";
 
@@ -188,9 +190,14 @@ impl Health {
                 // A copy hears of the joints breaking, and where the parts go, from
                 // the server.
                 let breaks = model.read(humanoid).flag("BreakJointsOnDeath", true);
-                if breaks && !self.follows {
+                if self.follows {
+                    continue;
+                }
+                if breaks {
                     break_joints(model, character, root);
-                } else if !self.follows {
+                } else if limp::goes_limp(model, character, humanoid) {
+                    let _ = limp::go_limp(model, character, root);
+                } else {
                     topple(model, root);
                 }
             }
@@ -202,7 +209,7 @@ impl Health {
 /// that the rig is seen to come apart and not to drop as one.
 const TIP_DEGREES: f32 = 20.0;
 
-/// How fast a dead character whose joints hold is tipped over backwards, in radians per
+/// How fast a dead character that stays whole is tipped over backwards, in radians per
 /// second: it is one body that nothing holds up any more, and it would balance where it
 /// stood. It drops the length of its legs first, which collide with nothing, and at this
 /// speed it is past balancing by the time its torso lands.

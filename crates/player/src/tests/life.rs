@@ -350,13 +350,66 @@ fn a_server_script_of_a_tool_runs_from_the_backpack_and_from_the_hand() {
 }
 
 #[test]
-fn a_dead_character_whose_joints_hold_falls_over_as_one() {
+fn a_dead_character_whose_joints_hold_goes_limp() {
+    let mut pair = pair();
+    // It dies as it walks, so an animation is moving its limbs.
+    on_client(
+        &mut pair,
+        r#"
+        game:GetService("RunService"):BindToRenderStep("Walk", 1000, function()
+            workspace.Ada.Humanoid:Move(Vector3.new(0, 0, -1))
+        end)
+        "#,
+    );
+    pair.frames(30);
+    on_server(
+        &mut pair,
+        r#"
+        game.Players.RespawnTime = 60
+        local humanoid = workspace.Ada.Humanoid
+        humanoid.BreakJointsOnDeath = false
+        humanoid.Health = 0
+        "#,
+    );
+    pair.frames(180);
+    // Every part lies on the floor and is still held, but not as it was held in life:
+    // some have turned far from what they hang from.
+    let lies = r#"
+        local off, low, held, turned = true, true, true, 0
+        for _, motor in workspace.Ada:GetDescendants() do
+            if motor:IsA("Motor6D") then
+                off = off and not motor.Enabled
+                local one, two = motor.Part0, motor.Part1
+                low = low and two.Position.Y > 0 and two.Position.Y < 2.5
+                local from, to = one.CFrame * motor.C0, two.CFrame * motor.C1
+                held = held and (from.Position - to.Position).Magnitude < 0.3
+                if from.UpVector:Dot(to.UpVector) < 0.9 then turned += 1 end
+            end
+        end
+        print(off, low, held, turned >= 3)
+    "#;
+    assert_eq!(on_server(&mut pair, lies), ["true true true true"]);
+    assert_eq!(on_client(&mut pair, lies), ["true true true true"]);
+    // It has come to rest, on the client as on the server.
+    let was = "_G.Was = workspace.Ada.Head.Position";
+    on_server(&mut pair, was);
+    on_client(&mut pair, was);
+    pair.frames(60);
+    let rests = "print((workspace.Ada.Head.Position - _G.Was).Magnitude < 0.1)";
+    assert_eq!(on_server(&mut pair, rests), ["true"]);
+    assert_eq!(on_client(&mut pair, rests), ["true"]);
+}
+
+/// One that is not of the engine's own rig: here an R6 one, whose joints hold on Roblox.
+#[test]
+fn a_dead_character_that_does_not_go_limp_falls_over_as_one() {
     let mut pair = pair();
     on_server(
         &mut pair,
         r#"
         game.Players.RespawnTime = 60
         local humanoid = workspace.Ada.Humanoid
+        humanoid.RigType = Enum.HumanoidRigType.R6
         humanoid.BreakJointsOnDeath = false
         humanoid.Health = 0
         "#,

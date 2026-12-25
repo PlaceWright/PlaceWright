@@ -27,6 +27,7 @@
 pub mod appearance;
 mod arriving;
 mod health;
+mod limp;
 pub mod remote;
 mod request;
 pub mod seats;
