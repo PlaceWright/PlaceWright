@@ -3,7 +3,7 @@
 use ab_glyph_rasterizer::{point, Rasterizer};
 use skrifa::font::glyph::outline::PathElement;
 
-use crate::families::File;
+use crate::families::FontRef;
 
 /// How far a made-up italic leans: the tangent of 12 degrees.
 const SLANT: f32 = 0.2126;
@@ -17,7 +17,7 @@ const MAX_EM: f32 = 2048.0;
 /// One picture of a glyph: what a cache of pictures is keyed by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphKey {
-    pub(crate) file: File,
+    pub(crate) file: FontRef,
     pub(crate) glyph: u16,
     pub(crate) weight: u16,
     pub(crate) width: u16,
@@ -278,7 +278,7 @@ mod tests {
 
     fn key() -> GlyphKey {
         GlyphKey {
-            file: File::Arimo,
+            file: FontRef::Ours(crate::families::File::Arimo),
             glyph: 0,
             weight: 400,
             width: 100,

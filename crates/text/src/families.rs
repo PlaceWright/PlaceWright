@@ -85,6 +85,53 @@ files! {
     WixMadefor = "WixMadeforText.ttf",
 }
 
+/// A font file: one of the engine's, or one of the game's own by its place among those
+/// its [families](GameFamily) name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum FontRef {
+    Ours(File),
+    Game(u32),
+}
+
+/// The first line of a game's own font family, as `placewright_place::supply` writes one.
+const GAME_FAMILY: &str = "placewright-font-family 1";
+
+/// Whether a family's address is that of an asset, and not of a font Studio ships.
+pub(crate) fn is_asset(address: &str) -> bool {
+    let start = |word: &str| {
+        address
+            .get(..word.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(word))
+    };
+    start("rbxassetid://") || start("http://") || start("https://")
+}
+
+/// One face of a game's own font family.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GameFace {
+    pub weight: u16,
+    pub italic: bool,
+    pub file: String,
+}
+
+/// Reads a game's own font family: a line for each face, `face <weight> <normal|italic>
+/// <reference>`. `None` for a file that is none.
+pub(crate) fn game_family(bytes: &[u8]) -> Option<Vec<GameFace>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let lines = text.strip_prefix(GAME_FAMILY)?.lines();
+    let faces: Vec<_> = lines
+        .filter_map(|line| {
+            let mut words = line.strip_prefix("face ")?.splitn(3, ' ');
+            Some(GameFace {
+                weight: words.next()?.parse().ok()?,
+                italic: words.next()? == "italic",
+                file: words.next()?.to_owned(),
+            })
+        })
+        .collect();
+    (!faces.is_empty()).then_some(faces)
+}
+
 impl File {
     pub(crate) fn info(self) -> &'static FontFile {
         &FONT_FILES[self as usize]
@@ -285,7 +332,7 @@ pub(crate) fn is_known(name: &str) -> bool {
 /// What draws a face: a file, where on its axes, and what is made up for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Choice {
-    pub file: File,
+    pub file: FontRef,
     pub weight: u16,
     pub width: u16,
     /// Whether an upright file is slanted to stand for an italic.
@@ -308,7 +355,7 @@ pub(crate) fn choose(address: &str, weight: u16, italic: bool) -> Choice {
         .min_by_key(|cut| clamp(cut).abs_diff(weight))
         .unwrap_or(&family.cuts[0]);
     Choice {
-        file: cut.file,
+        file: FontRef::Ours(cut.file),
         weight: clamp(cut),
         width: family.width,
         slant: italic && !has_italic,
@@ -324,18 +371,23 @@ mod tests {
     fn a_face_is_drawn_with_its_familys_nearest_file() {
         let address = |name: &str| format!("rbxasset://fonts/families/{name}.json");
         let gotham = choose(&address("GothamSSm"), 900, true);
-        assert_eq!((gotham.file, gotham.weight), (File::Montserrat, 900));
+        let ours = FontRef::Ours;
+        assert_eq!((gotham.file, gotham.weight), (ours(File::Montserrat), 900));
         assert!(gotham.slant);
         let source = choose(&address("SourceSansPro"), 700, true);
-        assert_eq!(source.file, File::SourceSansItalic);
+        assert_eq!(source.file, ours(File::SourceSansItalic));
         assert!(!source.slant);
         assert_eq!(
             choose(&address("Merriweather"), 600, false).file,
-            File::MerriweatherBold
+            ours(File::MerriweatherBold)
         );
         assert_eq!(choose(&address("Bangers"), 900, false).weight, 400);
         assert_eq!(choose(&address("RobotoCondensed"), 400, false).width, 75);
-        assert_eq!(choose("rbxassetid://1", 400, false).file, File::SourceSans);
+        assert_eq!(
+            choose("rbxassetid://1", 400, false).file,
+            ours(File::SourceSans)
+        );
+        assert!(is_asset("rbxassetid://1") && !is_asset(&address("Jura")));
     }
 
     #[test]

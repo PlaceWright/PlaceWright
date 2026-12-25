@@ -585,3 +585,49 @@ fn where_a_game_saves_is_carried_to_the_client_and_not_the_server() {
     let error = Index::parse(bad.as_bytes()).unwrap_err().to_string();
     assert!(error.contains("saves data <folder>"), "{error}");
 }
+
+#[test]
+fn a_thumbnail_is_the_picture_the_pack_has_for_it() {
+    use placewright_pack::ids;
+    let mut pack = PackBuilder::new();
+    let mut add = |id: &str, kind| pack.add(id, kind, id.as_bytes().to_vec());
+    add(&ids::asset(5), Kind::Image);
+    add(&ids::asset(6), Kind::Mesh);
+    add(ids::GAME_ICON, Kind::Image);
+    add(ids::PERSON, Kind::Image);
+    add("placewright://named/pass", Kind::Image);
+    pack.alias("rbxthumb://type=GamePass&id=9", "placewright://named/pass");
+    let index = pack.build(BUILD, Sides::CLIENT).unwrap().index;
+    let of = |reference: &str| index.resolve(reference).map(|(id, _)| id.to_owned());
+    for (reference, id) in [
+        (
+            "rbxthumb://type=Asset&id=5&w=150&h=150",
+            Some(ids::asset(5)),
+        ),
+        (
+            "RBXTHUMB://W=420&H=420&ID=5&TYPE=asset",
+            Some(ids::asset(5)),
+        ),
+        // A mesh is no picture, and there is none of what the game does not hold.
+        ("rbxthumb://type=Asset&id=6&w=150&h=150", None),
+        ("rbxthumb://type=Asset&id=7&w=150&h=150", None),
+        (
+            "rbxthumb://type=GameIcon&id=1&w=50&h=50",
+            Some(ids::GAME_ICON.to_owned()),
+        ),
+        (
+            "rbxthumb://type=AvatarHeadShot&id=1&w=48&h=48",
+            Some(ids::PERSON.to_owned()),
+        ),
+        (
+            "rbxthumb://type=GamePass&id=9&w=150&h=150",
+            Some("placewright://named/pass".to_owned()),
+        ),
+        ("rbxthumb://type=GamePass&id=8&w=150&h=150", None),
+        ("rbxthumb://type=Nothing&id=5", None),
+        ("rbxthumb://id=5", None),
+        ("rbxthumb", None),
+    ] {
+        assert_eq!(of(reference), id, "{reference}");
+    }
+}

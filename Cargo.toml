@@ -73,6 +73,11 @@ js-sys = "0.3.107"
 png = "0.18"
 # Reads JPEG images: safe over untrusted bytes, and builds for the browser.
 zune-jpeg = "0.5.17"
+# Reads the other images and the FLAC sounds a game may be given, which are made PNG and
+# WAV as they are packed. The packager and the native hosts link them, never the browser.
+# `image` is MIT or Apache-2.0 and `claxon` Apache-2.0; both are Rust alone.
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "tga", "webp"] }
+claxon = "0.4.3"
 # Packs: the hash that names a piece, and the compression of a piece. Both pure Rust, so
 # the browser client links them.
 sha2 = { version = "0.11.3", default-features = false }
