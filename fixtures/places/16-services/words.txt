@@ -1,0 +1,2 @@
+// Words the text filter hides, one a line.
+rude

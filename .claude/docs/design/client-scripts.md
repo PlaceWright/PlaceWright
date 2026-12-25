@@ -32,7 +32,7 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Nine `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Ten `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
@@ -43,6 +43,7 @@ Nine `LocalScript`s and a `ModuleScript`, original Luau written against the scri
 | `DefaultSpeed` | `speed.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSpeed` |
 | `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
 | `DefaultPlayerList` | `player_list.luau` | `StarterPlayerScripts` | It holds a child named `DefaultPlayerList` |
+| `DefaultNotifications` | `notifications.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNotifications` |
 | `DefaultSelection` | `selection.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSelection` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
 | `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
@@ -169,10 +170,14 @@ The interface of these scripts matches Studio's, [measured from what it shows](.
 - **Teams.** Where `Teams` holds any, each heads its players in its `TeamColor`, with a dash in each column. Players on none come last, under `Neutral`, with the sum of their numbers.
 - **Numbers** of up to six characters are shown whole, with commas. A longer one is cut, not rounded, to thousands, millions or billions with `K`, `M` or `B`: to a whole number from 100 up, and to one place below.
 - **Size.** 165 pixels wide and 77 more for each stat, but it leaves 313 of the screen.
-- **Tab** closes and opens it, and the cross in its corner closes it. `StarterGui:SetCoreGuiEnabled` with `PlayerList` takes it away, and Tab does not bring it back.
+- **Tab** closes and opens it, and the cross in its corner closes it. `StarterGui:SetCoreGuiEnabled` with `PlayerList` takes it away, and Tab does not bring it back. So does `SetCore` with `TopbarEnabled`, which takes away the tool bar too.
 - **It listens and does not look:** a change marks the list, which is brought up to date at most ten times a second, and only the texts and places that differ are set. A frame makes 12 labels and looks through 10 players' stats at most, and the next goes on, so 50 players joining at once are listed over some 20 frames. Closed, it does nothing. With a stat of 50 players changing every frame, an update takes about 3 ms in a release build, which `how_long_a_frame_takes_with_fifty_players` measures.
 
 **Proposed,** since neither a public page nor Studio with one player says: rows go by the first column, the greatest number first, then text, then players without it, then who joined first; four columns at most;  teams keep the order of `Teams`; it is at most half the screen high; and the list starts closed on a touch screen whose shorter side is 500 pixels or less.
+
+## Notifications
+
+`DefaultNotifications` shows what `StarterGui:SetCore("SendNotification")` is given: a card at the bottom right with a title, a text, an icon and up to two buttons. Three show at once and the rest wait. Each goes after its `Duration`, 5 seconds if not given, or as a button is pressed, which calls the `Callback` with the button's text. The runtime keeps up to 100 until the script takes them with `GetCore("PlaceWrightNotifications")`, a name of our own (**Proposed**). A game's own script of the name replaces it.
 
 ## What is selected
 

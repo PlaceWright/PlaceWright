@@ -4,11 +4,13 @@ Part of the [headless core design](../core-design.md): the menu drawn over a gam
 
 ## What it shows
 
-A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the game's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, **Leave** and **Resume**. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
+A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the game's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, **Leave**, **Reset** and **Resume**. Reset takes the player's health, so a new character comes, or fires the `BindableEvent` a script gave `SetCore("ResetButtonCallback")`; given false, it is not there. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
 
 It is laid out and styled as Roblox's own core menu is, so players know it. Nothing of Roblox's is in it: no name, logo, icon or image. The mark is drawn from the three pieces of `branding/placewright.svg`.
 
 The developer hides it with [`options.hide-core-menu`](../packager.md#the-project-file). Then there is no button, and Escape is the game's.
+
+A script that sets `TopbarEnabled` to false with `StarterGui:SetCore` takes the button away; Escape still opens the menu. `Menu::allow` is told of both each frame.
 
 ## What the game hears
 

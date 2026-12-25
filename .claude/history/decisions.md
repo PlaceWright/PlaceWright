@@ -477,3 +477,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: a `Path2D` stores its points in a form of our own, as Roblox's is on no public page.
 - 2026-12-25: Proposed: a style rule in a rule goes on from it by a state, a query or `::` and else is for what is within; an object's own value counts before a style's only where it is not the class's default.
 - 2026-12-25: Proposed: a rider's colliding parts are solid as parts of the body the seat is in, and its limbs are not.
+- 2026-12-25: Proposed: a script's web requests reach the public internet and not the server's own machine or network, unless `--http-allow-private` says so; secrets come from a TOML file named by `--secrets`.
+- 2026-12-25: Proposed: `--text-filter` names a web service of the developer's or a file of words; without one, every text is shown as it was written.
+- 2026-12-25: Proposed: notifications are drawn by a default script, `DefaultNotifications`, which takes them with a `GetCore` name of our own.
+- 2026-12-25: Proposed: `SetCore("TopbarEnabled", false)` takes away the core menu's button, the list of players and the tool bar, and Escape still opens the menu; the menu has a Reset.
+- 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
+- 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
+- 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.

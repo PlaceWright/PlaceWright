@@ -43,7 +43,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `GuiState` | Partial | Kept up, and styles go by it; no binding |
 | `InputSink`, `Draggable` | Built | |
 | `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Built | |
-| `AutoLocalize`, `RootLocalizationTable` | Not built | |
+| `AutoLocalize`, `RootLocalizationTable` | Built | [How](../design/localization.md#the-interface) |
 
 | Event or method | Status | Note |
 |---|---|---|
@@ -89,7 +89,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `TextBounds`, `TextFits` | Built | |
 | `OpenTypeFeatures` | Built | [Which](../design/text.md#opentype-features) |
 | `OpenTypeFeaturesError` | Partial | No binding |
-| `LocalizedText` | Not built | |
+| `LocalizedText` | Built | |
 
 `TextBox` besides:
 
@@ -228,6 +228,6 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | The rest of `GuiService` | Built | [Its list](input.md#guiservice) |
 | `UserInputService`: `GetFocusedTextBox`, `TextBoxFocused`, `TextBoxFocusReleased` | Built | |
 | `TextService:GetTextSize` | Built | |
-| `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Not built | |
+| `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Built | [Every member](services.md#textservice) |
 
 There is no core interface: no chat, health bar or menu. The list of players and the tool bar are default scripts.

@@ -1,0 +1,7 @@
+[game]
+name = "Services"
+translations = "translations.csv"
+
+[[places]]
+id = 1
+file = "Services.rbxlx"

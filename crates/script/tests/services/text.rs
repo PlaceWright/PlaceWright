@@ -8,11 +8,13 @@ use placewright_script::Outside;
 
 use super::support::World;
 
+type Answer = (RequestId, Result<String, String>);
+
 /// Shows a text with who will read it before it, and fails for one with "broken" in it.
 #[derive(Clone, Default)]
 struct FakeFilter {
     asked: Rc<RefCell<Vec<FilterRequest>>>,
-    due: Rc<RefCell<Vec<(RequestId, Result<String, String>)>>>,
+    due: Rc<RefCell<Vec<Answer>>>,
 }
 
 impl TextFilter for FakeFilter {
@@ -28,7 +30,7 @@ impl TextFilter for FakeFilter {
         id
     }
 
-    fn poll(&mut self) -> Vec<(RequestId, Result<String, String>)> {
+    fn poll(&mut self) -> Vec<Answer> {
         std::mem::take(&mut self.due.borrow_mut())
     }
 }

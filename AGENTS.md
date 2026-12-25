@@ -28,6 +28,7 @@ PlaceWright is a Roblox-compatible game engine. It runs a Roblox game's places a
 | [effects-place.md](.claude/docs/effects-place.md) | Working on particles, beams, trails, local lights or explosions, or comparing them with Studio's: the place in `fixtures/places/09-effects`, row by row, with a camera position for each. |
 | [assets-place.md](.claude/docs/assets-place.md) | Working on asset types, references or models by id: the place in `fixtures/places/13-assets`, with a file of every type an asset may be. |
 | [sound-place.md](.claude/docs/sound-place.md) | Working on sound, or listening to it: the place in `fixtures/places/12-sound`, station by station, and its clips. |
+| [services-place.md](.claude/docs/services-place.md) | Working on `HttpService`, `TextService`, localisation, notifications or the stores, or trying them by hand: the place in `fixtures/places/16-services`, a button for each. |
 | [materials-place.md](.claude/docs/materials-place.md) | Working on `MaterialVariant`, `TerrainDetail` or material overrides, on parts or terrain: the place in `fixtures/places/14-materials`, station by station. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh`, the release workflow, and CI with how to run its jobs locally. Proposed, not decided. |

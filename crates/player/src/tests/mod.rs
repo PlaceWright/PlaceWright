@@ -51,6 +51,7 @@ mod pointer;
 mod remotes;
 mod replicated;
 mod servers;
+mod services_place;
 mod solid;
 mod sound;
 mod sound_place;

@@ -88,6 +88,10 @@ A server that still runs but has stopped answering is not told apart from a heal
 
 `InProcessLauncher::new(start)` starts a server by calling `start` with the spec; an error is a `LaunchError`, `Failed` with words or `Full` when the launcher has no room for another server, such as no free port. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, which may change while it runs, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
 
+## What is outside the game
+
+`Web` makes the requests of a game server's scripts and `TextFilter` says how what a player wrote may be shown. Each belongs to one game server, and is asked and then polled, as the stores are. `placewright-web` has both; `WordFilter`, a list of words, is here. See [web services](web-services.md#what-is-outside-the-game).
+
 ## The player's wiring
 
 The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`, and, on a thread of its own named `coordinator`, a `TicketSigner` with a new key, a `LocalIdentity`, an `InProcessLauncher`, and an `InProcessCoordinator` that signs with that signer and knows every place of the game, each with room for one player. The client's link to them is a `LinkThread`: an ask goes to the thread over a channel and returns at once, the thread asks the `InProcessLink` and polls it every 5 milliseconds, and its answers come back over another channel. So starting the game server, which reads the place before the join is answered, never holds up the window, however large the place. Dropping the `LinkThread` ends its thread, which drops the coordinator and so stops its servers, and waits for that.

@@ -26,10 +26,11 @@ Every type listed is Built: its constructors, properties, methods, operators and
 | `Content` | `fromUri`, `fromAssetId`, `fromObject` | `none`. One of an [`EditableImage`](parts.md#editableimage) is taken wherever an image is |
 | `PathWaypoint`, `FloatCurveKey`, `RotationCurveKey`, `ValueCurveKey`, `Path2DControlPoint` | `new` | |
 | `SecurityCapabilities` | `new`, `fromCurrent` | Kept, and does nothing |
+| `Secret` | `HttpService:GetSecret` | `AddPrefix`, `AddSuffix`. It never shows what it holds |
 | `Enum`, `Enums`, `EnumItem` | | `GetEnums`, `GetEnumItems`, `FromName`, `FromValue`, `IsA`, `Name`, `Value`, `EnumType` |
 
 - **`Random` gives its own numbers.** Roblox does not document its generator, so a seed gives a repeatable sequence here that is not the one it gives there. The generator is PCG32.
 - **`DateTime` formats in 12 languages** (**Proposed**); any other locale reads as `en-us`.
 - **Stored and sent.** Each type a property or an attribute can hold is kept, saved from the place file and crosses [replication](../design/client-and-server.md#the-messages).
 
-Not here, because a running game does not meet them: `DockWidgetPluginGuiInfo` (plugins), `Secret`, `CatalogSearchParams` (Roblox's catalogue) and `SharedTable` (parallel Luau).
+Not here, because a running game does not meet them: `DockWidgetPluginGuiInfo` (plugins), `CatalogSearchParams` (Roblox's catalogue) and `SharedTable` (parallel Luau).
