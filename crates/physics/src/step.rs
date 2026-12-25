@@ -8,7 +8,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use crate::assembly;
 use crate::movers::turn_motor;
 use crate::solids::touch::{self, Around};
-use crate::sync::{Physics, ANGULAR_VELOCITY, LINEAR_VELOCITY};
+use crate::sync::{Physics, ANGULAR_VELOCITY, LINEAR_VELOCITY, SUBSTEPS};
 use crate::terrain::body::terrain_of;
 use crate::world::{BodyId, Motion, PhysicsWorld};
 
@@ -41,7 +41,7 @@ impl<W: PhysicsWorld> Physics<W> {
     }
 
     /// One scheduler step of physics: [`sync`](Self::sync), simulate `dt` seconds in
-    /// [`substeps`](Self::substeps) equal parts, write each moved unanchored part's
+    /// [`SUBSTEPS`] equal parts, write each moved unanchored part's
     /// transform to its `CFrame`, and destroy each unanchored part that fell below
     /// `Workspace.FallenPartsDestroyHeight`.
     ///
@@ -65,8 +65,8 @@ impl<W: PhysicsWorld> Physics<W> {
         self.read_controllers(model);
         self.heard = touch::listened(model);
         self.seen_contacts.clear();
-        let part = (dt / f64::from(self.substeps)) as f32;
-        for substep in 0..self.substeps {
+        let part = (dt / f64::from(SUBSTEPS)) as f32;
+        for substep in 0..SUBSTEPS {
             self.constraints.solve(&mut self.world, part);
             self.movers.solve(&mut self.world, part);
             self.drive(part);

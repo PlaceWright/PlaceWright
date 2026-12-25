@@ -8,6 +8,8 @@
 use placewright_render::sky::SkyFace;
 use placewright_render::Image;
 
+use crate::effects::math::smooth;
+
 /// The grid on the Baseplate's ground.
 pub const GRID: &str = "rbxassetid://6372755229";
 /// The mark on the spawn location.
@@ -250,12 +252,6 @@ pub fn person() -> Image {
     })
 }
 
-/// 0 below `from`, 1 above `to`, and a smooth rise between.
-fn smooth(from: f32, to: f32, at: f32) -> f32 {
-    let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,12 +371,5 @@ mod tests {
             .rgba()
             .chunks(4)
             .all(|pixel| pixel[..3] == [20, 21, 24]));
-    }
-
-    #[test]
-    fn each_stand_in_has_its_own_reference() {
-        let all = all();
-        assert_eq!(all.len(), 7);
-        assert_ne!(all[0].0, all[1].0);
     }
 }

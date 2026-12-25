@@ -145,7 +145,6 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     pub(crate) drives: Vec<Drive>,
     /// How fast each driven wheel now turns.
     pub(crate) wheels: Wheels,
-    pub(crate) substeps: u32,
 }
 
 impl std::fmt::Debug for Tracked {
@@ -202,7 +201,6 @@ impl<W: PhysicsWorld> Physics<W> {
             air: Air::default(),
             drives: Vec::new(),
             wheels: Wheels::default(),
-            substeps: SUBSTEPS,
         }
     }
 
@@ -214,17 +212,6 @@ impl<W: PhysicsWorld> Physics<W> {
     /// The world, to add, move or push bodies that are not parts.
     pub fn world_mut(&mut self) -> &mut W {
         &mut self.world
-    }
-
-    /// How many times the world is stepped for each [`step`](Self::step).
-    pub fn substeps(&self) -> u32 {
-        self.substeps
-    }
-
-    /// Sets how many times the world is stepped for each [`step`](Self::step); at
-    /// least once.
-    pub fn set_substeps(&mut self, substeps: u32) {
-        self.substeps = substeps.max(1);
     }
 
     /// Whether the instance has a body.

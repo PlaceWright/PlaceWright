@@ -1,24 +1,9 @@
 //! What of a mesh that is edited is near a point or on a line.
 
 use super::{EditMesh, Id, Kind};
+use crate::math::{cross, dot, sub};
 
 type Vector = [f32; 3];
-
-pub(crate) fn sub(a: Vector, b: Vector) -> Vector {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-pub(crate) fn cross(a: Vector, b: Vector) -> Vector {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-pub(crate) fn dot(a: Vector, b: Vector) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 /// The square of how far apart two points are.
 pub(crate) fn apart(a: Vector, b: Vector) -> f32 {

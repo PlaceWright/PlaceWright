@@ -4,6 +4,8 @@
 
 use placewright_render::Image;
 
+use super::math::smooth;
+
 /// The particle a `ParticleEmitter` shows unless told otherwise, as a place names it.
 pub const DEFAULT_PARTICLE: &str = "rbxasset://textures/particles/sparkles_main.dds";
 /// The flame and the puff of smoke that come with it, which places name too.
@@ -40,11 +42,6 @@ fn paint(shown: impl Fn(f32, f32) -> f32) -> Image {
         let alpha = (shown(x, y) * edge).clamp(0.0, 1.0);
         [255, 255, 255, (alpha * 255.0 + 0.5) as u8]
     })
-}
-
-fn smooth(from: f32, to: f32, at: f32) -> f32 {
-    let share = ((at - from) / (to - from)).clamp(0.0, 1.0);
-    share * share * (3.0 - 2.0 * share)
 }
 
 fn lattice(x: i32, y: i32, salt: u32) -> f32 {

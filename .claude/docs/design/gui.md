@@ -14,7 +14,7 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 | `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
 | `drags.rs`, `paths.rs`, `layouts.rs`, `styles.rs` beside it | The members of `UIDragDetector`, of `Path2D`, of layouts and scrolling, and of style sheets |
 | `core_gui.rs`, `cursor.rs`, `ads.rs` beside it | `StarterGui` and `PlayerGui`'s settings; the [gamepad's pointer](#the-gamepads-pointer); [`AdGui`](#ads) |
-| `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
+| `crates/scene/src/gui/`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
 | `crates/scene/src/viewports.rs` | What each `ViewportFrame` shows, as a frame of the renderer's own |
 | `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
 
@@ -224,6 +224,6 @@ It comes up when a finger taps a box, and again when it taps the box being typed
 - `crates/gui/tests` holds layout, hits and sinking, with no window and no Luau.
 - `crates/gui/tests/all/drag.rs` holds dragging, and `sheets.rs` beside it style sheets.
 - `crates/simulation/tests/all/viewports.rs` holds that a viewport's camera and rig reach a client.
-- `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
+- `crates/scene/tests/all/gui.rs` holds what is painted, and that what is unchanged is not painted again.
 - `crates/gui/tests/all/typing.rs` holds the clipboard, composing and the on-screen keyboard; `crates/player/src/machine/typing.rs` what the native host does for them. `scripts/typing-check.mjs`, a part of `check-web.sh`, holds the page's side in headless Chrome over a client that only writes down what it is told.
 - `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part. `viewports_place.rs` beside it does the viewports place.

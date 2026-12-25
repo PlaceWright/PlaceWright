@@ -1,6 +1,7 @@
 //! The versions of the file and how each lays its parts out.
 
 use crate::bytes::{float, whole, Reader};
+use crate::math::unit;
 use crate::{draco, Bone, FacePose, Frame, Mesh, MeshError, Vertex, MOST_TRIANGLES, MOST_VERTICES};
 
 /// The most levels of detail taken from a file; the usual has four.
@@ -148,16 +149,6 @@ impl Skin {
             }
         }
         Ok((bones, weights))
-    }
-}
-
-/// A vector of length 1 the same way, or up when it has none.
-pub(crate) fn unit(v: [f32; 3]) -> [f32; 3] {
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if length.is_normal() {
-        v.map(|n| n / length)
-    } else {
-        [0.0, 1.0, 0.0]
     }
 }
 

@@ -20,6 +20,7 @@ mod csg;
 mod draco;
 mod edit;
 mod face;
+mod math;
 mod pose;
 mod read;
 mod smooth;

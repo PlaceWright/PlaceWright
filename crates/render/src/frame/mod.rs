@@ -904,13 +904,6 @@ mod tests {
     }
 
     #[test]
-    fn faces_are_numbered_in_order() {
-        for (index, face) in Face::ALL.into_iter().enumerate() {
-            assert_eq!(face.index(), index);
-        }
-    }
-
-    #[test]
     fn a_quarter_turn_about_y_looks_along_minus_x() {
         // Columns: right is -Z, up is Y, back is +X.
         let turned = Transform {

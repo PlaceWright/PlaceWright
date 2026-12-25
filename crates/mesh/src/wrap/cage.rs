@@ -7,8 +7,8 @@ use super::near::Near;
 use super::plain::{place, Plain};
 use super::skin::{mixed_shares, Shares};
 use super::{Cage, Vector, THERE};
-use crate::edit::near::{apart, cross, dot, mixed, sub};
-use crate::read::unit;
+use crate::edit::near::{apart, mixed};
+use crate::math::{cross, dot, sub, unit};
 use crate::Frame;
 
 /// How near two image coordinates are taken for one.

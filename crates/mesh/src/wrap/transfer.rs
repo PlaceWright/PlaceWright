@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::near::Near;
 use super::{Cage, Stretch};
-use crate::read::unit;
+use crate::math::unit;
 use crate::{Bone, Frame, Mesh, Vertex};
 
 type Pair = [f32; 2];

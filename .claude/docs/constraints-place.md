@@ -4,7 +4,7 @@
 
 A station is a folder named `<number> <title>`, on a dark pad 42 studs square, with its title on a sign over it. The stations stand 48 studs apart in rows of six, the first row nearest the spawn, and each works by itself. `ServerScriptService.Driver` turns targets, switches and forces over; everything in it follows one clock from the start of the server, so what a station should be doing at any time can be said.
 
-`crates/physics/tests/constraints_place.rs` plays the place with no player and no script and holds each station to its number; it does itself what the script would.
+`crates/physics/tests/all/constraints_place.rs` plays the place with no player and no script and holds each station to its number; it does itself what the script would.
 
 ## The stations
 

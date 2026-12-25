@@ -10,8 +10,7 @@
 use std::collections::HashMap;
 
 use super::Vector;
-use crate::edit::near::{dot, sub};
-use crate::read::unit;
+use crate::math::{dot, sub, unit};
 use crate::{Mesh, Vertex};
 
 /// What a patch may do besides move.
