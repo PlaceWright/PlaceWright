@@ -491,3 +491,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: `ScreenOrientation` holds a phone's browser in portrait or landscape while the page fills the screen, the three landscape items alike.
 - 2026-12-25: Proposed: what a server's script asks of an effect goes to the clients there at the time, and a later one hears of none.
 - 2026-12-25: Proposed: a drag's or a sort's function that waits gives nothing, and a custom sort without a function goes by `LayoutOrder`.
+- 2026-12-25: A Linux client is in version 1, as the Windows one is, packaged beside it. Proposed: the Linux program has its pack attached, since `-linux` in its name makes it look for another pack than the Windows one's.

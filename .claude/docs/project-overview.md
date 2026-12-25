@@ -25,7 +25,7 @@ Everything here is decided unless it is marked **Proposed**. A proposed item is 
 
 PlaceWright is a Roblox-compatible game engine: it runs a Roblox game's places and scripts as a standalone game the developer owns and hosts.
 
-The developer gives it their place files. PlaceWright fetches the assets, bakes everything into a game pack, and attaches that pack to the engine's runtime. The result runs without Roblox: as a single-player exe, or as a client exe plus server files the developer runs on their own machines.
+The developer gives it their place files. PlaceWright fetches the assets, bakes everything into a game pack, and attaches that pack to the engine's runtime. The result runs without Roblox: as a single-player program, or as a client plus server files the developer runs on their own machines.
 
 It is two things:
 
@@ -51,8 +51,8 @@ PlaceWright's pitch is ownership: the developer's own binary, own servers, own p
 |---|---|
 | Target content | The default Baseplate place only: a new place saved from Roblox Studio with nothing added (see below) |
 | Engine | Our own, written in Rust |
-| Clients | Windows exe, and a web browser client |
-| Web client | Connects to a hosted server only; single player is Windows only |
+| Clients | Windows and Linux programs, packaged side by side, and a web browser client |
+| Web client | Connects to a hosted server only; single player is for Windows and Linux |
 | Servers | Linux and Windows |
 | Hosting tiers | Tiers 1 to 3: single player, one self-hosted machine, many machines under one coordinator |
 | Platform tier | Designed for, not built |
@@ -82,7 +82,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 2. The baseplate, spawn location, sky and lighting render recognisably. Sky, sun, shadows and ambient light are required; atmosphere haze, bloom and sun rays are best effort.
 3. A player spawns at the spawn location as the default rig, and can walk, jump and turn the camera with keyboard and mouse.
 4. Falling off the edge respawns the player.
-5. Two players on one server see each other move, from a Windows client and from a browser.
+5. Two players on one server see each other move, from a native client (Windows or Linux) and from a browser.
 6. A second machine can be added as an agent and host a second Baseplate server.
 7. A developer gets the same outputs from the wizard, with no command typed and no file edited by hand.
 
@@ -114,7 +114,7 @@ PlaceWright's default control, camera and animation code is written as Luau scri
 3. PlaceWright compiles and packages: scripts to Luau bytecode, places to binary snapshots, assets to engine formats.
 4. PlaceWright emits one of the [output modes](#output-modes).
 
-The developer never needs a compiler. The runtime binaries are prebuilt per platform and are the same for every game. By default packaging writes a folder holding the runtime, renamed to the game's name, with the game pack beside it under the same name, and a zip of that folder; the runtime is not modified, so one signature on it serves every game. The project file can ask for the pack to be attached into a single exe instead, after which the packager runs the developer's own signing command if one is given, for a developer who wants their own name and icon on the file.
+The developer never needs a compiler. The runtime binaries are prebuilt per platform and are the same for every game. By default packaging writes a folder holding the runtime, renamed to the game's name, with the game pack beside it under the same name, and a zip of that folder; the Linux runtime goes in the same folder, as `<Game>-linux`, with the pack attached to it; the runtime is not modified, so one signature on it serves every game. The project file can ask for the pack to be attached into a single exe instead, after which the packager runs the developer's own signing command if one is given, for a developer who wants their own name and icon on the file.
 
 ### What place files alone do not contain
 
@@ -134,9 +134,9 @@ All modes come from the same build. Host and play works on the local network; pl
 
 | Mode | Contents |
 |---|---|
-| **Single player** | One exe holding coordinator, server and client, all in-process |
-| **Host and play** | The same exe, also accepting connections from friends on the local network, who join with the [code it shows](design/http-api.md#join-codes) |
-| **Client** | Client exe plus client pack, pointed at a coordinator address |
+| **Single player** | One program per platform (Windows and Linux) holding coordinator, server and client, all in-process |
+| **Host and play** | The same program, also accepting connections from friends on the local network, who join with the [code it shows](design/http-api.md#join-codes) |
+| **Client** | One client program per platform (Windows and Linux) plus the client pack, pointed at a coordinator address |
 | **Server** | One native executable per platform (Linux and Windows), the server pack, and a config file |
 
 The client pack contains no server scripts. The server pack contains no textures or sounds. Every output carries a build id, and a mismatched client and server refuse to connect, with words that tell the player to get the current version. **Proposed:** the build id is the runtime's, made from the version and the wire's revision, with the hash of the game's content after it, kept in the pack and read at startup; see [the build id](design/tickets-and-build-id.md#the-build-id).
