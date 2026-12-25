@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::support::Stage;
+use crate::support::{child, clip, Stage};
 use placewright_core::value::CFrame;
 use placewright_core::{InstanceId, Value};
 use placewright_rig::curve::{FloatKey, Interpolation};
@@ -28,23 +28,16 @@ fn transform(stage: &Stage, id: InstanceId) -> [f32; 3] {
     }
 }
 
-fn add(stage: &mut Stage, class: &str, name: &str, parent: InstanceId) -> InstanceId {
-    let id = stage.model.create(class).unwrap();
-    stage.model.set(id, "Name", Value::string(name)).unwrap();
-    stage.model.set_parent(id, Some(parent)).unwrap();
-    id
-}
-
 #[test]
 fn a_pose_moves_bones_constraints_and_faces() {
     let mut stage = Stage::new();
     let (head, torso) = (stage.part("Head"), stage.part("UpperTorso"));
-    let bone = add(&mut stage, "Bone", "Tail", torso);
-    let face = add(&mut stage, "FaceControls", "FaceControls", head);
-    let constraint = add(&mut stage, "AnimationConstraint", "Joint", torso);
+    let bone = child(&mut stage.model, "Bone", "Tail", torso);
+    let face = child(&mut stage.model, "FaceControls", "FaceControls", head);
+    let constraint = child(&mut stage.model, "AnimationConstraint", "Joint", torso);
     let seats = [
-        add(&mut stage, "Attachment", "A", torso),
-        add(&mut stage, "Attachment", "B", head),
+        child(&mut stage.model, "Attachment", "A", torso),
+        child(&mut stage.model, "Attachment", "B", head),
     ];
     for (name, seat) in ["Attachment0", "Attachment1"].into_iter().zip(seats) {
         let seat = Value::Instance(Some(seat));
@@ -162,7 +155,7 @@ fn a_track_that_follows_reports_each_marker_once() {
 fn a_clip_written_as_a_sequence_reads_back_the_same() {
     let mut stage = Stage::new();
     for name in ["idle", "walk", "jump"] {
-        let clip = crate::support::clip(&format!("placewright://animations/{name}"));
+        let clip = clip(&format!("placewright://animations/{name}"));
         let sequence = build_sequence(&mut stage.model, &clip).unwrap();
         let (back, report) = read_clip(&stage.model, sequence);
         assert_eq!(report, Default::default());

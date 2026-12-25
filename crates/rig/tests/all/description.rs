@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::support::{clip, close, Stage};
+use crate::support::{clip, close, model, Stage};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::description::{
@@ -223,7 +223,7 @@ fn tip(model: &DataModel, bones: &[InstanceId]) -> [f32; 3] {
 
 #[test]
 fn a_finger_curls_to_the_palm_and_points_aside() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = model();
     let (rig, hand, bones) = hand(&mut model);
     assert_eq!(finger_control(&model, hand, 1), [1.0, 0.0, 0.0]);
     let mut held = |control| {
@@ -255,7 +255,7 @@ fn a_finger_curls_to_the_palm_and_points_aside() {
 
 #[test]
 fn a_finger_reaches_for_a_point_of_the_world() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let mut model = model();
     let (rig, hand, bones) = hand(&mut model);
     let root = model.find_first_child(rig, "HumanoidRootPart").unwrap();
     let root = root.unwrap();

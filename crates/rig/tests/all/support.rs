@@ -22,7 +22,7 @@ impl Stage {
 
     /// That rig under `Workspace`, in its rest pose.
     pub fn of(rig: Rig) -> Stage {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = model();
         let workspace = model.create_service("Workspace").unwrap();
         let character = rig.build(&mut model).unwrap();
         model.set_parent(character, Some(workspace)).unwrap();
@@ -67,6 +67,19 @@ impl Stage {
         );
         joints::assemble(&mut self.model);
     }
+}
+
+/// An empty tree with the real class data.
+pub fn model() -> DataModel {
+    DataModel::new(Rc::new(placewright_classdata::class_db()))
+}
+
+/// A new instance with a name, in another.
+pub fn child(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
+    let id = model.create(class).unwrap();
+    model.set(id, "Name", Value::string(name)).unwrap();
+    model.set_parent(id, Some(parent)).unwrap();
+    id
 }
 
 pub fn clip(name: &str) -> Clip {

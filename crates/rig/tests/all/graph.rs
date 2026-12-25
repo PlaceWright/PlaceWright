@@ -9,6 +9,8 @@ use placewright_rig::curve::{FloatKey, Interpolation};
 use placewright_rig::graph::{read_graph, write_pins, Graph, GraphPlay, PINS_PROPERTY};
 use placewright_rig::{Animator, Clip, NumberChannel, TrackEvent};
 
+use crate::support;
+
 const ADD: u32 = 1;
 const OVER: u32 = 2;
 const BLEND_1D: u32 = 3;
@@ -45,7 +47,7 @@ fn s(text: &str) -> Value {
 
 impl Build {
     fn new() -> Build {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = support::model();
         let graph = model.create("AnimationGraphDefinition").unwrap();
         Build {
             model,
@@ -60,10 +62,7 @@ impl Build {
     }
 
     fn child(&mut self, parent: InstanceId, class: &str, name: &str) -> InstanceId {
-        let id = self.model.create(class).unwrap();
-        self.model.set(id, "Name", s(name)).unwrap();
-        self.model.set_parent(id, Some(parent)).unwrap();
-        id
+        support::child(&mut self.model, class, name, parent)
     }
 
     fn node(&mut self, kind: u32, properties: &[(&str, Value)]) -> InstanceId {
