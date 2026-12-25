@@ -1,0 +1,6 @@
+[game]
+name = "Interaction"
+
+[[places]]
+id = 1
+file = "Interaction.rbxlx"
