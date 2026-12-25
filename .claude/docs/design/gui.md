@@ -14,7 +14,7 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 | `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
 | `drags.rs`, `paths.rs`, `layouts.rs`, `styles.rs` beside it | The members of `UIDragDetector`, of `Path2D`, of layouts and scrolling, and of style sheets |
 | `core_gui.rs`, `cursor.rs`, `ads.rs` beside it | `StarterGui` and `PlayerGui`'s settings; the [gamepad's pointer](#the-gamepads-pointer); [`AdGui`](#ads) |
-| `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
+| `crates/scene/src/gui/`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
 | `crates/scene/src/viewports.rs` | What each `ViewportFrame` shows, as a frame of the renderer's own |
 | `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
 

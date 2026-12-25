@@ -1,31 +1,22 @@
-//! The interface as the renderer draws it: each layer of a [`Gui`] turned into quads,
-//! kept until something in it looks different, and the atlas its letters lie in.
-//!
-//! See `.claude/docs/design/gui.md`.
-
-use std::collections::HashMap;
-use std::rc::Rc;
+//! Paints one layer of the interface: each object turned into quads.
 
 use placewright_core::{video, InstanceId};
 use placewright_gui::{
     turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke, ThumbImage,
-    Where,
 };
 use placewright_render::{
-    GuiCast, GuiGradient, GuiGradientShape, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint,
-    GuiPlace, GuiQuad, GuiShadow, GuiShape, GuiShapes, Lighting, Renderer,
+    GuiCast, GuiGradient, GuiGroup, GuiJoin, GuiPaint, GuiQuad, GuiShadow, GuiShape, GuiShapes,
 };
 use placewright_text::{Fonts, GlyphKey, RectKind, StrokeJoin};
 
+use super::atlas::Atlas;
+use super::look::{
+    alpha, corners, dimmed, edges_of, gradient_over, narrowed, own_clip, shade, shorter, shown,
+    slices, thickness, Preset,
+};
 use crate::pictures::images::ImageFeed;
 use crate::viewports::{name_of, Shown};
 
-/// The sides of the atlas's texture, at first and at most.
-const ATLAS: u32 = 1024;
-const ATLAS_MOST: u32 = 4096;
-/// How much of its colour a button keeps under the pointer, and pressed.
-const HOVERED: f32 = 0.8;
-const PRESSED: f32 = 0.65;
 /// How wide `TextStrokeColor3` is round the letters.
 const TEXT_STROKE: f32 = 1.0;
 /// The widest outline whose overlaps between letters do not show.
@@ -33,309 +24,9 @@ const THIN: f32 = 1.5;
 /// What lies over the letters selected in a text box.
 const SELECTED: [f32; 4] = [0.0, 0.47, 1.0, 0.4];
 
-/// Where a glyph's picture lies in the atlas and round its pen.
-#[derive(Clone, Copy, Debug, Default)]
-struct Slot {
-    at: [u32; 2],
-    left: f32,
-    top: f32,
-    size: [u32; 2],
-}
-
-/// A row of the atlas.
-struct Shelf {
-    y: u32,
-    height: u32,
-    used: u32,
-}
-
-/// A picture the renderer has not been given.
-struct Patch {
-    at: [u32; 2],
-    size: [u32; 2],
-    coverage: Vec<u8>,
-}
-
-/// The pictures of the letters drawn so far, packed into one texture.
-struct Atlas {
-    size: u32,
-    shelves: Vec<Shelf>,
-    slots: HashMap<GlyphKey, Slot>,
-    patches: Vec<Patch>,
-    /// Whether a letter found no room.
-    full: bool,
-}
-
-impl Atlas {
-    fn new(size: u32) -> Atlas {
-        Atlas {
-            size,
-            shelves: Vec::new(),
-            slots: HashMap::new(),
-            patches: Vec::new(),
-            full: false,
-        }
-    }
-
-    fn room(&mut self, [width, height]: [u32; 2]) -> Option<[u32; 2]> {
-        let fits = |shelf: &&mut Shelf| {
-            height <= shelf.height
-                && shelf.height <= height + height / 4 + 2
-                && shelf.used + width <= self.size
-        };
-        if let Some(shelf) = self.shelves.iter_mut().find(fits) {
-            let at = [shelf.used, shelf.y];
-            shelf.used += width;
-            return Some(at);
-        }
-        let y = self
-            .shelves
-            .last()
-            .map_or(0, |shelf| shelf.y + shelf.height);
-        if y + height > self.size || width > self.size {
-            return None;
-        }
-        self.shelves.push(Shelf {
-            y,
-            height,
-            used: width,
-        });
-        Some([0, y])
-    }
-
-    fn slot(&mut self, fonts: &mut Fonts, key: GlyphKey) -> Slot {
-        if let Some(slot) = self.slots.get(&key) {
-            return *slot;
-        }
-        let image = fonts.raster(&key);
-        let mut slot = Slot {
-            left: image.left as f32,
-            top: image.top as f32,
-            ..Slot::default()
-        };
-        if image.width > 0 && image.height > 0 {
-            // A clear texel all round, so that no letter shows in another's edge.
-            let size = [image.width + 2, image.height + 2];
-            let Some(at) = self.room(size) else {
-                self.full = true;
-                return Slot::default();
-            };
-            let mut coverage = vec![0; (size[0] * size[1]) as usize];
-            for (row, line) in image.coverage.chunks(image.width as usize).enumerate() {
-                let start = (row + 1) * size[0] as usize + 1;
-                coverage[start..start + line.len()].copy_from_slice(line);
-            }
-            self.patches.push(Patch { at, size, coverage });
-            slot.at = [at[0] + 1, at[1] + 1];
-            slot.size = [image.width, image.height];
-        }
-        self.slots.insert(key, slot);
-        slot
-    }
-}
-
-/// A layer as it was last painted.
-struct Held {
-    version: u64,
-    /// The images that had come then, if one it shows had not.
-    waits: Option<u64>,
-    shapes: Rc<GuiShapes>,
-    /// The `ViewportFrame`s in it that show.
-    views: Vec<Shown>,
-}
-
-/// Paints the interface.
-pub struct GuiPainter {
-    atlas: Atlas,
-    held: HashMap<InstanceId, Held>,
-    /// The display's scale they were painted for.
-    scale: f32,
-    painted: usize,
-}
-
-impl Default for GuiPainter {
-    fn default() -> Self {
-        GuiPainter::new()
-    }
-}
-
-/// The light of the world on a GUI that hangs in it.
-fn daylight(lighting: &Lighting) -> [f32; 3] {
-    let up = ((lighting.sun_direction[1] + 0.1) / 0.3).clamp(0.0, 1.0);
-    let sun = up * lighting.brightness.clamp(0.0, 1.0);
-    let ambient = lighting.outdoor_ambient;
-    [ambient.r, ambient.g, ambient.b].map(|channel| (channel + sun).min(1.0))
-}
-
-impl GuiPainter {
-    pub fn new() -> GuiPainter {
-        GuiPainter {
-            atlas: Atlas::new(ATLAS),
-            held: HashMap::new(),
-            scale: 1.0,
-            painted: 0,
-        }
-    }
-
-    /// How many layers have been painted anew in all.
-    pub fn painted(&self) -> usize {
-        self.painted
-    }
-
-    /// The interface as it was last laid out, to go in a frame. Images it shows are
-    /// asked for from `images`; a layer that waits for one is painted again when it has
-    /// come. Give the renderer the letters with [`deliver`](Self::deliver) before it
-    /// draws the frame.
-    pub fn paint(
-        &mut self,
-        gui: &mut Gui,
-        images: &mut ImageFeed,
-        lighting: &Lighting,
-    ) -> Vec<GuiLayer> {
-        let mut layers = self.paint_once(gui, images, lighting);
-        // With no room left for a letter all is painted again in a larger atlas, or, in
-        // the largest, in one without the letters no longer shown.
-        while self.atlas.full {
-            let last = self.atlas.size >= ATLAS_MOST;
-            self.atlas = Atlas::new((self.atlas.size * 2).min(ATLAS_MOST));
-            self.held.clear();
-            layers = self.paint_once(gui, images, lighting);
-            if last {
-                self.atlas.full = false;
-            }
-        }
-        layers
-    }
-
-    fn paint_once(
-        &mut self,
-        gui: &mut Gui,
-        images: &mut ImageFeed,
-        lighting: &Lighting,
-    ) -> Vec<GuiLayer> {
-        let light = daylight(lighting);
-        let looks = gui.layers();
-        let scale = gui.scale;
-        if self.scale != scale {
-            self.scale = scale;
-            self.held.clear();
-        }
-        // Painting reads the interface and draws letters with its fonts, both at once.
-        let mut fonts = std::mem::take(&mut gui.fonts);
-        self.held
-            .retain(|id, _| looks.iter().any(|layer| layer.id == *id));
-        let mut layers = Vec::with_capacity(looks.len());
-        for layer in looks {
-            // What is laid out in the interface's pixels is painted in the window's, so
-            // that it is sharp at any scale.
-            let by = if layer.on_screen { scale } else { 1.0 };
-            let place = match layer.place {
-                Where::Screen { offset } => GuiPlace::Screen {
-                    offset: if by == 1.0 {
-                        offset
-                    } else {
-                        offset.map(|n| (n * by).round())
-                    },
-                },
-                Where::World {
-                    origin,
-                    right,
-                    down,
-                    on_top,
-                } => GuiPlace::World {
-                    origin,
-                    right: right.map(|n| n / by),
-                    down: down.map(|n| n / by),
-                    on_top,
-                    light: light.map(|light| {
-                        let influence = layer.light_influence.clamp(0.0, 1.0);
-                        (1.0 + (light - 1.0) * influence) * layer.brightness.max(0.0)
-                    }),
-                },
-                Where::Nowhere => continue,
-            };
-            let current = self.held.get(&layer.id).filter(|held| {
-                held.version == layer.version && held.waits.is_none_or(|came| came == images.came())
-            });
-            let shapes = match current {
-                Some(held) => held.shapes.clone(),
-                None => {
-                    self.painted += 1;
-                    let steps = gui.steps(layer.index);
-                    let mut brush = Brush {
-                        gui,
-                        by,
-                        fonts: &mut fonts,
-                        images,
-                        atlas: &mut self.atlas,
-                        levels: vec![Vec::new()],
-                        done: Vec::new(),
-                        groups: Vec::new(),
-                        gradients: Vec::new(),
-                        views: Vec::new(),
-                        loaded: Vec::new(),
-                        waits: false,
-                    };
-                    for step in steps.iter() {
-                        brush.step(*step);
-                    }
-                    let waits = brush.waits;
-                    let views = std::mem::take(&mut brush.views);
-                    let loaded = std::mem::take(&mut brush.loaded);
-                    let shapes = Rc::new(brush.finish());
-                    for id in loaded {
-                        gui.note_loaded(id);
-                    }
-                    self.held.insert(
-                        layer.id,
-                        Held {
-                            version: layer.version,
-                            waits: waits.then(|| images.came()),
-                            shapes: shapes.clone(),
-                            views,
-                        },
-                    );
-                    shapes
-                }
-            };
-            if !shapes.main.is_empty() {
-                layers.push(GuiLayer { place, shapes });
-            }
-        }
-        gui.fonts = fonts;
-        layers
-    }
-
-    /// The `ViewportFrame`s in the interface as it was last painted, whose
-    /// [pictures](crate::viewports) the frame is to hold too.
-    pub fn views(&self) -> Vec<Shown> {
-        let mut views: Vec<Shown> = self
-            .held
-            .values()
-            .flat_map(|held| held.views.clone())
-            .collect();
-        views.sort_by_key(|view| view.id);
-        views
-    }
-
-    /// Gives the renderer the letters first drawn since the last call.
-    pub fn deliver(&mut self, renderer: &mut dyn Renderer) {
-        for patch in self.atlas.patches.drain(..) {
-            let [width, height] = patch.size;
-            renderer.set_gui_glyphs(
-                [self.atlas.size; 2],
-                patch.at,
-                width,
-                height,
-                &patch.coverage,
-            );
-        }
-    }
-}
-
 /// How the quads of one object lie: turned together about its middle.
 #[derive(Clone, Copy)]
-struct Lie {
+pub(super) struct Lie {
     centre: [f32; 2],
     rotation: f32,
     clip: [f32; 4],
@@ -355,136 +46,23 @@ impl Lie {
 }
 
 /// Paints one layer.
-struct Brush<'a> {
-    gui: &'a Gui,
+pub(super) struct Brush<'a> {
+    pub gui: &'a Gui,
     /// How many of the pixels it is painted in one that it was laid out in is.
-    by: f32,
-    fonts: &'a mut Fonts,
-    images: &'a mut ImageFeed,
-    atlas: &'a mut Atlas,
+    pub by: f32,
+    pub fonts: &'a mut Fonts,
+    pub images: &'a mut ImageFeed,
+    pub atlas: &'a mut Atlas,
     /// The quads of the layer, and of each `CanvasGroup` being painted in it.
-    levels: Vec<Vec<GuiQuad>>,
+    pub levels: Vec<Vec<GuiQuad>>,
     /// The quads of the groups that are finished.
-    done: Vec<GuiQuad>,
-    groups: Vec<GuiGroup>,
-    gradients: Vec<GuiGradient>,
-    views: Vec<Shown>,
+    pub done: Vec<GuiQuad>,
+    pub groups: Vec<GuiGroup>,
+    pub gradients: Vec<GuiGradient>,
+    pub views: Vec<Shown>,
     /// The objects whose image has come.
-    loaded: Vec<InstanceId>,
-    waits: bool,
-}
-
-fn alpha(colour: Colour, transparency: f32) -> [f32; 4] {
-    let [r, g, b] = colour;
-    [r, g, b, 1.0 - transparency.clamp(0.0, 1.0)]
-}
-
-fn shown(colour: [f32; 4]) -> bool {
-    colour[3] > 0.0
-}
-
-/// A box on whole pixels, unless it is turned.
-fn edges_of(look: &Look) -> [f32; 4] {
-    let [x, y] = look.place.position;
-    let [w, h] = look.place.size;
-    let edges = [x, y, x + w, y + h];
-    if look.place.rotation % 360.0 == 0.0 {
-        edges.map(f32::round)
-    } else {
-        edges
-    }
-}
-
-fn shorter(size: [f32; 2]) -> f32 {
-    size[0].min(size[1])
-}
-
-fn corners(look: &Look) -> [f32; 4] {
-    let whole = shorter(look.place.size);
-    match look.parts.corners {
-        Some(corners) => corners.map(|corner| {
-            corner
-                .length(whole, look.place.scale)
-                .min(whole / 2.0)
-                .max(0.0)
-        }),
-        None => [0.0; 4],
-    }
-}
-
-/// The clip of what an object itself draws inside its box.
-fn own_clip(look: &Look) -> [f32; 4] {
-    if look.object.clips {
-        look.place.inner_clip
-    } else {
-        look.place.clip
-    }
-}
-
-fn narrowed(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[0].max(b[0]),
-        a[1].max(b[1]),
-        a[2].min(b[2]),
-        a[3].min(b[3]),
-    ]
-}
-
-/// A gradient over an object's box, turned with it: along it by its rotation, or round its
-/// middle.
-fn gradient_over(gradient: &Gradient, look: &Look) -> GuiGradient {
-    let size = look.place.size;
-    let angle = gradient.rotation.to_radians();
-    let scale = gradient.scale.max(0.001);
-    // How far it runs along its own way and across that.
-    let (span, wide, shape) = match gradient.shape {
-        1 => {
-            let radius = (size[0] + size[1]) / 4.0 * scale;
-            (radius, radius, GuiGradientShape::Round)
-        }
-        2 => (1.0, 1.0, GuiGradientShape::Sweep(scale.min(1.0))),
-        3 => (
-            size[0] / 2.0 * scale,
-            size[1] / 2.0 * scale,
-            GuiGradientShape::Round,
-        ),
-        // The whole of the box is covered whichever way it is turned.
-        _ => (
-            (size[0] * angle.cos().abs() + size[1] * angle.sin().abs()) * scale,
-            1.0,
-            GuiGradientShape::Line,
-        ),
-    };
-    let (span, wide) = (span.max(1e-6), wide.max(1e-6));
-    let (sin, cos) = (gradient.rotation + look.place.rotation)
-        .to_radians()
-        .sin_cos();
-    let along = [cos / span, sin / span];
-    let across = [-sin / wide, cos / wide];
-    let centre = look.place.centre();
-    let moved = turn(
-        [gradient.offset[0] * size[0], gradient.offset[1] * size[1]],
-        [0.0; 2],
-        look.place.rotation,
-    );
-    let middle = [centre[0] + moved[0], centre[1] + moved[1]];
-    GuiGradient {
-        stops_colour: gradient.colours.clone(),
-        stops_alpha: gradient.alphas.clone(),
-        along,
-        start: match shape {
-            GuiGradientShape::Line => 0.5,
-            _ => 0.0,
-        } - along[0] * middle[0]
-            - along[1] * middle[1],
-        across: (across, -across[0] * middle[0] - across[1] * middle[1]),
-        shape,
-        tile: match gradient.tile {
-            1 => GuiGradientTile::Repeat,
-            2 => GuiGradientTile::Mirror,
-            _ => GuiGradientTile::Clamp,
-        },
-    }
+    pub loaded: Vec<InstanceId>,
+    pub waits: bool,
 }
 
 impl<'a> Brush<'a> {
@@ -527,7 +105,7 @@ impl<'a> Brush<'a> {
         Some(look)
     }
 
-    fn step(&mut self, step: Step) {
+    pub fn step(&mut self, step: Step) {
         match step {
             Step::Open(_) => self.levels.push(Vec::new()),
             Step::Close(index) => {
@@ -550,7 +128,7 @@ impl<'a> Brush<'a> {
         }
     }
 
-    fn finish(mut self) -> GuiShapes {
+    pub fn finish(mut self) -> GuiShapes {
         let start = self.done.len() as u32;
         for level in self.levels {
             self.done.extend(level);
@@ -1275,179 +853,4 @@ impl Brush<'_> {
             self.push(quad);
         }
     }
-}
-
-/// How far a shadow is blurred, as a standard deviation, how far it is moved and how
-/// much larger it is on each side, in pixels.
-fn shade(look: &Look, shadow: &Shadow) -> (f32, [f32; 2], [f32; 2]) {
-    let place = look.place;
-    let area = |area: placewright_core::value::UDim2| {
-        [
-            area.x.length(place.size[0], place.scale),
-            area.y.length(place.size[1], place.scale),
-        ]
-    };
-    let blur = shadow.blur.length(shorter(place.size), place.scale);
-    (
-        blur.max(0.0) / 2.0,
-        area(shadow.offset),
-        area(shadow.spread),
-    )
-}
-
-/// A ready-made look, drawn as the public reference describes it.
-#[derive(Clone, Copy, Debug)]
-struct Preset {
-    fill: [f32; 4],
-    /// A colour and a width, inside the edge.
-    border: Option<([f32; 4], f32)>,
-    round: f32,
-    /// How far the shadow under it goes; 0 for none.
-    shade: f32,
-}
-
-impl Preset {
-    fn of(look: &Look) -> Option<Preset> {
-        let object = look.object;
-        let grey = |shade: f32, alpha: f32| [shade, shade, shade, alpha];
-        let bubble = |r: f32, g: f32, b: f32| Preset {
-            fill: [r, g, b, 0.8],
-            border: Some(([1.0, 1.0, 1.0, 0.35], 1.0)),
-            round: 10.0,
-            shade: 0.0,
-        };
-        let plain = Preset {
-            fill: grey(0.12, 0.6),
-            border: None,
-            round: 0.0,
-            shade: 0.0,
-        };
-        let mut found = match (object.kind, object.preset) {
-            (Kind::Frame, 1) => bubble(0.15, 0.35, 0.75),
-            (Kind::Frame, 2) => plain,
-            (Kind::Frame, 3) => Preset {
-                round: 8.0,
-                ..plain
-            },
-            (Kind::Frame, 4) => bubble(0.15, 0.55, 0.25),
-            (Kind::Frame, 5) => bubble(0.7, 0.18, 0.15),
-            (Kind::Frame, 6) => Preset {
-                fill: grey(0.3, 0.6),
-                shade: 8.0,
-                ..plain
-            },
-            (Kind::Button, 1) => Preset {
-                fill: grey(0.05, 1.0),
-                border: Some(([0.8, 0.15, 0.1, 1.0], 2.0)),
-                round: 6.0,
-                shade: 0.0,
-            },
-            (Kind::Button, 2) => Preset {
-                fill: grey(0.05, 1.0),
-                border: Some((grey(0.6, 1.0), 2.0)),
-                round: 6.0,
-                shade: 0.0,
-            },
-            (Kind::Button, 3) => Preset {
-                fill: grey(0.68, 1.0),
-                border: None,
-                round: 5.0,
-                shade: 4.0,
-            },
-            (Kind::Button, 4) => Preset {
-                fill: [0.05, 0.5, 0.9, 1.0],
-                border: None,
-                round: 5.0,
-                shade: 4.0,
-            },
-            (Kind::Button, 5) => Preset {
-                fill: grey(1.0, 1.0),
-                border: Some((grey(0.7, 1.0), 1.0)),
-                round: 5.0,
-                shade: 4.0,
-            },
-            _ => return None,
-        };
-        if object.selected && object.colours_itself {
-            // Lit up: dark ones lighter, light ones towards blue.
-            let [r, g, b, a] = found.fill;
-            found.fill = if r > 0.9 {
-                [0.75, 0.88, 1.0, a]
-            } else {
-                [r, g, b, a].map(|n| (n + 0.2).min(1.0))
-            };
-        }
-        Some(found)
-    }
-}
-
-/// How much of its colour an object keeps: a button that colours itself darkens under
-/// the pointer.
-fn dimmed(look: &Look) -> f32 {
-    match look.state {
-        State::Hover if look.object.colours_itself => HOVERED,
-        State::Press if look.object.colours_itself => PRESSED,
-        _ => 1.0,
-    }
-}
-
-fn thickness(look: &Look, stroke: &Stroke) -> f32 {
-    if stroke.scaled {
-        stroke.thickness * shorter(look.place.size)
-    } else {
-        stroke.thickness * look.place.scale
-    }
-}
-
-/// The nine pieces of an image whose `ScaleType` is `Slice`: where each goes and the
-/// part of the image it shows. The corners keep their size, or shrink alike when there
-/// is no room for them.
-fn slices(
-    style: &ImageStyle,
-    edges: [f32; 4],
-    part: [f32; 4],
-    scale: f32,
-) -> Vec<([f32; 4], [f32; 4])> {
-    let sides = [part[2] - part[0], part[3] - part[1]];
-    let room = [edges[2] - edges[0], edges[3] - edges[1]];
-    let [left, top, right, bottom] = style.slice;
-    let first = [left.clamp(0.0, sides[0]), top.clamp(0.0, sides[1])];
-    let last = [
-        right.clamp(first[0], sides[0]),
-        bottom.clamp(first[1], sides[1]),
-    ];
-    let by = [0, 1].iter().fold(style.slice_scale * scale, |by, &axis| {
-        let kept = first[axis] + sides[axis] - last[axis];
-        if kept * by > room[axis] {
-            room[axis] / kept
-        } else {
-            by
-        }
-    });
-    let cuts = [0, 1].map(|axis| {
-        let near = (first[axis] * by).round().min(room[axis]);
-        let far = ((sides[axis] - last[axis]) * by).round();
-        [
-            (edges[axis], part[axis]),
-            (edges[axis] + near, part[axis] + first[axis]),
-            (
-                (edges[axis + 2] - far).max(edges[axis] + near),
-                part[axis] + last[axis],
-            ),
-            (edges[axis + 2], part[axis + 2]),
-        ]
-    });
-    let mut pieces = Vec::with_capacity(9);
-    for down in cuts[1].windows(2) {
-        for across in cuts[0].windows(2) {
-            let piece = |of: fn((f32, f32)) -> f32| {
-                [of(across[0]), of(down[0]), of(across[1]), of(down[1])]
-            };
-            let (to, from) = (piece(|cut| cut.0), piece(|cut| cut.1));
-            if to[2] > to[0] && to[3] > to[1] {
-                pieces.push((to, from));
-            }
-        }
-    }
-    pieces
 }
