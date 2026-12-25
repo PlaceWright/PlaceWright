@@ -12,4 +12,5 @@
 
 pub mod files;
 pub mod loose;
+pub mod sounds;
 pub mod worker;

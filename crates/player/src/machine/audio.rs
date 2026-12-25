@@ -1,27 +1,32 @@
 //! The native player's sound output: the machine's default audio device, through
-//! `cpal`. The device's own thread asks for samples; [`Mixer`] makes them from the
-//! voices this side tells it of over a channel.
+//! `cpal`. The device's own thread asks for samples; an [`Engine`] there makes them from
+//! the clips and the mix this side gives it over a channel, and says what it measures.
 //!
 //! With no device, or one that will not open, the player plays on in silence.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
-use placewright_sound::{Clip, Mixer, Output, Settings, Silent, VoiceId};
+use placewright_sound::{Clip, Engine, Mix, Output, Reading, Silent};
 
 /// What the device's thread is told.
 enum Event {
-    Play(VoiceId, Arc<Clip>, Settings, f64),
-    Set(VoiceId, Settings),
-    Stop(VoiceId),
+    Clip(String, Arc<Clip>),
+    Mix(Mix),
 }
+
+/// The most channels a device is given sound for: seven speakers and one for the bass.
+const MOST_CHANNELS: u16 = 8;
+/// How often the device's thread says what it measures, in seconds.
+const MEASURED_EVERY: f64 = 0.01;
 
 /// The default audio device, playing.
 pub struct Device {
     events: Sender<Event>,
+    measured: Arc<Mutex<Reading>>,
     /// How many samples the device has asked for. Only a check reads it.
     #[cfg_attr(not(test), allow(dead_code))]
     asked: Arc<AtomicU64>,
@@ -43,7 +48,12 @@ impl Device {
         let config: StreamConfig = config.into();
         let (events, receiver) = mpsc::channel();
         let asked = Arc::new(AtomicU64::new(0));
-        let feed = (receiver, Arc::clone(&asked));
+        let measured = Arc::new(Mutex::new(Reading::default()));
+        let feed = Feed {
+            events: receiver,
+            asked: Arc::clone(&asked),
+            measured: Arc::clone(&measured),
+        };
         let stream = match format {
             SampleFormat::F32 => stream::<f32>(&device, config, feed),
             SampleFormat::F64 => stream::<f64>(&device, config, feed),
@@ -58,6 +68,7 @@ impl Device {
             .map_err(|error| format!("the audio device does not start: {error}"))?;
         Ok(Device {
             events,
+            measured,
             asked,
             _stream: stream,
         })
@@ -75,33 +86,50 @@ impl Device {
     }
 }
 
+/// What the device's thread and this side share.
+struct Feed {
+    events: Receiver<Event>,
+    asked: Arc<AtomicU64>,
+    measured: Arc<Mutex<Reading>>,
+}
+
 /// A stream that mixes into samples of type `T`.
 fn stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: StreamConfig,
-    (events, asked): (Receiver<Event>, Arc<AtomicU64>),
+    feed: Feed,
 ) -> Result<cpal::Stream, String> {
-    let mut mixer = Mixer::new(config.sample_rate, config.channels);
+    let channels = usize::from(config.channels.max(1));
+    let filled = config.channels.clamp(1, MOST_CHANNELS);
+    let mut engine = Engine::new(config.sample_rate, filled);
+    let mut said = 0.0;
     let mut mix = Vec::new();
     device
         .build_output_stream(
             config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                while let Ok(event) = events.try_recv() {
+                while let Ok(event) = feed.events.try_recv() {
                     match event {
-                        Event::Play(voice, clip, settings, from) => {
-                            mixer.play(voice, "", clip, settings, from)
-                        }
-                        Event::Set(voice, settings) => mixer.set(voice, settings),
-                        Event::Stop(voice) => mixer.stop(voice),
+                        Event::Clip(content, clip) => engine.clip(content, clip),
+                        Event::Mix(mix) => engine.apply(&mix),
                     }
                 }
-                mix.resize(data.len(), 0.0);
-                mixer.fill(&mut mix);
-                for (out, sample) in data.iter_mut().zip(&mix) {
-                    *out = T::from_sample(*sample);
+                let filled = usize::from(filled);
+                mix.resize(data.len() / channels * filled, 0.0);
+                engine.fill(&mut mix);
+                for (out, frame) in data.chunks_mut(channels).zip(mix.chunks(filled)) {
+                    for (at, out) in out.iter_mut().enumerate() {
+                        *out = T::from_sample(frame.get(at).copied().unwrap_or(0.0));
+                    }
                 }
-                asked.fetch_add(data.len() as u64, Ordering::Relaxed);
+                if engine.time() - said >= MEASURED_EVERY {
+                    // While this side reads the last, that one is good enough.
+                    if let Ok(mut measured) = feed.measured.try_lock() {
+                        *measured = engine.reading();
+                        said = engine.time();
+                    }
+                }
+                feed.asked.fetch_add(data.len() as u64, Ordering::Relaxed);
             },
             |error| eprintln!("placewright-player: the audio device failed: {error}"),
             None,
@@ -110,16 +138,17 @@ fn stream<T: SizedSample + FromSample<f32>>(
 }
 
 impl Output for Device {
-    fn play(&mut self, voice: VoiceId, _: &str, clip: Arc<Clip>, settings: Settings, from: f64) {
-        self.send(Event::Play(voice, clip, settings, from));
+    fn clip(&mut self, content: &str, clip: Arc<Clip>) {
+        self.send(Event::Clip(content.to_owned(), clip));
     }
 
-    fn set(&mut self, voice: VoiceId, settings: Settings) {
-        self.send(Event::Set(voice, settings));
+    fn mix(&mut self, mix: &Mix) {
+        self.send(Event::Mix(mix.clone()));
     }
 
-    fn stop(&mut self, voice: VoiceId) {
-        self.send(Event::Stop(voice));
+    fn reading(&mut self) -> Option<Reading> {
+        let measured = self.measured.lock();
+        Some(measured.unwrap_or_else(PoisonError::into_inner).clone())
     }
 }
 
@@ -141,23 +170,37 @@ pub fn output(hidden: bool) -> Box<dyn Output> {
 
 #[cfg(test)]
 mod tests {
+    use placewright_sound::mix::{Kind, Link, Node, Voice};
+    use placewright_sound::NodeId;
+
     use super::*;
 
-    /// The default device opens, asks for samples, and takes a voice, played
-    /// silently. Ignored, as it needs an audio device: `cargo test -p
+    /// The default device opens, asks for samples, and takes a voice, played silently
+    /// but measured. Ignored, as it needs an audio device: `cargo test -p
     /// placewright-player -- --ignored audio`.
     #[test]
     #[ignore = "opens the machine's audio device"]
     fn the_default_device_opens_and_asks_for_samples() {
         let mut device = Device::open().unwrap();
-        let silent = Settings {
-            volume: 0.0,
-            ..Settings::default()
-        };
         let clip = Arc::new(placewright_sound::wav::read(placewright_sound::DEATH_WAV).unwrap());
-        device.play(VoiceId(1), placewright_sound::DEATH, clip, silent, 0.0);
+        device.clip(placewright_sound::DEATH, clip);
+        let (voice, output) = (NodeId(1), NodeId(2));
+        let silent = Voice {
+            volume: 0.0,
+            looped: true,
+            ..Voice::of(placewright_sound::DEATH)
+        };
+        let node = |id, kind| Node { id, kind };
+        device.mix(&Mix {
+            nodes: vec![node(voice, Kind::Voice(silent)), node(output, Kind::Output)],
+            links: vec![Link::plain(voice, output)],
+        });
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(device.asked() > 0);
-        device.stop(VoiceId(1));
+        let reading = device.reading().unwrap();
+        assert!(reading.time > 0.1);
+        assert_eq!(reading.loudness.len(), 1);
+        assert!(reading.loudness[0].1 > 0.0);
+        device.mix(&Mix::default());
     }
 }

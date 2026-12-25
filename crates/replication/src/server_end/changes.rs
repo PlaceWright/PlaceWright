@@ -43,6 +43,13 @@ fn is_server_source(model: &DataModel, id: InstanceId, property: &str) -> bool {
     )
 }
 
+/// Whether the property says of a sound or a wire what each side finds out for itself.
+fn is_of_this_side(model: &DataModel, id: InstanceId, property: &str) -> bool {
+    model
+        .class_name(id)
+        .is_ok_and(|class| placewright_core::sound::is_of_this_side(&class, property))
+}
+
 impl Replicator {
     /// The changes that bring one client's copy up to date with the tree, in the
     /// order the client applies them:
@@ -297,7 +304,7 @@ impl Replicator {
         if property == "CurrentCamera" && class_is(model, id, "Workspace") {
             return None;
         }
-        if property == POSE {
+        if property == POSE || is_of_this_side(model, id, property) {
             return None;
         }
         // The client moves the parts of its own character while it lives, so it is

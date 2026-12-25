@@ -296,7 +296,7 @@ A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written
 | Pack | Holds | Why |
 |---|---|---|
 | Both sides (single player) | Everything below | One process plays every role |
-| Server | The baked place of each place, the game's models and meshes, the rig and the clips | A game server runs the whole place with its server scripts; it builds characters and plays clips. It draws nothing, so no image or sound |
+| Server | The baked place of each place, the game's models and meshes, the rig, the clips, and how long each sound is | A game server runs the whole place with its server scripts; it builds characters and plays clips. It draws and plays nothing, so no image or sound; its scripts are told when a sound ends, so it knows how long each is |
 | Client | Every image and sound, the rig, the clips, and each place's view | A client is given the place by replication when it joins, so it needs no baked place and no server script. The view is there for what draws before a server has spoken: the browser's static scene and a loading screen. Its client scripts and modules are bytecode, so the client pack holds no script source at all |
 
 A test cuts both from a baked place and checks the server pack holds no `image` or `sound`, the client pack no `place` or `server-script`, the client's view has no `ServerScriptService` and no source but that of its client script and its replicated module, both bytecode, and that no piece of the client pack holds the server script's names. The `client-script` and `server-script` kinds are not used: scripts travel inside their place.

@@ -42,6 +42,8 @@ pub enum Kind {
     Mesh,
     /// A sound: a WAV, Ogg or MP3 file. Client only.
     Sound,
+    /// How long each sound is, which a server is told in its place. Server only.
+    SoundLengths,
     /// A font file, TrueType or OpenType, or the list of a font family's faces. Client
     /// only.
     Font,
@@ -67,7 +69,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Animation,
         Kind::ClientScript,
         Kind::Font,
@@ -79,6 +81,7 @@ impl Kind {
         Kind::Rig,
         Kind::ServerScript,
         Kind::Sound,
+        Kind::SoundLengths,
     ];
 
     /// The kind's name in an index.
@@ -87,6 +90,7 @@ impl Kind {
             Kind::Image => "image",
             Kind::Mesh => "mesh",
             Kind::Sound => "sound",
+            Kind::SoundLengths => "sound-lengths",
             Kind::Font => "font",
             Kind::Model => "model",
             Kind::Rig => "rig",
@@ -107,7 +111,7 @@ impl Kind {
     pub fn sides(self) -> Sides {
         match self {
             Kind::Image | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
-            Kind::ServerScript | Kind::Place | Kind::Model => Sides::SERVER,
+            Kind::ServerScript | Kind::Place | Kind::Model | Kind::SoundLengths => Sides::SERVER,
             // A server draws no mesh; its parts collide as theirs.
             Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
         }

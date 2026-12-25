@@ -7,7 +7,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{load, BUILD};
-use placewright_pack::{image, Kind, Side};
+use placewright_pack::{ids, image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
 use placewright_testkit::animations::{GRAPH, RAISE};
@@ -305,6 +305,13 @@ fn an_mp3_file_is_packed_as_it_is_and_a_flac_file_as_a_wav() {
         load(&built.client, Side::Client, "rbxassetid://502"),
         DEATH_MP3
     );
+    // A server has no sound, but knows how long each is, under every way to name it.
+    let lengths = load(&built.server, Side::Server, ids::SOUND_LENGTHS);
+    let lengths = placewright_sound::read_lengths(&lengths);
+    let of = |id: &str| lengths.iter().find(|(known, _)| known == id).unwrap().1;
+    let seconds = placewright_sound::seconds(DEATH_MP3).unwrap();
+    assert_eq!(of("rbxassetid://502"), seconds);
+    assert!(of(placewright_sound::DEATH) > 0.1);
 
     let project = project_in("flac", "");
     let samples: Vec<i32> = (0..16).map(|n| n * 1000).collect();

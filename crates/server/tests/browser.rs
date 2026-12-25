@@ -35,7 +35,8 @@
 //!
 //! - In the eighth, `tests/browser/devices.mjs` plays a small place as a phone would,
 //!   by touch events over the DevTools protocol: it walks, jumps and turns the camera
-//!   with the default touch controls, spreads two fingers, and types in a text box. Then
+//!   with the default touch controls, spreads two fingers, and types in a text box, and
+//!   hears a sound that the page's audio thread measures. Then
 //!   it plays by gamepad. The protocol cannot make one, so the page is given a
 //!   `navigator.getGamepads` of the driver's own, which the page reads as it would the
 //!   browser's.
@@ -765,6 +766,8 @@ fn a_browser_plays_by_touch_and_by_gamepad() {
         ("padWalked", 3.0),
         ("padJumped", 1.0),
         ("padTurned", 10.0),
+        ("soundTime", 0.1),
+        ("sounds", 0.5),
     ] {
         assert!(field(what) > least, "{what} is too little: {done}");
     }

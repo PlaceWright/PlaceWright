@@ -335,6 +335,9 @@ struct Slot {
     instance: Option<Instance>,
 }
 
+/// What is told of the instances that are about to leave the tree.
+pub type Leaving = Rc<dyn Fn(&DataModel, &[InstanceId])>;
+
 /// Owns every instance of one tree.
 pub struct DataModel {
     classes: Rc<ClassDb>,
@@ -357,6 +360,8 @@ pub struct DataModel {
     journal: Option<Vec<TreeChange>>,
     /// The changes each follower has not read yet; none for one that fell too far behind.
     followed: RefCell<Vec<Option<Vec<TreeChange>>>>,
+    /// Told of what is about to leave the tree, while it is still where it was.
+    leaving: Option<Leaving>,
     /// Where what moves was, while that is recorded.
     pub(super) places: Places,
     /// What other crates keep with an instance, one thing of each type.
@@ -394,6 +399,7 @@ impl DataModel {
             tag_index: TagIndex::default(),
             journal: None,
             followed: RefCell::new(Vec::new()),
+            leaving: None,
             places: Places::default(),
             attached: RefCell::new(HashMap::new()),
         };
@@ -1078,6 +1084,13 @@ impl DataModel {
         Ok(())
     }
 
+    /// Has `leaving` called with each instance that is about to leave the tree, and those
+    /// under it, while they are still where they were. Its signals tell of them only
+    /// after. One is told at a time.
+    pub fn watch_leaving(&mut self, leaving: Leaving) {
+        self.leaving = Some(leaving);
+    }
+
     /// `start` and then each of its ancestors, nearest first.
     fn chain_from(&self, start: Option<InstanceId>) -> impl Iterator<Item = InstanceId> + '_ {
         let mut next = start;
@@ -1131,6 +1144,11 @@ impl DataModel {
         let me = [Value::Instance(Some(id))];
         let root = self.root;
         let (was_in, is_in) = (old_chain.contains(&root), new_chain.contains(&root));
+        if was_in && !is_in {
+            if let Some(leaving) = self.leaving.clone() {
+                leaving(self, &moved);
+            }
+        }
         if old_parent == Some(root) {
             self.fire_named(root, SERVICE_REMOVING, &me);
         }

@@ -60,7 +60,7 @@ fn count(channels: Channels) -> u16 {
 }
 
 /// How many samples of each channel a frame of layer 3 holds.
-fn samples_at(rate: u32) -> usize {
+pub(crate) fn samples_at(rate: u32) -> usize {
     if rate >= 32000 {
         1152
     } else {

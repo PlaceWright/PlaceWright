@@ -1,47 +1,93 @@
 # Sound
 
-Part of the [headless core design](../core-design.md): the `Sound` instance in scripts, the commands a runtime gives, how a client fetches and plays a clip, the native and browser outputs, and the default death sound.
+Part of the [headless core design](../core-design.md): how a runtime makes a mix of what is to be heard, the engine that renders it, the native and browser outputs, what crosses between the sides, clips in a pack, and the characters' sounds. What scripts can use, member by member, is in the [feature list](../features/sound.md). `fixtures/places/12-sound` [demonstrates it](../sound-place.md).
 
-**Proposed:** everything in this doc. It is built and tested, and waits on the owner.
+**Proposed:** everything in this doc. It is built and tested, and waits on the owner. What is said to be as in Studio was seen there or is in the public documentation.
 
-## The tree decides
+## From the tree to the ear
 
-A `Sound` plays while its `Playing` is true and it is in the game, under the root and not destroyed, whoever set `Playing`: a script on this side, the place file, or the server through replication, so a sound a server plays is heard on every client, as on Roblox. The runtime listens to `DescendantAdded` on the root and takes every `Sound` already in the tree when it is made. Each step, and each time the host takes the commands, it compares every `Sound` with what it last told and gives the commands that bring the output in line:
+```text
+tree --(script: playback/sound)--> Mix --(client: Sounds)--> Output --> Engine --> samples
+                                    ^                                     |
+                                    +------------- Reading <--------------+
+```
 
-| Command | Given when |
+The tree decides. Each frame the runtime reads what plays, where it is and through what it goes, and makes one `Mix`: a graph of nodes and links. The host is given it as `Command::Mix` when it differs from the last. A mix says how things are, not what to do, so an output that starts late, or a page whose player has pressed nothing yet, needs only the last one.
+
+| Node | Is |
 |---|---|
-| `Load { content }` | A `Sound` first names a clip, so it is fetched before it plays |
-| `Play { voice, content, settings, from }` | It starts playing: a new voice each time |
-| `Set { voice, settings }` | `Volume`, `PlaybackSpeed` or `Looped` changed while it plays |
-| `Stop { voice }` | `Playing` went false, the clip ended, `SoundId` changed, or it left the game |
+| `Voice` | A clip that plays: its volume, speed, loop and regions, and a cue that changes each time it goes on from another place |
+| `Sum` | What comes in, at a volume: a `SoundGroup`, a fader, an emitter, a listener |
+| `Effect` | One effect, or a bypassed one |
+| `Splitter`, `Mixer` | Channels taken apart and put together |
+| `Analyzer` | Measures and passes nothing on |
+| `Output` | The device |
 
-`settings` are the volume, the speed and whether it loops. `Volume` is held between 0 and 10 and is the gain itself, so the default 0.5 plays a clip at half its amplitude. `SoundId` is read as `AnimationId` is: the documented ways of writing one asset id name one clip. The types are in `placewright-sound`; the runtime keeps no commands until its host calls `Runtime::hear_sounds()` at startup, so a game server keeps none.
+A link may take or fill one channel, be the side input of a compressor, or have a `Place`: a gain, a direction from the listener, how much of what is round the listener it fills, and the frequency it is dull above.
 
-## In scripts
+A `Sound` is a voice, then its effects, then its place, then its group with that one's effects, and so on up the groups, then the place's `AmbientReverb`. The audio instances are nodes joined as their wires join them, with a placed link from each emitter to each listener that hears it. A group with effects, the reverb of the place and the echo of a room stay in the mix while nothing plays, so that what ended dies away. A side input or a way through the air that would make sound go round is left out.
 
-| Member | Does |
+The runtime gives no commands until its host calls `Runtime::hear_sounds()`, so a game server keeps none. The other commands are `Load`, given when a clip is first named, and `Waveform`, for `GetWaveformAsync`.
+
+`crates/script/src/playback/sound/` holds it, a file for each topic; `mod.rs` lists them.
+
+## Time
+
+The runtime keeps a sound's time, by the step and not by the output, so `Ended` fires on time on a side that hears nothing. Once the host has said how long a clip is (`Runtime::sound_loaded`), each step adds its length times the speed. Until then the time stands still and `Play` waits.
+
+As seen in Studio:
+
+- `Play` starts from the last `TimePosition` a script set, or from 0. While the sound plays, it starts over at 0. `Stop` and the end put `TimePosition` back to 0; `Pause` and `Resume` keep the place.
+- `Playing` set from a script goes on or stops where it is and fires none of `Played`, `Resumed`, `Paused` and `Stopped`.
+- With regions on, it starts at the start of `PlaybackRegion` and ends at its end, and a looped one goes round `LoopRegion` from the first pass.
+- A `TimePosition` past the end ends it in the next step.
+- A sound out of the game keeps its place and its time stands still. `IsLoaded` goes false as it leaves, and `Loaded` fires again when it comes back.
+- An `AudioPlayer` differs: `Stop` keeps the place, and `Play(atTime)` has it wait for a time of `SoundService:GetMixerTime()`.
+- `PlayOnRemove` and `PlayLocalSound` play a copy that has no instance. The sound itself does not say that it plays.
+
+## Where it is heard from
+
+A `Sound` in a part or an attachment is heard from there, and any other everywhere. `RolloffScale` times how far beyond `RollOffMinDistance` it is, is how far it counts as.
+
+| Mode | How loud, between the two distances |
 |---|---|
-| `Play()` | Sets `Playing`, from the start; played again while it plays, it starts over. Fires `Played` |
-| `Stop()` | Clears `Playing` and goes back to the start. Fires `Stopped` |
-| `Pause()`, `Resume()` | Clear and set `Playing`, keeping the place. Fire `Paused` and `Resumed` |
-| `IsPlaying` | Whether a voice plays; written by the runtime |
-| `TimeLength`, `IsLoaded` | Set once the host says the clip has loaded, when `Loaded` fires |
-| `TimePosition` | Seconds into the clip, written each step |
-| `Ended`, `DidLoop` | Fire with the `SoundId` at the clip's end |
+| `Inverse` | The least over the distance. Nothing from `RollOffMaxDistance` |
+| `Linear` | An even line to nothing |
+| `LinearSquare` | That squared |
+| `InverseTapered` | The lesser of `Inverse` and `LinearSquare` |
 
-`Play` and `Stop` are an `AnimationTrack`'s too: the method of that name looks at the class of the instance it is called on.
+An emitter with no curve is heard whole within 4 studs and by 4 over the distance beyond. The curves of emitters and listeners, by distance and by the angle from their `LookVector`, multiply it. A near sound fills more of what is round the listener: a half angle of 2·atan(1 / distance).
 
-A sound's time is kept by the runtime, by the step, not by the output: once the host has said how long a clip is (`Runtime::sound_loaded`), each step adds the step's length times the speed. At the end a looped sound goes round and fires `DidLoop`; another stops, `Playing` and `IsPlaying` go false, `TimePosition` goes back to 0 and `Ended` fires. Until the length is known the time stands still, so a sound whose clip never comes never ends.
+**The listener.** What `SetListener` was given, else the `ListenerType` properties, else the camera. The two do not write to each other, as in Studio. `DefaultListenerLocation` makes an `AudioListener`, an `AudioDeviceOutput` and a `Wire` on each client, at the camera or at the character, which turns as the camera does.
 
-## The client's side
+**Doppler.** For a `Sound` alone: the pitch is times (c - listener) / (c - source) with c 340 metres a second at `DistanceFactor` studs to one, `DopplerScale` times the speeds, and held between a quarter and 4. What goes faster than sound in one step was put there and moves no pitch.
 
-`placewright_client::Sounds` holds a loader over the game's pack and the host's output, and `Client::set_sounds` gives it to the client at startup. At the end of each frame `Client::play_sounds` takes the runtime's commands and carries them out: a `Load` asks the loader; a `Play` whose clip has come goes to the output at once, and one whose clip has not waits for it; a `Stop` drops one that waits. Each clip that comes is read, a stretch of it each frame so that a long one does not hold a frame up, handed to the waiting voices and told to the runtime with its length. One that cannot be had is warned of once.
+**Volumetric.** With `VolumetricAudio` `Enabled`, a sound is heard from the nearest point of its part's box, and all round from within. `Automatic` is read as off.
+
+**Walls.** With `AcousticSimulationEnabled`, rays find what is between a source and its listener, 12 pairs a frame, each good for 6 frames, and what is heard moves to what was found a quarter of the way each frame. A wall leaves 0.35 of a sound and dulls it above 700 Hz; a way round its edge, looked for 3, 8 and 16 studs to each side, lets more by and is where the sound seems to come from. 14 rays from the listener measure the room, whose size and closeness make an echo. A part with `AudioCanCollide` off is in nobody's way, nor is one that the source, the listener or the player's own character is in.
+
+## The engine
+
+`placewright_sound::Engine` renders a mix: `apply(&Mix)`, `clip(content, Arc<Clip>)`, `fill(&mut [f32])`, `reading()`. It is Rust with no device, clock or thread, and every output renders with one, so a game sounds the same through each. It works in stretches of a fixed number of frames, each node after those it hears; a change of volume is spread over a stretch, and the step that something cut short leaves is smoothed over 3 milliseconds.
+
+Streams are of 1 to 12 channels, mono to 7.1.4. Going to fewer speakers keeps the power. A placed sound is spread over the two nearest speakers of the output's layout. The engine's own effects are in `engine/effects.rs`, with delays, filters, a reverb of eight delay lines and a pitch shifter in files of their own; none is another library's.
+
+| Older effect | Rendered as |
+|---|---|
+| Each `SoundEffect` | The effect of the same kind of the audio instances, with its own ranges. Lowest `Priority` first; of one priority, in a fixed order: compressor, distortion, equalizer, pitch shift, flange, chorus, tremolo, echo, reverb |
+| `AmbientReverb` | The reverb, with the numbers FMOD's public reference gives for its presets of the same names |
+
+A `Reading` goes back: the seconds rendered, how loud each voice is, and each analyzer's peak, mean and spectrum. The runtime gives it to `PlaybackLoudness`, `AudioAnalyzer` and `GetMixerTime`. `PlaybackLoudness` is 1000 times the root mean square of the clip where it plays, whatever its volume and distance, as in Studio.
+
+## The outputs
+
+`placewright_client::Sounds` holds a loader over the game's pack and the host's output, and `Client::set_sounds` gives it to the client at startup. At the end of each frame it takes the runtime's commands: it fetches and reads clips, a stretch of a long one each frame, tells the runtime how long each is, hands clips and mixes to the output, and gives what the output measures back. A clip that cannot be had is warned of once.
 
 ```rust
 pub trait Output {
-    fn play(&mut self, voice: VoiceId, content: &str, clip: Arc<Clip>, settings: Settings, from: f64);
-    fn set(&mut self, voice: VoiceId, settings: Settings);
-    fn stop(&mut self, voice: VoiceId);
+    fn clip(&mut self, content: &str, clip: Arc<Clip>);
+    fn mix(&mut self, mix: &Mix);
+    fn reading(&mut self) -> Option<Reading>;
 }
 ```
 
@@ -49,20 +95,63 @@ pub trait Output {
 |---|---|
 | `Recording`: keeps what it is told, for tests | `placewright-sound` |
 | `Silent`: plays nothing | `placewright-sound` |
-| `Mixer`: mixes every voice, resampled with a straight line between samples, into a buffer a device asks to have filled | `placewright-sound` |
-| The default audio device, through `cpal`, with a `Mixer` on the device's thread told of voices over a channel | `crates/player/src/machine/audio.rs` |
-| The page's Web Audio: a buffer source and a gain node for each voice | `crates/browser/src/audio.rs` |
+| The default audio device, through `cpal`, with the engine on the device's thread | `crates/player/src/machine/audio.rs` |
+| The page's Web Audio, with the engine on the page's audio thread | `crates/browser/src/audio.rs`, `worklet.rs`, `page/sound.js` |
 
-**Native.** The player opens the default output device in its own format when a game starts. With no device, or one that will not open, it says so once on standard error and the game is silent. Under `--hidden` it opens no device at all. On Linux `cpal` speaks ALSA, so building the player there needs the ALSA headers (`libasound2-dev`); the server links none of it.
+**Native.** The player opens the default output device in its own format when a game starts, with up to 8 channels. With no device, or one that will not open, it says so once on standard error and the game is silent. Under `--hidden` it opens no device at all. On Linux `cpal` speaks ALSA, so building the player there needs the ALSA headers (`libasound2-dev`); the server links none of it.
 
-**Browser.** A browser lets a page make sound only after a key or a button has been pressed on it. The audio context is made at the first key or button the page hands the client; until it runs, a sound that is not looped is dropped rather than heard late, and a looped one starts when the context does.
+**Browser.** An `AudioWorklet` makes a second instance of the client's own WebAssembly module on the audio thread, with a memory of its own, and calls the plain functions of `worklet.rs`. The page posts it clips and mixes as arrays of numbers (`sound/src/wire.rs`), and it posts a reading back about every 20 milliseconds. It fills six channels where the device has them, and two elsewhere. A browser lets a page make sound only after a key or a button has been pressed on it, so the audio context is made at the first one the page hands the client. What played by then is heard from where it has got to, and what ended is not heard. `placewright.soundTime` and `placewright.sounds` tell whoever watches the page what is heard.
+
+## Between the sides
+
+The server keeps what was last done to a sound in a hidden property, `PlaybackCue`: a count, what was done, by whom, where in the clip and at what server time. It crosses as any property does.
+
+- A client told of a new cue does the same to its own copy and fires the same event, as in Studio. From then on each side keeps its own time and fires its own `Ended` and `DidLoop`.
+- A client just given a sound that began over 2 seconds before goes on from where it has got to; one that ended by then is not heard. An `AudioPlayer` always makes up for the time the word took.
+- What a client's script does stays there. With `RespectFilteringEnabled` off, its `Play`, `Stop`, `Pause` and `Resume` go to the server, which does the same for everyone else.
+- `TimePosition`, `Playing` and what is measured do not cross by themselves.
+
+A server hears nothing but its scripts are told of ends, so its pack has a list of how long each sound is (`placewright://sounds/lengths`), read by `placewright_simulation::SoundLengths`. A sound in no pack never loads and never ends.
 
 ## Clips in a pack
 
-A `sound` asset is a WAV file (PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats) or an Ogg Vorbis file, in any number of channels, at any rate, or an MP3 file of one or two channels. The packager makes a WAV of a FLAC file. `lewton` decodes the Ogg and `nanomp3` the MP3; both are Rust and build for the browser. FLAC is not read, nor is a file whose rate or channels change part way. An Ogg or an MP3 file is read a stretch at each turn, so a long one holds up no frame. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
+A `sound` asset is a WAV file (PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats) or an Ogg Vorbis file, in any number of channels, at any rate, or an MP3 file of one or two channels. The packager makes a WAV of a FLAC file ([assets](../features/assets.md)), and the client refuses one. A file whose rate or channels change part way is not read. An Ogg or an MP3 file is read a stretch at each turn, so a long one holds up no frame.
+
+| Dependency | For | Licence |
+|---|---|---|
+| `lewton` | Ogg Vorbis | MIT or Apache-2.0 |
+| `nanomp3` | MP3 | MIT or Apache-2.0 |
+| `cpal` | The native device; the player alone | Apache-2.0 |
+| `claxon` | FLAC; the packager alone | Apache-2.0 |
+
+Both decoders of the client are Rust and build for the browser.
 
 **MP3.** An encoder pads a sound with silence at both ends. When the file's first frame is an Xing or Info frame that gives the padding, as LAME and FFmpeg write it, exactly that much is left out, so a loop has no gap; without it, all that decodes is played. ID3v2 tags before the sound, and ID3v1 and APE tags after it, are passed over. A damaged frame plays as silence. `nanomp3` 0.2.0 panics on a frame at 8 kHz whose short blocks are mixed with long ones, which only a damaged file is likely to hold, so `mp3.rs` clears the bit that says so before the decoder sees it.
 
-## The death sound
+## The characters' sounds
 
-A fourth default script, `DefaultSounds` from `assets/scripts/sounds.luau`, goes into `StarterPlayerScripts` as the [other defaults](client-scripts.md#the-default-scripts) do, unless the container holds a child named `RbxCharacterSounds` or `DefaultSounds`. For each of the local player's characters it puts a `Sound` named `Died`, naming `placewright://sounds/death`, in the root part, and plays it when the `Humanoid` fires `Died`. So each death of the client's own character is heard once, and the clip is fetched when the character arrives, before it is needed. Roblox's own character sounds script also gives other players' characters their sounds, heard from where they are; without positioned sound ours gives only the local player's. A character that fell off the world has lost its root part and that `Sound` with it, so the script then puts a new `Died` in the character model and plays that.
+The default script `DefaultSounds`, from `assets/scripts/sounds.luau`, goes into `StarterPlayerScripts` as the [other defaults](client-scripts.md#the-default-scripts) do, unless the container holds a child named `RbxCharacterSounds` or `DefaultSounds`. On each client it gives every player's character its sounds, in the root part, heard from there: `Volume` 0.65, fading from 5 studs to nothing at 150. Their names, numbers and when they play are as seen in Studio; the script and the clips are our own. The clips are listed in the [asset brief](../asset-brief.md#character-sounds).
+
+| Sound | Plays |
+|---|---|
+| `Running` | While it runs or walks, at 1.85 times the speed |
+| `Climbing` | While it climbs and moves |
+| `Swimming` | While it swims, at 1.6 times the speed |
+| `Jumping`, `GettingUp`, `Died` | Once, as it does |
+| `FreeFalling` | While it falls faster than about 75 studs a second, louder as it goes on |
+| `Landing` | Once, as it lands from a fast fall, louder the faster |
+| `Splash` | Once, as it falls into water, louder the faster |
+
+With `SoundService.CharacterSoundsUseNewApi` enabled each is an `AudioPlayer` wired to one `AudioEmitter` in the root part. A character that fell off the world has lost its root part and its sounds with it, so the script then plays a new `Died` in the character model.
+
+`placewright_sound::CHARACTER_SOUNDS` compiles the clips in, and `placewright_assets::content::engine` adds them to the engine's pack.
+
+## Not built
+
+| What | Why |
+|---|---|
+| `AudioDeviceInput`: a player's microphone, and voice chat | It is the platform's: who may speak is its decision. The instance has its pins, wires and access list, and is silent |
+| `AudioTextToSpeech`, `AudioSpeechToText` | The platform's services make and read the speech. `LoadAsync` gives `Failure`, and nothing is ever heard or read |
+| `AssetService:SearchAudioAsync`, `AudioSearchParams`, `AudioPages` | They search the platform's own store |
+| `AudioRecorder` | Its reference page says that it is not available yet |
+| `AudioStreamReader`, `AudioStreamWriter`, `AudioWindSynthesizer`, `CustomSoundEffect`, `AssetSoundEffect`, `ChannelSelectorSoundEffect` | Not documented as usable in a game, or not to be made by scripts. In a place, sound goes through the effects unchanged |

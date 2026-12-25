@@ -25,6 +25,7 @@ use placewright_script::{terminal_output, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
 use placewright_simulation::animations::AnimationFeed;
+use placewright_simulation::sounds::SoundLengths;
 use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
@@ -257,17 +258,17 @@ pub fn run(options: &Options) -> Result<(), String> {
     // says and compares from now on; a place file is for development.
     let packed = pack::take_build(path.as_ref())?;
     let places = pack::places(Some(path.as_ref()), options.game, options.place_id)?;
-    let (model, meshes, animations) = if packed {
+    let (model, meshes, animations, sounds) = if packed {
         let model = pack::place(path.as_ref(), places.start, &classes)?;
         let loader = || pack::loader(path.as_ref());
-        (model, loader(), loader())
+        (model, loader(), loader(), loader())
     } else {
         let (model, _, unions) = loose::open(path, &classes)?;
         for (name, why) in &unions.boxes {
             eprintln!("placewright-server: warning: {name} collides as its box: {why}");
         }
         let beside = loose::beside(path, &unions, BUILD_ID)?;
-        (model, beside.loader(), beside.loader())
+        (model, beside.loader(), beside.loader(), beside.loader())
     };
 
     let save = match &options.save {
@@ -342,6 +343,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     })?;
     served.server.set_meshes(MeshFeed::new(meshes));
     served.server.set_animations(AnimationFeed::new(animations));
+    served.server.set_sounds(SoundLengths::new(sounds));
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

@@ -31,7 +31,7 @@ const NAME_LIMIT: usize = 100;
 
 /// The signals a service fires itself, by the service's class: the per-step and
 /// per-frame signals of `RunService`, and the input signals of `UserInputService`.
-/// A `Sound`'s are here too, which the runtime's sound step fires. Those of characters
+/// Those of characters
 /// and players are in `characters`.
 pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
@@ -56,10 +56,6 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
             "WindowFocused",
             "WindowFocusReleased",
         ],
-    ),
-    (
-        crate::playback::sound::CLASS,
-        crate::playback::sound::SIGNALS,
     ),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
@@ -167,11 +163,12 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
                 .chain(&crate::remote::SIGNALS)
                 .chain(&crate::teleport::SIGNALS)
                 .chain(crate::playback::animation::SIGNALS)
+                .chain(&crate::playback::sound::SIGNALS)
                 .chain(crate::characters::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
-            if !fires {
+            if !fires && !crate::playback::sound::fires_wiring(model, id, name) {
                 return None;
             }
             Signal::named(name)
@@ -337,6 +334,7 @@ pub(crate) fn register(
                 crate::interface::gui::refresh(&s);
             }
             crate::characters::sensors::refresh(&s, id, key);
+            crate::playback::sound::refresh(&s, id, key);
             if key == "InstanceCount" {
                 crate::runtime::settings::count_instances(&s, id);
             }
@@ -448,6 +446,7 @@ pub(crate) fn register(
                     let model = s.model.borrow();
                     value_objects::constrained(&model, id, &key, &value)
                         .or_else(|| sensor::constrained(&model, id, &key, &value))
+                        .or_else(|| crate::playback::sound::constrained(&model, id, &key, &value))
                         .unwrap_or(value)
                 }
             };
@@ -464,6 +463,7 @@ pub(crate) fn register(
             }
             crate::characters::was_set(&s, id, &key);
             crate::playback::animation::was_set(&s, id, &key);
+            crate::playback::sound::was_set(&s, id, &key);
             crate::interface::was_set(&s, id, &key);
             crate::camera::was_set(&s, id, &key);
             flush_if_immediate(&s);

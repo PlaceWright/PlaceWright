@@ -100,7 +100,8 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `image` | A PNG, or a JPEG as the game was given it: written again as a PNG it would only grow. The packager makes a PNG of any other type. Each is decoded as it is loaded, a JPEG by `zune-jpeg` | Yes | No |
 | `font` | A font file, TrueType or OpenType, whole, or [the faces of a game's own family](design/text.md#fonts-of-a-games-own); see [text](design/text.md#fonts-in-the-pack) | Yes | No |
 | `mesh` | A [mesh file](design/meshes.md) as the game was given it; a server's parts [collide as it](design/physics.md#meshes) | Yes | Yes |
-| `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
+| `sound` | A WAV, an Ogg Vorbis or an MP3 file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
+| `sound-lengths` | How many seconds each sound is, a line each under every name it has; see [sound](design/sound.md#between-the-sides) | No | Yes |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or the instances of a [game's own animation](design/rig-and-animation.md#a-games-own-animations) as the frames of a `place` | Yes | Yes |
 | `model` | A [game's own model](design/game-models.md), as the frames of a `place` | No | Yes |
@@ -183,7 +184,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
 | A game's own animations | None did | In the pack, both sides. A side asks for each as something first names it; see [a game's own animations](design/rig-and-animation.md#a-games-own-animations) |
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
-| The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
+| The characters' sounds | Nothing played one | Sounds in the pack under `placewright://sounds/`, each of which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
 | The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`, and those for steep faces in `assets/terrain/sides` under `<name>-side`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
 | The fonts | Nothing drew text | The files in `assets/fonts`, compiled into `placewright-assets` and put in the pack under `placewright://fonts/<file>`; a client is to ask for each when text first needs it; see [text](design/text.md#fonts-in-the-pack) |
 
@@ -243,10 +244,10 @@ The engine's own pack with the Baseplate's view is 243 assets in 240 pieces, 23,
 | The rig | 1,397 (5,293 decoded) |
 | The 36 clips | 24,971 (143,161 decoded); treading water is 7,955 of it |
 | The figure for a person | 11,904 |
-| The death sound | 28,268 |
+| The nine sounds of a character | 14,156 to 132,344 each, 446,246 in all |
 | The Baseplate's view | 3,015 (8,266 decoded) |
 
-The server pack is the rig and clips, and a game's meshes. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
+The server pack is the rig and clips, how long each sound is, and a game's meshes. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
 
 ## The browser client's part
 

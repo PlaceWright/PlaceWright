@@ -95,6 +95,10 @@ impl Client {
         for (content, seconds) in turn.loaded {
             self.runtime.sound_loaded(&content, seconds);
         }
+        for (ticket, samples) in turn.waveforms {
+            self.runtime.waveform_read(ticket, &samples);
+        }
+        self.runtime.sound_measured(turn.reading);
         for warning in turn.warnings {
             self.warn(&warning);
         }

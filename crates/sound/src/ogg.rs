@@ -16,6 +16,18 @@ pub(crate) struct Ogg {
     clip: Clip,
 }
 
+/// The order a Vorbis file's channels are taken in, so that they come as every other
+/// file has them: the two sides, the middle, the lowest, the back, then the surround.
+fn order(channels: usize) -> &'static [usize] {
+    match channels {
+        3 => &[0, 2, 1],
+        5 => &[0, 2, 1, 3, 4],
+        6 => &[0, 2, 1, 5, 3, 4],
+        8 => &[0, 2, 1, 7, 5, 6, 3, 4],
+        _ => &[],
+    }
+}
+
 fn failed(error: impl std::fmt::Display) -> String {
     format!("it is not an Ogg Vorbis file, or it is damaged: {error}")
 }
@@ -36,6 +48,10 @@ impl Ogg {
         Ok(Ogg { stream, clip })
     }
 
+    pub(crate) fn rate(&self) -> u32 {
+        self.clip.rate
+    }
+
     /// Reads on, and gives the whole once there is no more.
     pub(crate) fn step(&mut self) -> Result<Option<Clip>, String> {
         for _ in 0..PACKETS {
@@ -53,8 +69,17 @@ impl Ogg {
             {
                 return Err("its channels or its rate change part way".to_owned());
             }
-            let samples = packet.into_iter().map(|n| f32::from(n) / 32768.0);
-            self.clip.samples.extend(samples);
+            let level = |n: i16| f32::from(n) / 32768.0;
+            let order = order(self.clip.channels.into());
+            if order.is_empty() {
+                self.clip.samples.extend(packet.into_iter().map(level));
+            } else {
+                for frame in packet.chunks_exact(order.len()) {
+                    self.clip
+                        .samples
+                        .extend(order.iter().map(|&at| level(frame[at])));
+                }
+            }
         }
         Ok(None)
     }

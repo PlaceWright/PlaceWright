@@ -32,7 +32,7 @@ Open **PlaceWright** from the Start menu (or `PlaceWright.exe` in the zip's fold
 
 1. **Project:** start a new project, or open a `placewright.toml` made earlier.
 2. **Places:** add your place files, by the button or by dropping them on the window. Each one is checked and shows what it holds; choose the start place.
-3. **Assets:** see the images, sounds and other assets your places name. Download your own with your API key, or give their files yourself; PNG images and WAV sounds are used in the game so far.
+3. **Assets:** see the images, sounds and other assets your places name. Download your own with your API key, or give their files yourself; images, sounds, meshes and animations are used in the game.
 4. **Outputs:** the single-player game, and for a hosted game the client, the server and the browser client. For a hosted game, say where players join, as `https://play.example.com:50000`.
 5. **Game:** its name, a version and an icon (a square PNG); whether it starts fullscreen, and whether to hide the core menu, the one the button at the game's top left opens; and where saves are kept.
 6. **Build:** saves the project file and builds, then opens the output folder.
@@ -98,7 +98,6 @@ bash scripts/release.sh                      # the release folder and zip, in ta
 
 ## Not supported yet
 
-- Assets other than the default ones: images, meshes and sounds your place names by id are reported and left out, and nothing is downloaded.
 - Much of the engine API: text and GUIs are not drawn, and many services are missing.
 - Players log in as guests only.
 - macOS, and Linux players: the client and single-player game are for Windows; Linux runs the server.

@@ -52,6 +52,7 @@ mod replicated;
 mod servers;
 mod solid;
 mod sound;
+mod sound_place;
 mod teleports;
 mod terrain;
 mod walking;

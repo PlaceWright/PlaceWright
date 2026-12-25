@@ -96,6 +96,10 @@ impl DataModel {
                 .map(|(name, value)| (name.to_owned(), value.clone()))
                 .collect();
             for (name, value) in properties {
+                // Of a sound, what is of its own playing alone.
+                if crate::sound::is_of_one_playing(&name) {
+                    continue;
+                }
                 let value = match value {
                     Value::Instance(Some(target)) => {
                         Value::Instance(Some(copy_of(target).unwrap_or(target)))

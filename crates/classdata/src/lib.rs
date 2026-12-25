@@ -18,6 +18,7 @@ mod links;
 pub mod names;
 mod people;
 mod records;
+mod sounds;
 pub mod wire;
 
 use std::collections::BTreeMap;

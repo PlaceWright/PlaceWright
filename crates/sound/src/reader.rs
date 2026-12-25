@@ -72,6 +72,22 @@ mod tests {
     }
 
     #[test]
+    fn the_channels_of_an_ogg_file_are_put_in_the_order_of_the_rest() {
+        // Its left holds a tone, and its right surround the same at half.
+        let clip = read(include_bytes!("../tests/surround.ogg")).unwrap();
+        assert_eq!(clip.channels, 6);
+        let loud: Vec<f32> = (0..6)
+            .map(|channel| {
+                let all = (0..clip.frames()).map(|frame| clip.sample(frame, channel).powi(2));
+                (all.sum::<f32>() / clip.frames() as f32).sqrt()
+            })
+            .collect();
+        for (channel, wanted) in [0.566, 0.0, 0.0, 0.0, 0.0, 0.283].into_iter().enumerate() {
+            assert!((loud[channel] - wanted).abs() < 0.04, "{loud:?}");
+        }
+    }
+
+    #[test]
     fn a_damaged_file_is_refused() {
         assert!(read(b"OggS").is_err());
         assert!(read(&DEATH_OGG[..60]).is_err());

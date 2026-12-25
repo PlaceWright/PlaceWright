@@ -37,7 +37,7 @@ pub const ANIMATE: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/animate.luau"),
 };
 
-/// Plays the local player's character's death sound.
+/// Plays the sounds of every player's character: its steps, jumps, falls and death.
 pub const SOUNDS: DefaultScript = DefaultScript {
     name: "DefaultSounds",
     source: include_str!("../../../assets/scripts/sounds.luau"),

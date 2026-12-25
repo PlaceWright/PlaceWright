@@ -133,7 +133,7 @@ export async function drive(name, chrome, workDir, play) {
         (await evaluate(`JSON.stringify((() => {
           const s = window.placewright;
           if (!s) return null;
-          return { joined: s.joined, frames: s.frames, error: s.error, user: s.user,
+          return { joined: s.joined, frames: s.frames, error: s.error, user: s.user, soundTime: s.soundTime, sounds: s.sounds,
             characters: s.started ? s.characters() : [], camera: s.started ? s.camera() : null };
         })())`)) ?? "null",
       );

@@ -96,8 +96,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
 93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
-95. What a `Sound` holds after it ends: the design sets `Playing` false and `TimePosition` back to 0. Also whether `Play` starts from a `TimePosition` a script set, which the design does not; `Play` always starts from 0.
-96. How `Volume` maps to loudness. The design takes it as the gain, so the default 0.5 plays a clip at half its amplitude.
+95. How our effects compare with Studio's by ear: the depth of the chorus and the flanger, the curve of the distortion, the length and colour of the reverb, and the quality of the pitch shifter. The design follows the documented numbers, and the levels measured in Studio with an `AudioAnalyzer`.
+96. Which `SoundEffect` goes first of several with one `Priority`. The design has a fixed order by class.
 97. How terrain water's buoyancy and drag compare with Studio's. The design pushes up with water of density 1 in the share of a part's volume under the surface, tested at up to 4 points along each axis, and slows a part at 10 a second times how much of it is wet times water's density over its own. The drag, the number of points and pushing balls and cylinders through their centre are choices; a 4 stud block of wood, plastic and metal in the terrain place's pond has not been watched in Studio.
 98. Where a ray that starts inside terrain water meets it. The design meets water only where the ray enters it again, so a ray cast up from under the surface finds nothing there.
 99. How terrain streams: in what pieces, and whether a piece is in range by its nearest point or its centre. The design [streams](client-and-server.md#streaming-the-terrain) chunks of 128 studs, in range when their nearest point is within `StreamingTargetRadius` of a focus.
@@ -400,12 +400,16 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 432. Which picture of a moving GIF an image asset shows. The design takes the first.
 433. What an image shows whose id is a model with several decals. The design takes the first in the file's order.
 434. Whether `rbxasset://` and `rbxgameasset://` are matched without regard to case. The design matches a file of the assets folder so.
-435. How far terrain that is not streamed in looks in Studio, and how soon it shows. The design draws it in voxels 32 studs wide, told nearest first at 4 KiB a turn.
-436. Whether a `MaterialVariant`'s `ColorMap` on terrain is tinted by `MaterialColors` and by its slot's colour. The design tints it by the colour over the base's default, as the base's own image is.
-437. What terrain shows whose variant has maps but no `ColorMap`, and whose variant has no image at all. The design shows the slot's colour under the maps, and the base material as it is.
-438. How `MaterialPattern.Organic` looks on terrain and at what scale. The design mixes copies of the image turned aside, in patches of about a tile and a half, as on parts.
-439. Which `TerrainDetail` counts where two name one face. The design takes the first child.
-440. Whether grass blades grow on a slot of a place's own whose base is grass, and in what colour under an override. The design grows them on the grass material alone, in its colour.
-441. What a slot shows once the `MaterialVariant` it names is deleted and one of that name is made again. The public page says the slot loses the name; the design finds the new one by it.
-442. Which material a corner of terrain takes where three or more meet as equals. The design's rule gives another than Studio's at five cells of the terrain place, and no simple change of the rule gives all five.
-443. How the stations of [the materials place](../materials-place.md) look in Studio, with their images uploaded: metal, glow and relief on terrain beside the same on parts.
+435. What `VolumetricAudio` `Automatic` does. The design takes it as off.
+436. How far past a listener a source must go in a step for the Doppler effect to take it as put there. The design takes the speed of sound.
+437. Whether Firefox and Safari give an audio worklet a WebAssembly module, as Chrome does. The browser client's sound was tried in Chrome alone.
+438. Which parts beyond those with `AudioCanCollide` off a sound goes through, such as those near the source.
+439. How far terrain that is not streamed in looks in Studio, and how soon it shows. The design draws it in voxels 32 studs wide, told nearest first at 4 KiB a turn.
+440. Whether a `MaterialVariant`'s `ColorMap` on terrain is tinted by `MaterialColors` and by its slot's colour. The design tints it by the colour over the base's default, as the base's own image is.
+441. What terrain shows whose variant has maps but no `ColorMap`, and whose variant has no image at all. The design shows the slot's colour under the maps, and the base material as it is.
+442. How `MaterialPattern.Organic` looks on terrain and at what scale. The design mixes copies of the image turned aside, in patches of about a tile and a half, as on parts.
+443. Which `TerrainDetail` counts where two name one face. The design takes the first child.
+444. Whether grass blades grow on a slot of a place's own whose base is grass, and in what colour under an override. The design grows them on the grass material alone, in its colour.
+445. What a slot shows once the `MaterialVariant` it names is deleted and one of that name is made again. The public page says the slot loses the name; the design finds the new one by it.
+446. Which material a corner of terrain takes where three or more meet as equals. The design's rule gives another than Studio's at five cells of the terrain place, and no simple change of the rule gives all five.
+447. How the stations of [the materials place](../materials-place.md) look in Studio, with their images uploaded: metal, glow and relief on terrain beside the same on parts.

@@ -4,9 +4,13 @@
 use crate::{DataModel, InstanceId};
 
 /// The older name, the class that has it, and the newer name.
-const NAMES: [(&str, &str, &str); 22] = [
+const NAMES: [(&str, &str, &str); 30] = [
+    ("AssetId", "AudioPlayer", "Asset"),
     ("CoordinateFrame", "Camera", "CFrame"),
+    ("EmitterSize", "Sound", "RollOffMinDistance"),
     ("LimitEnabled", "TorsionSpringConstraint", "LimitsEnabled"),
+    ("MaxDistance", "Sound", "RollOffMaxDistance"),
+    ("MinDistance", "Sound", "RollOffMinDistance"),
     ("Pitch", "Sound", "PlaybackSpeed"),
     ("angularvelocity", "BodyAngularVelocity", "AngularVelocity"),
     ("archivable", "Instance", "Archivable"),
@@ -19,20 +23,27 @@ const NAMES: [(&str, &str, &str); 22] = [
     ("force", "BodyMover", "Force"),
     ("formFactor", "FormFactorPart", "FormFactor"),
     ("hit", "Mouse", "Hit"),
+    ("isPlaying", "Sound", "IsPlaying"),
     ("keyDown", "Mouse", "KeyDown"),
     ("location", "BodyThrust", "Location"),
     ("maxForce", "BodyMover", "MaxForce"),
     ("maxTorque", "BodyMover", "MaxTorque"),
     ("part1", "JointInstance", "Part1"),
+    ("pause", "Sound", "Pause"),
+    ("play", "Sound", "Play"),
     ("position", "BodyPosition", "Position"),
+    ("stop", "Sound", "Stop"),
     ("target", "Mouse", "Target"),
     ("velocity", "BodyVelocity", "Velocity"),
 ];
 
 /// The newer name of a member of an instance, if `key` is an older one.
 pub fn newer_name(model: &DataModel, id: InstanceId, key: &str) -> Option<&'static str> {
-    let capital = [NAMES[0].0, NAMES[1].0, NAMES[2].0];
-    if !key.starts_with(|first: char| first.is_ascii_lowercase()) && !capital.contains(&key) {
+    let lower = |name: &str| name.starts_with(|first: char| first.is_ascii_lowercase());
+    let mut capital = NAMES
+        .iter()
+        .map_while(|(older, ..)| (!lower(older)).then_some(*older));
+    if !lower(key) && !capital.any(|older| older == key) {
         return None;
     }
     NAMES

@@ -23,7 +23,7 @@ use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
 use crate::game::teleports::{Departing, Replies};
 use crate::pace::Pace;
-use crate::simulation::{self, animations::AnimationFeed, MeshFeed};
+use crate::simulation::{self, animations::AnimationFeed, sounds::SoundLengths, MeshFeed};
 
 /// One connected client.
 pub(super) struct Remote {
@@ -84,6 +84,8 @@ pub struct GameServer {
     pub(super) limits: MovementLimits,
     /// What brings the game's own animations.
     animations: AnimationFeed,
+    /// What brings the list of how long the game's sounds are.
+    sounds: SoundLengths,
     /// The loose parts the clients simulate.
     pub(super) owners: Owners,
     /// What brings the meshes parts collide as, if the host gave it anything.
@@ -199,6 +201,7 @@ impl GameServer {
             followers: Follower::new(),
             limits: MovementLimits::default(),
             animations: AnimationFeed::default(),
+            sounds: SoundLengths::default(),
             owners: Owners::new(world),
             meshes: None,
             clock,
@@ -215,6 +218,12 @@ impl GameServer {
     /// it. A server given nothing has the engine's own alone.
     pub fn set_animations(&mut self, animations: AnimationFeed) {
         self.animations = animations;
+    }
+
+    /// Gives the server the pack that has the list of how long the game's sounds are. The
+    /// host does it as it starts the server. In one given nothing, sounds never end.
+    pub fn set_sounds(&mut self, sounds: SoundLengths) {
+        self.sounds = sounds;
     }
 
     /// Runs a file of source on the server, as a `Script`'s.
@@ -244,6 +253,7 @@ impl GameServer {
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
         self.animations.run(&self.runtime, self.runtime.time());
+        self.sounds.run(&self.runtime, self.runtime.time());
         self.load_meshes();
         for _ in 0..steps {
             self.decide_owners();
