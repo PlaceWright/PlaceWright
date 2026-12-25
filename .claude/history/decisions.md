@@ -526,3 +526,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: `SmoothDamp` with no time given goes by the length of the step or frame that runs.
 - 2026-12-25: Proposed: each side has its own `CoreGuiConfiguration`, which is not replicated.
 - 2026-12-25: Proposed: `scripts/check.sh` fails if a class a game's script can come by is named in no feature detail file.
+- 2026-12-25: Subagents are given a worktree from a pool that is already built (`scripts/worktree-pool.sh`); `scripts/dev-setup.sh` sets a machine up, with `sccache`; a worktree finds the WASI SDK in the main checkout.
+- 2026-12-25: The project file and the wizard can leave the chat system and the list of players out of a game (`options.chat`, `options.player-list`, both on by default); one left out has no button in the top bar either. Proposed: with the chat left out channels still work and messages still reach scripts, and only what is shown is gone.

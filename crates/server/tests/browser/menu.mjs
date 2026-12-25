@@ -1,8 +1,9 @@
 // The core menu over the game in a page and its fullscreen, driven over Chrome's DevTools
 // protocol. The menu's parts are pressed where the page has them, with the mouse.
 //
-// Usage: node menu.mjs <coordinator url> <chrome> <work folder> shown|hidden
+// Usage: node menu.mjs <coordinator url> <chrome> <work folder> shown|hidden|bare
 //
+// `bare` plays a game with no chat and no player list, which has the menu's button alone.
 // `hidden` plays a game whose developer hid the menu. DevTools' keys do not reach the
 // browser's own handling, so where the browser would keep an Escape for itself the page is
 // made to lose the pointer, or fullscreen, as it then does.
@@ -62,8 +63,25 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
 
   await page("Page.navigate", { url: `${url}/?join` });
   await loaded();
+  const has = async (what) => {
+    await waitFor(`"HAS ${what}"`, () => printed.some((text) => text.includes(`HAS ${what}`)), 10_000);
+    say(what);
+  };
+  if (which === "bare") {
+    await said("bar 64");
+    await has("chat false list false bar 64");
+    await expect("the menu's button", "document.getElementById('core-menu-button')");
+    await click(561, 414); // The panel that asks how the player wants to look.
+    await sleep(500);
+    await tap("Slash", "/", 191);
+    await said("typing false");
+    await tap("Tab", "Tab", 9);
+    result.screenshot = await screenshot("bare.png");
+    return;
+  }
   if (which === "hidden") {
-    await said("bar 64"); // The chat's button is there alone.
+    await said("bar 64"); // The chat's button is there alone, and the player list's after it.
+    await has("chat true list true bar 64");
     await expect("no button", "!document.getElementById('core-menu-button') && !document.getElementById('core-menu')");
     await click(...AT);
     await none("a press");
@@ -87,6 +105,7 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
 
   // The button is 44 pixels wide, 12 from the left, with 8 after it, then the chat's.
   await said("bar 116");
+  await has("chat true list true bar 116");
   await expect("in a window at first", `!${filled}`);
   // The first time, the player is asked how it wants to look. The panel is in the middle of
   // what is under the top bar, 520 by 412 and made to fit, with its button in a corner.

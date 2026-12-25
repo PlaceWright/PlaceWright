@@ -16,6 +16,8 @@ use crate::BrowserClient;
 pub(crate) const NO_GAME: GameOptions = GameOptions {
     hide_core_menu: false,
     fullscreen: false,
+    chat: true,
+    player_list: true,
 };
 
 /// How much of the top bar the menu's button takes, from the left, in the game's pixels:
@@ -56,9 +58,11 @@ impl PageWindow {
         self.joining && !self.options.hide_core_menu
     }
 
-    /// Tells a new runtime, the first or that of a server a player is teleported to, how
-    /// the page is, before any script of the game's runs.
-    pub(crate) fn tell(&self, runtime: &Runtime) {
+    /// Tells a new client, the first or that of a server a player is teleported to, how
+    /// the page is and what the game has, before any script of the game's runs.
+    pub(crate) fn tell(&self, client: &mut Client) {
+        client.set_options(&self.options);
+        let runtime = &client.runtime;
         // The page hears of copying, cutting and pasting by itself: see `typing`.
         runtime.gui().clipboard = None;
         if self.has_menu() {

@@ -405,6 +405,11 @@ impl Chat {
         if tree::service(&model.borrow()).is_none() {
             return asks;
         }
+        if Switches::of(&model.borrow()).left_out.get() {
+            hear(model);
+            Room::of(&model.borrow()).events.take();
+            return asks;
+        }
         if !self.listens {
             self.listens = listen(model, &self.heard);
         }

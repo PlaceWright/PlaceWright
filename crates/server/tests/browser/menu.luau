@@ -36,3 +36,15 @@ reset.Event:Connect(function() print("SAID reset") end)
 StarterGui:SetCore("ResetButtonCallback", reset)
 task.wait(0.5)
 print(`SAID bar {Gui.TopbarInset.Min.X}`)
+-- What the game has of the engine's own interface, when a script has asked for all of it.
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+StarterGui:SetCore("ChatActive", true)
+task.wait(0.2)
+local list = game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("DefaultPlayerListButton")
+print(`HAS chat {StarterGui:GetCore("ChatActive")} list {list ~= nil} bar {Gui.TopbarInset.Min.X}`)
+Input.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.Slash then
+		task.wait(0.2)
+		print(`SAID typing {Input:GetFocusedTextBox() ~= nil}`)
+	end
+end)

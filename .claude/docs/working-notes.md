@@ -2,9 +2,20 @@
 
 How work on this repo is carried out. These are the owner's standing preferences for any agent.
 
+## A new machine
+
+Run `bash scripts/dev-setup.sh` once. It installs `cargo-nextest` and `sccache`, has cargo compile through `sccache` for the user, adds the browser target, fills the worktree pool, and says what else is missing (the WASI SDK, `node`, `ffmpeg`). Before starting subagents, `bash scripts/worktree-pool.sh list` shows whether the machine has a pool; if it shows nothing, run the setup first.
+
 ## Subagents
 
 - Split work across subagents where slices can run in parallel, each in its own worktree, and merge each one's branch after running the check on the merged tree.
+- **A subagent works in a worktree from the pool,** which is already built, so it compiles only what it changes:
+  1. `bash scripts/worktree-pool.sh take` prints the path of a free worktree, on `main` as it is now, and marks it taken. Its branch is `pool-<k>`.
+  2. Start the subagent with no worktree isolation of its own, and tell it in its brief to work only in that path, on that branch, with absolute paths.
+  3. When its branch is merged into `main`, `bash scripts/worktree-pool.sh give <k>` frees the worktree. It refuses while the worktree has changes or commits that `main` lacks.
+  4. `bash scripts/worktree-pool.sh fill <n>` makes the pool `n` large and builds every free worktree again. Run it in the background when the machine is idle, not while subagents are compiling.
+- When none is free, make the pool larger. A worktree made fresh for a subagent builds the whole workspace from nothing; `sccache` spares it only the dependencies.
+- A worktree finds the WASI SDK in the main checkout's `tools/` by itself.
 - Run subagents on Opus 5.6 (`model: "opus"`). Keep the session's own model for one only when the task clearly needs it, and say so.
 - Say which model each subagent got.
 - Give two subagents running at once separate crates to work in. Two that edit the same crate are run one after the other: the second otherwise spends its time merging the first's work and running every check again.
@@ -15,4 +26,4 @@ How work on this repo is carried out. These are the owner's standing preferences
 - A change to docs alone runs `python scripts/check-links.py` and no build.
 - While working on code, `bash scripts/check.sh --quick` (format, lint, tests) is the loop; `bash scripts/check.sh` runs once at the end. A browser check runs only when the change touches what the page uses.
 - After merging a branch whose check passed on the same `main`, the check is not run again; it is run on the merged tree when `main` had moved.
-- Each worktree builds into its own target folder. A build folder is deleted with its worktree, and one kept for checking merges is cleared when it passes about 10 GB.
+- Each worktree builds into its own target folder. A pool worktree keeps its folder from one task to the next; a fresh one's is deleted with it. A build folder is cleared when it passes about 10 GB.

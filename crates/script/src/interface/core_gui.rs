@@ -125,6 +125,8 @@ pub(crate) fn furnish(model: &mut DataModel, service: InstanceId) -> Result<(), 
     Ok(())
 }
 
+/// The number of `CoreGuiType.PlayerList`.
+const PLAYER_LIST: u32 = 0;
 /// The number of `CoreGuiType.Chat`.
 const CHAT: u32 = 3;
 /// The number of `CoreGuiType.All`.
@@ -195,6 +197,8 @@ enum Reset {
 pub(crate) struct CoreState {
     /// The core interfaces scripts turned off, a bit for each `CoreGuiType`.
     off: Cell<u32>,
+    /// Those the game's developer left out, which no script turns on.
+    left_out: Cell<u32>,
     values: RefCell<HashMap<&'static str, LuaValue>>,
     reset: Cell<Reset>,
     events: RefCell<HashMap<&'static str, InstanceId>>,
@@ -206,6 +210,7 @@ impl Default for CoreState {
     fn default() -> Self {
         CoreState {
             off: Cell::new(0),
+            left_out: Cell::new(0),
             values: RefCell::default(),
             reset: Cell::new(Reset::Usual),
             events: RefCell::default(),
@@ -236,8 +241,22 @@ fn set_enabled(_: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<
 }
 
 fn get_enabled(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let on = s.core_gui.off.get() & bits(args)? == 0;
+    let off = s.core_gui.off.get() | s.core_gui.left_out.get();
+    let on = off & bits(args)? == 0;
     one(lua, s, &Value::Bool(on))
+}
+
+/// The game's developer left the chat out of the game.
+pub(crate) fn leave_out_chat(s: &Shared) {
+    let left_out = &s.core_gui.left_out;
+    left_out.set(left_out.get() | 1 << CHAT);
+    crate::chat::leave_out(s);
+}
+
+/// The game's developer left the list of players out of the game.
+pub(crate) fn leave_out_player_list(s: &Shared) {
+    let left_out = &s.core_gui.left_out;
+    left_out.set(left_out.get() | 1 << PLAYER_LIST);
 }
 
 fn unknown<T>(method: &str, name: &str) -> mlua::Result<T> {

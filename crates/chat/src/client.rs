@@ -9,7 +9,7 @@ use crate::tree::{
     self, channel, is, local_player, player_with, players, shown_name, source, text, user_of,
     GENERAL, SYSTEM, WHISPER,
 };
-use crate::{status, words, Event, Model, Room, LONGEST};
+use crate::{status, words, Event, Model, Room, Switches, LONGEST};
 
 /// The other player of a whisper's channel, for the local one.
 pub fn whispers_to(model: &DataModel, channel: InstanceId) -> Option<InstanceId> {
@@ -36,6 +36,9 @@ enum Over {
 /// Shows a message that came in, once the place's functions have seen it.
 fn show(model: &Model, room: &Room, message: InstanceId, channel: InstanceId, over: Over) {
     shown::incoming(model, message, channel);
+    if Switches::of(&model.borrow()).left_out.get() {
+        return;
+    }
     shown::window_added(model, message);
     if over != Over::None {
         shown::bubble_added(model, message, None);
@@ -183,8 +186,11 @@ pub fn display_system_message(
 }
 
 /// `TextChatService:DisplayBubble`: shows a bubble over a part or a character to the local
-/// player alone.
+/// player alone, if the game has a chat.
 pub fn display_bubble(model: &Model, over: InstanceId, says: &str) {
+    if Switches::of(&model.borrow()).left_out.get() {
+        return;
+    }
     let room = Room::of(&model.borrow());
     let service = tree::service(&model.borrow());
     let made = {

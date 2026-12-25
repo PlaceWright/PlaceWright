@@ -78,6 +78,8 @@ pub struct Places {
     pub start: PlaceId,
     /// Each place, and the most players a server of it takes where that is known.
     pub all: Vec<(PlaceId, Option<usize>)>,
+    /// Whether the game has the engine's list of players.
+    pub player_list: bool,
 }
 
 /// The places of what is at `path`: those a server pack's index names, or for a place
@@ -101,6 +103,7 @@ pub fn places(
             game: game.unwrap_or_default(),
             start,
             all: vec![(start, None)],
+            player_list: true,
         });
     };
     if let Some(other) = game.filter(|game| game.0 != index.game_id) {
@@ -121,6 +124,7 @@ pub fn places(
         game: GameId(index.game_id),
         start: place.unwrap_or(PlaceId(start.id)),
         all,
+        player_list: index.options.player_list,
     })
 }
 

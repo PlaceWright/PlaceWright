@@ -798,7 +798,7 @@ fn a_browser_has_one_pointer_and_none_in_first_person() {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn a_browser_has_the_core_menu_unless_its_developer_hid_it() {
-    for which in ["shown", "hidden"] {
+    for which in ["shown", "hidden", "bare"] {
         let dir = folder("browser", &format!("menu-{which}"));
         let place = dir.join("menu.rbxlx");
         let client = include_str!("browser/menu.luau");
@@ -816,6 +816,8 @@ out.OnServerEvent:Connect(function(player) player:Kick("Enough") end)"#;
         let mut project = placewright_packager::read(&project).unwrap();
         project.options.hide_core_menu = which == "hidden";
         project.options.fullscreen = which == "shown";
+        project.options.chat = which != "bare";
+        project.options.player_list = which != "bare";
         let running = run_packaged(&dir, &project);
         let done = drive("menu", &running.url, &dir.join("page"), &[which]);
         stop(running, 1);

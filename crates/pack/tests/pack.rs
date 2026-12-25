@@ -519,7 +519,7 @@ fn a_pack_made_for_a_game_names_it_in_its_index() {
 }
 
 #[test]
-fn how_a_games_window_is_is_carried_to_the_client_and_not_the_server() {
+fn a_games_options_are_carried_to_the_client_and_its_window_not_to_the_server() {
     let default = GameOptions::default();
     assert!(!whole().index.write().contains("\noptions"));
     for (hide_core_menu, fullscreen, line) in [
@@ -530,6 +530,7 @@ fn how_a_games_window_is_is_carried_to_the_client_and_not_the_server() {
         let options = GameOptions {
             hide_core_menu,
             fullscreen,
+            ..default
         };
         let mut chosen = builder();
         chosen.set_options(options);
@@ -540,6 +541,25 @@ fn how_a_games_window_is_is_carried_to_the_client_and_not_the_server() {
         assert_eq!(read.subset(Side::Client).options, options);
         assert_eq!(read.subset(Side::Server).options, default);
     }
+    // What the game has of the engine's own interface is told to both sides.
+    let bare = GameOptions {
+        chat: false,
+        player_list: false,
+        ..default
+    };
+    let mut chosen = builder();
+    chosen.set_options(GameOptions {
+        fullscreen: false,
+        ..bare
+    });
+    let text = chosen.build(BUILD, Sides::BOTH).unwrap().index.write();
+    assert!(
+        text.contains("\noptions windowed no-chat no-player-list\n"),
+        "{text}"
+    );
+    let read = Index::parse(text.as_bytes()).unwrap();
+    assert!(!read.options.chat && !read.options.player_list && !read.options.fullscreen);
+    assert_eq!(read.subset(Side::Server).options, bare);
     let bad = "placewright-pack 2\nbuild b\nsides client\noptions tiny\n";
     let bad = format!("{bad}end {}\n", Hash::of(bad.as_bytes()));
     let error = Index::parse(bad.as_bytes()).unwrap_err().to_string();

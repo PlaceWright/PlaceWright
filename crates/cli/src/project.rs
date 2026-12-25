@@ -240,6 +240,9 @@ fn describe(project: &Project) -> String {
             "in a window"
         }
     );
+    let has = |on: bool| if on { "yes" } else { "no" };
+    let _ = writeln!(text, "chat: {}", has(project.options.chat));
+    let _ = writeln!(text, "player list: {}", has(project.options.player_list));
     for note in &project.notes {
         let why = if note.later {
             "kept for a later version, not acted on yet"
