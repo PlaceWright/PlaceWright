@@ -16,8 +16,8 @@
 #
 # --linux from Windows builds in WSL, on the distribution's own disk, offline, as
 # .claude/docs/hosting.md describes: PLACEWRIGHT_WSL_DIR (default ~/placewright-linux)
-# holds the toolchain in rust/, the vendored crates in vendor/ and the source in src/,
-# whose .cargo/config.toml points at vendor/. The working tree's files are copied into
+# holds the toolchain in rust/, the vendored crates in vendor/, the source in src/, and
+# .cargo/config.toml beside them, which points at vendor/. The working tree's files are copied into
 # src/ first. Without that folder, the Linux runtimes are left out and the packager says so.
 # The player also needs the ALSA and udev headers there (libasound2-dev, libudev-dev); if
 # it does not build, the server is kept and the player alone is left out.
