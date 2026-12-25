@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use crate::far::Far;
 use crate::{DecodeError, Grid, Slots, SlotsError, NEW_PLACE_COLORS};
 
 /// The voxels of a terrain in a running place, shared by everything that reads or
@@ -28,6 +29,9 @@ pub struct Live {
     slots_source: Option<Rc<[u8]>>,
     slots_made: Option<Rc<[u8]>>,
     slots_error: Option<SlotsError>,
+    /// On a client that is streamed its terrain: what it knows of the chunks too far
+    /// off for it to hold, to be drawn and nothing else.
+    far: Far,
 }
 
 impl Live {
@@ -78,6 +82,17 @@ impl Live {
     /// Why the bytes last handed over could not be read, once.
     pub fn take_error(&mut self) -> Option<DecodeError> {
         self.error.take()
+    }
+
+    /// What a client that is streamed its terrain knows of the chunks it does not hold.
+    /// Only drawing reads it: nothing collides with them, and no script sees them.
+    pub fn far(&self) -> &Far {
+        &self.far
+    }
+
+    /// The same, to take in what the server sent.
+    pub fn far_mut(&mut self) -> &mut Far {
+        &mut self.far
     }
 
     // ----- Material slots -----

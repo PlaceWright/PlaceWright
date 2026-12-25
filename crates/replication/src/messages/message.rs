@@ -78,7 +78,9 @@ pub enum ToClient {
     },
     /// Chunks of a terrain's voxels that changed, laid out as `SmoothGrid` lays out a
     /// grid: each replaces the client's chunk at its place, and one that holds nothing
-    /// takes it out.
+    /// takes it out. Or, where the first byte is
+    /// [`FAR_BYTE`](placewright_terrain::far::FAR_BYTE), the gists of chunks too far
+    /// off to be sent, which the client only draws.
     Terrain { terrain: NetId, chunks: Vec<u8> },
     /// A server script used a remote, or answered this client's call.
     Remote(WireRemote),

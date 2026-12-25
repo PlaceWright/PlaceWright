@@ -7,8 +7,11 @@ use std::collections::BTreeSet;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_replication::terrain::{self, TERRAIN_BYTES_PER_MESSAGE, TERRAIN_BYTES_PER_TURN};
+use placewright_replication::terrain::{
+    self, live, TERRAIN_BYTES_PER_MESSAGE, TERRAIN_BYTES_PER_TURN,
+};
 use placewright_replication::{ClientView, Mirror, NetId, Replicator, ToClient};
+use placewright_terrain::far::FAR_BYTE;
 use placewright_terrain::{Grid, Material, Voxel, CHUNK, CHUNK_STUDS};
 use placewright_testkit::places::{self, classes};
 use placewright_transport::{decode, encode};
@@ -502,6 +505,12 @@ fn near(grid: &Grid, foci: &[[f32; 3]], radius: f32) -> BTreeSet<[i32; 3]> {
         .collect()
 }
 
+/// The messages that hold voxels, not the gists of far chunks.
+fn voxels(messages: &[ToClient]) -> Vec<&ToClient> {
+    let near = |message: &&ToClient| matches!(message, ToClient::Terrain { chunks, .. } if chunks[0] != FAR_BYTE);
+    messages.iter().filter(near).collect()
+}
+
 fn chunk_set(grid: &Grid) -> BTreeSet<[i32; 3]> {
     grid.chunks().map(|(at, _)| at).collect()
 }
@@ -579,6 +588,76 @@ fn a_joiner_to_a_streaming_place_gets_only_the_chunks_near_it() {
     assert!(streamed * 3 < whole, "{streamed} of {whole}");
 }
 
+/// What a client draws of a chunk: its own voxels, or the chunk's gist.
+fn draws(server: &Server, index: usize, chunk: [i32; 3]) -> &'static str {
+    let model = &server.clients[index].model;
+    let live = live(model, terrain_of(model)).unwrap();
+    let live = live.borrow();
+    match (live.grid().chunk(chunk), live.far().has(chunk)) {
+        (Some(_), _) => "voxels",
+        (None, true) => "gist",
+        (None, false) => "nothing",
+    }
+}
+
+#[test]
+fn what_is_out_of_range_is_known_by_its_gist() {
+    let land = slab(32);
+    let mut model = generated(&land);
+    stream(&mut model, "Opportunistic");
+    let mut server = Server::new(model);
+    let home = [-1900.0, 5.0, -1900.0];
+    let (_, part) = server.join_at(home);
+    let mut first = server.turn_measured();
+    let mut bytes = wire_bytes(&first.swap_remove(0).1);
+    bytes += drain(&mut server, 0);
+    for (chunk, _) in land.chunks() {
+        let near = distance2(chunk, home) <= TARGET * TARGET;
+        assert_eq!(
+            draws(&server, 0, chunk),
+            if near { "voxels" } else { "gist" }
+        );
+    }
+    let far: usize = land.chunk_count() - near(&land, &[home], TARGET).len();
+    eprintln!(
+        "{far} chunks out of range of {}, {bytes} bytes in all",
+        land.chunk_count()
+    );
+
+    // Across the map what it left is drawn from its gist, and what it came to is not.
+    let other = [1900.0, 5.0, 1900.0];
+    server.put(part, other);
+    while !server.turn().is_empty() {}
+    for (chunk, _) in land.chunks() {
+        let near = distance2(chunk, other) <= TARGET * TARGET;
+        assert_eq!(
+            draws(&server, 0, chunk),
+            if near { "voxels" } else { "gist" }
+        );
+    }
+
+    // Ground dug away is gone from afar, and nearby too, where it was once a gist.
+    for chunk in [[-15, -1, -15], [14, -1, 14]] {
+        let low = chunk.map(|c: i32| c * CHUNK);
+        let high = low.map(|v| v + CHUNK - 1);
+        write(&server.model, |grid| grid.fill(low, high, Voxel::EMPTY));
+        while !server.turn().is_empty() {}
+        assert_eq!(draws(&server, 0, chunk), "nothing");
+    }
+
+    // A new terrain lets go of the gists of the old.
+    let terrain = terrain_of(&server.model);
+    let small: Rc<[u8]> = slab(2).encode().into();
+    server
+        .model
+        .set_unchecked(terrain, "SmoothGrid", Value::Bytes(small))
+        .unwrap();
+    server.put(part, home);
+    while !server.turn().is_empty() {}
+    assert_eq!(draws(&server, 0, [-1, -1, -1]), "gist");
+    assert_eq!(draws(&server, 0, [-12, -1, -12]), "nothing");
+}
+
 #[test]
 fn a_write_reaches_only_the_clients_in_range_of_it() {
     let mut model = generated(&slab(32));
@@ -591,7 +670,9 @@ fn a_write_reaches_only_the_clients_in_range_of_it() {
     write(&server.model, |grid| grid.set([2, -1, 2], Voxel::EMPTY));
     let each = server.turn_each();
     assert_eq!(each[here].len(), 1);
-    assert!(each[there].is_empty());
+    // The other is told only what to draw it by from afar.
+    assert!(voxels(&each[there]).is_empty());
+    assert_eq!(each[there].len(), 1);
     let chunk = [0, -1, 0];
     assert_eq!(
         server.client_grid(here).chunk(chunk),
@@ -656,7 +737,7 @@ fn a_chunk_kept_out_of_range_is_brought_up_to_date_on_return() {
     while !server.turn().is_empty() {}
 
     write(&server.model, |grid| grid.set([2, -1, 2], Voxel::EMPTY));
-    assert!(server.turn().is_empty());
+    assert!(voxels(&server.turn()).is_empty());
     let chunk = [0, -1, 0];
     assert_ne!(
         server.client_grid(0).chunk(chunk),

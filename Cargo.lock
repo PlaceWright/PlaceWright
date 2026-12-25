@@ -4117,6 +4117,7 @@ dependencies = [
  "placewright-core",
  "placewright-replication",
  "placewright-roles",
+ "placewright-terrain",
  "placewright-ticket",
  "placewright-transport",
 ]

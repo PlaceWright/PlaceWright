@@ -10,7 +10,8 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Color, Grass, Water, DEFAULT_TERRAIN_COLORS};
 use placewright_scene::terrain::{image_id, CHUNKS_PER_READ};
 use placewright_scene::TerrainCache;
-use placewright_terrain::{Grid, Live, Material, Voxel};
+use placewright_terrain::far::{gist, message};
+use placewright_terrain::{Grid, Live, Material, Mesher, Voxel};
 
 /// A stored grid of one chunk at the origin: its bottom layer of voxels grass, the
 /// layer over it `second`, and the rest air.
@@ -590,6 +591,72 @@ fn far_chunks_are_meshed_once_with_less_detail() {
     assert_eq!(detail_level(at - 40.0, Some(1)), 0);
     // From far off, a level jumps as far as it must.
     assert_eq!(detail_level(5000.0, Some(0)), 3);
+}
+
+/// A client that holds a few chunks of a floor draws the rest from their gists, with
+/// the least detail, until it is sent them.
+#[test]
+fn chunks_not_held_are_drawn_from_their_gists() {
+    let whole = Grid::decode(&floor(6)).unwrap();
+    let held = [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]];
+    let (mut model, id) = model(whole.encode_chunks(held));
+    look_from(&mut model, [100.0, 20.0, 100.0]);
+    let mut cache = TerrainCache::new();
+    let near = cache.read(&model).unwrap();
+    assert!(near.mesh.chunk([4, 0, 4]).is_none());
+    drop(near);
+
+    let gists: Vec<Vec<u8>> = whole.chunks().map(|(at, _)| gist(&whole, at)).collect();
+    let bytes = message(true, gists.iter().map(Vec::as_slice));
+    live(&model, id)
+        .borrow_mut()
+        .far_mut()
+        .apply(&bytes)
+        .unwrap();
+    let settle = |cache: &mut TerrainCache| loop {
+        let terrain = cache.read(&model).unwrap();
+        if cache.waiting() == 0 {
+            return terrain;
+        }
+    };
+    let all = settle(&mut cache);
+    assert_eq!(cache.level([1, 0, 1]), Some(0));
+    assert_eq!(cache.level([4, 0, 4]), Some(3));
+    // Its top is where the whole floor's is from afar.
+    let top = |terrain: &placewright_render::Terrain, at: [i32; 3]| {
+        let solid = &terrain.mesh.chunk(at).unwrap().solid;
+        solid
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max)
+    };
+    let afar = Mesher::new().mesh_coarse(&whole, [4, 0, 4], 3).solid;
+    let afar = afar.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+    assert!((top(&all, [4, 0, 4]) - afar).abs() < 0.1);
+    drop(all);
+    // Nothing else sees it: the voxels held are what they were.
+    assert_eq!(live(&model, id).borrow().grid().chunk_count(), held.len());
+
+    // Sent the chunk, it is drawn from its voxels, by its distance.
+    let chunk = whole.encode_chunks([[2, 0, 1]]);
+    live(&model, id)
+        .borrow_mut()
+        .grid_mut()
+        .apply(&chunk)
+        .unwrap();
+    drop(settle(&mut cache));
+    assert_eq!(cache.level([2, 0, 1]), Some(0));
+
+    // With the gists let go, only what is held is drawn.
+    live(&model, id)
+        .borrow_mut()
+        .far_mut()
+        .apply(&message(true, []))
+        .unwrap();
+    let left = settle(&mut cache);
+    assert!(left.mesh.chunk([4, 0, 4]).is_none());
+    assert!(left.mesh.chunk([1, 0, 1]).is_some());
 }
 
 #[test]

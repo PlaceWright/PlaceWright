@@ -5,6 +5,9 @@
 //! distance changed, a few at a time, nearest the camera first. A host with a clock
 //! gives each read a budget instead, so a large terrain is first meshed over many
 //! frames. Everything else is read each frame.
+//!
+//! On a client that is streamed its terrain, the chunks it does not hold are meshed
+//! from their [gists](placewright_terrain::far), with the least detail.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -17,6 +20,7 @@ use placewright_render::{
     Color, Detail, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
     TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
+use placewright_terrain::far::{Drawn, FAR_LEVEL};
 use placewright_terrain::{
     Grid, Live, Material, Mesh, Mesher, Slot, Slots, CHUNK_STUDS, FREED_COLOR, SLOTS,
 };
@@ -139,6 +143,8 @@ pub struct TerrainCache {
     looked_from: Option<[f32; 3]>,
     /// How far off chunks are meshed with less detail.
     coarse: [f32; 3],
+    /// The voxels it holds and the gists of the rest, together.
+    drawn: Drawn,
     mesh: Rc<TerrainMesh>,
     mesher: Mesher,
     /// What went wrong reading the grid, until it is taken.
@@ -156,6 +162,7 @@ impl Default for TerrainCache {
             levels: HashMap::new(),
             looked_from: None,
             coarse: Detail::FULL.coarse_terrain,
+            drawn: Drawn::default(),
             mesh: Default::default(),
             mesher: Mesher::default(),
             warning: None,
@@ -219,6 +226,7 @@ impl TerrainCache {
             self.waiting.clear();
             self.levels.clear();
             self.looked_from = None;
+            self.drawn = Drawn::default();
             self.mesh = Rc::new(TerrainMesh::new());
         }
         let bytes = model.read(id).bytes("SmoothGrid").unwrap_or_default();
@@ -235,7 +243,9 @@ impl TerrainCache {
             }
         }
         let camera = crate::camera(model).map_or([0.0; 3], |camera| camera.transform.position);
-        self.follow(live.borrow().grid(), camera, more);
+        let mut drawn = std::mem::take(&mut self.drawn);
+        self.follow(&live.borrow(), &mut drawn, camera, more);
+        self.drawn = drawn;
         if self.mesh.is_empty() {
             return None;
         }
@@ -248,11 +258,34 @@ impl TerrainCache {
         })
     }
 
-    /// Takes in the chunks of `grid` whose mesh changed since the last read, and those
+    /// Takes in the chunks of the grid `drawn` makes of `live` whose mesh changed since the last read, and those
     /// whose detail `eye` now asks to change, and meshes as many of those waiting as
     /// this read may, nearest `eye` first: while `more` says so, if it is given, else
     /// all of them with no mesh yet and [`CHUNKS_PER_READ`] after.
-    fn follow(&mut self, grid: &Grid, eye: [f32; 3], more: Option<&mut dyn FnMut() -> bool>) {
+    fn follow(
+        &mut self,
+        live: &Live,
+        drawn: &mut Drawn,
+        eye: [f32; 3],
+        more: Option<&mut dyn FnMut() -> bool>,
+    ) {
+        if drawn.follow(live.grid(), live.far()).1 {
+            // Another grid, whose record says nothing of the last one's.
+            self.revision = 0;
+            self.waiting.extend(self.levels.keys().copied());
+        }
+        let drawn = &*drawn;
+        let grid: &Grid = drawn.grid(live.grid());
+        let coarse = self.coarse;
+        // Ground known only by its gist has no more detail than that.
+        let level_for = |at: [i32; 3], had: Option<u8>| {
+            let level = detail_level(distance_to(at, eye), had, coarse);
+            if level < FAR_LEVEL && drawn.is_far(live.grid(), at) {
+                FAR_LEVEL
+            } else {
+                level
+            }
+        };
         let now = grid.revision();
         let mut grown = false;
         for at in grid.meshes_changed_since(self.revision) {
@@ -281,7 +314,7 @@ impl TerrainCache {
             self.looked_from = Some(eye);
             for (at, level) in &self.levels {
                 if let Some(level) = *level {
-                    if detail_level(distance_to(*at, eye), Some(level), self.coarse) != level {
+                    if level_for(*at, Some(level)) != level {
                         self.waiting.insert(*at);
                     }
                 }
@@ -325,7 +358,7 @@ impl TerrainCache {
             }
             self.waiting.remove(&at);
             let had = self.levels.get(&at).copied().flatten();
-            let level = detail_level(distance_to(at, eye), had, self.coarse);
+            let level = level_for(at, had);
             self.levels.insert(at, Some(level));
             let made = self.mesher.mesh_coarse(grid, at, level);
             mesh.set(

@@ -8,7 +8,8 @@
 //!
 //! With `Workspace.StreamingEnabled` off, one record of what was sent serves every
 //! client. With it on, each client is sent only the chunks near its focus, nearest
-//! first, as Roblox streams content: see [`Streaming`].
+//! first, as Roblox streams content: see [`Streaming`]. Of the chunks beyond, it is
+//! sent the [gist](placewright_terrain::far), in the same message, to draw them by.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -16,6 +17,7 @@ use std::rc::Rc;
 
 use placewright_core::humanoid::ROOT_PART_NAME;
 use placewright_core::{DataModel, InstanceId};
+use placewright_terrain::far::{self, FAR_BYTE};
 use placewright_terrain::{Grid, Live, CHUNK_STUDS};
 
 use crate::messages::message::ToClient;
@@ -36,6 +38,12 @@ pub const TERRAIN_BYTES_PER_TURN: usize = 32 * 1024;
 /// chunk alone. **Proposed.** Kept small so that one message does not hold up those
 /// behind it on the reliable channel for long.
 pub const TERRAIN_BYTES_PER_MESSAGE: usize = 8 * 1024;
+
+/// The most bytes of far chunks' gists a server sends a client in one turn, besides
+/// [`TERRAIN_BYTES_PER_TURN`]. **Proposed.** A gist is some 20 to 200 bytes, so a turn
+/// sends about 50 chunks, and a terrain of 1000 far chunks is seen whole in half a
+/// second.
+pub const FAR_BYTES_PER_TURN: usize = 4 * 1024;
 
 /// The bytes of a grid with no chunks: its version and its chunk size.
 const GRID_HEADER: usize = 2;
@@ -249,6 +257,13 @@ pub(crate) struct ViewTerrain {
     /// Places the server asked to stream around, each until a time by the server's
     /// clock.
     requests: Vec<([f32; 3], f64)>,
+    /// The chunks the client was sent the gist of, each with the server's stamp of the
+    /// chunk then; those to send it of, nearest first at the start; and whether it has
+    /// been sent any since it was told the terrain.
+    gists: HashMap<[i32; 3], u64>,
+    far: VecDeque<[i32; 3]>,
+    far_queued: HashSet<[i32; 3]>,
+    far_begun: bool,
 }
 
 impl ViewTerrain {
@@ -256,6 +271,13 @@ impl ViewTerrain {
     /// as well as those around its focus.
     pub(crate) fn request(&mut self, position: [f32; 3], until: f64) {
         self.requests.push((position, until));
+    }
+
+    /// Queues a chunk whose gist the client is to be sent.
+    fn want_gist(&mut self, chunk: [i32; 3]) {
+        if self.far_queued.insert(chunk) {
+            self.far.push_back(chunk);
+        }
     }
 
     /// How many chunks the client holds while the place streams.
@@ -298,6 +320,9 @@ pub(crate) struct TerrainSends {
     shared: Vec<ToClient>,
     /// The bytes of each chunk sent in this turn, so it is measured once.
     sizes: HashMap<[i32; 3], usize>,
+    /// Each far chunk's gist and the stamp of the chunk it was made of, kept for every
+    /// client.
+    gists: HashMap<[i32; 3], (u64, Rc<[u8]>)>,
 }
 
 /// Puts chunks into messages: at most [`TERRAIN_BYTES_PER_MESSAGE`] of chunks in
@@ -496,6 +521,16 @@ impl TerrainSends {
             // The range moved: what came into it is queued, and what left it is to
             // be dropped if the place says so.
             view.homes = homes;
+            if !view.far_begun && !foci.is_empty() {
+                // The first time it is anywhere: the gist of all that is out of range.
+                let mut far: Vec<[i32; 3]> = grid
+                    .chunks()
+                    .map(|(chunk, _)| chunk)
+                    .filter(|chunk| !within(*chunk, &foci, target))
+                    .collect();
+                far.sort_by_cached_key(|chunk| (nearest2(*chunk, &foci).to_bits(), *chunk));
+                far.into_iter().for_each(|chunk| view.want_gist(chunk));
+            }
             around(&foci, target, |chunk| {
                 let held = view.held.get(&chunk);
                 let wanted = grid.chunk(chunk).is_some() || held.is_some();
@@ -510,6 +545,11 @@ impl TerrainSends {
                     .filter(|chunk| !within(**chunk, &foci, target))
                     .copied()
                     .collect();
+                for chunk in view.leaving.clone() {
+                    if view.gists.get(&chunk) != Some(&self.stamp(chunk)) {
+                        view.want_gist(chunk);
+                    }
+                }
                 // Farthest last, so the farthest go first.
                 let order = |chunk: &[i32; 3]| (nearest2(*chunk, &foci), *chunk);
                 view.leaving
@@ -518,12 +558,17 @@ impl TerrainSends {
             view.sorted = false;
         }
         for &chunk in &self.changed {
-            if within(chunk, &foci, target) && view.queued.insert(chunk) {
+            let near = within(chunk, &foci, target);
+            if near && view.queued.insert(chunk) {
                 view.waiting.push_back(chunk);
                 view.sorted = false;
             }
+            // One in range that is emptied would else be drawn from its old gist.
+            if (!near && !foci.is_empty()) || view.gists.contains_key(&chunk) {
+                view.want_gist(chunk);
+            }
         }
-        if view.waiting.is_empty() && view.leaving.is_empty() {
+        if view.waiting.is_empty() && view.leaving.is_empty() && view.far.is_empty() {
             return Vec::new();
         }
         if !view.sorted {
@@ -560,11 +605,15 @@ impl TerrainSends {
                 } else {
                     view.held.remove(&chunk);
                 }
+            } else if exists && held.is_none() {
+                // It left the range before it could be sent.
+                view.want_gist(chunk);
             }
             view.waiting.pop_front();
             view.queued.remove(&chunk);
         }
         let mut messages = packer.finish();
+        messages.extend(self.far(grid, view, name));
 
         // What left the range goes as empty chunks, so the client takes them out,
         // in what the turn has left.
@@ -593,6 +642,51 @@ impl TerrainSends {
     }
 }
 
+impl TerrainSends {
+    /// The message of the gists a client waits for, as many as one turn sends.
+    fn far(&mut self, grid: &Grid, view: &mut ViewTerrain, name: NetId) -> Option<ToClient> {
+        let mut gists = Vec::new();
+        let mut in_turn = 0;
+        while in_turn < FAR_BYTES_PER_TURN {
+            let Some(chunk) = view.far.pop_front() else {
+                break;
+            };
+            view.far_queued.remove(&chunk);
+            let stamp = self.stamp(chunk);
+            let sent = view.gists.get(&chunk).copied();
+            let exists = grid.chunk(chunk).is_some();
+            if sent == Some(stamp) || !(exists || sent.is_some()) {
+                continue;
+            }
+            if exists {
+                view.gists.insert(chunk, stamp);
+            } else {
+                view.gists.remove(&chunk);
+            }
+            let kept = self.gists.get(&chunk).filter(|(made, _)| *made == stamp);
+            let gist = match kept {
+                Some((_, gist)) => Rc::clone(gist),
+                None => {
+                    let gist: Rc<[u8]> = far::gist(grid, chunk).into();
+                    self.gists.insert(chunk, (stamp, Rc::clone(&gist)));
+                    gist
+                }
+            };
+            in_turn += gist.len();
+            gists.push(gist);
+        }
+        if gists.is_empty() {
+            return None;
+        }
+        // The first lets go of any the client had of the terrain before this.
+        let anew = !std::mem::replace(&mut view.far_begun, true);
+        Some(ToClient::Terrain {
+            terrain: name,
+            chunks: far::message(anew, gists.iter().map(|gist| &gist[..])),
+        })
+    }
+}
+
 /// Puts chunks the server sent into the client's grid of a terrain, after bringing
 /// that grid up to date with its `SmoothGrid`. Returns whether it did: not for an
 /// instance that is not a terrain, nor for bytes that do not read, which change
@@ -601,6 +695,10 @@ pub fn apply(model: &DataModel, terrain: InstanceId, chunks: &[u8]) -> bool {
     let Some(live) = live(model, terrain) else {
         return false;
     };
-    let applied = live.borrow_mut().grid_mut().apply(chunks).is_ok();
-    applied
+    let mut live = live.borrow_mut();
+    if chunks.first() == Some(&FAR_BYTE) {
+        live.far_mut().apply(chunks).is_ok()
+    } else {
+        live.grid_mut().apply(chunks).is_ok()
+    }
 }
