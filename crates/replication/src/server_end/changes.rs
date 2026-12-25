@@ -70,6 +70,8 @@ impl Replicator {
         let mut lists = Lists::default();
         let mut gone: Vec<InstanceId> = Vec::new();
         let mut gone_seen: HashSet<InstanceId> = HashSet::new();
+        // Those of them that only stream out, so that the client keeps them aside.
+        let mut aside: HashSet<InstanceId> = HashSet::new();
         let root = model.root();
 
         if view.joined {
@@ -86,12 +88,25 @@ impl Replicator {
                         top = parent;
                     }
                     self.enter(model, view, top, &mut lists);
-                } else if view.told.contains_key(&id) {
-                    let mut leaving = vec![id];
-                    leaving.extend(model.descendants(id).unwrap_or_default());
-                    for id in leaving {
-                        if view.told.contains_key(&id) && gone_seen.insert(id) {
-                            gone.push(id);
+                    continue;
+                }
+                let told = view.told.contains_key(&id);
+                if !told && !view.out.contains_key(&id) {
+                    continue;
+                }
+                let streams = self.is_there(model, view, id, true);
+                // One that is out already stays so, wherever it went in the meantime.
+                if streams && !told {
+                    continue;
+                }
+                let mut leaving = vec![id];
+                leaving.extend(model.descendants(id).unwrap_or_default());
+                for id in leaving {
+                    let known = view.told.contains_key(&id);
+                    if (known || (!streams && view.out.contains_key(&id))) && gone_seen.insert(id) {
+                        gone.push(id);
+                        if streams {
+                            aside.insert(id);
                         }
                     }
                 }
@@ -108,7 +123,8 @@ impl Replicator {
         // A property that was told as a reference to none, because the client did
         // not have the instance it refers to, is told again now that it has.
         for id in &lists.fresh {
-            for (holder, property) in view.unresolved.remove(id).unwrap_or_default() {
+            let holders = view.unresolved.remove(id).unwrap_or_default();
+            for (holder, property) in holders {
                 view.note_set(holder, &property);
             }
         }
@@ -166,18 +182,33 @@ impl Replicator {
         // Removing an instance removes what the client has under it, so only the
         // top of what left is named.
         for id in &gone {
-            let Some(told) = view.told.get(id) else {
+            let Some(told) = view.told.get(id).or_else(|| view.out.get(id)) else {
                 continue;
             };
-            if !told
-                .parent
-                .is_some_and(|parent| gone_seen.contains(&parent))
-            {
-                lists.removed.push(Change::Remove { id: told.net });
+            let (id, out) = (told.net, aside.contains(id));
+            let with_another = told.parent.is_some_and(|parent| {
+                gone_seen.contains(&parent) && aside.contains(&parent) == out
+            });
+            if !with_another {
+                lists.removed.push(match out {
+                    true => Change::StreamOut { id },
+                    false => Change::Remove { id },
+                });
             }
         }
         for id in &gone {
-            view.told.remove(id);
+            let told = view.told.remove(id);
+            if let Some(told) = told.filter(|_| aside.contains(id)) {
+                view.out.insert(*id, told);
+                view.streams.out(*id);
+                // What refers to it is told so again when it is back.
+                if let Some(holders) = view.referring.remove(id) {
+                    view.unresolved.entry(*id).or_default().extend(holders);
+                }
+            } else {
+                view.out.remove(id);
+                view.referring.remove(id);
+            }
         }
         if !view.unresolved.is_empty() {
             view.unresolved
@@ -222,7 +253,7 @@ impl Replicator {
                 }
                 continue;
             }
-            if !view.whole && self.hidden(model, view, id) {
+            if !view.whole && (self.hidden(model, view, id) || self.is_out(view, id)) {
                 continue;
             }
             let net = self.name(id);
@@ -246,6 +277,7 @@ impl Replicator {
                 }
             }
             view.told.insert(id, Told { net, parent });
+            view.out.remove(&id);
             lists.fresh.push(id);
             lists.fresh_seen.insert(id);
             let children = model.children(id).unwrap_or_default();
@@ -279,7 +311,7 @@ impl Replicator {
                         model,
                         id,
                         &mut view.terrain,
-                        view.player,
+                        view.foci.all(model, view.player),
                         streaming,
                         whole,
                     ),
@@ -341,14 +373,15 @@ impl Replicator {
             }
         }
         if let Value::Instance(Some(target)) = value {
-            if !view.told.contains_key(target) {
-                let waiting = view.unresolved.entry(*target).or_default();
-                if !waiting
-                    .iter()
-                    .any(|(holder, name)| *holder == id && &**name == property)
-                {
-                    waiting.push((id, Rc::from(property)));
-                }
+            let known = view.told.contains_key(target);
+            // Of a place that streams, what is known may go out and come back as another.
+            if !known || view.units.is_on() {
+                let holders = match known {
+                    true => &mut view.referring,
+                    false => &mut view.unresolved,
+                };
+                let holders = holders.entry(*target).or_default();
+                holders.insert((id, Rc::from(property)));
             }
         }
         WireValue::from_value(

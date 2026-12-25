@@ -605,6 +605,7 @@ fn a_subtree_built_from_the_bottom_up_arrives_whole() {
             Applied::Set { .. } => "set",
             Applied::Parented { .. } => "parent",
             Applied::Removed(_) => "removed",
+            Applied::StreamedOut(_) => "out",
         })
         .collect();
     // Three made, the leaf's name and the reference to it, and then the parents:

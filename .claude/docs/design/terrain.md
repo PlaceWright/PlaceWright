@@ -157,6 +157,7 @@ What Studio does, from calls in the terrain place; the script tests hold its mes
 - `ReadVoxels` and the `SolidMaterial` channel give a slot of a place's own as `Grass`. `ReplaceMaterial` and the fills write and match the default slots only, so they leave a custom slot alone, whatever its base. `SetMaterialColor` sets the default slot's colour as well as `MaterialColors`; `SetMaterialSlot` on a default leaves `MaterialColors` as it was. **Proposed:** that last, not tried in Studio.
 
 `MaterialService`'s methods are in `crates/script/src/world/materials.rs`. `GetBaseMaterialOverride` and `SetBaseMaterialOverride` read and write the service's property for the material, such as `RockName`, which holds the material's own name until set and is not checked against the variants there are. A material with no such property is refused, `GetBaseMaterialOverride failed: Material 'Neon' is not supported.` `GetMaterialVariant(material, name)` gives the first `MaterialVariant` under the service of that name and base, or nil.
+
 ### Cells and copies
 
 `crates/script/src/world/cells.rs` has the copying of a box and the methods from before voxels held amounts. All of it is as Studio answered.
@@ -165,4 +166,3 @@ What Studio does, from calls in the terrain place; the script tests hold its mes
 - `GetCell` reads the shape from the amount of solid: `Solid` from 214, `InverseCornerWedge` from 129, `VerticalWedge` from 86, `CornerWedge` from 44, and an empty cell below. The orientation is always `NegZ`. Water alone reads as a `Solid` cell of `Water`. A material without a cell material of its own reads as `Grass`.
 - `SetCell` and `SetCells` write 255 for `Solid`, 171 for `InverseCornerWedge`, 128 for either wedge and 86 for `CornerWedge`; water is always full. `SetWaterCell` makes the voxel full water, and `GetWaterCell` always gives `None` and `NegX`.
 - `AutowedgeCell` and `AutowedgeCells` change nothing, and the first gives false.
-

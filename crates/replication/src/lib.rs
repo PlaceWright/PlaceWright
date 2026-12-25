@@ -37,10 +37,12 @@ pub use server_end::{ownership, remote, server};
 pub use client_end::client::{Applied, ApplyError, Mirror};
 pub use client_end::interpolate::Interpolator;
 pub use messages::message::{
-    Change, EffectWord, Movement, PartReport, RemoteMovement, ToClient, ToServer, TrackReport,
-    MAX_CHANGES, MAX_REPORTS, MAX_STATES, MAX_TRACKS,
+    Area, Change, EffectWord, Movement, PartReport, RemoteMovement, ToClient, ToServer,
+    TrackReport, MAX_CHANGES, MAX_REPORTS, MAX_STATES, MAX_TRACKS,
 };
 pub use messages::wire::{DecodeOther, EncodeOther, NetId, WireValue};
+pub use server_end::foci::REQUEST_KEPT;
 pub use server_end::ownership::{OwnedBody, PartLimits};
 pub use server_end::remote::tracks_differ;
 pub use server_end::server::{ClientView, MovementLimits, Replicator, Skip, Verdict};
+pub use server_end::streaming::{INSTANCES_PER_TURN, STREAM_OUT_SLACK};

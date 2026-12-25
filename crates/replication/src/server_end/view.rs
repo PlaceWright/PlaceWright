@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID};
+use placewright_core::streaming::StreamRequest;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
@@ -11,8 +12,13 @@ use crate::messages::made::ViewMade;
 use crate::messages::message::{Change, ToClient};
 use crate::messages::terrain::ViewTerrain;
 use crate::messages::wire::NetId;
+use crate::server_end::foci::Foci;
 use crate::server_end::ownership::Owned;
 use crate::server_end::remote::ViewStreams;
+use crate::server_end::streaming::ViewUnits;
+
+/// The properties that refer to an instance.
+pub(super) type Holders = HashSet<(InstanceId, Rc<str>)>;
 
 /// What one client was told of one instance.
 #[derive(Debug)]
@@ -37,7 +43,16 @@ pub struct ClientView {
     pub(super) sets_seen: HashSet<(InstanceId, Rc<str>)>,
     /// For an instance the client does not have: the properties it was told as a
     /// reference to none because they refer to it.
-    pub(super) unresolved: HashMap<InstanceId, Vec<(InstanceId, Rc<str>)>>,
+    pub(super) unresolved: HashMap<InstanceId, Holders>,
+    /// The same of those it has, in a place that streams.
+    pub(super) referring: HashMap<InstanceId, Holders>,
+    /// What it had and has streamed out, which it may still keep aside.
+    pub(super) out: HashMap<InstanceId, Told>,
+    /// What it has of a place that streams, the points it is streamed around, and how far
+    /// from them, if it is short of memory.
+    pub(super) units: ViewUnits,
+    pub(super) foci: Foci,
+    pub(super) limit: Option<f32>,
     /// What the client itself said a property is, which it is not told back.
     pub(super) echo: HashMap<(InstanceId, Rc<str>), Value>,
     pub(super) player: Option<InstanceId>,
@@ -115,7 +130,38 @@ impl ClientView {
     /// `Player:RequestStreamAroundAsync` does. It does nothing while the place does
     /// not stream, since the client then holds all of the terrain.
     pub fn request_stream_around(&mut self, position: [f32; 3], until: f64) {
-        self.terrain.request(position, until);
+        self.foci.request_until(position, until);
+    }
+
+    /// A script of the server asked with `Player:RequestStreamAroundAsync` for what is
+    /// round a point to be streamed. It is told once the client has it.
+    pub fn stream_around(&mut self, asked: StreamRequest) {
+        self.foci.request(asked);
+    }
+
+    /// The same, asked by the client under a number of its own, which
+    /// [`streamed`](crate::Replicator::streamed) answers with.
+    pub fn stream_around_for_client(&mut self, position: [f32; 3], number: u32) {
+        self.foci.request_for_client(position, number);
+    }
+
+    /// Takes the client's word for whether its game stands still, as
+    /// `Player.GameplayPaused`.
+    pub fn accept_paused(&mut self, model: &mut DataModel, paused: bool) {
+        let Some(player) = self.player else {
+            return;
+        };
+        let (name, value) = ("GameplayPaused", Value::Bool(paused));
+        if model.set_unchecked(player, name, value.clone()).is_ok() {
+            self.echo.insert((player, Rc::from(name)), value);
+        }
+    }
+
+    /// Notes an instance to be looked at anew when the client is next told.
+    pub(super) fn note_moved(&mut self, id: InstanceId) {
+        if self.moved_seen.insert(id) {
+            self.moved.push(id);
+        }
     }
 
     /// How many chunks of the terrain the client holds while the place streams.

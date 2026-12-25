@@ -15,13 +15,13 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use placewright_core::humanoid::ROOT_PART_NAME;
 use placewright_core::{DataModel, InstanceId};
 use placewright_terrain::far::{self, FAR_BYTE};
 use placewright_terrain::{Grid, Live, CHUNK_STUDS};
 
 use crate::messages::message::ToClient;
 use crate::messages::wire::NetId;
+use crate::server_end::foci::Focus;
 
 /// The class of the instance that holds a place's terrain.
 pub const CLASS: &str = "Terrain";
@@ -76,7 +76,7 @@ fn find(model: &DataModel) -> Option<InstanceId> {
         .flatten()
 }
 
-/// How a place streams its terrain, from `Workspace`.
+/// How a place streams, from `Workspace`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Streaming {
     /// `StreamingMinRadius`: chunks this near a focus are in the joining snapshot,
@@ -87,9 +87,11 @@ pub struct Streaming {
     pub target_radius: f32,
     /// Whether `StreamOutBehavior` is `Opportunistic`, so that chunks beyond the
     /// target radius are taken off the client. Otherwise it keeps them: `LowMemory`
-    /// streams out only when the client is short of memory, which no client here
-    /// says.
+    /// streams out only when the client says that it is short of memory.
     pub drop_beyond: bool,
+    /// Whether `PredictiveStreamingMode` is `Enabled`: the places a player may be at next
+    /// are streamed ahead.
+    pub predicts: bool,
 }
 
 impl Streaming {
@@ -106,12 +108,29 @@ impl Streaming {
         let target_radius = read
             .number("StreamingTargetRadius", DEFAULT_TARGET_RADIUS)
             .max(min_radius);
-        let drop_beyond = read.item_name("StreamOutBehavior").as_deref() == Some("Opportunistic");
+        let is = |name: &str, item: &str| read.item_name(name).as_deref() == Some(item);
+        let drop_beyond = is("StreamOutBehavior", "Opportunistic");
+        let predicts = is("PredictiveStreamingMode", "Enabled");
         Some(Streaming {
             min_radius,
             target_radius,
             drop_beyond,
+            predicts,
         })
+    }
+
+    /// The same for a client that can hold no more than what is within `limit`, if it is
+    /// short of memory.
+    pub(crate) fn within(self, limit: Option<f32>) -> Streaming {
+        match limit {
+            None => self,
+            Some(limit) => Streaming {
+                target_radius: self.target_radius.min(limit).max(self.min_radius),
+                drop_beyond: true,
+                predicts: false,
+                ..self
+            },
+        }
     }
 }
 
@@ -133,13 +152,13 @@ fn distance2(chunk: [i32; 3], point: [f32; 3]) -> f32 {
 }
 
 /// The square of the distance from the nearest focus to a chunk.
-fn nearest2(chunk: [i32; 3], foci: &[[f32; 3]]) -> f32 {
+fn nearest2(chunk: [i32; 3], foci: &[Focus]) -> f32 {
     foci.iter()
-        .map(|focus| distance2(chunk, *focus))
+        .map(|focus| distance2(chunk, focus.at) * focus.scale * focus.scale)
         .fold(f32::INFINITY, f32::min)
 }
 
-fn within(chunk: [i32; 3], foci: &[[f32; 3]], radius: f32) -> bool {
+fn within(chunk: [i32; 3], foci: &[Focus], radius: f32) -> bool {
     nearest2(chunk, foci) <= radius * radius
 }
 
@@ -149,46 +168,22 @@ fn chunk_of(point: [f32; 3]) -> [i32; 3] {
 
 /// Calls `each` with every chunk place within `radius` of a focus, each once for each
 /// focus it is near. Costs by the radius, not by the grid.
-fn around(foci: &[[f32; 3]], radius: f32, mut each: impl FnMut([i32; 3])) {
-    let reach = (radius / CHUNK_STUDS).ceil() as i32;
+fn around(foci: &[Focus], radius: f32, mut each: impl FnMut([i32; 3])) {
     for focus in foci {
-        let home = chunk_of(*focus);
+        let radius = radius / focus.scale;
+        let reach = (radius / CHUNK_STUDS).ceil() as i32;
+        let home = chunk_of(focus.at);
         for x in home[0] - reach..=home[0] + reach {
             for y in home[1] - reach..=home[1] + reach {
                 for z in home[2] - reach..=home[2] + reach {
                     let chunk = [x, y, z];
-                    if distance2(chunk, *focus) <= radius * radius {
+                    if distance2(chunk, focus.at) <= radius * radius {
                         each(chunk);
                     }
                 }
             }
         }
     }
-}
-
-/// Where a focus instance is: a part's position, or a model's primary part's, or
-/// for a character with none, its root part's.
-fn position(model: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
-    let place = |id| Some(model.read(id).cframe("CFrame")?.position);
-    if let Some(position) = place(id) {
-        return Some(position);
-    }
-    let primary = model.read(id).instance("PrimaryPart");
-    let part = primary
-        .filter(|part| model.contains(*part))
-        .or_else(|| model.find_first_child(id, ROOT_PART_NAME).ok().flatten());
-    place(part?)
-}
-
-/// The focus of a player: its `ReplicationFocus` if that is set, else its
-/// character.
-pub(crate) fn player_focus(model: &DataModel, player: InstanceId) -> Option<[f32; 3]> {
-    let named = |name: &str| {
-        let named = model.read(player).instance(name);
-        named.filter(|id| model.contains(*id))
-    };
-    let focus = named("ReplicationFocus").or_else(|| named("Character"))?;
-    position(model, focus)
 }
 
 /// Whether a terrain's grid is still what its `SmoothGrid` holds, so that the
@@ -246,17 +241,14 @@ pub(crate) struct ViewTerrain {
     held: HashMap<[i32; 3], u64>,
     /// The chunks of the foci when the range was last worked out.
     homes: Vec<[i32; 3]>,
-    /// The foci last known, kept while the player has none.
-    foci: Vec<[f32; 3]>,
+    /// The foci when it was last sent anything.
+    foci: Vec<Focus>,
     /// Chunks to send, nearest first once sorted, each once.
     waiting: VecDeque<[i32; 3]>,
     queued: HashSet<[i32; 3]>,
     sorted: bool,
     /// Held chunks beyond the range, to be dropped, nearest first.
     leaving: Vec<[i32; 3]>,
-    /// Places the server asked to stream around, each until a time by the server's
-    /// clock.
-    requests: Vec<([f32; 3], f64)>,
     /// The chunks the client was sent the gist of, each with the server's stamp of the
     /// chunk then; those to send it of, nearest first at the start; and whether it has
     /// been sent any since it was told the terrain.
@@ -267,10 +259,15 @@ pub(crate) struct ViewTerrain {
 }
 
 impl ViewTerrain {
-    /// Asks that the chunks around a point be streamed to the client until a time,
-    /// as well as those around its focus.
-    pub(crate) fn request(&mut self, position: [f32; 3], until: f64) {
-        self.requests.push((position, until));
+    /// Has the range worked out anew, as after another radius.
+    pub(crate) fn look_again(&mut self) {
+        self.homes.clear();
+    }
+
+    /// How far from a point the nearest chunk is that waits to be sent.
+    pub(crate) fn nearest_waiting(&self, point: [f32; 3]) -> Option<f32> {
+        let each = self.waiting.iter().map(|chunk| distance2(*chunk, point));
+        each.min_by(f32::total_cmp).map(f32::sqrt)
     }
 
     /// Queues a chunk whose gist the client is to be sent.
@@ -283,19 +280,6 @@ impl ViewTerrain {
     /// How many chunks the client holds while the place streams.
     pub(crate) fn held(&self) -> usize {
         self.held.len()
-    }
-
-    /// The foci now: the player's, kept from before if it has none now, and the
-    /// places asked for.
-    fn foci(&mut self, model: &DataModel, player: Option<InstanceId>) -> Vec<[f32; 3]> {
-        let own = player.and_then(|player| player_focus(model, player));
-        let mut foci: Vec<[f32; 3]> = match own {
-            Some(focus) => vec![focus],
-            None => self.foci.iter().take(1).copied().collect(),
-        };
-        foci.extend(self.requests.iter().map(|(at, _)| *at));
-        self.foci.clone_from(&foci);
-        foci
     }
 }
 
@@ -451,19 +435,16 @@ impl TerrainSends {
         model: &DataModel,
         terrain: InstanceId,
         view: &mut ViewTerrain,
-        player: Option<InstanceId>,
+        foci: Vec<Focus>,
         streaming: Streaming,
         whole: impl FnOnce() -> Rc<[u8]>,
     ) -> Rc<[u8]> {
         let Some(live) = live(model, terrain) else {
             return whole();
         };
-        let foci = view.foci(model, player);
-        let requests = std::mem::take(&mut view.requests);
         *view = ViewTerrain {
             terrain: Some(terrain),
             foci,
-            requests,
             ..ViewTerrain::default()
         };
         let bytes = {
@@ -488,17 +469,17 @@ impl TerrainSends {
 
     /// The messages for one client this turn, after its changes: while the place
     /// streams, the chunks that came into its range or changed in it, nearest first,
-    /// and those it is to drop; otherwise what every client is sent. `now` is the
-    /// server's clock, for the places asked for.
+    /// and those it is to drop; otherwise what every client is sent. `limit` is how far out a
+    /// client short of memory is streamed.
     pub(crate) fn for_view(
         &mut self,
         model: &DataModel,
         view: &mut ViewTerrain,
-        player: Option<InstanceId>,
-        now: f64,
+        foci: &[Focus],
+        limit: Option<f32>,
         name: impl FnOnce(InstanceId) -> NetId,
     ) -> Vec<ToClient> {
-        let Some(streaming) = Streaming::of(model) else {
+        let Some(streaming) = Streaming::of(model).map(|all| all.within(limit)) else {
             return self.shared.clone();
         };
         let Some(terrain) = self
@@ -514,9 +495,8 @@ impl TerrainSends {
         let grid = live.grid();
         let target = streaming.target_radius;
 
-        view.requests.retain(|(_, until)| *until > now);
-        let foci = view.foci(model, player);
-        let homes: Vec<[i32; 3]> = foci.iter().map(|focus| chunk_of(*focus)).collect();
+        view.foci = foci.to_vec();
+        let homes: Vec<[i32; 3]> = foci.iter().map(|focus| chunk_of(focus.at)).collect();
         if homes != view.homes {
             // The range moved: what came into it is queued, and what left it is to
             // be dropped if the place says so.
@@ -526,12 +506,12 @@ impl TerrainSends {
                 let mut far: Vec<[i32; 3]> = grid
                     .chunks()
                     .map(|(chunk, _)| chunk)
-                    .filter(|chunk| !within(*chunk, &foci, target))
+                    .filter(|chunk| !within(*chunk, foci, target))
                     .collect();
-                far.sort_by_cached_key(|chunk| (nearest2(*chunk, &foci).to_bits(), *chunk));
+                far.sort_by_cached_key(|chunk| (nearest2(*chunk, foci).to_bits(), *chunk));
                 far.into_iter().for_each(|chunk| view.want_gist(chunk));
             }
-            around(&foci, target, |chunk| {
+            around(foci, target, |chunk| {
                 let held = view.held.get(&chunk);
                 let wanted = grid.chunk(chunk).is_some() || held.is_some();
                 if wanted && held != Some(&self.stamp(chunk)) && view.queued.insert(chunk) {
@@ -542,7 +522,7 @@ impl TerrainSends {
                 view.leaving = view
                     .held
                     .keys()
-                    .filter(|chunk| !within(**chunk, &foci, target))
+                    .filter(|chunk| !within(**chunk, foci, target))
                     .copied()
                     .collect();
                 for chunk in view.leaving.clone() {
@@ -551,14 +531,14 @@ impl TerrainSends {
                     }
                 }
                 // Farthest last, so the farthest go first.
-                let order = |chunk: &[i32; 3]| (nearest2(*chunk, &foci), *chunk);
+                let order = |chunk: &[i32; 3]| (nearest2(*chunk, foci), *chunk);
                 view.leaving
                     .sort_unstable_by(|a, b| order(a).partial_cmp(&order(b)).expect("finite"));
             }
             view.sorted = false;
         }
         for &chunk in &self.changed {
-            let near = within(chunk, &foci, target);
+            let near = within(chunk, foci, target);
             if near && view.queued.insert(chunk) {
                 view.waiting.push_back(chunk);
                 view.sorted = false;
@@ -572,7 +552,7 @@ impl TerrainSends {
             return Vec::new();
         }
         if !view.sorted {
-            let order = |chunk: &[i32; 3]| (nearest2(*chunk, &foci), *chunk);
+            let order = |chunk: &[i32; 3]| (nearest2(*chunk, foci), *chunk);
             view.waiting
                 .make_contiguous()
                 .sort_unstable_by(|a, b| order(a).partial_cmp(&order(b)).expect("finite"));
@@ -592,7 +572,7 @@ impl TerrainSends {
             let exists = grid.chunk(chunk).is_some();
             let held = view.held.get(&chunk).copied();
             let needed =
-                within(chunk, &foci, target) && held != Some(stamp) && (exists || held.is_some());
+                within(chunk, foci, target) && held != Some(stamp) && (exists || held.is_some());
             if needed {
                 let size = self.size(grid, chunk);
                 if in_turn > 0 && in_turn + size > TERRAIN_BYTES_PER_TURN {
@@ -627,7 +607,7 @@ impl TerrainSends {
         };
         let size = empty_chunk_size();
         while let Some(&chunk) = view.leaving.last() {
-            if !within(chunk, &foci, target) && view.held.contains_key(&chunk) {
+            if !within(chunk, foci, target) && view.held.contains_key(&chunk) {
                 if in_turn > 0 && in_turn + size > TERRAIN_BYTES_PER_TURN {
                     break;
                 }
