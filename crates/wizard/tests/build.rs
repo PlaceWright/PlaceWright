@@ -96,12 +96,14 @@ fn every_combination_of_outputs_offered_builds() {
             single != Standalone::Off,
             "{choice:?}"
         );
+        assert_eq!(has("single-player/Game-linux"), single != Standalone::Off);
         assert_eq!(
             has("single-player/Game.pwpack"),
             single == Standalone::Beside
         );
         assert_eq!(has("Game.zip"), single == Standalone::Beside);
         assert_eq!(has("client/join.toml"), client);
+        assert_eq!(has("client/Game-linux"), client);
         assert_eq!(has("Game client.zip"), client);
         assert_eq!(has("server/server.toml"), one);
         assert_eq!(has("server/placewright-server-linux"), one);

@@ -1,7 +1,7 @@
 """The packaged outputs, checked from end to end: python scripts/outputs-check.py
 
 Builds the release runtimes (scripts/fill-runtimes.sh; pass --linux to build the Linux
-server in WSL too, --web for the browser client), then, from the saved Baseplate and a
+server and player in WSL too, --web for the browser client), then, from the saved Baseplate and a
 project file under <target>/outputs-check:
 
 1. builds every output with `placewright-cli build`;
@@ -387,8 +387,17 @@ def main():
     linux = [l for l in listing.splitlines() if l.rstrip().endswith("/placewright-server-linux")]
     if linux and not linux[0].startswith("-rwxr-xr-x"):
         fail(f"the Linux server in the zip is not runnable: {linux[0]}")
-    if not run([tar, "-tf", first / "Packed Baseplate client.zip"]).stdout.strip():
-        fail("the client's zip is empty")
+    # The players' zips: the Linux program, if there is a runtime for it, keeps its mode.
+    linux_player = (runtimes / "linux-x86_64" / "placewright-player").is_file()
+    for zip_name in ["Packed Baseplate.zip", "Packed Baseplate client.zip"]:
+        listing = run([tar, "-tvf", first / zip_name]).stdout
+        if not listing.strip():
+            fail(f"{zip_name} is empty")
+        linux = [l for l in listing.splitlines() if l.rstrip().endswith("/Packed Baseplate-linux")]
+        if bool(linux) != linux_player:
+            fail(f"{zip_name} should hold the Linux player only if there is a runtime:\n{listing}")
+        if linux and not linux[0].startswith("-rwxr-xr-x"):
+            fail(f"the Linux player in {zip_name} is not runnable: {linux[0]}")
 
     # 4. The server output, and the client outputs of both builds.
     server_exe = first / "server" / "placewright-server.exe"

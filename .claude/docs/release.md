@@ -17,7 +17,7 @@ The mark on both is `crates/wizard/icon/placewright.png`, 256 pixels, drawn from
 
 ## The release folder
 
-`bash scripts/release.sh [--no-web] [--linux | --linux-server <file>] [--web-from <folder>]`, on Windows in Git Bash, writes under `<target>/release/dist`:
+`bash scripts/release.sh [--no-web | --web-from <folder>] [--linux] [--linux-server <file>] [--linux-player <file>]`, on Windows in Git Bash, writes under `<target>/release/dist`:
 
 ```text
 PlaceWright-<version>-windows-x86_64/
@@ -29,7 +29,7 @@ PlaceWright-<version>-windows-x86_64.zip    that folder, under its name
 PlaceWright-<version>-setup.exe              the installer, when Inno Setup is found
 ```
 
-`<version>` is the workspace's version in `Cargo.toml`. The runtimes come from [`fill-runtimes.sh`](packager.md#the-runtimes), with `--web` unless `--no-web` or `--web-from` gives the browser client built elsewhere; `--linux` builds the Linux server in WSL, and `--linux-server` takes one built elsewhere from the same commit. All the release's programs link the C runtime in (`+crt-static`). A licence file, when the repo has one, is copied in beside the programs.
+`<version>` is the workspace's version in `Cargo.toml`. The runtimes come from [`fill-runtimes.sh`](packager.md#the-runtimes), with `--web` unless `--no-web` or `--web-from` gives the browser client built elsewhere; `--linux` builds the Linux server and player in WSL, and `--linux-server` and `--linux-player` each take one built elsewhere from the same commit. All the release's programs link the C runtime in (`+crt-static`). A licence file, when the repo has one, is copied in beside the programs.
 
 `python scripts/release-check.py [<folder>]` checks a laid-out folder as a developer would use it: `PlaceWright.exe` read by its headers alone, never started (the window subsystem, an icon, version information naming PlaceWright at the version), `placewright-cli.exe` a console program; then that folder's `placewright-cli --version`, `check` on the Baseplate, `check` and `build` of a single-player project with no `--runtimes`, and the game it made played hidden for 150 frames with a bare environment. It writes only under `<target>/release-check`.
 
@@ -102,7 +102,7 @@ A test of exact pixels allows for the least a software adapter may differ by, st
 
 ## The workflow
 
-`.github/workflows/release.yml` runs on a tag `v*` or by hand. A Linux job builds the Linux server and the browser client, with the WASI SDK and `wasm-bindgen` downloaded from their GitHub releases at pinned versions and checked against SHA-256 sums recorded from the first download; a Windows job takes them, runs `release.sh` with `--web-from` and `--linux-server`, and attaches the zip and the installer to a draft prerelease. Publishing the draft is left to the owner. It has not been run. It runs no tests: CI does.
+`.github/workflows/release.yml` runs on a tag `v*` or by hand. A Linux job builds the Linux server, the Linux player and the browser client, with the headers the player needs as `LINUX_PACKAGES` and the WASI SDK and `wasm-bindgen` downloaded from their GitHub releases at pinned versions and checked against SHA-256 sums recorded from the first download; a Windows job takes them, runs `release.sh` with `--web-from`, `--linux-server` and `--linux-player`, and attaches the zip and the installer to a draft prerelease. Publishing the draft is left to the owner. It has not been run. It runs no tests: CI does.
 
 ## Open decisions
 

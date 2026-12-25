@@ -484,3 +484,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-25: Proposed: the player's language is the machine's, sent as the client joins, and the country is the one of that setting, since no service here knows a player's address.
 - 2026-12-25: Proposed: the game's translations are a CSV file the project names as `translations`, put in every place as its last `LocalizationTable`, in place of the site's own table.
 - 2026-12-25: Proposed: `ureq` and `url` make a game server's web requests.
+- 2026-12-25: A Linux client is in version 1, as the Windows one is, packaged beside it. Proposed: the Linux program has its pack attached, since `-linux` in its name makes it look for another pack than the Windows one's.

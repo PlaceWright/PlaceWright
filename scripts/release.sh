@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Lays out PlaceWright's release for Windows, zips it and, with Inno Setup, makes its
 # installer:
-#   bash scripts/release.sh [--no-web | --web-from <folder>] [--linux | --linux-server <file>]
+#   bash scripts/release.sh [--no-web | --web-from <folder>] [--linux]
+#       [--linux-server <file>] [--linux-player <file>]
 #   bash scripts/release.sh --package-only
 #
 # Writes, under <target>/release/dist (<target> is CARGO_TARGET_DIR or target):
@@ -15,10 +16,10 @@
 #
 # <version> is the workspace's version in Cargo.toml. The runtimes are those of
 # fill-runtimes.sh, with --web unless --no-web; --web-from takes the browser client
-# build-web.sh made elsewhere (as CI does on Linux) in its place. --linux builds the Linux server in WSL
-# as fill-runtimes.sh does; --linux-server puts a Linux server built elsewhere (as CI
-# does on Linux, from the same commit) in runtimes/linux-x86_64. Without either the
-# release has no Linux server, and the packager says so when it skips it.
+# build-web.sh made elsewhere (as CI does on Linux) in its place. --linux builds the Linux server and
+# player in WSL as fill-runtimes.sh does; --linux-server and --linux-player put ones built
+# elsewhere (as CI does on Linux, from the same commit) in runtimes/linux-x86_64. Without
+# either a release lacks that program, and the packager says so when it skips it.
 #
 # Inno Setup's compiler is looked for as ISCC (or ISCC_PATH), then where its installer
 # puts it. Without it the installer is skipped and said so; the zip is still made.
@@ -35,6 +36,7 @@ web=1
 web_from=""
 linux=0
 linux_server=""
+linux_player=""
 package_only=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -43,6 +45,7 @@ while [[ $# -gt 0 ]]; do
         --linux) linux=1 ;;
         --package-only) package_only=1 ;;
         --linux-server) shift; linux_server="${1:?--linux-server needs a file}" ;;
+        --linux-player) shift; linux_player="${1:?--linux-player needs a file}" ;;
         *) echo "release: unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -82,6 +85,10 @@ cp -r "$target/release/runtimes" "$folder/runtimes"
 if [[ -n "$linux_server" ]]; then
     mkdir -p "$folder/runtimes/linux-x86_64"
     cp "$linux_server" "$folder/runtimes/linux-x86_64/placewright-server"
+fi
+if [[ -n "$linux_player" ]]; then
+    mkdir -p "$folder/runtimes/linux-x86_64"
+    cp "$linux_player" "$folder/runtimes/linux-x86_64/placewright-player"
 fi
 if [[ -n "$web_from" ]]; then
     rm -rf "$folder/runtimes/web"

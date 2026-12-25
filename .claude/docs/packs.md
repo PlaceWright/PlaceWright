@@ -207,7 +207,7 @@ The single-player game is the prebuilt player renamed to the game's name. Starte
 
 1. the pack `--pack` names;
 2. a pack attached to its own executable ([the bundle](#the-bundle));
-3. a pack beside its executable under its name: `MyGame.pwpack` beside `MyGame.exe`, `MyGame.pwpack` beside `MyGame` on Linux.
+3. a pack beside its executable under its name: `MyGame.pwpack` beside `MyGame.exe`, `MyGame.pwpack` beside `MyGame` on Linux. The packager's Linux program, `MyGame-linux`, shares a folder with the Windows one, so it is [given its pack attached](packager.md#the-outputs) instead.
 
 With none it fails with words for the player, "The game's files are missing: `MyGame.pwpack` should be in the same folder as `MyGame.exe`. Unpack the whole game again, keeping its files together.", on standard error and, when it was started with no arguments at all, as one would from its icon, in a Windows message box. A game that was played and then left shows none, whatever its scripts reported. A place file given on the command line is played as before, and the pack is then only `--pack`. Joining, the player still looks, for its client content. `crates/player/src/session/pack.rs` holds the order, `pack::find`.
 
