@@ -9,6 +9,7 @@ use placewright_render::{Frame, Image, ModelMesh, Presented, RenderError, Render
 use placewright_scene::blocks;
 use placewright_scene::images::ImageFeed;
 use placewright_testkit::clothes::{body, dress, files, wardrobe};
+use placewright_testkit::tree;
 
 /// Which meshes a renderer holds, and how often it was given each.
 #[derive(Default)]
@@ -63,7 +64,7 @@ fn settle(model: &DataModel, feed: &mut ImageFeed, held: &mut Held) -> Rc<str> {
 #[test]
 fn a_garment_is_fetched_fitted_and_given_and_the_one_before_let_go() {
     for elsewhere in [false, true] {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         let body = body(&mut model, workspace, 1.5);
         let (_, layer) = dress(&mut model, body, 1);

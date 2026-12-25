@@ -4,11 +4,11 @@
 
 use crate::common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use common::{load, BUILD};
+use common::{find, load, look, supply, BUILD};
 use placewright_pack::{ids, image, Kind, Side};
-use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
+use placewright_packager::assets::{self, FileType, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
 use placewright_testkit::animations::{GRAPH, RAISE};
 use placewright_testkit::files;
@@ -51,24 +51,7 @@ decal.Texture = "rbxassetid://" .. pick(score)]]></ProtectedString>
 
 /// A project of one place, in a folder of its own under the build folder.
 fn project_in(name: &str, more: &str) -> Project {
-    let folder = common::folder("assets", name);
-    std::fs::write(folder.join("Test.rbxlx"), PLACE).unwrap();
-    let file = folder.join(project::FILE_NAME);
-    let text =
-        format!("[game]\nname = \"Test\"\n\n[[places]]\nid = 1\nfile = \"Test.rbxlx\"\n{more}");
-    std::fs::write(&file, text).unwrap();
-    project::read(&file).unwrap()
-}
-
-fn look(project: &Project) -> Vec<Asset> {
-    let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
-    assets::of_project(project, &[report], &mut Seen::default())
-        .unwrap()
-        .0
-}
-
-fn find(list: &[Asset], id: u64) -> &Asset {
-    list.iter().find(|a| a.key == Key::Id(id)).unwrap()
+    common::project_in(&common::folder("assets", name), PLACE, "", more)
 }
 
 fn png() -> Vec<u8> {
@@ -83,13 +66,6 @@ fn wav() -> Vec<u8> {
     out.extend(b"\x01\0\x08\0data\x64\0\0\0");
     out.extend([128; 100]);
     out
-}
-
-fn supply(project: &Project, name: &str, bytes: &[u8]) -> PathBuf {
-    let folder = project.assets_folder();
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(name), bytes).unwrap();
-    folder.join(name)
 }
 
 fn build(project: &Project) -> Result<placewright_packager::Built, String> {
