@@ -4,10 +4,8 @@
 //! `RBX_DATABASE` variable, or one in the user's data folder. The place readers ask for
 //! it when they are set up, and fail hard if it is there and unreadable. The workspace
 //! builds that crate so that it never looks. This test points the variable at a broken
-//! file and loads a place; it is alone in this file because the variable is read once
+//! file and loads a place; it is in a program of its own because the variable is read once
 //! per process.
-
-mod common;
 
 use placewright_place::load;
 use rbx_dom_weak::{InstanceBuilder, WeakDom};
@@ -35,9 +33,8 @@ fn an_override_database_on_the_machine_is_ignored() {
     let classes = placewright_testkit::places::classes();
     for bytes in [binary, xml] {
         let model = load(&bytes, &classes).unwrap();
-        assert_eq!(
-            common::lines(&model, false),
-            ["[Workspace] Workspace", "  [Part] Part"]
-        );
+        let all = model.descendants(model.root()).unwrap().into_iter();
+        let names: Vec<_> = all.map(|id| model.full_name(id).unwrap()).collect();
+        assert_eq!(names, ["Workspace", "Workspace.Part"]);
     }
 }

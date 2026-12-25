@@ -35,7 +35,7 @@ Searches run at the start of a step, before scripts, and a thread is resumed at 
 
 A path is watched only while `Blocked` or `Unblocked` is connected. Every sixth step the stretches near which something changed are tried again, up to 1500 units. If several closed at once the first is told.
 
-In a release build on the development machine, among 5000 parts over 800 by 800 studs with twelve agents each asking again 0.2 s after its last answer, about 40 paths a second in all, pathfinding adds 1.8 ms to a step on average, and a path takes 0.09 s to come. `cargo test --release -p placewright-simulation --test paths -- --ignored --nocapture` prints it. Parts that move at every step near the agents cost more, since their tiles are read again each time: with 50 of them turning a path took about 1.1 s.
+In a release build on the development machine, among 5000 parts over 800 by 800 studs with twelve agents each asking again 0.2 s after its last answer, about 40 paths a second in all, pathfinding adds 1.8 ms to a step on average, and a path takes 0.09 s to come. `cargo test --release -p placewright-simulation --test all paths:: -- --ignored --nocapture` prints it. Parts that move at every step near the agents cost more, since their tiles are read again each time: with 50 of them turning a path took about 1.1 s.
 
 ## `ClickToMove`
 
