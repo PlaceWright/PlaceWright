@@ -63,7 +63,7 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await page("Page.navigate", { url: `${url}/?join` });
   await loaded();
   if (which === "hidden") {
-    await said("bar 0");
+    await said("bar 64"); // The chat's button is there alone.
     await expect("no button", "!document.getElementById('core-menu-button') && !document.getElementById('core-menu')");
     await click(...AT);
     await none("a press");
@@ -85,8 +85,8 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
     return;
   }
 
-  // The button is 44 pixels wide, 12 from the left, with 8 after it.
-  await said("bar 64");
+  // The button is 44 pixels wide, 12 from the left, with 8 after it, then the chat's.
+  await said("bar 116");
   await expect("in a window at first", `!${filled}`);
   // The first time, the player is asked how it wants to look. The panel is in the middle of
   // what is under the top bar, 520 by 412 and made to fit, with its button in a corner.
@@ -217,7 +217,7 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await tap("Tab", "Tab", 9);
   read = printed.length;
   await press("loading-again");
-  await said("bar 64");
+  await said("bar 116");
   await loaded();
   await expect("joined again", "window.placewright.joined && document.getElementById('core-menu-button')");
 

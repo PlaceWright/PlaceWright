@@ -12,7 +12,8 @@ import { drive, heading, between, own, sleep } from "./driver.mjs";
 const [url, chrome, workDir] = process.argv.slice(2);
 // A display whose scale is no whole number, where two sizes would differ.
 const SIZE = { width: 640, height: 360, deviceScaleFactor: 1.25, mobile: false };
-const AT = [200, 100];
+// Beside the chat, which takes what is pressed on it.
+const AT = [450, 100];
 
 async function play({ page, evaluate, status, waitFor, mouse, key, screenshot, say, result }) {
   await page("Emulation.setDeviceMetricsOverride", SIZE);
