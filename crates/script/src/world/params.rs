@@ -306,6 +306,11 @@ pub(crate) fn listed(given: &LuaValue) -> mlua::Result<Vec<InstanceId>> {
 /// The params as a script holds them.
 pub(crate) struct ParamsRef(RefCell<Params>);
 
+/// New ones, as a script's `new` gives them.
+pub(crate) fn blank(lua: &Lua, kind: Kind) -> mlua::Result<AnyUserData> {
+    lua.create_userdata(ParamsRef(RefCell::new(Params::new(kind))))
+}
+
 /// What a cast hit, as a script holds it.
 pub(crate) struct ResultRef {
     pub(crate) instance: InstanceId,
@@ -380,9 +385,7 @@ pub(crate) fn register(
     libraries: &Table,
 ) -> mlua::Result<()> {
     for kind in [Kind::Raycast, Kind::Overlap] {
-        let new = guard(lua, "new", move |lua, _| {
-            lua.create_userdata(ParamsRef(RefCell::new(Params::new(kind))))
-        })?;
+        let new = guard(lua, "new", move |lua, _| blank(lua, kind))?;
         libraries.raw_set(kind.name(), library(lua, vec![("new", new)])?)?;
     }
 

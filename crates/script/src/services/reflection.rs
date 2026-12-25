@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use mlua::{IntoLua, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_classdata::api::{
-    api, ApiClass, ApiEvent, ApiMethod, ApiParameter, ApiProperty, ApiType, Obtained,
+    api, game_capabilities, ApiClass, ApiEvent, ApiMethod, ApiParameter, ApiProperty, ApiType,
+    Obtained,
 };
 use placewright_core::value::CFrame;
 use placewright_core::{EnumKey, InstanceId, Value};
@@ -14,10 +15,10 @@ use rbx_types::Variant;
 use crate::runtime::call::{cannot_cast, fail, instance_of, missing, Args};
 use crate::runtime::services::{one, Does, ServiceMethod};
 use crate::runtime::Shared;
+use crate::values::from_lua;
 use crate::values::region::variant;
-use crate::values::small_types::{capabilities_value, current_capabilities};
-use crate::values::{from_lua, script_type_name};
-use crate::world::params::new_params;
+use crate::values::small_types::of_bits;
+use crate::world::params::{blank, Kind};
 
 const SERVICE: &str = "ReflectionService";
 
@@ -32,6 +33,12 @@ pub(super) const METHODS: &[ServiceMethod] = &[
     (SERVICE, "GetMethodsOfClass", Does::Answers(get_methods)),
     (SERVICE, "GetEventsOfClass", Does::Answers(get_events)),
 ];
+
+fn wrong<T>(of: &str, field: &str, kind: &str) -> mlua::Result<T> {
+    fail(format!(
+        "{of}'s {field} field is expected to be type {kind}"
+    ))
+}
 
 /// What a call asks for.
 struct Filter {
@@ -48,7 +55,7 @@ impl Filter {
     /// that kind has beside `Security` and `ExcludeDisplay`.
     fn read(args: &Args, index: usize, of: &str, has: &[&str]) -> mlua::Result<Filter> {
         let mut filter = Filter {
-            security: current_capabilities(),
+            security: game_capabilities(),
             is_a: None,
             without_display: false,
             without_inherited: false,
@@ -60,21 +67,16 @@ impl Filter {
             LuaValue::Table(_) => return fail("Unable to cast Array to Dictionary"),
             other => return cannot_cast(other, "Dictionary"),
         };
-        let wrong = |field: &str, kind: &str| {
-            fail(format!(
-                "{of}'s {field} field is expected to be type {kind}"
-            ))
-        };
         let flag = |field: &str| match table.raw_get(field)? {
             LuaValue::Nil => Ok(false),
             LuaValue::Boolean(on) => Ok(on),
-            _ => wrong(field, "bool"),
+            _ => wrong(of, field, "bool"),
         };
         match table.raw_get("Security")? {
             LuaValue::Nil => {}
             given => match from_lua(&given).ok().as_ref().and_then(variant) {
                 Some(Variant::SecurityCapabilities(held)) => filter.security = held.bits(),
-                _ => return wrong("Security", "SecurityCapabilities").map(|()| filter),
+                _ => return wrong(of, "Security", "SecurityCapabilities"),
             },
         }
         filter.without_display = flag("ExcludeDisplay")?;
@@ -82,7 +84,7 @@ impl Filter {
             filter.is_a = match table.raw_get("IsA")? {
                 LuaValue::Nil => None,
                 LuaValue::String(name) => Some(name.to_string_lossy()),
-                _ => return wrong("IsA", "string").map(|()| filter),
+                _ => return wrong(of, "IsA", "string"),
             };
         }
         if has.contains(&"ExcludeInherited") {
@@ -109,7 +111,11 @@ impl Filter {
 
     /// The class and its superclasses, or the class alone.
     fn chain(&self, class: &ApiClass) -> impl Iterator<Item = &'static ApiClass> {
-        let most = if self.without_inherited { 1 } else { usize::MAX };
+        let most = if self.without_inherited {
+            1
+        } else {
+            usize::MAX
+        };
         api().chain(class.name).take(most)
     }
 }
@@ -123,7 +129,10 @@ fn named(shared: &Shared, args: &Args) -> mlua::Result<Option<&'static ApiClass>
         other => match instance_of(other) {
             Some(id) => {
                 let model = shared.model.borrow();
-                model.class_name(id).map(str::to_owned).unwrap_or_default()
+                model
+                    .class_name(id)
+                    .map(|name| name.to_string())
+                    .unwrap_or_default()
             }
             None => return Ok(None),
         },
@@ -162,7 +171,7 @@ impl Teller<'_> {
         let table = self.lua.create_table()?;
         for (does, needs) in all {
             if let Some(bits) = needs.filter(|_| self.filter.holds(*needs)) {
-                let value = self.shared.to_lua(self.lua, &capabilities_value(bits))?;
+                let value = self.shared.to_lua(self.lua, &of_bits(bits))?;
                 table.raw_set(*does, value)?;
             }
         }
@@ -197,6 +206,13 @@ impl Teller<'_> {
         Ok(frozen(table))
     }
 
+    /// An enum's item by its name, or nil if it has none of the name.
+    fn item(&self, of: &str, name: &str) -> Value {
+        let model = self.shared.model.borrow();
+        let item = model.class_db().enum_item(of, EnumKey::Name(name));
+        item.map_or(Value::Nil, |item| Value::enum_item(of, item.value))
+    }
+
     /// What a parameter is when it is left out.
     fn default(&self, kind: &ApiType, text: &str) -> mlua::Result<LuaValue> {
         let number = || text.parse::<f64>().unwrap_or_default();
@@ -204,9 +220,8 @@ impl Teller<'_> {
             "ValueTable" | "ValueArray" | "Instances" => {
                 return Ok(LuaValue::Table(frozen(self.lua.create_table()?)))
             }
-            "RaycastParams" | "OverlapParams" => {
-                return new_params(self.lua, kind.engine == "OverlapParams")
-            }
+            "RaycastParams" => return blank(self.lua, Kind::Raycast)?.into_lua(self.lua),
+            "OverlapParams" => return blank(self.lua, Kind::Overlap)?.into_lua(self.lua),
             "string" => return text.into_lua(self.lua),
             "bool" => return Ok(LuaValue::Boolean(text == "true")),
             "float" => return Ok(LuaValue::Number(f64::from(number() as f32))),
@@ -214,17 +229,7 @@ impl Teller<'_> {
             "Vector2" => Value::Vector2([0.0; 2]),
             "Vector3" => Value::Vector3([0.0; 3]),
             "CoordinateFrame" => Value::CFrame(CFrame::IDENTITY),
-            "Enum" => {
-                let item = {
-                    let model = self.shared.model.borrow();
-                    let of = kind.detail.unwrap_or_default();
-                    model.class_db().enum_item(of, EnumKey::Name(text))
-                };
-                match item {
-                    Some(item) => Value::Enum(item),
-                    None => return Ok(LuaValue::Nil),
-                }
-            }
+            "Enum" => self.item(kind.detail.unwrap_or_default(), text),
             // Of a type no script here can hold.
             _ => return Ok(LuaValue::Nil),
         };
@@ -250,7 +255,9 @@ impl Teller<'_> {
         // Studio leaves out the two that say nothing.
         table.raw_set("Serialized", class.serialized.then_some(true))?;
         if !class.subclasses.is_empty() {
-            let below = self.lua.create_sequence_from(class.subclasses.iter().copied())?;
+            let below = self
+                .lua
+                .create_sequence_from(class.subclasses.iter().copied())?;
             table.raw_set("Subclasses", frozen(below))?;
         }
         self.display(&table, Some("General"), class.message.as_deref())?;
@@ -271,15 +278,10 @@ impl Teller<'_> {
         table.raw_set("Serialized", property.serialized)?;
         table.raw_set("Type", self.kind(&property.kind)?)?;
         if let Some(content) = property.content {
-            let item = {
-                let model = self.shared.model.borrow();
-                let classes = model.class_db();
-                classes.enum_item("AssetType", EnumKey::Name(content))
-            };
-            if let Some(item) = item {
-                let item = self.shared.to_lua(self.lua, &Value::Enum(item))?;
-                table.raw_set("ContentType", item)?;
-            }
+            let item = self
+                .shared
+                .to_lua(self.lua, &self.item("AssetType", content))?;
+            table.raw_set("ContentType", item)?;
         }
         self.display(&table, Some(property.category), property.message.as_deref())?;
         let permits = self.permits(&[

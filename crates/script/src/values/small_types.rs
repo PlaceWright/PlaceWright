@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
+use placewright_classdata::api::{capabilities_text, capability_bit, game_capabilities};
 use placewright_classdata::opaque;
 use placewright_core::value::vector::{along, dot, length, sub};
 use placewright_core::Value;
@@ -92,7 +93,7 @@ pub(crate) fn text(value: &Value) -> Option<String> {
         }
         Variant::Ray(ray) => format!("{}, {}", three(&ray.origin), three(&ray.direction)),
         Variant::Vector2int16(v) => format!("{}, {}", v.x, v.y),
-        Variant::SecurityCapabilities(held) => format!("{:#x}", held.bits()),
+        Variant::SecurityCapabilities(held) => capabilities_text(held.bits()),
         _ => return None,
     })
 }
@@ -137,7 +138,8 @@ pub(crate) fn call(shared: &Shared, call: &Call, value: &Value) -> mlua::Result<
     })
 }
 
-fn of_bits(bits: u64) -> Value {
+/// A set of capabilities as a value, by the bits of `Enum.SecurityCapability`'s numbers.
+pub(crate) fn of_bits(bits: u64) -> Value {
     opaque(&Variant::SecurityCapabilities(
         SecurityCapabilities::from_bits(bits),
     ))
@@ -151,8 +153,8 @@ fn capabilities(shared: &Shared, args: &Args, first: usize) -> mlua::Result<u64>
         bits |= match given.as_ref().and_then(variant) {
             Some(Variant::SecurityCapabilities(held)) => held.bits(),
             _ => match enum_number(shared, args.get(index), "SecurityCapability") {
-                Some(number) if number < u64::BITS => 1 << number,
-                _ => return args.bad(index, "SecurityCapability"),
+                Some(number) => capability_bit(number),
+                None => return args.bad(index, "SecurityCapability"),
             },
         };
     }
@@ -257,13 +259,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlu
         ("SecurityCapabilities", "new", |shared, args| {
             Ok(of_bits(capabilities(shared, args, 0)?))
         }),
-        // No script here is in a sandbox, so each has every capability there is.
-        ("SecurityCapabilities", "fromCurrent", |shared, _| {
-            let model = shared.model.borrow();
-            let all = model.class_db().enum_info("SecurityCapability");
-            let items = all.into_iter().flat_map(|all| all.items());
-            let numbers = items.map(|item| item.value).filter(|n| *n < u64::BITS);
-            Ok(of_bits(numbers.fold(0, |bits, number| bits | 1 << number)))
+        // No script here is in a sandbox, so each has all that a game's script may.
+        ("SecurityCapabilities", "fromCurrent", |_, _| {
+            Ok(of_bits(game_capabilities()))
         }),
     ];
     for (type_name, name, make) in all {

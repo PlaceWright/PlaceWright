@@ -374,7 +374,9 @@ mod tests {
         assert_eq!(TABLE.lines().next(), Some(version.as_str()));
         assert_eq!(read, TABLE.lines().count() - 1);
         for class in api.classes() {
-            assert!(class.superclass.is_none_or(|above| api.class(above).is_some()));
+            assert!(class
+                .superclass
+                .is_none_or(|above| api.class(above).is_some()));
         }
     }
 
