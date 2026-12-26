@@ -260,15 +260,23 @@ fn a_reference_with_no_id_takes_the_file_named_for_it() {
             image_label("D", pass),
             image_label("E", "rbxasset://textures/Lost.png"),
             image_label("F", "rbxasset://textures/face.png"),
+            image_label("Z", "rbxassetid://0"),
         ]
         .concat(),
         "",
     );
     let list = look(&project);
+    // Asset 0 stands for no asset, so nothing is asked for it.
+    let none = &other(&list, "rbxassetid://0").status;
+    assert!(matches!(none, Status::SetAside(_)), "{none:?}");
     let Status::NoFile(why) = &other(&list, "rbxasset://textures/Lost.png").status else {
         panic!("{list:?}");
     };
     assert!(why.contains("rbxasset/textures/Lost,"), "{why}");
+    assert!(
+        why.contains("files Roblox ships with its own programs"),
+        "{why}"
+    );
     supply(&project, "rbxasset/textures/Star.png", &png(1));
     supply(&project, "rbxgameasset/Images/My Potion.bmp", &files::bmp());
     supply(&project, "rbxthumb/GamePass-5.png", &png(2));
@@ -289,7 +297,7 @@ fn a_reference_with_no_id_takes_the_file_named_for_it() {
     assert!(assets::attach_named(&folder, "rbxasset://../a", &from).is_err());
 
     let list = look(&project);
-    assert_eq!(list.len(), 5, "{list:?}");
+    assert_eq!(list.len(), 6, "{list:?}");
     let files = assets::Files::read(&folder, &mut Seen::default()).unwrap();
     assert_eq!(files.unnamed, ["rbxthumb/notes.txt"]);
     let built = bake(&project);

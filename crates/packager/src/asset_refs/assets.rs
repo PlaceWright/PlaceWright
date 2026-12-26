@@ -808,7 +808,16 @@ fn status(key: &Key, project: &Project, files: &Files) -> Status {
     if thumbnail.is_some_and(|t| t.of == "GameIcon") && project.icon_path().is_some() {
         return Status::SetAside("the game's icon, which the project gives");
     }
+    // A file of the client's own has no id to download it by, and is not ours to copy.
+    let shipped = reference
+        .get(..11)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("rbxasset://"));
     Status::NoFile(match content_ids::file_of(reference) {
+        Some(place) if shipped => format!(
+            "it is one of the files Roblox ships with its own programs, which PlaceWright \
+             does not use, and it names no asset id to download. Give a file of your own \
+             for it, {place}, in the assets folder"
+        ),
         Some(place) => {
             format!("it names no asset id. Give a file for it, {place}, in the assets folder")
         }

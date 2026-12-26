@@ -166,6 +166,7 @@ Every reference in a place's properties (text, `Content` and a font's family) th
 | Another file Studio ships that we have an original for (`content::SHIPPED`): the older sky, its sun and moon, the default face, the death sound | Mapped to that original |
 | A thumbnail of a person | Mapped to our figure |
 | What the engine makes itself: the bars of a `ScrollingFrame`, a particle's detail | Not needed |
+| Asset 0, as `rbxassetid://0`, which stands for no asset | Not needed |
 | A font Studio ships, `rbxasset://fonts/...` | Mapped by family to one of [the engine's own fonts](design/text.md#the-families), which every client pack holds |
 | Anything else with an asset id | One of [the game's own assets](#the-games-own-assets): the project's file for it, or missing |
 | Anything else | [A file named for the reference](#references-with-no-id), or missing |
@@ -255,7 +256,7 @@ A reference that names no id takes a file in a folder of the assets folder named
 | `rbxgameasset://Images/My Potion` | `rbxgameasset/Images/My Potion.png` |
 | `rbxthumb://type=GamePass&id=5&w=150&h=150` | `rbxthumb/GamePass-5.png` |
 
-Such a file goes before what the engine has of its own. **Proposed:** the folders and the names.
+Such a file goes before what the engine has of its own. Where there is none, the list says what file to give, and of an `rbxasset://` reference that it is one of the files Roblox ships with its own programs, which PlaceWright does not use. **Proposed:** the folders and the names.
 
 #### What is known of an asset
 

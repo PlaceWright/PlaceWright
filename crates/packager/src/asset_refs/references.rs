@@ -136,6 +136,10 @@ pub fn resolve(reference: &str) -> Resolution {
     let id = asset_id(trimmed);
     let same = |from: &str| from == trimmed || (id.is_some() && asset_id(from) == id);
     let is_shipped = |from: &str| from.eq_ignore_ascii_case(trimmed);
+    // Asset 0 is how a place writes that there is none.
+    if id_digits(trimmed).is_some_and(|digits| digits.bytes().all(|b| b == b'0')) {
+        return Resolution::NotNeeded("asset 0, which stands for no asset");
+    }
     if let Some((_, ours)) = SHIPPED.iter().find(|(from, _)| is_shipped(from)) {
         return Resolution::Replaced(ours);
     }
