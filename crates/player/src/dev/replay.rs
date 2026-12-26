@@ -124,6 +124,18 @@ impl FrameClock {
         };
         self.now
     }
+
+    /// The time for what is drawn over the game, which tells a click from a hold by how
+    /// long the button was down: `was` a step on where every frame lasts one, so that a
+    /// slow machine's click is as short as it was recorded, and the machine's `real`
+    /// elsewhere.
+    pub fn over(&self, was: f64, real: f64) -> f64 {
+        if self.even {
+            was + Pace::step_length()
+        } else {
+            real
+        }
+    }
 }
 
 fn number(word: Option<&str>, what: &str) -> Result<f32, String> {

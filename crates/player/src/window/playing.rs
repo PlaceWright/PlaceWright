@@ -115,7 +115,7 @@ impl App {
                 look: game.client.offers_look(),
             });
         }
-        match self.draw_menu() {
+        match self.draw_menu(&game.clock) {
             None => {}
             Some(Choice::Toggle | Choice::Resume) => {
                 if let Some(menu) = &mut self.menu {

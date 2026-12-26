@@ -105,6 +105,8 @@ pub struct App {
     /// picture's size, and whether it was open.
     pub menu: Option<Menu>,
     pub menu_drawn: Option<([u32; 2], bool, menu::Allowed)>,
+    /// The time the core menu was last drawn at, in seconds: see [`crate::dev::replay::FrameClock::over`].
+    pub menu_time: f64,
     /// The game's client content, made on a thread of its own as the window opens.
     pub content: Coming,
     /// The gamepads, but in a hidden run, which takes only recorded input.

@@ -272,6 +272,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         phase: Phase::Opening,
         menu: (!game_options.hide_core_menu).then(Menu::default),
         menu_drawn: None,
+        menu_time: 0.0,
         content: Coming::Thread(Some(content)),
         gamepads: if options.hidden {
             None
