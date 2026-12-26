@@ -310,7 +310,7 @@ There is no download without a key: the service [answers 401](https://devforum.r
 
 **Manners.** Four assets at once. An answer of 429 holds every request for as long as it asks, up to 60 seconds; a longer wait ends the run. What may pass (429, a server's error, the connection) is tried 3 times more, after 1, 3 and 9 seconds. Three assets in a row lost to the connection end the run.
 
-**Failures** say their cause: no key, the key refused, the key without the scope (the service answers 403 `Scope not authorized.`, and the message says how to add it), not permitted (with the owner where it is known), not found, moderated, told to wait, the service's error, the connection, or the disk. A run ended or stopped keeps all it had fetched, and the next asks only for what is missing.
+**Failures** say their cause: no key, the key refused, the key without the scope (the service answers 403 `Scope not authorized.`, and the message says how to add it), not permitted (the service's `User is not authorized to access Asset.`, whatever its status; the message says to supply a file of one's own, and by the owner, where it is known, that it is one of Roblox's own assets, user 1's, which PlaceWright does not use, or names whose it is and says a key of theirs would do), not found, moderated, told to wait, the service's error, the connection, or the disk. A run ended or stopped keeps all it had fetched, and the next asks only for what is missing.
 
 **The cache.** Everything downloaded is kept once for the user, for all their projects, and a good copy is never asked for again, as an asset's content does not change under its id:
 

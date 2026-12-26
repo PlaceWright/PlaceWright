@@ -24,6 +24,13 @@ pub struct Owner {
     pub name: Option<String>,
 }
 
+impl Owner {
+    /// Whether this is the account Roblox itself keeps its own assets under, user 1.
+    pub fn is_roblox(&self) -> bool {
+        self.id == OwnerId::User(1)
+    }
+}
+
 impl fmt::Display for Owner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.id, &self.name) {

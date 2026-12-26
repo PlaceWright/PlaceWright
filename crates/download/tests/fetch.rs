@@ -575,6 +575,28 @@ fn a_missing_key_fails_its_owners_assets_alone_and_names_the_owner() {
         name: Some("Made Up Games".into()),
     };
     assert_eq!(group.to_string(), "group Made Up Games (42)");
+    // The refusal says whose the asset is and what to do, by who that is.
+    let says = |owner: Option<Owner>| Failure::NotPermitted(owner).to_string();
+    let theirs = says(Some(group.clone()));
+    assert!(
+        theirs.contains("belongs to group Made Up Games (42)"),
+        "{theirs}"
+    );
+    assert!(theirs.contains("add a key"), "{theirs}");
+    let roblox = says(Some(Owner {
+        id: OwnerId::User(1),
+        name: None,
+    }));
+    assert!(
+        roblox.contains("does not use Roblox's own assets"),
+        "{roblox}"
+    );
+    assert!(!roblox.contains("add a key"), "{roblox}");
+    let unknown = says(None);
+    assert!(unknown.contains("Roblox's own") && unknown.contains("another creator's"));
+    for text in [&theirs, &roblox, &unknown] {
+        assert!(text.contains("supply a file of your own") || text.contains("Supply a file of"));
+    }
     for id in [1, 2] {
         assert_eq!(ends[&id], Event::Downloaded(id));
     }
@@ -647,7 +669,7 @@ fn an_error_in_a_good_answer_and_an_address_that_ran_out_are_told() {
     let service = OpenCloud::at(&address);
     let key = ApiKey::new(KEY).unwrap();
     let why = |id| service.download(id, &key).unwrap_err();
-    assert!(matches!(why(91), Failure::Refused(why) if why.contains("not authorized")));
+    assert_eq!(why(91), Failure::NotPermitted(None));
     assert_eq!(why(93), Failure::MissingScope);
     assert!(matches!(why(94), Failure::Refused(_)));
     assert!(matches!(why(95), Failure::Refused(_)));

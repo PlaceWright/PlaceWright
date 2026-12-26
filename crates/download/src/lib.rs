@@ -97,13 +97,27 @@ impl fmt::Display for Failure {
                  create.roblox.com/dashboard/credentials with that permission, add it here, \
                  then retry. It reaches your groups' assets too, where your role allows"
             ),
-            Failure::NotPermitted(None) => {
-                f.write_str("not permitted: no key's account may download it")
+            Failure::NotPermitted(owner) => {
+                f.write_str(
+                    "not permitted: the service says no key's account is authorized to access it. ",
+                )?;
+                match owner {
+                    Some(owner) if owner.is_roblox() => f.write_str(
+                        "It is one of Roblox's own assets, and PlaceWright does not use \
+                         Roblox's own assets: supply a file of your own for it",
+                    ),
+                    Some(owner) => write!(
+                        f,
+                        "It belongs to {owner}: add a key of an account that may download \
+                         it, or supply a file of your own for it"
+                    ),
+                    None => f.write_str(
+                        "It is not yours: it is either one of Roblox's own assets, which \
+                         PlaceWright does not use, or another creator's. Supply a file of \
+                         your own for it",
+                    ),
+                }
             }
-            Failure::NotPermitted(Some(owner)) => write!(
-                f,
-                "not permitted: it belongs to {owner}, and no key's account may download it"
-            ),
             Failure::NotFound => write!(
                 f,
                 "not found: there is no such asset, or no key has the scope {SCOPE}"

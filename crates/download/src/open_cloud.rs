@@ -246,6 +246,8 @@ fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
         408 | 500..=599 => Failure::Network(format!("the service answered {status}")),
         _ if lower.contains("moderat") || lower.contains("archiv") => Failure::Moderated,
         403 => Failure::NotPermitted(None),
+        // The service also says this of an asset with a good status.
+        _ if lower.contains("not authorized to access") => Failure::NotPermitted(None),
         404 => Failure::NotFound,
         _ if said.is_empty() => Failure::Refused(format!("the service answered {status}")),
         _ => Failure::Refused(format!("{said} ({code})")),
