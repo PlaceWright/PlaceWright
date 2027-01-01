@@ -48,8 +48,8 @@ impl Runtime {
     pub fn settle_data(&self) -> bool {
         crate::stores::settle(&self.shared, &self.lua);
         self.resumption_point();
-        // What went on may have asked again.
-        crate::stores::settle(&self.shared, &self.lua)
+        // Looked at only now that who was answered has gone on, as they may have asked again.
+        crate::stores::is_settled(&self.shared)
     }
 
     /// The tree this runtime is bound to.

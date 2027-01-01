@@ -251,6 +251,50 @@ fn an_update_that_loses_runs_its_transform_again_on_what_is_there() {
     );
 }
 
+/// A data store whose answers come at every so many polls, as a disk's come when they may.
+struct Slow {
+    inner: MemoryDataStore,
+    every: u32,
+    polls: u32,
+}
+
+impl DataStore for Slow {
+    fn request(&mut self, request: DataRequest) -> RequestId {
+        self.inner.request(request)
+    }
+
+    fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
+        self.polls += 1;
+        match self.polls.is_multiple_of(self.every) {
+            true => self.inner.poll(),
+            false => Vec::new(),
+        }
+    }
+}
+
+/// A script that was answered goes on, and may save more, before its game is at rest.
+#[test]
+fn a_game_that_stands_still_is_settled_once_each_script_has_gone_on() {
+    for every in 1..5 {
+        let game = Backing::new().game_with(Box::new(Slow {
+            inner: MemoryDataStore::new(),
+            every,
+            polls: 0,
+        }));
+        game.run(
+            r#"
+            local store = shared.data:GetDataStore("Saves")
+            store:SetAsync("first", 1)
+            store:SetAsync("second", 2)
+            print("saved")
+            "#,
+        );
+        let turns = (1..50).find(|_| game.runtime.settle_data());
+        assert!(turns.is_some(), "it never settled");
+        assert_eq!(game.printed(), ["saved"], "answered at every {every}");
+    }
+}
+
 #[test]
 fn an_older_version_can_be_read_and_removed() {
     let backing = Backing::new();
