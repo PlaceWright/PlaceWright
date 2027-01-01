@@ -635,6 +635,19 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_is_quick_again_has_room_for_all_at_once() {
+        // The game sends 100 kB/s, down a path that carries a quarter of it for a while.
+        let mut game = Game::new(25e3, 0.03, 1600);
+        game.run(7.0);
+        game.down.rate = 1e6;
+        game.run(0.5);
+        let (again, dropped) = (game.now, game.server.dropped());
+        game.run(2.0);
+        assert!(game.oldest(again) < 0.05, "{}", game.oldest(again));
+        assert_eq!(game.server.dropped(), dropped);
+    }
+
+    #[test]
     fn a_path_that_stalls_sends_nothing_old_once_it_moves_again() {
         let mut game = Game::new(500e3, 0.03, 3000);
         game.run(5.0);
