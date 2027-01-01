@@ -130,7 +130,3 @@ With [Play App Signing](https://support.google.com/googleplay/android-developer/
 - **Each has its own fingerprints.** The wizard's **Android** step and `placewright-cli check` show those of yours. Play's are on the **Play app signing** page of the Play Console. Where a service asks for your app's fingerprint, as [Google Login](login.md#for-android) does, give it both keys'. Play may show its own as a classical and a post-quantum key: Google says to give every fingerprint shown.
 - **A copy from Play and one from your APK cannot update each other,** as their keys differ. A player who changes from one to the other loses the saves on the phone.
 - **If you lose the upload key,** Google can reset it for Play. Nothing can for the APKs you gave out.
-
-### Reading crash reports
-
-Play's crash reports show bare addresses until you give it the engine's symbols. Each PlaceWright release has them, as `PlaceWright-<version>-android-symbols.zip` on the [Releases](https://github.com/PlaceWright/PlaceWright/releases) page. Take the one of the version you build with and put it, as it is, in the folder `runtimes/android` of PlaceWright. Each upload from the wizard or the command then sends it along. Or [upload it by hand](https://support.google.com/googleplay/android-developer/answer/9848633) for each version of your game.

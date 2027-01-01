@@ -139,8 +139,7 @@ python scripts/release-check.py
 say "checked after $(minutes "$SECONDS")"
 
 dist="$tree/target/release/dist"
-files=("$dist/PlaceWright-$version-windows-x86_64.zip" "$dist/PlaceWright-$version-setup.exe"
-    "$dist/PlaceWright-$version-android-symbols.zip")
+files=("$dist/PlaceWright-$version-windows-x86_64.zip" "$dist/PlaceWright-$version-setup.exe")
 ls -l "${files[@]}"
 
 if [[ "$publish" == 1 ]]; then

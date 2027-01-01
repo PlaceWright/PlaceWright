@@ -246,4 +246,4 @@ jobs:
           python scripts/release-notes.py > "$RUNNER_TEMP/notes.md"
           gh release create "$tag" --draft --prerelease "${target[@]}" \
             --title "PlaceWright ${tag#v}" --notes-file "$RUNNER_TEMP/notes.md" \
-            target/release/dist/*.zip target/release/dist/*-setup.exe
+            target/release/dist/*-windows-x86_64.zip target/release/dist/*-setup.exe
