@@ -108,3 +108,42 @@ fn what_its_group_does_not_meet_lets_it_through() {
         80,
     );
 }
+
+/// The wall a character slides down is beside it, whatever way the two turn out to touch:
+/// it is no floor to be lifted onto, and does not hide the one below.
+#[test]
+fn one_that_falls_along_a_wall_lands_on_the_floor() {
+    passes(
+        r#"
+        part { Anchored = true, Size = Vector3.new(1, 40, 60), Position = Vector3.new(23.5, 20, 0) }
+        part { Anchored = true, Size = Vector3.new(60, 40, 1), Position = Vector3.new(0, 20, 23.5) }
+        local ground = root.Position.Y
+        local wrong = {}
+        for try = 1, 60 do
+            local turn = (try % 7 - 3) * 0.2 + (if try % 2 == 0 then math.pi / 2 else 0)
+            humanoid:Move(Vector3.new(math.cos(turn), 0, math.sin(turn)))
+            root.CFrame = if try % 2 == 0
+                then CFrame.new(try % 11 - 5, ground + 4 + try * 0.137, 21.5)
+                else CFrame.new(21.5, ground + 4 + try * 0.137, try % 11 - 5)
+            root.Velocity = Vector3.zero
+            local fell = false
+            for _ = 1, 32 do
+                task.wait()
+                local off = root.Position.Y - ground
+                fell = fell or off < 0.1
+                -- A step's fall is all it may go past the floor.
+                if fell and math.abs(off) > 0.1 then
+                    table.insert(wrong, `try {try}: {off} off at {root.AssemblyLinearVelocity.Y}`)
+                    break
+                end
+            end
+            if not fell then
+                table.insert(wrong, `try {try}: never down`)
+            end
+        end
+        check("off the floor", table.concat(wrong, "\n"), "")
+        print("done")
+        "#,
+        2200,
+    );
+}

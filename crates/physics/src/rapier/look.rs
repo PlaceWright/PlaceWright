@@ -1,5 +1,7 @@
 //! What the world is asked: rays, sweeps and contacts.
 
+use rapier3d::parry::shape::{Capsule, Shape};
+
 use super::*;
 
 /// How far above itself, in studs, a body's downward sweep starts.
@@ -8,6 +10,18 @@ const GROUND_LIFT: f32 = 0.1;
 /// The upward part of a normal below which a body the ground sweep touches at once
 /// is beside the swept body rather than under it.
 const SIDE_NORMAL: f32 = 0.3;
+
+/// The upward part of a normal from which a body the ground sweep touches at once is taken
+/// for ground without a second look.
+const LEVEL_NORMAL: f32 = 0.95;
+
+/// How much thinner, in studs, a capsule is swept to tell what it stands on from what it
+/// slides along.
+const THINNER: f32 = 0.05;
+
+/// The upward part of the normal of the steepest floor the thinner capsule is followed
+/// down to.
+const STEEPEST: f32 = 0.05;
 
 /// The most bodies the ground sweep looks past.
 const MOST_BESIDE: usize = 8;
@@ -123,41 +137,66 @@ impl RapierWorld {
         })
     }
 
+    /// Where a collider is. The place it keeps itself is that of the last step: one whose
+    /// body was put elsewhere since is still at the old one by that.
+    fn place_of(&self, collider: &Collider) -> Pose {
+        collider
+            .parent()
+            .and_then(|body| self.world.bodies.get(body))
+            .zip(collider.position_wrt_parent())
+            .map_or(*collider.position(), |(body, at)| *body.position() * *at)
+    }
+
+    /// What is under a body, straight down.
     pub(super) fn ground(&self, id: BodyId, max_distance: f32) -> Option<GroundHit> {
         let entry = self.bodies.get(&id)?;
         let collider = self.world.colliders.get(entry.collider?)?;
         // A body at rest sinks a hair into what it rests on, and a sweep that starts
         // inside a shape is unreliable. Start a little higher and take that off again.
-        let mut start = *collider.position();
+        let mut start = self.place_of(collider);
         start.translation.y += GROUND_LIFT;
-        let options = ShapeCastOptions {
-            max_time_of_impact: max_distance.max(0.0) + GROUND_LIFT,
-            target_distance: 0.0,
-            stop_at_penetration: true,
-            compute_impact_geometry_on_penetration: true,
-        };
+        let reach = max_distance.max(0.0) + GROUND_LIFT;
+        let thin = thinner(collider.shape());
         // A body the capsule already presses on from the side, such as another
         // character it walks into, is not under it: the sweep looks past it.
         let mut beside: Vec<ColliderHandle> = Vec::new();
         loop {
             let past = |handle: ColliderHandle, _: &Collider| !beside.contains(&handle);
-            let filter = self.filter(Some(id)).predicate(&past);
-            let (hit_collider, hit) = self.world.cast_shape(
-                &start,
-                Vector::new(0.0, -1.0, 0.0),
-                collider.shape(),
-                options,
-                filter,
-            )?;
-            let side = hit.time_of_impact <= GROUND_LIFT && hit.normal1.y < SIDE_NORMAL;
-            if side && beside.len() < MOST_BESIDE {
-                beside.push(hit_collider);
+            let down = |shape: &dyn Shape, reach: f32| {
+                let options = ShapeCastOptions {
+                    max_time_of_impact: reach,
+                    target_distance: 0.0,
+                    stop_at_penetration: true,
+                    compute_impact_geometry_on_penetration: true,
+                };
+                let filter = self.filter(Some(id)).predicate(&past);
+                let way = Vector::new(0.0, -1.0, 0.0);
+                let (other, hit) = self.world.cast_shape(&start, way, shape, options, filter)?;
+                Some((other, hit.time_of_impact, hit.normal1))
+            };
+            let (mut other, mut far, mut normal) = down(collider.shape(), reach)?;
+            // Where two shapes only just touch, the normal found can lean any way, and a
+            // wall the capsule slides along would pass for a steep floor, or hide the floor
+            // below it. A slightly thinner capsule touches no such wall.
+            if let Some(thin) = thin.as_ref().filter(|_| normal.y < LEVEL_NORMAL) {
+                let (under, later, upright) = down(thin, reach + THINNER / STEEPEST)?;
+                let as_far = (later - THINNER / upright.y.max(STEEPEST)).max(0.0);
+                // Over an edge it is never farther than it seemed: there the first is right.
+                if under != other || as_far - far > THINNER {
+                    if as_far > reach {
+                        return None;
+                    }
+                    (other, far, normal) = (under, as_far, upright);
+                }
+            }
+            if far <= GROUND_LIFT && normal.y < SIDE_NORMAL && beside.len() < MOST_BESIDE {
+                beside.push(other);
                 continue;
             }
             return Some(GroundHit {
-                body: self.id_of(hit_collider)?,
-                distance: (hit.time_of_impact - GROUND_LIFT).max(0.0),
-                normal: array(hit.normal1),
+                body: self.id_of(other)?,
+                distance: (far - GROUND_LIFT).max(0.0),
+                normal: array(normal),
             });
         }
     }
@@ -182,7 +221,7 @@ impl RapierWorld {
             stop_at_penetration: true,
             compute_impact_geometry_on_penetration: true,
         };
-        let mut start = *collider.position();
+        let mut start = self.place_of(collider);
         start.translation += vector(offset);
         let keep = |collider: ColliderHandle, _: &Collider| {
             self.id_of(collider).is_some_and(|id| !skip(id))
@@ -205,7 +244,7 @@ impl RapierWorld {
                     &*form.shape,
                     &form.at,
                     collider.shape(),
-                    collider.position(),
+                    &self.place_of(collider),
                     within,
                 )
             })
@@ -233,7 +272,7 @@ impl RapierWorld {
                 continue;
             };
             let short = best.map_or(reach, |best| best.0);
-            let hit = sweep_onto(&swept, collider.shape(), collider.position(), short);
+            let hit = sweep_onto(&swept, collider.shape(), &self.place_of(collider), short);
             best = hit.or(best);
         }
         let (distance, point, normal) = best?;
@@ -244,6 +283,13 @@ impl RapierWorld {
             normal: array(normal),
         })
     }
+}
+
+/// A capsule [`THINNER`] than another.
+fn thinner(shape: &dyn Shape) -> Option<Capsule> {
+    let mut capsule = *shape.as_capsule()?;
+    capsule.radius -= THINNER;
+    (capsule.radius > 0.0).then_some(capsule)
 }
 
 /// The area of the outline of some points in one plane, about their middle.

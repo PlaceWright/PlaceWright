@@ -371,6 +371,15 @@ impl Characters {
                 presses.insert(*humanoid, now);
             }
         }
+        // What is no longer stood on comes up again, which it does not asleep.
+        for (humanoid, last) in &self.presses {
+            if presses
+                .get(humanoid)
+                .is_none_or(|now| now.floor != last.floor)
+            {
+                physics.world_mut().wake(last.floor);
+            }
+        }
         self.presses = presses;
         physics.set_riders(riders);
     }

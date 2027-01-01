@@ -20,7 +20,7 @@ const SHIFTED: f32 = 0.01;
 /// What a character did to its floor in the last step.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Press {
-    floor: BodyId,
+    pub(super) floor: BodyId,
     point: [f32; 3],
     force: f32,
     /// How fast the floor went up under it; none while it took the landing.
