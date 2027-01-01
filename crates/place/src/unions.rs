@@ -210,11 +210,15 @@ fn agrees(solid: &Solid, stated: Option<[f32; 3]>) -> Result<(), String> {
 enum Kind {
     Joined,
     Crossed,
+    /// Joined, and what is made is cut out of others.
+    Negative,
 }
 
 fn kind_of(of: Reader<'_>) -> Kind {
     if of.is("IntersectOperation") {
         Kind::Crossed
+    } else if of.is("NegateOperation") {
+        Kind::Negative
     } else {
         Kind::Joined
     }
@@ -260,6 +264,9 @@ impl Maker<'_> {
         let (tree, top) = self.open(parts)?;
         let (mut whole, mut cut) = (Vec::new(), Vec::new());
         let mut left = tree.children(top).unwrap_or_default();
+        // The one part of a negative still says how it was turned in the place. The
+        // negative is turned so too, and its size is that of the part before it was turned.
+        let as_it_is = kind == Kind::Negative && left.len() == 1;
         left.reverse();
         while let Some(id) = left.pop() {
             let of = tree.read(id);
@@ -268,7 +275,11 @@ impl Maker<'_> {
                 left.extend(tree.children(id).unwrap_or_default().into_iter().rev());
                 continue;
             }
-            let solid = self.part(of, deep)?;
+            let mut solid = self.part(of, deep)?;
+            if !as_it_is {
+                let place = of.cframe("CFrame").ok_or("one of its parts is nowhere")?;
+                solid = solid.placed([1.0; 3], place.rotation, place.position);
+            }
             if is_negated(of) {
                 cut.push(solid);
             } else {
@@ -276,7 +287,7 @@ impl Maker<'_> {
             }
         }
         let how = match kind {
-            Kind::Joined => Join::Union,
+            Kind::Joined | Kind::Negative => Join::Union,
             Kind::Crossed => Join::Intersect,
         };
         if whole.is_empty() {
@@ -293,13 +304,12 @@ impl Maker<'_> {
         Ok(solid)
     }
 
-    /// One part of a union, where it is among the others.
+    /// One part of a union, about its own middle and not turned.
     fn part(&mut self, of: Reader<'_>, deep: usize) -> Result<Solid, String> {
-        let place = of.cframe("CFrame").ok_or("one of its parts is nowhere")?;
         let size = of
             .finite_vector("Size")
             .ok_or("one of its parts has no size")?;
-        let solid = if of.is(union::CLASS) {
+        Ok(if of.is(union::CLASS) {
             let parts = self.parts_of(of)?;
             let solid = self.join(&parts, kind_of(of), deep + 1)?;
             let solid = if of.flag("UsePartColor", false) {
@@ -313,8 +323,7 @@ impl Maker<'_> {
             fills(&solid.colored(color_of(of)), size)
         } else {
             Form::of(of, size)?.solid().colored(color_of(of))
-        };
-        Ok(solid.placed([1.0; 3], place.rotation, place.position))
+        })
     }
 
     fn mesh(&mut self, of: Reader<'_>) -> Result<Solid, String> {

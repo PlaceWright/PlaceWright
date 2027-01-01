@@ -120,6 +120,33 @@ fn a_negative_is_cut_out_by_its_class_or_by_its_tag() {
     }
 }
 
+/// A negative says how its part was turned twice: in its own frame, and in that of the part
+/// it holds. The part is turned once.
+#[test]
+fn the_part_of_a_negative_is_turned_once() {
+    // An eighth of a turn, which a box stretched to its size again does not hide.
+    let (c, n) = (std::f32::consts::FRAC_1_SQRT_2, 0.0);
+    let askew = Matrix3::new(
+        Vector3::new(c, -c, n),
+        Vector3::new(c, c, n),
+        Vector3::new(n, n, 1.0),
+    );
+    let turned = |x: f32| CFrame::new(Vector3::new(x, 0.0, 0.0), askew);
+    let long = [2.0, 1.0, 4.0];
+    let held = part("Part", long, turned(0.0), BLUE);
+    let slot = union("NegateOperation", long, turned(0.5), vec![held]);
+    let block = part("Part", [4.0, 4.0, 2.0], at(0.0, 0.0, 0.0), RED);
+    let whole = union(
+        "UnionOperation",
+        [4.0, 4.0, 2.0],
+        at(0.0, 0.0, 0.0),
+        vec![block, slot],
+    );
+    let (_, _, unions) = made(vec![whole]);
+    assert!(unions.boxes.is_empty(), "{:?}", unions.boxes);
+    near(measure(&unions.meshes[0].1).0, 32.0 - 2.0 * 1.0 * 2.0);
+}
+
 #[test]
 fn unions_in_unions_stand_as_they_were_put_and_stretched() {
     let turned = Matrix3::new(
