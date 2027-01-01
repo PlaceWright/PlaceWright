@@ -215,6 +215,7 @@ impl App {
             replay,
             quality_asked: None,
             shown_at: 0.0,
+            replayed_to: 0.0,
             mouse: Mouse::default(),
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (

@@ -32,9 +32,11 @@ fn a_game_goes_on_with_the_same_picture_after_its_device_was_lost() {
     let dir = process::folder(env!("CARGO_TARGET_TMPDIR"), "restoring", "same");
     let shot = |name: &str| dir.join(name).display().to_string();
     let input = format!(
-        "5.0 screenshot {}\n5.1 lose\n10.0 screenshot {}\n10.1 lose panic\n\
-         15.0 screenshot {}\n15.1 close\n",
+        "5.0 screenshot {}\n5.1 lose\n5.12 screenshot {}\n10.0 screenshot {}\n\
+         10.1 lose panic\n15.0 screenshot {}\n15.1 close\n",
         shot("before.png"),
+        // It waits for a device to be there, as the others do on a slow machine.
+        shot("soon.png"),
         shot("after.png"),
         shot("again.png")
     );
@@ -59,6 +61,7 @@ fn a_game_goes_on_with_the_same_picture_after_its_device_was_lost() {
         .count();
     assert!(steps > 15, "{said}");
 
+    assert!(dir.join("soon.png").exists(), "{errors}");
     let picture = |name: &str| process::picture(&dir.join(name));
     let before = picture("before.png");
     // What the script drew is there to be lost.

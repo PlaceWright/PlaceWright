@@ -42,7 +42,12 @@ impl App {
                 gamepads.rumble(asked);
             }
         }
-        let (mut shots, mut close) = if game.shown {
+        // There is no picture to take meanwhile, however long a slow machine is at it.
+        let holds = self.restoring.is_going_on();
+        if holds && game.shown {
+            game.hold_replay();
+        }
+        let (mut shots, mut close) = if game.shown && !holds {
             game.replay_due(
                 &mut self.menu,
                 &mut view.ui,
@@ -227,6 +232,8 @@ impl App {
         if let Some(how) = game.loses.take() {
             self.loses_again |= how == Loss::Again;
             view.renderer.lose(how == Loss::Panic);
+            // So that the next frame finds it gone.
+            view.renderer.finish();
         }
         if let Some(seconds) = game.leaves.take() {
             self.away.until = Some(Instant::now() + seconds);

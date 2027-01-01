@@ -42,6 +42,8 @@ pub struct Game {
     pub leaves: Option<Duration>,
     /// The runtime's time when the world was shown, which the recording counts from.
     pub shown_at: f64,
+    /// How long it had been shown, by that, when the recorded input was last asked what is due.
+    pub replayed_to: f64,
     /// Where the pointer is, in pixels from the window's top left.
     pub mouse: Mouse,
     /// What the pointer was last made to do, so the window is told only of changes.

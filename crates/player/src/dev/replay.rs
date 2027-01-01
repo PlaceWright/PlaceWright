@@ -4,7 +4,7 @@
 //!
 //! One event a line: the simulated second it is due at, counted from when the world is
 //! shown, then what happens. The count stands still while a teleport's loading screen is
-//! up and goes on in the next place.
+//! up and goes on in the next place, and while a lost graphics device is made again.
 //!
 //! ```text
 //! # A comment.

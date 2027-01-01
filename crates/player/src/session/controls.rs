@@ -102,6 +102,7 @@ impl Game {
         let mut shots = Vec::new();
         let mut close = false;
         let time = self.shown_for();
+        self.replayed_to = time;
         let due = self.replay.as_mut().map(|replay| replay.due(time));
         for action in due.unwrap_or_default() {
             match action {
@@ -144,7 +145,13 @@ impl Game {
         (shots, close)
     }
 
-    /// How long the world has been shown, in seconds of its own time.
+    /// Has the recorded input wait for a frame: its count of seconds stands still.
+    pub fn hold_replay(&mut self) {
+        self.shown_at = self.client.runtime.time() - self.replayed_to;
+    }
+
+    /// How long the world has been shown, in seconds of its own time, but for what the
+    /// recorded input [waited](Self::hold_replay) for.
     fn shown_for(&self) -> f64 {
         self.client.runtime.time() - self.shown_at
     }
