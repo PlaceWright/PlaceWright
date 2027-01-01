@@ -19,14 +19,20 @@
 - A place with no `Sky` has a night, character limbs are drawn smooth as in Studio, and a `Head` with a `SpecialMesh` stays round.
 - Older places that bring their own `ControlScript` and `CameraScript` keep them in place of ours.
 - Instances that were never destroyed and have no parent are freed from memory too, once nothing can come to them.
+- The browser client comes up faster on a second visit: files that have not changed are not sent again.
+- A mesh or image whose download hangs in the browser is asked for again after 4 seconds, where its part could stay missing.
+- An effect that grows a mesh little by little no longer fills the client's memory.
 
 **Fixed**
 
 - A kicked player who came straight back could lose their seat.
 - A player sent away while their game was sending something was not told why.
 - On some Linux graphics drivers parts had no colour.
+- A character that fell along a wall could be thrown up as it landed.
+- Old body movers in a board welded under a character did not carry it.
+- Unions: a cut with a turned, round or joined negative came out wrong, a cut flush with a side could collide as if it had never been made, and parts of several colours came out in one under a `MaterialVariant`.
 
-Thanks again to [Aguiar012](https://github.com/Aguiar012), who sent the work on limbs, heads, the night sky, older scripts and Linux colours. [Contributions are welcome](https://placewright.dev/contributing.html).
+Thanks again to [Aguiar012](https://github.com/Aguiar012), who sent the work on limbs, heads, the night sky, older scripts and Linux colours, and the fixes to unions, movers, falls and browser downloads. [Contributions are welcome](https://placewright.dev/contributing.html).
 
 **When you update,** build your game again, then replace the server and hand out the new client together. Keep the server's `save` folder and your `game-key`, and copy the `save` folder first: once the new server has opened it, an older one cannot.
 
