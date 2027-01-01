@@ -348,6 +348,10 @@ fn drawn(in: Shown, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_alph
     point.axis_z = in.axis_z;
     point.half_size = vec4<f32>(0.0, 0.0, 0.0, in.glow.w);
 
+    // What the image of a material takes its colour from: the part, or, of a union of parts
+    // of several colours, the one this face came from.
+    let painted = has(in.look, PAINTED) && ((in.look / LAY) & 3u) == LAY_TILED;
+    let tint = select(in.tint.rgb, own, painted);
     var under = own;
     // Only what the patterned shader draws has one.
     if PATTERNED && has(in.look, HAS_PATTERN) {
@@ -375,15 +379,15 @@ fn drawn(in: Shown, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_alph
             }
             // Its alpha is how much is there to see.
             case 1u {
-                stuff.albedo = texel.rgb * in.tint.rgb;
+                stuff.albedo = texel.rgb * tint;
                 stuff.alpha *= texel.a;
             }
             // Its alpha is how much of the tint it takes.
             case 2u {
-                stuff.albedo = texel.rgb * mix(vec3<f32>(1.0), in.tint.rgb, texel.a);
+                stuff.albedo = texel.rgb * mix(vec3<f32>(1.0), tint, texel.a);
             }
             default {
-                stuff.albedo = texel.rgb * in.tint.rgb;
+                stuff.albedo = texel.rgb * tint;
             }
         }
     }

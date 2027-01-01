@@ -421,6 +421,38 @@ fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour(renderer: &mut 
     assert!(g > 60 && r < g / 3 && b < g / 3, "{:?}", [r, g, b]);
     let [r, g, b] = shown(Shade::None, RED);
     assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
+    // Under a tiled material image (as a union with UsePartColor off has), a painted
+    // mesh keeps each face's own vertex colour instead of the part's tint.
+    let map = ModelMap::new(MapKind::Color, image_of([255, 255, 255, 255]));
+    renderer.set_map("tiled white", MapKind::Color, Some(map));
+    let mut tiled = |shade, color| {
+        let mut part = block("box", [4.0, 4.0, 1.0]);
+        part.color = color;
+        let model = part.model.as_mut().unwrap();
+        model.shade = shade;
+        model.skin = Some(Skin {
+            color: Some("tiled white".into()),
+            maps: Maps::default(),
+            alpha: AlphaMode::Opaque,
+            tint: RED,
+            shines_as_material: true,
+            lay: Lay::Tiled {
+                studs: 2.0,
+                organic: false,
+            },
+            pixelated: false,
+        });
+        rgb(&draw(renderer, &frame(vec![part], Vec::new())), 200, 200)
+    };
+    let [r, g, b] = tiled(Shade::Paint, Color::WHITE);
+    assert!(g > 60 && r < g / 3 && b < g / 3, "painted: {:?}", [r, g, b]);
+    let [r, g, b] = tiled(Shade::None, RED);
+    assert!(
+        r > 60 && g < r / 3 && b < r / 3,
+        "part colour: {:?}",
+        [r, g, b]
+    );
+    renderer.forget("tiled white");
 }
 
 fn a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail(renderer: &mut WgpuRenderer) {
