@@ -272,8 +272,9 @@ impl Renderer for WgpuRenderer {
     fn lose(&mut self, panics: bool) {
         assert!(!panics, "the graphics device was lost on purpose");
         self.device.destroy();
-        // Natively it is told as the device is next asked after.
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        // Natively it is told as the device is next asked after, once it has drawn what it was
+        // given, which a slow one is at for seconds.
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
     fn set_overlay_image(&mut self, id: u64, at: Option<[u32; 2]>, image: &Image) {

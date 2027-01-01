@@ -11,6 +11,7 @@ extern "C" {}
 mod gui;
 mod highlight;
 mod live;
+mod lost;
 mod models;
 mod sky;
 mod support;

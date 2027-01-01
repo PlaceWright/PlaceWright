@@ -14,7 +14,7 @@ const SIZE: u32 = 200;
 
 /// An image named "drawn" on the near side of a plain block on the left, of a mesh in the
 /// middle, and in the interface on the right.
-fn frame() -> Frame {
+pub fn frame() -> Frame {
     let block = |x: f32, mesh: Option<&str>| Block {
         transform: Transform::at([x, 0.0, -5.0]),
         size: [2.0; 3],
