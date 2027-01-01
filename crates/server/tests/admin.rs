@@ -161,7 +161,9 @@ fn opened_to_the_network_it_speaks_https_alone() {
     assert!(line.contains("https://0.0.0.0:"), "{line}");
     let port = hosted.panel.port();
     let mut plain = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    write!(plain, "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    // In one piece: the panel hangs up at the first that is not TLS.
+    let request = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    plain.write_all(request.as_bytes()).unwrap();
     let mut answer = Vec::new();
     let _ = plain.read_to_end(&mut answer);
     assert!(!answer.starts_with(b"HTTP"), "{answer:?}");
