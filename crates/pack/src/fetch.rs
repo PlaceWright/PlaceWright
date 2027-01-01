@@ -154,4 +154,10 @@ pub(crate) fn cut(bytes: Vec<u8>, span: Option<Span>) -> Vec<u8> {
 /// HTTP, a path for a file.
 pub trait Fetch {
     fn fetch(&mut self, location: &str, span: Option<Span>, reply: Reply);
+
+    /// Fetches what an earlier fetch failed to bring or is still at, by another way than it
+    /// took where the host has one.
+    fn fetch_again(&mut self, location: &str, span: Option<Span>, reply: Reply) {
+        self.fetch(location, span, reply);
+    }
 }

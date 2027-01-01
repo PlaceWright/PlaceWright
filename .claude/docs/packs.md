@@ -217,13 +217,13 @@ let loaded: Vec<Loaded> = loader.poll(now_seconds);          // each { id, resul
 | A file is not there (404, or no file) | `Missing` | No: a piece's name never changes, so it will not appear |
 | Fewer bytes than the index or `Content-Length` says | `Truncated` | Yes |
 | A piece's hash or decoded size is wrong, or the index fails its own check | `Corrupt` | Yes: a proxy may have damaged it |
-| Nothing within `ATTEMPT_TIMEOUT`, 30 s | `TimedOut` | Yes; a late answer is dropped |
+| Nothing within `ATTEMPT_TIMEOUT`, 30 s | `TimedOut` | Yes; a late answer is dropped. A piece of at most 64 KiB is asked for a second time after `HURRY`, 4 s, and whichever answer comes first is taken |
 | Status 5xx, 408 or 429, or the connection failed | `Failed` | Yes |
 | Another 4xx | `Failed` | No |
 | An index of another version | `Index(Newer)`, `Index(Older)` | No |
 | A pack of another build, or not for this side | `WrongBuild`, `WrongSide` | No |
 
-A failure that is tried again waits `RETRY_DELAYS`, 1, 3 and 9 seconds, before the second, third and fourth tries; `MAX_ATTEMPTS` is 4. Each error's words name the file and how many times it was tried. When the index cannot be had, every asset asked for fails with its error.
+A failure that is tried again waits `RETRY_DELAYS`, 1, 3 and 9 seconds, before the second, third and fourth tries; `MAX_ATTEMPTS` is 4. Every fetch of a file after its first goes through `Fetch::fetch_again`, which in the browser goes round the browser's cache, as that can be what hangs. Each error's words name the file and how many times it was tried. When the index cannot be had, every asset asked for fails with its error.
 
 ### Telling what is fetched
 

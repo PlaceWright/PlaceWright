@@ -38,7 +38,8 @@ pub use index::{
     Sides, VERSION,
 };
 pub use loader::{
-    LoadError, Loaded, Loader, Location, ATTEMPT_TIMEOUT, MAX_ATTEMPTS, MAX_IN_FLIGHT, RETRY_DELAYS,
+    LoadError, Loaded, Loader, Location, ATTEMPT_TIMEOUT, HURRY, MAX_ATTEMPTS, MAX_IN_FLIGHT,
+    RETRY_DELAYS,
 };
 pub use memory::MemoryFetch;
 pub use placewright_roles::{Logins, PlayerKeys};

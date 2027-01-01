@@ -17,6 +17,13 @@ use crate::{piece_path, INDEX_PATH};
 /// again.
 pub const ATTEMPT_TIMEOUT: f64 = 30.0;
 
+/// How long a small piece may take, in seconds, before it is asked for once more while the
+/// first fetch goes on: one can hang where the next would not.
+pub const HURRY: f64 = 4.0;
+
+/// The largest piece that is hurried, in bytes.
+const SMALL: u64 = 64 * 1024;
+
 /// How many times a fetch is tried before its asset fails.
 pub const MAX_ATTEMPTS: u32 = 4;
 
@@ -161,11 +168,12 @@ enum State {
     Flying {
         reply: Reply,
         since: f64,
+        /// The second fetch of the same try, and whether there was one.
+        again: Option<Reply>,
+        hurried: bool,
     },
     /// Waiting to be tried again.
-    Resting {
-        until: f64,
-    },
+    Resting { until: f64 },
 }
 
 #[derive(Debug)]
@@ -319,13 +327,18 @@ impl Loader {
         let mut jobs = std::mem::take(&mut self.jobs);
         let mut kept = Vec::new();
         for mut job in jobs.drain(..) {
-            let answer = match &job.state {
-                State::Flying { reply, since } => match reply.take() {
+            let answer = match &mut job.state {
+                State::Flying {
+                    reply,
+                    since,
+                    again,
+                    ..
+                } => match first_of(reply, again) {
                     Some(answer) => Some(match answer {
                         Came::Answer(answer) => answer.map(Ok).map_err(|error| (error, false)),
                         Came::Piece(piece) => Ok(Err(piece)),
                     }),
-                    None if now - since > ATTEMPT_TIMEOUT => {
+                    None if now - *since > ATTEMPT_TIMEOUT => {
                         Some(Err((FetchError::Failed(String::new()), true)))
                     }
                     None => None,
@@ -397,18 +410,45 @@ impl Loader {
             .filter(|job| matches!(job.state, State::Flying { .. }))
             .count();
         for job in &mut kept {
+            let small = self
+                .piece_at(job.target)
+                .is_some_and(|piece| piece.stored_size <= SMALL);
+            let State::Flying {
+                since,
+                again,
+                hurried,
+                ..
+            } = &mut job.state
+            else {
+                continue;
+            };
+            if small && !*hurried && now - *since > HURRY {
+                *hurried = true;
+                let (location, span) = self.location_of(job.target);
+                let reply = self.reply_for(job.target);
+                self.fetch.fetch_again(&location, span, reply.clone());
+                *again = Some(reply);
+                moved = true;
+            }
+        }
+        for job in &mut kept {
             if flying >= MAX_IN_FLIGHT {
                 break;
             }
             if matches!(job.state, State::Ready) {
                 let (location, span) = self.location_of(job.target);
-                let piece = match job.target {
-                    Target::Piece(hash) => self.piece(hash).cloned(),
-                    _ => None,
+                let reply = self.reply_for(job.target);
+                if job.tries == 0 {
+                    self.fetch.fetch(&location, span, reply.clone());
+                } else {
+                    self.fetch.fetch_again(&location, span, reply.clone());
+                }
+                job.state = State::Flying {
+                    reply,
+                    since: now,
+                    again: None,
+                    hurried: false,
                 };
-                let reply = piece.map_or_else(Reply::new, Reply::for_piece);
-                self.fetch.fetch(&location, span, reply.clone());
-                job.state = State::Flying { reply, since: now };
                 flying += 1;
                 moved = true;
             }
@@ -433,6 +473,20 @@ impl Loader {
                 });
                 (file.clone(), span)
             }
+        }
+    }
+
+    /// Where the answer for a target is to go.
+    fn reply_for(&self, target: Target) -> Reply {
+        let piece = self.piece_at(target).cloned();
+        piece.map_or_else(Reply::new, Reply::for_piece)
+    }
+
+    /// The piece a target is, if it is one.
+    fn piece_at(&self, target: Target) -> Option<&Piece> {
+        match target {
+            Target::Piece(hash) => self.piece(hash),
+            _ => None,
         }
     }
 
@@ -601,6 +655,33 @@ impl Loader {
         self.asked.remove(&id);
         self.fetches.ended(Form::split(&id).0, result.is_ok());
         self.done.push(Loaded { id, result });
+    }
+}
+
+/// What came of a fetch that may have been made twice: what is good, or what went wrong
+/// once neither is still to come.
+fn first_of(reply: &mut Reply, again: &mut Option<Reply>) -> Option<Came> {
+    let good = |came: &Came| matches!(came, Came::Answer(Ok(_)) | Came::Piece(Ok(_)));
+    let came = reply.take();
+    let Some(second) = again else {
+        return came;
+    };
+    match came {
+        Some(came) if good(&came) => Some(came),
+        // The first failed: the second is all there is to wait for.
+        Some(_) => {
+            *reply = second.clone();
+            *again = None;
+            reply.take()
+        }
+        None => {
+            let came = second.take()?;
+            if good(&came) {
+                return Some(came);
+            }
+            *again = None;
+            None
+        }
     }
 }
 

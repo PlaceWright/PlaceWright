@@ -543,6 +543,79 @@ fn a_host_that_never_answers_times_out_and_every_poll_returns_at_once() {
 }
 
 #[test]
+fn a_small_piece_that_hangs_is_asked_for_once_more_and_either_answer_is_taken() {
+    let pack = whole();
+    let id = "placewright://rigs/default";
+    let folder = pack.folder();
+    let file = |path: &str| {
+        let found = folder.iter().find(|(name, _)| name == path);
+        found.unwrap().1.clone()
+    };
+    let piece = pack.index.resolve(id).unwrap().1.piece;
+    let stored = file(&placewright_pack::piece_path(&piece));
+    for answers in [0, 1] {
+        let held = Held::default();
+        let mut loader = Loader::new(Box::new(held.clone()), Location::Folder("pack".into()));
+        loader.request(id);
+        assert!(loader.poll(0.0).is_empty());
+        held.0.borrow()[0].2.send(Ok(file(INDEX_PATH)));
+        assert!(loader.poll(0.0).is_empty());
+        let asked = || held.0.borrow().len() - 1;
+        assert_eq!(asked(), 1);
+        assert!(loader.poll(placewright_pack::HURRY).is_empty());
+        assert_eq!(asked(), 1);
+        for later in [0.5, 1.0, 9.0] {
+            assert!(loader.poll(placewright_pack::HURRY + later).is_empty());
+            assert_eq!(asked(), 2);
+        }
+        // One of them failing leaves the other to come.
+        let reply = |which: usize| held.0.borrow()[1 + which].2.clone();
+        reply(1 - answers).send(Err(placewright_pack::FetchError::Failed("cut".into())));
+        assert!(loader.poll(15.0).is_empty());
+        reply(answers).send(Ok(stored.clone()));
+        assert!(loader.poll(16.0)[0].result.is_ok());
+        assert_eq!(asked(), 2);
+    }
+}
+
+/// A page whose cache holds on to one location: only what is fetched afresh is answered.
+struct Stuck(MemoryFetch, String);
+
+impl Fetch for Stuck {
+    fn fetch(&mut self, location: &str, span: Option<Span>, reply: Reply) {
+        if !location.ends_with(&self.1) {
+            self.0.fetch(location, span, reply);
+        }
+    }
+
+    fn fetch_again(&mut self, location: &str, span: Option<Span>, reply: Reply) {
+        self.0.fetch(location, span, reply);
+    }
+}
+
+#[test]
+fn every_try_after_the_first_is_fetched_afresh() {
+    // Too large to be hurried, so it is the next try that has to do it.
+    let id = "placewright://pictures/large";
+    let large: Vec<u8> = (0..200_000u32)
+        .flat_map(|at| at.wrapping_mul(2_654_435_761).to_le_bytes())
+        .collect();
+    let mut builder = builder();
+    builder.add(id, Kind::Animation, large.clone());
+    let pack = builder.build(BUILD, Sides::BOTH).unwrap();
+    let piece = pack.index.resolve(id).unwrap().1.piece;
+    let stuck = Stuck(folder_fetch(&pack), piece.to_string());
+    let mut loader = Loader::new(Box::new(stuck), Location::Folder("pack".into()));
+    loader.request(id);
+    let mut loaded = Vec::new();
+    for second in 0..40 {
+        loaded.extend(loader.poll(f64::from(second)));
+    }
+    assert_eq!(loaded.len(), 1, "it came at the second try");
+    assert_eq!(loaded[0].result.as_ref().unwrap(), &large);
+}
+
+#[test]
 fn answers_that_come_later_are_handed_over_by_a_later_poll() {
     let pack = whole();
     let held = Held::default();

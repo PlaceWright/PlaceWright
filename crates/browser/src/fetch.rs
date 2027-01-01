@@ -12,7 +12,14 @@ impl Fetch for PageFetch {
     fn fetch(&mut self, location: &str, span: Option<Span>, reply: Reply) {
         let location = location.to_owned();
         wasm_bindgen_futures::spawn_local(async move {
-            reply.send(get(&location, span).await);
+            reply.send(get(&location, span, false).await);
+        });
+    }
+
+    fn fetch_again(&mut self, location: &str, span: Option<Span>, reply: Reply) {
+        let location = location.to_owned();
+        wasm_bindgen_futures::spawn_local(async move {
+            reply.send(get(&location, span, true).await);
         });
     }
 }
@@ -30,10 +37,15 @@ fn failed(error: JsValue) -> FetchError {
     )
 }
 
-async fn get(location: &str, span: Option<Span>) -> Answer {
+async fn get(location: &str, span: Option<Span>, afresh: bool) -> Answer {
     let window = web_sys::window().ok_or_else(|| FetchError::Failed("no window".to_owned()))?;
     let init = RequestInit::new();
     init.set_method("GET");
+    if afresh {
+        // The browser's cache can be what hangs, and then every fetch of this URL that so
+        // much as writes to it hangs too.
+        init.set_cache(web_sys::RequestCache::NoStore);
+    }
     if let Some(span) = span {
         let headers = Headers::new().map_err(failed)?;
         let range = match span {
