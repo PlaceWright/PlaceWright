@@ -12,7 +12,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::body::Bytes;
 use axum::extract::connect_info::{ConnectInfo, Connected};
@@ -361,7 +361,12 @@ pub(super) fn not_found() -> Response {
 
 /// A file of the web root, for a `GET` or `HEAD` of any path the API does not have.
 /// `/` and a path ending in `/` are that folder's `index.html`.
-async fn file(State(Faced { files, .. }): State<Faced>, method: Method, uri: Uri) -> Response {
+async fn file(
+    State(Faced { files, .. }): State<Faced>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
     let Some(root) = &files.web_root else {
         return not_found();
     };
@@ -371,34 +376,72 @@ async fn file(State(Faced { files, .. }): State<Faced>, method: Method, uri: Uri
     let Some(path) = web_path(root, uri.path()) else {
         return not_found();
     };
-    read_file(path).await
+    read_file(path, headers).await
 }
 
 /// The game's privacy policy, if its host gave one.
 async fn privacy_policy(State(Faced { files, .. }): State<Faced>) -> Response {
     match files.privacy_policy.clone() {
-        Some(path) => read_file(path).await,
+        Some(path) => read_file(path, HeaderMap::new()).await,
         None => not_found(),
     }
 }
 
-async fn read_file(path: PathBuf) -> Response {
+async fn read_file(path: PathBuf, headers: HeaderMap) -> Response {
     let read = tokio::task::spawn_blocking(move || {
-        let bytes = std::fs::read(&path).ok()?;
-        Some((content_type(&path), bytes))
+        // The tag is of the file as it was before it is read: one written meanwhile is
+        // sent again the next time.
+        let tag = tag_of(&std::fs::metadata(&path).ok()?);
+        let held = tag.as_ref().is_some_and(|tag| is_held(&headers, tag));
+        let bytes = if held {
+            None
+        } else {
+            Some(std::fs::read(&path).ok()?)
+        };
+        Some((content_type(&path), tag, bytes))
     });
-    match read.await {
-        Ok(Some((kind, bytes))) => (
+    let Ok(Some((kind, tag, bytes))) = read.await else {
+        return not_found();
+    };
+    let tag = tag.and_then(|tag| HeaderValue::try_from(tag).ok());
+    let tag: HeaderMap = tag.map(|tag| (header::ETAG, tag)).into_iter().collect();
+    match bytes {
+        None => (
+            StatusCode::NOT_MODIFIED,
+            [(header::CACHE_CONTROL, "no-cache")],
+            tag,
+        )
+            .into_response(),
+        Some(bytes) => (
             [
                 (header::CONTENT_TYPE, kind),
                 (header::CACHE_CONTROL, "no-cache"),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             ],
+            tag,
             bytes,
         )
             .into_response(),
-        _ => not_found(),
     }
+}
+
+/// What tells one version of a file from another: when it was last written and how long it
+/// is. `None` where the system does not say when.
+fn tag_of(about: &std::fs::Metadata) -> Option<String> {
+    let written = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(format!("\"{:x}-{:x}\"", written.as_nanos(), about.len()))
+}
+
+/// Whether the headers of a request say that whoever sends it has the file with this tag. A
+/// proxy that compresses a file marks its tag as weak, with `W/`.
+fn is_held(headers: &HeaderMap, tag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|tags| tags.to_str().ok())
+        .flat_map(|tags| tags.split(','))
+        .map(str::trim)
+        .any(|held| held == "*" || held.strip_prefix("W/").unwrap_or(held) == tag)
 }
 
 /// The file a URL path names under `root`, or `None` for one that could reach
@@ -655,6 +698,36 @@ mod tests {
         );
         assert!(head.starts_with("http/1.1 200"), "{head}");
         assert!(!head.contains("access-control-allow"), "{head}");
+    }
+
+    #[test]
+    fn a_file_whoever_asks_already_has_is_not_sent_again() {
+        let root = std::env::temp_dir().join(format!("placewright-face-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.js"), "a script").unwrap();
+        let (address, _face) = face_with(Files {
+            web_root: Some(root.clone()),
+            privacy_policy: None,
+            account: None,
+        });
+        let get = |extra: &str| ask(address, &request("GET", "/a.js", "x", extra));
+        let (head, body) = get("");
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(body, "a script");
+        let tag = head.lines().find_map(|line| line.strip_prefix("etag: "));
+        let tag = tag.expect("no tag");
+        for held in [tag.to_owned(), format!("\"other\", W/{tag}")] {
+            let (head, body) = get(&format!("If-None-Match: {held}\r\n"));
+            assert!(head.starts_with("http/1.1 304"), "{head}");
+            assert!(head.contains(&format!("etag: {tag}")), "{head}");
+            assert!(head.contains("cache-control: no-cache"), "{head}");
+            assert_eq!(body, "");
+        }
+        std::fs::write(root.join("a.js"), "a newer script").unwrap();
+        let (head, body) = get(&format!("If-None-Match: {tag}\r\n"));
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert_eq!(body, "a newer script");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
