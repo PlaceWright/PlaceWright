@@ -25,8 +25,9 @@ pub use placewright_roles::hex::{decode as from_hex, encode as hex};
 /// `POST`, no body: a challenge to prove the secret with. Answers a [`Challenge`].
 pub const CHALLENGE: &str = "/v1/agent/challenge";
 /// `POST` an [`AgentJoin`]: answers 200 and an [`AgentJoined`], or a refusal in
-/// words: 403 for a proof that is not the secret's or a challenge not given or
-/// already used, 409 for another build.
+/// words: 403 for a proof that is not the secret's, 409 for another build. 410 for a
+/// challenge not given, already used or expired, and 503 from a coordinator that is
+/// stopping, as [`CHALLENGE`] has too: the agent asks for another challenge in a moment.
 pub const JOIN: &str = "/v1/agent/join";
 /// `POST` an [`OrdersAsk`]: answers the [`Orders`] not yet taken, waiting up to
 /// [`ORDERS_HOLD_MS`] for one when there is none. 410 for an agent the coordinator
@@ -387,7 +388,8 @@ pub enum AgentError {
     /// The coordinator refused, in words: a wrong secret or another build. Asking
     /// again will not help.
     Refused(String),
-    /// The coordinator no longer knows this agent: it must join again.
+    /// The coordinator no longer knows this agent, or the challenge it answered: it must
+    /// join again.
     Forgotten,
     /// The coordinator could not be reached, or answered oddly: try again.
     Unreachable(String),

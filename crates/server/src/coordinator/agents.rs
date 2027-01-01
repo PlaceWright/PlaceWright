@@ -78,6 +78,8 @@ struct Hub {
     last_agent: u64,
     /// Agents that have joined and not yet been taken by the coordinator's thread.
     new: Vec<u64>,
+    /// The coordinator is stopping: no agent joins it any more.
+    stopping: bool,
 }
 
 /// A host machine, as its agent told of it.
@@ -199,9 +201,11 @@ impl Agents {
 
     /// Forgets every agent, as a coordinator does that is stopping: each is told so
     /// at once, at its next request or the one it is waiting on, and stops its
-    /// servers.
+    /// servers. None joins from then on, so one that tries again at once does not join
+    /// this coordinator as it goes, but the one that starts in its place.
     pub fn forget_all(&self) {
         let mut hub = self.hub();
+        hub.stopping = true;
         for joined in hub.agents.values_mut() {
             joined.gone = true;
             joined.wake.notify_one();
@@ -238,11 +242,21 @@ fn forgotten() -> Response {
     )
 }
 
+fn stopping() -> Response {
+    words(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the coordinator is stopping: try again in a moment",
+    )
+}
+
 async fn challenge(State(agents): State<Arc<Agents>>) -> Response {
     let Ok(challenge) = agent::new_challenge() else {
         return words(StatusCode::INTERNAL_SERVER_ERROR, "no randomness");
     };
     let mut hub = agents.hub();
+    if hub.stopping {
+        return stopping();
+    }
     let now = Instant::now();
     hub.challenges
         .retain(|(_, given)| now.duration_since(*given) < CHALLENGE_LIFE);
@@ -276,7 +290,11 @@ async fn join(
         Err(error) => return unreadable(&error),
     };
     let mut hub = agents.hub();
-    // A challenge is good once, and only while it is fresh.
+    if hub.stopping {
+        return stopping();
+    }
+    // A challenge is good once, and only while it is fresh. One that is not is no refusal
+    // of the agent: it may be of the coordinator that was here before this one.
     let challenge = agent::from_hex(&join.challenge).unwrap_or_default();
     let now = Instant::now();
     let given = hub
@@ -284,12 +302,9 @@ async fn join(
         .iter()
         .position(|(bytes, at)| *bytes == challenge && now.duration_since(*at) < CHALLENGE_LIFE);
     let Some(given) = given else {
-        eprintln!(
-            "placewright-server: an agent was refused: its challenge was not given or has expired"
-        );
         return words(
-            StatusCode::FORBIDDEN,
-            "the challenge was not given or has expired",
+            StatusCode::GONE,
+            "the challenge was not given or has expired: ask for another",
         );
     };
     hub.challenges.remove(given);

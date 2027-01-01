@@ -1,8 +1,10 @@
 //! What a host does to a running game, from the coordinator to what players see: with game
 //! servers of the coordinator's own machine, as `run` has, and with an agent's.
 
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use placewright_http::agent::AgentSecret;
@@ -262,6 +264,98 @@ fn a_host_runs_game_servers_of_the_coordinators_own_machine() {
     host(&mut game, None);
 }
 
+/// An agent's process for the coordinator at `at`, with the secret the agents given
+/// have.
+fn agent_of(at: SocketAddr, dir: &Path, place: &str, secret: &Path) -> Process {
+    let url = format!("http://{at}");
+    Process::start(
+        std::process::Command::new(program())
+            .args(["agent", place, "--coordinator", &url, "--agent-secret"])
+            .arg(secret)
+            .arg("--save")
+            .arg(dir.join("save")),
+    )
+}
+
+/// The agents of a coordinator that has just started, and its API at `listener`.
+fn agents_at(listener: TcpListener, secret: &Path) -> (Arc<Agents>, Face) {
+    let (key, _) = AgentSecret::load_or_make(secret).unwrap();
+    let agents = Agents::new(key, mpsc::channel().0, Duration::from_secs(10));
+    let (ask, _) = mpsc::channel();
+    let on = Some(agents.clone());
+    let face = Face::serve(listener, None, ask, Files::default(), Vec::new(), on, None);
+    (agents, face.unwrap())
+}
+
+/// An agent asks a coordinator for a challenge, and another coordinator has started in its
+/// place by the time the agent answers.
+#[test]
+fn an_agent_whose_challenge_is_of_the_coordinator_before_asks_for_another() {
+    let (dir, place) = place("challenge-before");
+    let secret = dir.join("agent-secret");
+    AgentSecret::load_or_make(&secret).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let agent = agent_of(listener.local_addr().unwrap(), &dir, &place, &secret);
+
+    let (mut asked, _) = listener.accept().unwrap();
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        asked.read_exact(&mut byte).unwrap();
+        request.push(byte[0]);
+    }
+    assert!(request.starts_with(b"POST /v1/agent/challenge "));
+    let body = format!("{{\"challenge\": \"{}\"}}", "ab".repeat(32));
+    let length = body.len();
+    write!(
+        asked,
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{body}"
+    )
+    .unwrap();
+    drop(asked);
+
+    let (_agents, mut face) = agents_at(listener, &secret);
+    agent.wait_for("joined the coordinator as agent 1");
+    agent.stop();
+    face.stop();
+}
+
+/// An agent that is forgotten tries again at once, while the coordinator still answers.
+#[test]
+fn no_agent_joins_a_coordinator_that_is_stopping() {
+    let (dir, place) = place("stopping");
+    let secret = dir.join("agent-secret");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap();
+    let (agents, mut face) = agents_at(listener, &secret);
+    let agent = agent_of(at, &dir, &place, &secret);
+    agent.wait_for("joined the coordinator as agent 1");
+    assert_eq!(agents.joined().len(), 1);
+
+    agents.forget_all();
+    agent.wait_for("the coordinator is stopping");
+    assert_eq!(agents.joined().len(), 0);
+    face.stop();
+    drop(face);
+
+    let until = Instant::now() + PATIENCE;
+    let listener = loop {
+        match TcpListener::bind(at) {
+            Ok(listener) => break listener,
+            Err(why) => assert!(Instant::now() < until, "{why}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let (agents, mut face) = agents_at(listener, &secret);
+    let until = Instant::now() + PATIENCE;
+    while agents.joined().is_empty() {
+        assert!(Instant::now() < until, "{}", agent.said());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    agent.stop();
+    face.stop();
+}
+
 #[test]
 fn a_host_runs_game_servers_of_an_agents_machine() {
     let (dir, place) = place("agent");
@@ -269,19 +363,12 @@ fn a_host_runs_game_servers_of_an_agents_machine() {
     let (key, _) = AgentSecret::load_or_make(&secret).unwrap();
     let (tell, notices) = mpsc::channel();
     let agents = Agents::new(key, tell, Duration::from_secs(10));
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let agent = agent_of(listener.local_addr().unwrap(), &dir, &place, &secret);
     let (ask, _asks) = mpsc::channel();
     let on = Some(agents.clone());
     let mut face =
         Face::serve(listener, None, ask, Files::default(), Vec::new(), on, None).unwrap();
-    let agent = Process::start(
-        std::process::Command::new(program())
-            .args(["agent", &place, "--coordinator", &url, "--agent-secret"])
-            .arg(&secret)
-            .arg("--save")
-            .arg(dir.join("save")),
-    );
     let mut game = Game {
         coordinator: Hearing::new(coordinator(&dir), notices),
         each_turn: Box::new(move |coordinator| {
