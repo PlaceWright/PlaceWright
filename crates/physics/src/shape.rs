@@ -1,7 +1,8 @@
 //! The solid a part collides as, and the hulls of the meshes parts are made from.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use placewright_core::part::PartShape;
 use rapier3d::math::{Pose, Rotation, Vector};
@@ -56,15 +57,18 @@ pub struct MeshShape<'a> {
 /// fill.
 type Sized = BTreeMap<(HullId, [u32; 3]), Option<SharedShape>>;
 
-/// The most sizes of meshes kept: past it, as when a script grows one step by step,
-/// they are made again.
-const MOST_SIZES: usize = 4096;
+/// How many sizes of meshes are kept beside those that parts have now. Past it, as when a
+/// script grows one step by step, those no part has are let go: one is some 10 KB, and a
+/// game's effects come to a thousand in a minute.
+const SPARE_SIZES: usize = 256;
 
 /// The hulls of the meshes parts collide as, each once however many parts have it.
 #[derive(Debug, Default)]
 pub struct Hulls {
     made: RefCell<Vec<Option<Made>>>,
     solids: RefCell<Sized>,
+    /// How many of those were in use when they were last looked through.
+    used: Cell<usize>,
 }
 
 /// A mesh cut into the hulls it collides as, for [`Physics::give_hulls`]. It is made from
@@ -206,8 +210,10 @@ impl Hulls {
         }
         let solid = self.stretched(id, half);
         let mut solids = self.solids.borrow_mut();
-        if solids.len() >= MOST_SIZES {
-            solids.clear();
+        if solids.len() >= self.used.get() + SPARE_SIZES {
+            let in_use = |solid: &SharedShape| Arc::strong_count(&solid.0) > 1;
+            solids.retain(|_, solid| solid.as_ref().is_some_and(in_use));
+            self.used.set(solids.len());
         }
         solids.insert(key, solid.clone());
         solid
@@ -405,6 +411,38 @@ mod tests {
             triangles.push([a, b, c].map(|n| n + first));
             triangles.push([a, c, d].map(|n| n + first));
         }
+    }
+
+    #[test]
+    fn the_sizes_a_mesh_grew_through_are_let_go_and_those_in_use_are_not() {
+        let hulls = Hulls::default();
+        let corners = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ];
+        let mesh = MeshShape {
+            corners: &corners,
+            triangles: &[],
+        };
+        let id = hulls.make(mesh, Fit::Hull).unwrap();
+        let size = |n: usize| [1.0 + n as f32 / 64.0, 2.0, 3.0];
+        // More parts than are kept to spare.
+        let in_use = 0..SPARE_SIZES * 2;
+        let parts: Vec<_> = in_use.clone().map(|n| hulls.solid(id, size(n))).collect();
+        for n in 0..3000 {
+            hulls.solid(id, size(10_000 + n));
+            assert!(hulls.solids.borrow().len() <= parts.len() + SPARE_SIZES);
+        }
+        for (n, part) in in_use.zip(&parts) {
+            let again = hulls.solid(id, size(n)).unwrap();
+            assert!(Arc::ptr_eq(&again.0, &part.as_ref().unwrap().0));
+        }
+        // One that is wanted again is as it was.
+        let [x, y, z] = size(10_000);
+        let again = hulls.solid(id, [x, y, z]).unwrap().compute_local_aabb();
+        assert!((again.extents() - Vector::new(x, y, z) * 2.0).length() < 1e-2);
     }
 
     #[test]
