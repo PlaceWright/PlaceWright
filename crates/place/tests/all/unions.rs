@@ -147,6 +147,23 @@ fn the_part_of_a_negative_is_turned_once() {
     near(measure(&unions.meshes[0].1).0, 32.0 - 2.0 * 1.0 * 2.0);
 }
 
+/// A negative is as large as its part, and what a mesh in the part has it look as is less.
+#[test]
+fn a_round_negative_is_not_drawn_out_to_its_part() {
+    let long = [4.0, 2.0, 2.0];
+    let held = part("Part", long, at(0.0, 0.0, 0.0), BLUE)
+        .with_child(InstanceBuilder::new("CylinderMesh"));
+    let hole = union("NegateOperation", long, at(0.0, 0.0, 0.0), vec![held]);
+    let block = part("Part", [6.0, 1.0, 6.0], at(0.0, 0.0, 0.0), RED);
+    let size = [6.0, 1.0, 6.0];
+    let whole = union("UnionOperation", size, at(0.0, 0.0, 0.0), vec![block, hole]);
+    let (_, _, unions) = made(vec![whole]);
+    assert!(unions.boxes.is_empty(), "{:?}", unions.boxes);
+    let cut = 36.0 - measure(&unions.meshes[0].1).0;
+    // A hole two studs wide, and not one of four by two.
+    assert!((2.9..3.2).contains(&cut), "{cut}");
+}
+
 #[test]
 fn unions_in_unions_stand_as_they_were_put_and_stretched() {
     let turned = Matrix3::new(

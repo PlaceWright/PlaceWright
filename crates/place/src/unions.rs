@@ -40,6 +40,8 @@ const DEEPEST: usize = 24;
 /// own number, so the two are seldom quite the same.
 const NEAR: (f32, f32) = (0.03, 0.05);
 
+const LEVEL: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
 /// What a place's unions were made into.
 #[derive(Debug, Default)]
 pub struct Unions {
@@ -311,13 +313,26 @@ impl Maker<'_> {
             .ok_or("one of its parts has no size")?;
         Ok(if of.is(union::CLASS) {
             let parts = self.parts_of(of)?;
-            let solid = self.join(&parts, kind_of(of), deep + 1)?;
+            let kind = kind_of(of);
+            let solid = self.join(&parts, kind, deep + 1)?;
             let solid = if of.flag("UsePartColor", false) {
                 solid.colored(color_of(of))
             } else {
                 solid
             };
-            fills(&solid, size)
+            // A negative is as large as its part, which may look smaller than it is, as
+            // with a cylinder in it: what it holds is not drawn out to that size.
+            let first = of
+                .finite_vector("InitialSize")
+                .filter(|_| kind == Kind::Negative && of.stored("InitialSize").is_some())
+                .filter(|first| first.iter().all(|side| *side > 0.0));
+            match first {
+                Some(first) => {
+                    let stretch = [0, 1, 2].map(|axis| size[axis] / first[axis]);
+                    solid.placed(stretch, LEVEL, [0.0; 3])
+                }
+                None => fills(&solid, size),
+            }
         } else if of.is("MeshPart") {
             let solid = self.mesh(of)?;
             fills(&solid.colored(color_of(of)), size)
