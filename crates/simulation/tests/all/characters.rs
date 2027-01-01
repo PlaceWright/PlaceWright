@@ -88,6 +88,83 @@ fn an_older_mover_in_its_root_part_moves_it() {
     );
 }
 
+/// As a game's hoverboard does: the character is left to physics and welded over a board,
+/// and the older movers in the board carry both.
+#[test]
+fn older_movers_in_a_board_welded_under_it_carry_it() {
+    passes(
+        r#"
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        local model = Instance.new("Model")
+        model.Name = "Board"
+        model.Parent = workspace.Walker
+        local board = part { Name = "Main", Anchored = false, CanCollide = false, Size = Vector3.new(2, 0.4, 5), CFrame = root.CFrame * CFrame.new(0, -3.2, 0), Parent = model }
+        local weld = Instance.new("Weld")
+        weld.Part0, weld.Part1, weld.C0 = board, root, CFrame.new(0, 3.2, 0)
+        weld.Parent = board
+        local start = board.Position
+        local along = Instance.new("BodyVelocity")
+        along.MaxForce, along.P = Vector3.new(1.5e4, 0, 1.5e4), 800
+        along.Velocity = Vector3.new(0, 0, 36)
+        along.Parent = board
+        local up = Instance.new("BodyPosition")
+        up.MaxForce, up.P = Vector3.new(0, 9e6, 0), 10000
+        up.Position = Vector3.new(0, start.Y + 2, 0)
+        up.Parent = board
+        local level = Instance.new("BodyGyro")
+        level.MaxTorque, level.CFrame = Vector3.new(9e6, 0, 9e6), CFrame.new()
+        level.Parent = board
+        task.wait(1)
+        check("goes along", board.Position.Z - start.Z > 25, true)
+        near("the board is at its height", board.Position.Y, start.Y + 2, 0.3)
+        near("and the rider over it", root.Position.Y - board.Position.Y, 3.2, 0.05)
+        near("upright", root.CFrame.UpVector.Y, 1, 0.02)
+        print("done")
+        "#,
+        90,
+    );
+}
+
+/// One on its feet is pushed by a mover in what it wears just as by one in its root part,
+/// however many welds there are between, whichever way round each is.
+#[test]
+fn a_mover_in_what_it_wears_pushes_one_on_its_feet_as_one_in_its_root_part_does() {
+    passes(
+        r#"
+        local function worn(name, off)
+            return part { Name = name, Anchored = false, CanCollide = false, Massless = true, Size = Vector3.one, CFrame = root.CFrame * CFrame.new(0, 0, off), Parent = workspace.Walker }
+        end
+        local strap, pack = worn("Strap", 1.5), worn("Pack", 2.5)
+        local first = Instance.new("Weld")
+        first.Part0, first.Part1, first.C0 = root, strap, CFrame.new(0, 0, 1.5)
+        first.Parent = strap
+        local second = Instance.new("Weld")
+        second.Part0, second.Part1, second.C0 = pack, strap, CFrame.new(0, 0, -1)
+        second.Parent = pack
+        task.wait(0.5)
+        check("on its feet", humanoid:GetState(), Enum.HumanoidStateType.Running)
+        local ground = root.Position.Y
+        local function lifted(by)
+            local lift = Instance.new("BodyVelocity")
+            lift.MaxForce, lift.P = Vector3.one * math.huge, 1e5
+            lift.Velocity = Vector3.new(0, 20, 0)
+            lift.Parent = by
+            task.wait(0.5)
+            local height = root.Position.Y - ground
+            lift:Destroy()
+            task.wait(1.5)
+            near("down again", root.Position.Y, ground, 0.1)
+            return height
+        end
+        local own = lifted(root)
+        check("lifted", own > 5, true)
+        near("as much by the pack", lifted(pack), own, 0.3)
+        print("done")
+        "#,
+        310,
+    );
+}
+
 #[test]
 fn what_its_group_does_not_meet_lets_it_through() {
     passes(

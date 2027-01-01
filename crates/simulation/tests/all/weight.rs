@@ -139,6 +139,11 @@ fn it_weighs_on_its_seat() {
 /// A sled with a seat that slides over the floor along -Z at 20 studs a second, with the
 /// character in it, whose head is 1.5 studs over the middle of its root part.
 fn on_a_sled(source: &str) -> World {
+    on_a("Seat", source)
+}
+
+/// The same with a seat of a class.
+fn on_a(class: &str, source: &str) -> World {
     let world = started(
         &format!(
             r#"
@@ -147,7 +152,7 @@ fn on_a_sled(source: &str) -> World {
         neck.C0 = CFrame.new(0, 1.5, 0)
         neck.Part0, neck.Part1, neck.Parent = root, head, head
         local slippery = PhysicalProperties.new(0.7, 0, 0, 100, 100)
-        local sled = part({{ Size = Vector3.new(4, 1, 6), Position = Vector3.new(0, 0.5, -20), CustomPhysicalProperties = slippery }}, "Seat")
+        local sled = part({{ Size = Vector3.new(4, 1, 6), Position = Vector3.new(0, 0.5, -20), CustomPhysicalProperties = slippery }}, "{class}")
         sled.Name = "Seat"
         local hold = Instance.new("Weld")
         hold.Name = "SeatWeld"
@@ -176,6 +181,36 @@ fn on_a_sled(source: &str) -> World {
 fn sled(world: &World) -> CFrame {
     let workspace = world.model.borrow().service("Workspace").unwrap();
     world.cframe(world.child(workspace, "Seat").unwrap())
+}
+
+#[test]
+fn a_mover_in_a_seat_carries_it_and_who_sits_there() {
+    for class in ["Seat", "VehicleSeat"] {
+        let world = on_a(
+            class,
+            r#"
+        local along = Instance.new("BodyVelocity")
+        along.MaxForce, along.P = Vector3.new(1e6, 0, 1e6), 1e4
+        along.Velocity = Vector3.new(10, 0, 0)
+        along.Parent = sled
+        "#,
+        );
+        let at = sled(&world).position;
+        // Along X alone: what the seat was thrown along Z by is held back.
+        assert!(at[0] > 12.0, "{class} at {at:?}");
+        assert!(at[2] > -22.0, "{class} at {at:?}");
+        let workspace = world.model.borrow().service("Workspace").unwrap();
+        let walker = world.child(workspace, "Walker").unwrap();
+        let rider = world.cframe(world.child(walker, "HumanoidRootPart").unwrap());
+        assert!(
+            (rider.position[0] - at[0]).abs() < 0.05,
+            "{class}: {rider:?}"
+        );
+        assert!(
+            (rider.position[1] - at[1] - 1.5).abs() < 0.05,
+            "{class}: {rider:?}"
+        );
+    }
 }
 
 #[test]

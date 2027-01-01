@@ -147,9 +147,16 @@ impl Movers {
         workspace: InstanceId,
         world: &mut impl PhysicsWorld,
         claimed: &BTreeSet<InstanceId>,
+        hanging: &[(InstanceId, InstanceId, CFrame)],
         wheels: &Wheels,
     ) {
         self.pass += 1;
+        // A part welded to a character, as a board it rides, is of the character's body:
+        // what pushes the part pushes that. The parts are in the order they hang in.
+        let mut held: BTreeMap<InstanceId, InstanceId> = BTreeMap::new();
+        for (from, part, _) in hanging {
+            held.insert(*part, held.get(from).copied().unwrap_or(*from));
+        }
         for class in placewright_core::mover::CLASSES {
             for id in model.instances_of(class) {
                 let Some(part) = model.parent(id).ok().flatten() else {
@@ -158,7 +165,8 @@ impl Movers {
                 if model.is_descendant_of(part, workspace) != Ok(true) {
                     continue;
                 }
-                let body = body_of(model, world, claimed, part);
+                let holder = held.get(&part).copied();
+                let body = body_of(model, world, claimed, holder.unwrap_or(part));
                 let Some(body) = body.filter(|id| world.motion(*id) == Some(Motion::Dynamic))
                 else {
                     continue;
@@ -166,9 +174,21 @@ impl Movers {
                 let Ok(state) = model.attached::<Moving>(id) else {
                     continue;
                 };
-                let Some(asks) = asks(model, id, class) else {
+                let Some(mut asks) = asks(model, id, class) else {
                     continue;
                 };
+                // The body of a character is not about its root part, which is what is to
+                // be at the goal, nor about a part that hangs from it.
+                if let (Asks::Position { goal, .. }, BodyId::Instance(root)) = (&mut asks, body) {
+                    if claimed.contains(&root) {
+                        let at = world.transform(body).map(|at| at.position);
+                        let part = holder.map_or(root, |_| part);
+                        let part = model.read(part).cframe("CFrame").map(|at| at.position);
+                        if let (Some(at), Some(part)) = (at, part) {
+                            *goal = add(*goal, sub(at, part));
+                        }
+                    }
+                }
                 let mover = self.all.entry(id).or_insert(Mover {
                     body,
                     asks,

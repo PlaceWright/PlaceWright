@@ -364,6 +364,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 workspace,
                 &mut self.world,
                 &self.claimed,
+                &self.hanging,
                 &self.wheels,
             );
             // A character is in the group its root part is in.

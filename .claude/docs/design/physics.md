@@ -155,7 +155,7 @@ A part whose `Touched` or `TouchEnded` something listens to holds a `TouchTransm
 | `BodyPosition` | Accelerates by `P` × the distance − `D` × the speed, with gravity taken off, so it does not sag |
 | `BodyGyro` | Turns faster by (`P` × the sine of the angle − `D` × the turning) / 4 |
 
-The pull is worked out from where the step will leave the body, so a strong one settles on its goal and does not shoot past it. A mover works on the side that simulates its part.
+The pull is worked out from where the step will leave the body, so a strong one settles on its goal and does not shoot past it. A mover in a part welded to a character pulls the character. A mover works on the side that simulates its part.
 
 A `Motor` turns its part by at most `MaxVelocity` radians each scheduler step. `Rotate`, `RotateP` and `RotateV` are hinges, the last two driven at the speed of the face they are on.
 
