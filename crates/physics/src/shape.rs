@@ -12,6 +12,7 @@ use rapier3d::parry::transformation::voxelization::FillMode;
 use rapier3d::prelude::MassProperties;
 
 use crate::bulk::Bulk;
+use crate::films::without_films;
 use crate::world::BoxDesc;
 
 /// The smallest half extent a shape is given, in studs. Keeps a zero or negative size
@@ -94,7 +95,17 @@ impl CutMesh {
 impl Made {
     fn new(mesh: MeshShape<'_>, fit: Fit) -> Option<Made> {
         let MeshShape { corners, triangles } = mesh;
-        let (corners, size) = in_unit_box(corners)?;
+        let (placed, size) = in_unit_box(corners)?;
+        let bulk = Bulk::of(&placed, triangles, size);
+        // The box stays that of the whole mesh, which is what a part's size is of.
+        let left = without_films(corners, triangles);
+        let (corners, triangles) = match &left {
+            Some(left) => {
+                let kept = left.corners.iter().map(|n| placed[*n]);
+                (kept.collect(), &*left.triangles)
+            }
+            None => (placed, triangles),
+        };
         let whole = hull_points(&corners)?;
         let hulls = match fit {
             Fit::Box => {
@@ -120,7 +131,7 @@ impl Made {
         };
         Some(Made {
             hulls,
-            bulk: Bulk::of(&corners, triangles, size),
+            bulk,
             is_box: fit == Fit::Box,
         })
     }
