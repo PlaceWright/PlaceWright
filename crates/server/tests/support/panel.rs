@@ -8,6 +8,7 @@ use std::process::{Output, Stdio};
 use placewright_pack::image::Effort;
 use placewright_roles::BUILD_ID;
 use placewright_testkit::places;
+use placewright_testkit::process::free_ports;
 use serde_json::{json, Value};
 
 use super::{folder, place, server, Coordinator, Process};
@@ -237,8 +238,14 @@ pub fn panel_of(process: &Process) -> SocketAddr {
     address.replace("localhost", "127.0.0.1").parse().unwrap()
 }
 
-/// A port of this machine that is free now.
+/// A port of this machine that is free now, and not one the system hands out itself, which
+/// another test could be given before the panel has it.
 pub fn free_port() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap()
+    for _ in 0..500 {
+        let (port, _held) = free_ports(1);
+        if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) {
+            return listener.local_addr().unwrap();
+        }
+    }
+    panic!("no free port");
 }
