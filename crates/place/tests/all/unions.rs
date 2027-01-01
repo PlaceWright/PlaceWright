@@ -120,6 +120,32 @@ fn a_negative_is_cut_out_by_its_class_or_by_its_tag() {
     }
 }
 
+/// Negatives put together are a negative of them all.
+#[test]
+fn a_negative_of_negatives_cuts_as_all_of_them() {
+    let slot = |x: f32| {
+        let size = [1.0, 1.0, 9.0];
+        let held = part("Part", size, at(0.0, 0.0, 0.0), BLUE);
+        union("NegateOperation", size, at(x, 0.0, 0.0), vec![held])
+    };
+    let both = union(
+        "NegateOperation",
+        [2.0, 1.0, 9.0],
+        at(0.0, 0.0, 0.0),
+        vec![slot(-0.5), slot(0.5)],
+    );
+    let block = part("Part", [4.0; 3], at(0.0, 0.0, 0.0), RED);
+    let whole = union(
+        "UnionOperation",
+        [4.0; 3],
+        at(0.0, 0.0, 0.0),
+        vec![block, both],
+    );
+    let (_, _, unions) = made(vec![whole]);
+    assert!(unions.boxes.is_empty(), "{:?}", unions.boxes);
+    near(measure(&unions.meshes[0].1).0, 64.0 - 8.0);
+}
+
 /// A negative says how its part was turned twice: in its own frame, and in that of the part
 /// it holds. The part is turned once.
 #[test]

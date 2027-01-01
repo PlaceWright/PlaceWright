@@ -292,6 +292,10 @@ impl Maker<'_> {
             Kind::Joined | Kind::Negative => Join::Union,
             Kind::Crossed => Join::Intersect,
         };
+        if whole.is_empty() && kind == Kind::Negative {
+            // Negatives put together are a negative of them all.
+            whole = std::mem::take(&mut cut);
+        }
         if whole.is_empty() {
             return Err("the place holds none of the parts it is made of".to_owned());
         }
