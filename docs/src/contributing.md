@@ -10,6 +10,8 @@ Open an [issue](https://github.com/PlaceWright/PlaceWright/issues). It helps mos
 - the version, and whether it was the single-player game, the client or the browser;
 - the smallest place or script that shows it. Attach only what you may share, as the issue is public.
 
+For a question, or to talk an idea over first, [join the Discord server](https://discord.gg/bHky4EwvVD).
+
 ## Find something to work on
 
 - [What works](what-works.md) is the short account of what is built. The [feature list](https://github.com/PlaceWright/PlaceWright/blob/main/.claude/docs/features/index.md) goes feature by feature, and the [known gaps](https://github.com/PlaceWright/PlaceWright/blob/main/.claude/docs/design/known-gaps.md) lists what is missing.
