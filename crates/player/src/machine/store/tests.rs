@@ -17,8 +17,9 @@ const NETWORK_ERROR: Code = Code(12);
 struct Asked(Rc<RefCell<Vec<String>>>);
 
 impl Library for Asked {
-    fn price(&self, product: &str) {
-        self.0.borrow_mut().push(format!("price {product}"));
+    fn price(&self, product: &str, monthly: bool) {
+        let each = if monthly { " each month" } else { "" };
+        self.0.borrow_mut().push(format!("price {product}{each}"));
     }
 
     fn buy(&self, sale: &StoreSale) {
@@ -49,6 +50,7 @@ fn sale(order: &str) -> StoreSale {
         product: "product_71".to_owned(),
         account: "someone".to_owned(),
         order: order.to_owned(),
+        monthly: false,
     }
 }
 
@@ -74,7 +76,7 @@ fn failed(said: &[StoreSaid], order: &str) -> bool {
 fn a_price_is_told_or_why_there_is_none() {
     let ear = Arc::new(Ear::new());
     let (mut store, library) = store(&ear);
-    store.price("product_71");
+    store.price("product_71", false);
     assert_eq!(*library.0.borrow(), ["price product_71"]);
     assert_eq!(store.poll(), []);
     let product = || "product_71".to_owned();
@@ -245,8 +247,8 @@ impl StandIn {
 }
 
 impl Library for Rc<StandIn> {
-    fn price(&self, product: &str) {
-        self.device.borrow_mut().price(product);
+    fn price(&self, product: &str, monthly: bool) {
+        self.device.borrow_mut().price(product, monthly);
     }
 
     fn buy(&self, sale: &StoreSale) {
@@ -280,8 +282,8 @@ struct OnPhone {
 }
 
 impl DeviceStore for OnPhone {
-    fn price(&mut self, product: &str) {
-        self.play.price(product);
+    fn price(&mut self, product: &str, monthly: bool) {
+        self.play.price(product, monthly);
     }
 
     fn buy(&mut self, sale: &StoreSale) {

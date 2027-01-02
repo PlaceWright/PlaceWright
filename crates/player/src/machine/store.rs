@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
-use placewright_payments::google_play::handed;
+use placewright_payments::google_play::{handed, PLAN};
 use placewright_roles::{DeviceStore, StoreSaid, StoreSale};
 
 use super::log;
@@ -20,12 +20,12 @@ use super::log;
 /// What is asked of Google's library. None of it waits.
 trait Library {
     /// Answered with [`Heard::price`].
-    fn price(&self, product: &str);
+    fn price(&self, product: &str, monthly: bool);
 
     /// Opens Google's screen. Answered with [`Heard::purchase`] or [`Heard::ended`].
     fn buy(&self, sale: &StoreSale);
 
-    /// Answered with [`Heard::purchase`] for each purchase there is, and then
+    /// Answered with [`Heard::purchase`] for each purchase that is not finished, and then
     /// [`Heard::looked`].
     fn look(&self);
 
@@ -170,8 +170,8 @@ struct Play<L, E> {
 }
 
 impl<L: Library, E: std::ops::Deref<Target = Ear>> DeviceStore for Play<L, E> {
-    fn price(&mut self, product: &str) {
-        self.library.price(product);
+    fn price(&mut self, product: &str, monthly: bool) {
+        self.library.price(product, monthly);
     }
 
     fn buy(&mut self, sale: &StoreSale) {
@@ -275,9 +275,10 @@ mod phone {
     struct Google;
 
     impl Library for Google {
-        fn price(&self, product: &str) {
-            let of = jni_sig!((JString) -> void);
-            tell(jni_str!("price"), of, [product]);
+        fn price(&self, product: &str, monthly: bool) {
+            let of = jni_sig!((JString, JString) -> void);
+            let plan = if monthly { PLAN } else { "" };
+            tell(jni_str!("price"), of, [product, plan]);
         }
 
         fn buy(&self, sale: &StoreSale) {

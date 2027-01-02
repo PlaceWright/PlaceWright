@@ -5,6 +5,7 @@
 //! a refusal, and what becomes of a purchase that is consumed twice.
 
 mod edits;
+mod monthly;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -20,6 +21,7 @@ use crate::fake_store::Goes;
 use crate::{Asks, Method, Piece, Reply, Request, Settings, Took};
 
 pub use edits::{marked, Shelf};
+pub use monthly::Monthly;
 
 /// The service accounts it knows: the game server's, which may see purchases, and the
 /// developer's own, which may do everything. Both have keys of one private half.
@@ -105,6 +107,7 @@ struct State {
     /// Every write of a product: what it was of, and the fields written.
     writes: Vec<(String, String)>,
     edits: edits::Edits,
+    monthly: monthly::Shelf,
 }
 
 /// Google. See the module.
@@ -614,7 +617,7 @@ impl Asks for Google {
         if is_of_releases {
             return reply(state.edits.answer(request.method, app, path, &request.body));
         }
-        let of_purchases = path.starts_with("purchases/");
+        let of_purchases = path.starts_with("purchases/") || path.starts_with("orders");
         if of_purchases && !purchases {
             let message = "The current user has insufficient permissions.";
             return reply(refusal(401, "permissionDenied", message));
@@ -626,6 +629,12 @@ impl Asks for Google {
         let consumes = path.strip_prefix("purchases/products/");
         if let Some(path) = consumes.and_then(|path| path.strip_suffix(":consume")) {
             return state.consume(app, path).and_then(reply);
+        }
+        if let Some(said) = state.of_monthly(app, path, &request.body) {
+            return said.and_then(reply);
+        }
+        if let Some(said) = state.of_plans(request.method, app, path, &request.body) {
+            return reply(said);
         }
         reply(state.answer(request.method, app, path, &request.body))
     }
@@ -680,8 +689,39 @@ pub struct Device {
     says: Vec<StoreSaid>,
 }
 
+impl Device {
+    fn subscribe(&mut self, sale: &StoreSale) {
+        let mut state = self.google.state();
+        state.sales.push(sale.clone());
+        let goes = state.goes;
+        let order = sale.order.clone();
+        let said = match goes {
+            Goes::Open => return,
+            Goes::Closed => StoreSaid::Closed { order },
+            Goes::Failed => StoreSaid::Failed {
+                order,
+                why: "it is out of order".to_owned(),
+            },
+            Goes::Bought | Goes::Pending => {
+                match state.subscribe(self.device, sale, goes == Goes::Pending) {
+                    Ok(token) => StoreSaid::Purchase {
+                        order,
+                        token: alone::handed(&token, "{}", "unsigned"),
+                    },
+                    Err(why) => StoreSaid::Failed {
+                        order,
+                        why: why.to_owned(),
+                    },
+                }
+            }
+        };
+        self.says.push(said);
+    }
+}
+
 impl DeviceStore for Device {
-    fn price(&mut self, product: &str) {
+    fn price(&mut self, product: &str, monthly: bool) {
+        assert_eq!(product.starts_with("subscription"), monthly, "{product}");
         self.says.push(StoreSaid::Price {
             product: product.to_owned(),
             price: self.google.state().prices.get(product).cloned(),
@@ -689,6 +729,9 @@ impl DeviceStore for Device {
     }
 
     fn buy(&mut self, sale: &StoreSale) {
+        if sale.monthly {
+            return self.subscribe(sale);
+        }
         let (goes, is_owned) = {
             let mut state = self.google.state();
             state.sales.push(sale.clone());
@@ -734,6 +777,8 @@ impl DeviceStore for Device {
         };
         let own = own.iter().map(|token| self.google.said_of(token));
         self.says.extend(own);
+        let monthly = self.google.state().monthly_of(self.device);
+        self.says.extend(monthly);
     }
 
     fn finish(&mut self, order: &str, token: &str) {
@@ -763,6 +808,8 @@ impl DeviceStore for Device {
         self.google.state().settled.extend(others);
         let own = settled.iter().map(|(_, token)| self.google.said_of(token));
         self.says.extend(own);
+        let monthly = self.google.state().monthly_told(self.device);
+        self.says.extend(monthly);
         std::mem::take(&mut self.says)
     }
 }

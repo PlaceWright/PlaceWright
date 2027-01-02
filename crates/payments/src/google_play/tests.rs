@@ -4,7 +4,10 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use base64::prelude::{Engine, BASE64_URL_SAFE_NO_PAD};
-use placewright_roles::{DeviceStore, GameId, Looked, Money, Order, StoreSaid, StoreSale};
+use placewright_roles::{
+    DeviceStore, GameId, Looked, Money, Order, Stands, StoreSaid, StoreSale, Subscription,
+    SubscriptionId, Tend, Tended,
+};
 use placewright_testkit::keys::RsaKey;
 use serde_json::{json, Value};
 
@@ -80,6 +83,7 @@ fn sale(teller: &mut dyn Teller, id: &OrderId) -> StoreSale {
         product,
         account,
         order: id.unique.clone(),
+        monthly: false,
     }
 }
 
@@ -482,6 +486,7 @@ fn a_game_played_alone_believes_nothing_else() {
             product: "product_71".to_owned(),
             account: account_of(&scene.id),
             order: "b2".to_owned(),
+            monthly: false,
         },
     );
     let other = scene.google.handed(&other);
@@ -585,7 +590,7 @@ fn the_store_of_a_device_keeps_a_purchase_until_it_is_finished() {
     let id = id("a1");
     let sale = sale(&mut *teller, &id);
     let mut device = google.on_device(1);
-    device.price("product_71");
+    device.price("product_71", false);
     device.buy(&sale);
     let said = device.poll();
     let [StoreSaid::Price { price, .. }, StoreSaid::Purchase { token, .. }] = &said[..] else {
@@ -804,4 +809,239 @@ fn long_texts_are_cut_to_what_google_takes() {
     assert_eq!(sent.made.len(), 3, "{:?}", sent.refused);
     let hat = sending.google.product(APP, "product_72").unwrap();
     assert_eq!(hat["listings"][0]["title"], "72");
+}
+
+// ----- Subscriptions -----
+
+fn with_club() -> Sales {
+    let mut club = item(5, "The club", Some(499));
+    club.description = "A hat.".to_owned();
+    Sales {
+        subscriptions: vec![club],
+        ..Sales::default()
+    }
+}
+
+const CLUB: &str = "subscription_5";
+
+fn club_price(subscription: &Value, region: &str) -> Value {
+    let regions = subscription["basePlans"][0]["regionalConfigs"].as_array();
+    let mut regions = regions.unwrap().iter();
+    let one = regions.find(|one| one["regionCode"] == region).unwrap();
+    one["price"].clone()
+}
+
+#[test]
+fn a_subscription_is_sent_with_a_monthly_plan_and_kept_to_the_projects() {
+    let sending = Sending::new();
+    let mut sales = with_club();
+    let sent = sending.send(APP, &sales, Prices::Keep).unwrap();
+    assert_eq!(sent.made, [CLUB]);
+    let club = sending.google.sold_monthly(APP, CLUB).unwrap();
+    assert_eq!(club["listings"][0]["title"], "The club");
+    let [plan] = &club["basePlans"].as_array().unwrap()[..] else {
+        panic!("{club}");
+    };
+    assert_eq!(
+        (&plan["basePlanId"], &plan["state"]),
+        (&json!(PLAN), &json!("ACTIVE"))
+    );
+    let renews = &plan["autoRenewingBasePlanType"];
+    assert_eq!(renews["billingPeriodDuration"], "P1M");
+    assert_eq!(renews["resubscribeState"], "RESUBSCRIBE_STATE_INACTIVE");
+    assert_eq!(club_price(&club, "US")["units"], "4");
+    assert_eq!(club_price(&club, "JP")["currencyCode"], "JPY");
+
+    sending.google.writes();
+    let sent = sending.send(APP, &sales, Prices::Keep).unwrap();
+    assert_eq!(sent.same, [CLUB]);
+    assert_eq!(sending.google.writes(), []);
+
+    // A new name alone changes the name alone: benefits written in Play Console stay, and so
+    // does the price.
+    sending.google.change_sold_monthly(APP, CLUB, |one| {
+        one["listings"][0]["benefits"] = json!(["A hat"]);
+    });
+    sales.subscriptions[0].name = "The best club".to_owned();
+    sales.subscriptions[0].robux = Some(900);
+    let sent = sending.send(APP, &sales, Prices::Keep).unwrap();
+    assert_eq!(sent.changed, [CLUB]);
+    let only = (CLUB.to_owned(), "listings".to_owned());
+    assert_eq!(sending.google.writes(), [only]);
+    let club = sending.google.sold_monthly(APP, CLUB).unwrap();
+    assert_eq!(club["listings"][0]["title"], "The best club");
+    assert_eq!(club["listings"][0]["benefits"], json!(["A hat"]));
+    assert_eq!(club_price(&club, "US")["units"], "4");
+
+    // Asked to, it is given the new price, which the stand-in would refuse to move anyone to.
+    sending.google.change_sold_monthly(APP, CLUB, |one| {
+        one["basePlans"][0]["regionalConfigs"][0]["newSubscriberAvailability"] = json!(false);
+        one["basePlans"][0]["autoRenewingBasePlanType"]["gracePeriodDuration"] = json!("P3D");
+        let own = json!({
+            "basePlanId": "yearly",
+            "regionalConfigs": one["basePlans"][0]["regionalConfigs"],
+            "state": "ACTIVE",
+        });
+        one["basePlans"].as_array_mut().unwrap().push(own);
+    });
+    let sent = sending.send(APP, &sales, Prices::Reset).unwrap();
+    assert_eq!(sent.changed, [CLUB]);
+    let club = sending.google.sold_monthly(APP, CLUB).unwrap();
+    assert_eq!(club_price(&club, "US")["units"], "9");
+    let plan = &club["basePlans"][0];
+    assert_eq!(plan["state"], "ACTIVE");
+    // What the developer set in Play Console stays.
+    assert_eq!(
+        plan["regionalConfigs"][0]["newSubscriberAvailability"],
+        false
+    );
+    assert_eq!(
+        plan["autoRenewingBasePlanType"]["gracePeriodDuration"],
+        "P3D"
+    );
+    assert_eq!(club["basePlans"][1]["basePlanId"], "yearly");
+}
+
+#[test]
+fn a_subscriptions_plan_is_turned_on_once_and_left_off_where_it_was_turned_off() {
+    let sending = Sending::new();
+    sending.send(APP, &with_club(), Prices::Keep).unwrap();
+    let set = |state: &str| {
+        sending.google.change_sold_monthly(APP, CLUB, |one| {
+            one["basePlans"][0]["state"] = json!(state);
+        });
+    };
+    let state = || sending.google.sold_monthly(APP, CLUB).unwrap()["basePlans"][0]["state"].clone();
+    // Stopped before it was turned on.
+    set("DRAFT");
+    let sent = sending.send(APP, &with_club(), Prices::Keep).unwrap();
+    assert_eq!(
+        (sent.changed, state()),
+        (vec![CLUB.to_owned()], json!("ACTIVE"))
+    );
+    set("INACTIVE");
+    let sent = sending.send(APP, &with_club(), Prices::Keep).unwrap();
+    assert_eq!(
+        (sent.off, state()),
+        (vec![CLUB.to_owned()], json!("INACTIVE"))
+    );
+    // One made in Play Console with no such plan is given it.
+    sending.google.change_sold_monthly(APP, CLUB, |one| {
+        one["basePlans"] = json!([]);
+    });
+    let sent = sending.send(APP, &with_club(), Prices::Keep).unwrap();
+    assert_eq!(
+        (sent.changed, state()),
+        (vec![CLUB.to_owned()], json!("ACTIVE"))
+    );
+    sending.google.refuses(CLUB);
+    sending.google.change_sold_monthly(APP, CLUB, |one| {
+        one["basePlans"] = json!([]);
+    });
+    let sent = sending.send(APP, &with_club(), Prices::Keep).unwrap();
+    assert_eq!(sent.refused.len(), 1);
+}
+
+/// A subscription bought for a record, and that record.
+fn monthly(google: &Google, teller: &mut dyn Teller) -> (SubscriptionId, Subscription, String) {
+    let id = SubscriptionId {
+        game: GameId(7),
+        user: 12,
+        item: 5,
+    };
+    let bill = Bill {
+        goods: Goods::Subscription,
+        item: 5,
+        ..bill(&self::id("a1"))
+    };
+    let Ok(Begun::Store { product, account }) = teller.begin(&bill) else {
+        panic!("it is sold by the store");
+    };
+    assert_eq!(product, CLUB);
+    let token = google.sell_monthly(
+        1,
+        &StoreSale {
+            product,
+            account,
+            order: "EXP-5.a1".to_owned(),
+            monthly: true,
+        },
+    );
+    let mut record = Subscription {
+        unique: "a1".to_owned(),
+        name: "The club".to_owned(),
+        through: "google-play".to_owned(),
+        robux: 499,
+        amount: None,
+        place: 1,
+        made_ms: 1_000,
+        begun: None,
+        terms: None,
+        token: None,
+        standing: placewright_roles::Standing::Pending,
+        to_cancel: false,
+        is_orphan: false,
+        failed: false,
+        was_paid: false,
+        next_ms: None,
+        lasts_ms: None,
+        heard_ms: 0,
+        payments: Vec::new(),
+    };
+    record.hand_in(google.handed_monthly(&token));
+    (id, record, token)
+}
+
+#[test]
+fn a_subscription_on_another_plan_or_of_nobody_is_not_the_records() {
+    type Change = fn(&mut super::stand_in::Monthly);
+    let changes: [(&str, Change); 4] = [
+        ("another base plan", |one| one.plan = "yearly".to_owned()),
+        ("outside the game", |one| one.account.clear()),
+        ("another player", |one| one.account = "0".repeat(32)),
+        ("another subscription", |one| {
+            one.product = "subscription_6".to_owned()
+        }),
+    ];
+    for (why, change) in changes {
+        let google = google();
+        let mut teller = GooglePlay.open(&hosted(APP), Box::new(google.clone()));
+        let (id, record, token) = monthly(&google, &mut *teller);
+        google.change_monthly(&token, change);
+        match teller.tend(&id, &record, Tend::Begin, 2_000) {
+            Tended::Gone(said) => assert!(said.contains(why), "{said}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(!google.is_acknowledged(&token));
+    }
+}
+
+#[test]
+fn looking_at_a_subscription_takes_two_calls_and_finds_it_in_either_app() {
+    let google = google();
+    let both = format!("{OTHER_APP},{APP}");
+    let mut teller = GooglePlay.open(&hosted(&both), Box::new(google.clone()));
+    let (id, mut record, token) = monthly(&google, &mut *teller);
+    google.change_monthly(&token, |one| one.app = APP.to_owned());
+    let said = teller.tend(&id, &record, Tend::Begin, 2_000);
+    assert!(
+        matches!(&said, Tended::Told(told) if told.stands == Stands::Active),
+        "{said:?}"
+    );
+    record.take(&said, 2_000);
+    assert!(google.is_acknowledged(&token) && record.is_subscribed(2_001));
+    let mut teller = GooglePlay.open(&hosted(APP), Box::new(google.clone()));
+    teller.tend(&id, &record, Tend::Look, 3_000);
+    let before = google.asked();
+    teller.tend(&id, &record, Tend::Look, 4_000);
+    assert_eq!(google.asked() - before, 2);
+    // Google away, nothing is concluded from it.
+    google.break_down(true);
+    let said = teller.tend(&id, &record, Tend::Look, 5_000);
+    assert!(matches!(said, Tended::Unknown(_)), "{said:?}");
+    // An app whose id the server has no more: a paying player's is not given up.
+    google.break_down(false);
+    let mut teller = GooglePlay.open(&hosted(OTHER_APP), Box::new(google.clone()));
+    let said = teller.tend(&id, &record, Tend::Look, 5_000);
+    assert!(matches!(said, Tended::Unknown(_)), "{said:?}");
 }

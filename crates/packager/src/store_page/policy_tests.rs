@@ -64,7 +64,7 @@ fn a_policy_says_what_the_game_does_and_nothing_else() {
         ("in the chat goes through our server", false),
         ("PayPal, on its own page", false),
         ("scrambled form of your player number", false),
-        ("we have PayPal take the price each month", false),
+        ("PayPal or Google Play takes the price each month", false),
         ("A subscription you have is cancelled", false),
         ("list of sales, for 2 years", false),
         ("for 14 days", false),

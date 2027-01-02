@@ -280,7 +280,7 @@ impl Cheat {
 }
 
 impl DeviceStore for Cheat {
-    fn price(&mut self, product: &str) {
+    fn price(&mut self, product: &str, _: bool) {
         self.says.borrow_mut().push(StoreSaid::Price {
             product: product.to_owned(),
             price: Some("free".to_owned()),

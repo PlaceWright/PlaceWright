@@ -20,12 +20,12 @@ use super::*;
 use crate::machine::store::tests::on_phone;
 use crate::session::roles::sells_of;
 
-const APP: &str = "com.studio.purchases";
+pub(super) const APP: &str = "com.studio.purchases";
 /// The stand-in's name for the first purchase.
 const FIRST: &str = "token.1-of_play";
 
-static ACCOUNT: LazyLock<RsaKey> = LazyLock::new(RsaKey::make);
-static LICENCE: LazyLock<RsaKey> = LazyLock::new(RsaKey::make);
+pub(super) static ACCOUNT: LazyLock<RsaKey> = LazyLock::new(RsaKey::make);
+pub(super) static LICENCE: LazyLock<RsaKey> = LazyLock::new(RsaKey::make);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum How {
@@ -285,6 +285,7 @@ fn what_was_not_bought_in_the_game_is_neither_given_nor_consumed() {
             product: "product_3754210372".to_owned(),
             account: String::new(),
             order: String::new(),
+            monthly: false,
         };
         phone.google.sell(1, &sale);
         phone.again();
@@ -299,13 +300,13 @@ fn what_was_not_bought_in_the_game_is_neither_given_nor_consumed() {
 
 /// A phone whose owner says what they like in the store's name.
 #[derive(Clone, Default)]
-struct Cheat {
-    says: Rc<RefCell<Vec<StoreSaid>>>,
-    sales: Rc<RefCell<Vec<StoreSale>>>,
+pub(super) struct Cheat {
+    pub(super) says: Rc<RefCell<Vec<StoreSaid>>>,
+    pub(super) sales: Rc<RefCell<Vec<StoreSale>>>,
 }
 
 impl DeviceStore for Cheat {
-    fn price(&mut self, product: &str) {
+    fn price(&mut self, product: &str, _: bool) {
         self.says.borrow_mut().push(StoreSaid::Price {
             product: product.to_owned(),
             price: Some("free".to_owned()),
@@ -408,7 +409,7 @@ struct Shut {
 }
 
 impl DeviceStore for Shut {
-    fn price(&mut self, product: &str) {
+    fn price(&mut self, product: &str, _: bool) {
         let product = product.to_owned();
         self.says.push(match self.for_good {
             true => StoreSaid::NoStore { product },

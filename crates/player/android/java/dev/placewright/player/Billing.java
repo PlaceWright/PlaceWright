@@ -16,6 +16,7 @@ import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.ProductDetails.OneTimePurchaseOfferDetails;
+import com.android.billingclient.api.ProductDetails.SubscriptionOfferDetails;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.QueryProductDetailsParams;
 import com.android.billingclient.api.QueryPurchasesParams;
@@ -31,7 +32,7 @@ import java.util.function.Consumer;
  * this asks the library and passes on what it answers. The game's thread calls what is public,
  * which never waits; all that is done is done on the system's own thread. Nothing here may
  * write a purchase's token, its JSON or its signature to the log, and nothing but {@link
- * #consume} may finish a purchase.
+ * #consume} may finish a purchase. A subscription is acknowledged by the game's server alone.
  */
 final class Billing {
     private static final String GOOGLE_PLAY = "com.android.vending";
@@ -61,6 +62,8 @@ final class Billing {
     private final ArrayDeque<Consumer<BillingResult>> waiting = new ArrayDeque<>();
     /** What was last said of each product a price was given for. */
     private final Map<String, ProductDetails> products = new HashMap<>();
+    /** The base plan a product that is a subscription is sold on. */
+    private final Map<String, String> plans = new HashMap<>();
 
     private boolean isInFront;
     /** A sale asked for while the player was away: Google's screen opens as they come back. */
@@ -79,7 +82,8 @@ final class Billing {
         }
     }
 
-    public void price(String product) {
+    /** {@code plan} is the base plan of a subscription, and empty for what is bought once. */
+    public void price(String product, String plan) {
         whenConnected(
                 result -> {
                     if (!isOk(result)) {
@@ -89,7 +93,8 @@ final class Billing {
                     QueryProductDetailsParams.Product asked =
                             QueryProductDetailsParams.Product.newBuilder()
                                     .setProductId(product)
-                                    .setProductType(ProductType.INAPP)
+                                    .setProductType(
+                                            plan.isEmpty() ? ProductType.INAPP : ProductType.SUBS)
                                     .build();
                     client.queryProductDetailsAsync(
                             QueryProductDetailsParams.newBuilder()
@@ -100,15 +105,27 @@ final class Billing {
                                             () ->
                                                     priced(
                                                             product,
+                                                            plan,
                                                             found.getResponseCode(),
                                                             products.getProductDetailsList())));
                 });
     }
 
-    private void priced(String product, int code, List<ProductDetails> found) {
+    private void priced(String product, String plan, int code, List<ProductDetails> found) {
         String price = null;
         if (code == BillingResponseCode.OK) {
             for (ProductDetails details : found) {
+                SubscriptionOfferDetails monthly = monthly(details, plan);
+                if (product.equals(details.getProductId()) && monthly != null) {
+                    products.put(product, details);
+                    plans.put(product, plan);
+                    price =
+                            monthly.getPricingPhases()
+                                    .getPricingPhaseList()
+                                    .get(0)
+                                    .getFormattedPrice();
+                    continue;
+                }
                 OneTimePurchaseOfferDetails offer = offer(details);
                 if (product.equals(details.getProductId()) && offer != null) {
                     products.put(product, details);
@@ -117,6 +134,23 @@ final class Billing {
             }
         }
         heardPrice(product, code, price);
+    }
+
+    /**
+     * A subscription's base plan as it is, and not what the developer may offer on it in Play
+     * Console: the player was told of one price for every month.
+     */
+    private static SubscriptionOfferDetails monthly(ProductDetails details, String plan) {
+        List<SubscriptionOfferDetails> all = details.getSubscriptionOfferDetails();
+        if (all == null || plan == null) {
+            return null;
+        }
+        for (SubscriptionOfferDetails one : all) {
+            if (plan.equals(one.getBasePlanId()) && one.getOfferId() == null) {
+                return one;
+            }
+        }
+        return null;
     }
 
     /**
@@ -156,15 +190,18 @@ final class Billing {
 
     private void open(String product, String account, String order) {
         ProductDetails details = products.get(product);
+        SubscriptionOfferDetails monthly =
+                details == null ? null : monthly(details, plans.get(product));
         OneTimePurchaseOfferDetails offer = details == null ? null : offer(details);
-        if (offer == null) {
+        if (offer == null && monthly == null) {
             ended(BillingResponseCode.ITEM_UNAVAILABLE, "it has no price");
             return;
         }
         ProductDetailsParams.Builder sold =
                 ProductDetailsParams.newBuilder().setProductDetails(details);
-        if (offer.getOfferToken() != null) {
-            sold.setOfferToken(offer.getOfferToken());
+        String token = monthly != null ? monthly.getOfferToken() : offer.getOfferToken();
+        if (token != null) {
+            sold.setOfferToken(token);
         }
         BillingFlowParams sale =
                 BillingFlowParams.newBuilder()
@@ -217,19 +254,42 @@ final class Billing {
                         heardAll(result.getResponseCode(), isAfter);
                         return;
                     }
-                    client.queryPurchasesAsync(
-                            QueryPurchasesParams.newBuilder()
-                                    .setProductType(ProductType.INAPP)
-                                    .build(),
-                            (found, purchases) ->
-                                    main.post(
-                                            () -> {
-                                                if (isOk(found)) {
-                                                    purchases.forEach(Billing::pass);
-                                                }
-                                                heardAll(found.getResponseCode(), isAfter);
+                    each(
+                            ProductType.INAPP,
+                            once ->
+                                    each(
+                                            ProductType.SUBS,
+                                            monthly -> {
+                                                // An old Google Play has no subscriptions.
+                                                boolean isOnce =
+                                                        once != BillingResponseCode.OK
+                                                                || monthly
+                                                                        == BillingResponseCode
+                                                                                .FEATURE_NOT_SUPPORTED;
+                                                heardAll(isOnce ? once : monthly, isAfter);
                                             }));
                 });
+    }
+
+    /** Passes on each purchase of a kind that is not finished, and then how that went. */
+    private void each(String type, Consumer<Integer> then) {
+        client.queryPurchasesAsync(
+                QueryPurchasesParams.newBuilder().setProductType(type).build(),
+                (found, purchases) ->
+                        main.post(
+                                () -> {
+                                    if (isOk(found)) {
+                                        for (Purchase purchase : purchases) {
+                                            // A subscription that is acknowledged is the
+                                            // server's to ask after for as long as it lasts.
+                                            if (type.equals(ProductType.INAPP)
+                                                    || !purchase.isAcknowledged()) {
+                                                pass(purchase);
+                                            }
+                                        }
+                                    }
+                                    then.accept(found.getResponseCode());
+                                }));
     }
 
     /** Finishes a purchase with Google, which the game asks for only where it is played alone. */

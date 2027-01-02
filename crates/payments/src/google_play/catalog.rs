@@ -3,7 +3,10 @@
 //! names and descriptions. A price that is there is the developer's, and is changed only when
 //! they ask for that.
 //!
-//! <https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts>
+//! A subscription has one base plan, which renews each month.
+//!
+//! <https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts>,
+//! <https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions>
 
 use std::collections::BTreeMap;
 
@@ -11,7 +14,7 @@ use placewright_roles::{Goods, Money};
 use serde_json::{json, Value};
 
 use super::service::{message, said, Google, Of};
-use super::{apps, GooglePlay};
+use super::{apps, GooglePlay, PLAN};
 use crate::asks::{Asks, Method, Reply};
 use crate::hosts::Job;
 use crate::{Fault, Item, Provider, Sales, Settings};
@@ -80,6 +83,7 @@ pub fn send(
     let goods = [
         (Goods::Product, &sales.products),
         (Goods::Pass, &sales.passes),
+        (Goods::Subscription, &sales.subscriptions),
     ];
     let all = goods
         .into_iter()
@@ -88,6 +92,7 @@ pub fn send(
         .filter_map(|(goods, item)| Some((goods, item, item.price(sales)?)))
         .collect();
     let apps = apps(settings);
+    let has_monthly = all.iter().any(|(goods, ..)| *goods == Goods::Subscription);
     let steps = (apps.len() * (all.len() + 1)) as f32;
     let mut done = 0.0;
     let mut say = |what: &str| {
@@ -102,6 +107,10 @@ pub fn send(
         say(&format!("Reading what is in Google Play for {app}"))?;
         sender.app = app;
         let there = sender.list(job)?;
+        let monthly = match has_monthly {
+            true => sender.list_monthly(job)?,
+            false => BTreeMap::new(),
+        };
         for (goods, item, price) in &all {
             let id = i64::try_from(item.id).ok();
             let Some(id) = id.and_then(|id| GooglePlay.product(*goods, id)) else {
@@ -110,7 +119,11 @@ pub fn send(
             let listing = listing(item, language);
             let title = listing["title"].as_str().unwrap_or_default();
             say(&format!("Sending {title}"))?;
-            match sender.put(&id, listing, *price, there.get(&id)) {
+            let put = match goods {
+                Goods::Subscription => sender.put_monthly(&id, listing, *price, monthly.get(&id)),
+                _ => sender.put(&id, listing, *price, there.get(&id)),
+            };
+            match put {
                 Ok(()) => {}
                 // Of this one alone. Anything else would be so of the next as well.
                 Err(Wrong::Item(fault)) => sender.sent.refused.push((id, fault)),
@@ -187,21 +200,35 @@ impl Sender<'_> {
 
     /// Every product of the app, by its id, with no prices: those of one are long.
     fn list(&mut self, job: &Job<'_>) -> Result<BTreeMap<String, Value>, Fault> {
+        let fields = "productId,listings,regionsVersion,purchaseOptions(purchaseOptionId,state)";
+        self.list_of(job, "oneTimeProducts", fields)
+    }
+
+    /// The same of its subscriptions.
+    fn list_monthly(&mut self, job: &Job<'_>) -> Result<BTreeMap<String, Value>, Fault> {
+        let fields = "productId,listings,basePlans(basePlanId,state)";
+        self.list_of(job, "subscriptions", fields)
+    }
+
+    fn list_of(
+        &mut self,
+        job: &Job<'_>,
+        what: &str,
+        fields: &str,
+    ) -> Result<BTreeMap<String, Value>, Fault> {
         let mut all = BTreeMap::new();
         let mut page = String::new();
         loop {
             if job.is_stopped() {
                 return Err(stopped());
             }
-            let path = format!(
-                "oneTimeProducts?pageSize={PAGE}{page}&fields=nextPageToken,oneTimeProducts(\
-                 productId,listings,regionsVersion,purchaseOptions(purchaseOptionId,state))"
-            );
+            let path =
+                format!("{what}?pageSize={PAGE}{page}&fields=nextPageToken,{what}({fields})");
             let said = match self.ask(Method::Get, &path, None) {
                 Ok(said) => said,
                 Err(Wrong::Item(fault) | Wrong::All(fault)) => return Err(fault),
             };
-            for one in said["oneTimeProducts"].as_array().into_iter().flatten() {
+            for one in said[what].as_array().into_iter().flatten() {
                 if let Some(id) = one["productId"].as_str() {
                     all.insert(id.to_owned(), one.clone());
                 }
@@ -334,16 +361,9 @@ impl Sender<'_> {
     /// Writes the name and the description, if they are others than those there. What is there
     /// in another language stays.
     fn rename(&mut self, id: &str, listing: Value, there: &Value) -> Result<bool, Wrong> {
-        let mut listings = there["listings"].as_array().cloned().unwrap_or_default();
-        let language = self.language;
-        match listings
-            .iter_mut()
-            .find(|one| one["languageCode"] == language)
-        {
-            Some(one) if *one == listing => return Ok(false),
-            Some(one) => *one = listing,
-            None => listings.push(listing),
-        }
+        let Some(listings) = renamed(listing, there, self.language) else {
+            return Ok(false);
+        };
         let version = &there["regionsVersion"]["version"];
         self.write(id, "listings", version, json!({ "listings": listings }))?;
         Ok(true)
@@ -376,6 +396,155 @@ impl Sender<'_> {
         }
         self.write(id, "purchaseOptions", &worked_out["version"], product)
     }
+}
+
+/// The names and descriptions of what is there, with this one in its language; `None` if it is
+/// there as it is. What only Google Play has of it, as a subscription's benefits, stays.
+fn renamed(listing: Value, there: &Value, language: &str) -> Option<Vec<Value>> {
+    let mut listings = there["listings"].as_array().cloned().unwrap_or_default();
+    let mut all = listings.iter_mut();
+    match all.find(|one| one["languageCode"] == language) {
+        Some(one) => {
+            let fields = ["title", "description"];
+            if fields.iter().all(|field| one[field] == listing[field]) {
+                return None;
+            }
+            for field in fields {
+                one[field] = listing[field].clone();
+            }
+        }
+        None => listings.push(listing),
+    }
+    Some(listings)
+}
+
+/// A subscription: a base plan that is paid each month, and nothing else.
+impl Sender<'_> {
+    fn put_monthly(
+        &mut self,
+        id: &str,
+        listing: Value,
+        price: Money,
+        there: Option<&Value>,
+    ) -> Result<(), Wrong> {
+        let worked_out = self.work_out(price)?;
+        let version = &worked_out["version"];
+        let Some(there) = there else {
+            let body = json!({ "listings": [listing], "basePlans": [plan(&worked_out)] });
+            self.write_monthly(id, "listings,basePlans", version, body)?;
+            self.turn_on_monthly(id)?;
+            self.sent.made.push(id.to_owned());
+            return Ok(());
+        };
+        let mut changed = false;
+        if let Some(listings) = renamed(listing, there, self.language) {
+            let body = json!({ "listings": listings });
+            self.write_monthly(id, "listings", version, body)?;
+            changed = true;
+        }
+        let plans = there["basePlans"].as_array().into_iter().flatten();
+        let mut plans = plans.filter(|one| one["basePlanId"] == PLAN);
+        let state = plans.next().map(|one| one["state"].as_str());
+        let state = state.map(Option::unwrap_or_default);
+        if state.is_none() || self.prices == Prices::Reset {
+            self.reprice_monthly(id, &worked_out)?;
+            changed = true;
+        }
+        match state {
+            // It was made, and the sending was stopped before it was turned on.
+            None | Some("DRAFT") => {
+                self.turn_on_monthly(id)?;
+                changed = true;
+            }
+            Some("INACTIVE") => self.sent.off.push(id.to_owned()),
+            _ => {}
+        }
+        let list = match changed {
+            true => &mut self.sent.changed,
+            false => &mut self.sent.same,
+        };
+        list.push(id.to_owned());
+        Ok(())
+    }
+
+    fn write_monthly(
+        &mut self,
+        id: &str,
+        fields: &str,
+        version: &Value,
+        mut subscription: Value,
+    ) -> Result<(), Wrong> {
+        subscription["packageName"] = json!(self.app);
+        subscription["productId"] = json!(id);
+        let path = format!(
+            "subscriptions/{id}?updateMask={fields}&allowMissing=true&\
+             regionsVersion.version={}&fields=productId",
+            escaped(version.as_str().unwrap_or_default())
+        );
+        self.ask(Method::Patch, &path, Some(&subscription))
+            .map(drop)
+    }
+
+    fn turn_on_monthly(&mut self, id: &str) -> Result<(), Wrong> {
+        let path = format!("subscriptions/{id}/basePlans/{PLAN}:activate?fields=productId");
+        self.ask(Method::Post, &path, Some(&json!({}))).map(drop)
+    }
+
+    /// Gives the base plan the project's price, or makes it. Google asks the new price of new
+    /// subscribers alone: those there are go on at their own until they are moved by another
+    /// method, which nothing here calls.
+    fn reprice_monthly(&mut self, id: &str, worked_out: &Value) -> Result<(), Wrong> {
+        let path = format!("subscriptions/{id}?fields=basePlans");
+        let there = self.ask(Method::Get, &path, None)?;
+        let mut plans = there["basePlans"].as_array().cloned().unwrap_or_default();
+        match plans.iter_mut().find(|one| one["basePlanId"] == PLAN) {
+            None => plans.push(plan(worked_out)),
+            Some(plan) => {
+                // Where the developer does not sell it, it is still not sold.
+                for old in plan["regionalConfigs"].as_array_mut().into_iter().flatten() {
+                    let new = worked_out["regions"].as_array().into_iter().flatten();
+                    let mut new = new.filter(|one| one["regionCode"] == old["regionCode"]);
+                    if let Some(new) = new.next() {
+                        old["price"] = new["price"].clone();
+                    }
+                }
+                if let Some(others) = plan["otherRegionsConfig"].as_object_mut() {
+                    for name in ["usdPrice", "eurPrice"] {
+                        others.insert(name.to_owned(), worked_out["others"][name].clone());
+                    }
+                }
+            }
+        }
+        let body = json!({ "basePlans": plans });
+        self.write_monthly(id, "basePlans", &worked_out["version"], body)
+    }
+}
+
+/// The base plan, with what each country pays. How long a payment that failed is tried again is
+/// left to Google: some days while the player has it, and then until 60 days are over.
+fn plan(worked_out: &Value) -> Value {
+    let regions = worked_out["regions"].as_array().into_iter().flatten();
+    let regions = regions.map(|one| {
+        json!({
+            "regionCode": one["regionCode"],
+            "price": one["price"],
+            "newSubscriberAvailability": true,
+        })
+    });
+    json!({
+        "basePlanId": PLAN,
+        "autoRenewingBasePlanType": {
+            "billingPeriodDuration": "P1M",
+            // Begun anew in Google Play, nobody would know which player it is for.
+            "resubscribeState": "RESUBSCRIBE_STATE_INACTIVE",
+        },
+        "regionalConfigs": regions.collect::<Vec<_>>(),
+        "otherRegionsConfig": {
+            "usdPrice": worked_out["others"]["usdPrice"],
+            "eurPrice": worked_out["others"]["eurPrice"],
+            "newSubscriberAvailability": true,
+        },
+    })
 }
 
 /// A text as a value in an address.
