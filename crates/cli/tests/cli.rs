@@ -721,3 +721,30 @@ fn upload_says_what_it_lacks() {
     let why = upload(&["upload", project, "--part", "10"], Some(&key));
     assert!(why.contains("give `--public` with it"), "{why}");
 }
+
+/// Nothing is asked of PayPal here: what stops it before that is said.
+#[test]
+fn cancelling_subscriptions_says_what_it_lacks() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-subscriptions");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.rbxlx"), SMALL_PLACE).unwrap();
+    let project = folder.join("placewright.toml");
+    let of = |purchases: &str| {
+        let text = format!(
+            "[game]\nname = \"Test\"\n\n[[places]]\nid = 1\nfile = \"a.rbxlx\"\nstart = true\n\n\
+             [outputs]\nstandalone = true\n\n{purchases}"
+        );
+        std::fs::write(&project, text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_placewright-cli"))
+            .env_remove("PLACEWRIGHT_PAYPAL_SECRET")
+            .args(["cancel-subscriptions", project.to_str().unwrap(), "--yes"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        stderr(&output)
+    };
+    let why = of("[purchases.paypal]\nclient-id = \"made-up\"\n");
+    assert!(why.contains("PLACEWRIGHT_PAYPAL_SECRET"), "{why}");
+    let why = of("[purchases]\nprovider = \"google-play\"\n");
+    assert!(why.contains("put back the provider"), "{why}");
+}

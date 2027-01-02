@@ -117,6 +117,9 @@ pub struct Leaver {
     pub user: UserId,
     /// Whether they are a guest, whom this machine's key proves.
     pub guest: bool,
+    /// Whether all there is of the game is on this machine, so that nobody goes on with what is
+    /// to be done for them once it is closed.
+    pub alone: bool,
 }
 
 /// How a deletion ended.
@@ -169,6 +172,7 @@ impl LogIn {
                 Some(leaver) => Shown::Deleting {
                     notice: &self.notice,
                     guest: leaver.guest,
+                    alone: leaver.alone,
                 },
                 None => Shown::Choosing(&self.notice),
             },

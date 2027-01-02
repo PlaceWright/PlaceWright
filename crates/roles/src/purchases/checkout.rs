@@ -55,6 +55,8 @@ pub enum Begun {
         payment: String,
         terms: String,
     },
+    /// It cannot be begun in this game as its developer has set it up: why, for the log.
+    Closed(String),
     /// The player pays in the store of their device, which is asked for the product. What
     /// the device then hands in is [`Order::token`].
     Store {
@@ -131,6 +133,21 @@ pub trait Checkout {
     /// one computer: once it is lost, they would be charged and have nothing.
     fn wants_account(&self) -> bool {
         true
+    }
+
+    /// How a player cancels a subscription themself with who takes the money, in words that go
+    /// after "cancel it", for a game played alone: what they have there is in their save and
+    /// nowhere else, and nobody cancels it for them once that is lost. `None` for any other game.
+    fn cancelled_by_hand(&self, through: &str) -> Option<String> {
+        let _ = through;
+        None
+    }
+
+    /// The record of a subscription as it was kept, without what of it is not believed: a game
+    /// played alone goes by what was signed.
+    fn believed(&self, id: &SubscriptionId, record: Subscription) -> Subscription {
+        let _ = id;
+        record
     }
 
     /// Asks a subscription's provider for something. Each may be asked again, by any server:

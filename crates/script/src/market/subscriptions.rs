@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use mlua::{Lua, Thread, Value as LuaValue};
@@ -38,7 +39,8 @@ pub(super) const HISTORY: &str = "GetUserSubscriptionPaymentHistoryAsync";
 
 const SECOND_MS: u64 = 1000;
 const MINUTE_MS: u64 = 60 * SECOND_MS;
-const YEAR_MS: u64 = 366 * 24 * 60 * MINUTE_MS;
+const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
+const YEAR_MS: u64 = 366 * DAY_MS;
 
 /// How old what the provider said may be as a player joins, and as one is prompted.
 const JOIN_MS: u64 = 5 * MINUTE_MS;
@@ -75,6 +77,9 @@ const TOO_LATE: &str = "You have not agreed yet. If you still do, it begins then
 const NO_PAYMENTS: &str =
     "This game takes no payments now, so nothing can be cancelled here. Cancel it where you pay \
      for it.";
+const CLOSED: &str = "Subscriptions cannot be bought in this game now. You have not been charged.";
+const WRONG_CLOCK: &str = "The date on this device is wrong, so this game cannot tell whether you \
+                           have this now. Set the date, and start the game again.";
 const ELSEWHERE: &str = "You asked for this somewhere else meanwhile. Go on there.";
 
 type Found = Result<Option<Subscription>, String>;
@@ -178,6 +183,32 @@ fn title(shared: &Shared, through: &str) -> String {
     title.unwrap_or_else(|| through.to_owned())
 }
 
+/// How a player cancels one themself where they pay for it, in a game played alone. Nobody
+/// does it for them there once their save is lost.
+pub(super) fn by_hand(shared: &Shared, through: &str) -> Option<String> {
+    let checkout = shared.market.server.checkout.borrow();
+    checkout.as_ref()?.cancelled_by_hand(through)
+}
+
+/// A record as it was read, without what of it is not to be believed.
+pub(super) fn believed(shared: &Shared, id: &SubscriptionId, record: Subscription) -> Subscription {
+    match shared.market.server.checkout.borrow().as_ref() {
+        Some(checkout) => checkout.believed(id, record),
+        None => record,
+    }
+}
+
+/// What a player is told of one that is to be cancelled and that the provider does not know of
+/// yet, in a game played alone: nothing goes on with it while they do not play.
+fn not_passed_on(shared: &Shared, record: &Subscription) -> Option<String> {
+    let by_hand = by_hand(shared, &record.through)?;
+    let who = title(shared, &record.through);
+    Some(format!(
+        "This game could not tell {who} yet to cancel it, and tries again whenever you play. Until \
+         then you can still be charged: to be sure, cancel it {by_hand}."
+    ))
+}
+
 // ----- One thing at a time -----
 
 /// Has something done with a player's subscription, after what is being done with it.
@@ -244,6 +275,7 @@ fn read(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
             Ok(DataReply::Got(entry)) => {
                 let now_ms = shared.stores.unix_ms();
                 let (record, version) = SubscriptionId::found(entry.as_ref());
+                let record = record.map(|record| believed(shared, &id, record));
                 with(shared, &id, |held| {
                     held.record = record;
                     held.version = version;
@@ -312,7 +344,9 @@ fn go_on(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
             _ if record.is_due(now_ms) => Some(Tend::Look),
             _ if !record.may_charge() && !record.is_subscribed(now_ms) => None,
             _ => {
-                let is_stale = now_ms >= record.heard_ms.saturating_add(stale_ms);
+                let is_stale = now_ms >= record.heard_ms.saturating_add(stale_ms)
+                    // The clock was set back since.
+                    || now_ms + DAY_MS < record.heard_ms;
                 is_stale.then_some(Tend::Look)
             }
         },
@@ -378,6 +412,9 @@ pub(super) fn tended(
             why,
         );
         if record == was {
+            if record.note_end(now_ms) {
+                return write(shared, lua, id, record, None);
+            }
             return finish(shared, lua, id, Ok(()));
         }
         if was.token.is_some() && !was.was_paid {
@@ -605,6 +642,8 @@ impl Held {
             Standing::Pending if now_ms < record.made_ms + UNPAID_MS => waited,
             Standing::Made | Standing::Pending => f64::INFINITY,
             _ if record.owes() != Tend::Look || !record.was_paid && record.may_charge() => waited,
+            // Its player has nothing until the relay is reached.
+            _ if record.is_by_relay() && record.is_due(now_ms) => WAITED[1],
             Standing::Active if now_ms < until => {
                 let left = (until - now_ms) as f64 / 1000.0;
                 EACH_HOUR.min(left + AFTER_MONTH)
@@ -756,12 +795,31 @@ fn set_wanted(shared: &Shared, player: InstanceId, number: u64, wanted: Wanted) 
 }
 
 /// How one that the player has stands, in words, and whether there is anything to cancel.
-fn stands_as(record: &Subscription, now_ms: u64, who: &str) -> (String, bool) {
+/// `left` is [`not_passed_on`].
+fn stands_as(
+    record: &Subscription,
+    now_ms: u64,
+    who: &str,
+    left: Option<String>,
+) -> (String, bool) {
     let each = record.price().map(|amount| format!(" for {amount}"));
     let each = each.unwrap_or_default();
     let until = record.paid_until_ms().map(day_in_words);
     let until = until.unwrap_or_default();
     let message = match record.renewal(now_ms) {
+        _ if record.to_cancel && left.is_some() => {
+            let left = left.unwrap_or_default();
+            match record.is_subscribed(now_ms) {
+                true => format!("You have this until {until}. {left}"),
+                false => left,
+            }
+        }
+        _ if record.is_unheard(now_ms) && record.is_clock_ahead() => WRONG_CLOCK.to_owned(),
+        _ if record.is_unheard(now_ms) => format!(
+            "You had this until {until}. It renews by itself, and this game cannot learn from {who} \
+             now whether the next month is paid. You have it again as soon as it can: see that \
+             you are online."
+        ),
         Renewal::WillRenew => {
             format!("You have this. It renews each month{each}, next on {until}.")
         }
@@ -828,7 +886,8 @@ fn show_offer(
     let now_ms = shared.stores.unix_ms();
     let name = found.as_ref().map(|found| found.name.clone());
     if let Some(record) = record.filter(|record| !record.is_free(now_ms)) {
-        let (message, can_cancel) = stands_as(&record, now_ms, &who(shared, player, &record));
+        let left = not_passed_on(shared, &record);
+        let (message, can_cancel) = stands_as(&record, now_ms, &who(shared, player, &record), left);
         let shows = Shows {
             name: &name.unwrap_or(record.name),
             message: &message,
@@ -870,14 +929,26 @@ fn show_offer(
         true => amount.to_string(),
         false => "this price".to_owned(),
     };
-    let note = format!(
+    let who = title(shared, &offer.through);
+    let by_hand = by_hand(shared, &offer.through);
+    let mut note = format!(
         "You pay {pays} now, and again each month by itself until you cancel. To cancel, open \
          this again{}.",
-        match is_test {
-            true => String::new(),
-            false => format!(", or use {}", title(shared, &offer.through)),
+        match &by_hand {
+            _ if is_test => String::new(),
+            None => format!(", or use {who}"),
+            Some(by_hand) => format!(", or cancel it {by_hand}"),
         }
     );
+    if by_hand.is_some() {
+        // Said before they pay, as nobody can help them after.
+        let _ = write!(
+            note,
+            " What you get is kept only in this game's save on this device. If you lose the save, \
+             you lose the subscription here, nobody can restore it, and {who} goes on charging \
+             you until you cancel it there."
+        );
+    }
     let price = match product.is_empty() {
         true => format!("{amount} each month"),
         false => String::new(),
@@ -935,7 +1006,7 @@ fn show_cancel(
     };
     let name = listed.unwrap_or_else(|| record.name.clone());
     if !record.may_charge() {
-        let (message, _) = stands_as(&record, now_ms, &who(shared, player, &record));
+        let (message, _) = stands_as(&record, now_ms, &who(shared, player, &record), None);
         return tell_why(shared, player, number, &name, &message);
     }
     let note = match record.paid_until_ms().filter(|until| now_ms < *until) {
@@ -1008,7 +1079,9 @@ fn cancel(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, number: u64, id: &
             let until = record.paid_until_ms().filter(|until| now_ms < *until);
             let keeps = until.map(|until| format!(" You keep it until {}.", day_in_words(until)));
             let keeps = keeps.unwrap_or_default();
+            let left = not_passed_on(shared, &record);
             let (done, message) = match record.may_charge() {
+                true if left.is_some() => (false, format!("{}{keeps}", left.unwrap_or_default())),
                 false => (true, format!("It is cancelled.{keeps}")),
                 true => (
                     false,
@@ -1073,6 +1146,7 @@ fn subscribe(
             next_ms: None,
             lasts_ms: None,
             heard_ms: 0,
+            seen_ms: 0,
             payments: wanted
                 .before
                 .take()
@@ -1162,11 +1236,14 @@ pub(super) fn begun(
             None
         }
         other => {
-            let why = other.err();
-            let why = why.unwrap_or_else(|| "it is not the way that was offered".to_owned());
+            let (says, why) = match other {
+                Ok(Begun::Closed(why)) => (CLOSED, why),
+                Ok(_) => (SORRY, "it is not the way that was offered".to_owned()),
+                Err(why) => (SORRY, why),
+            };
             warn(shared, "a player's subscription could not begin", why);
             // What was written is of no harm: nobody was shown where to agree.
-            refuse(shared, player, number, SORRY);
+            refuse(shared, player, number, says);
             return None;
         }
     };

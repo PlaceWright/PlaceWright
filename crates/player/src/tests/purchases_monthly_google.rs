@@ -143,7 +143,7 @@ impl World {
 
     /// How a player who comes now has the club.
     fn club(&self) -> String {
-        label(&self.enter(), "Club")
+        club_of(self.enter())
     }
 }
 
@@ -661,7 +661,7 @@ fn two_players_on_one_google_account_do_not_both_have_it() {
     prompt(&mut bob, "JoinClub");
     press(&mut bob, "Buy");
     until(&mut bob, "Google refuses", |pair| {
-        text(pair, &format!("{PANEL}.Title")) != "Subscribe" && !message(pair).is_empty()
+        message(pair).contains("The store could not sell this")
     });
     assert_eq!(label(&bob, "Club"), NOT_JOINED);
     press(&mut bob, "Close");
@@ -680,7 +680,7 @@ fn two_players_on_one_google_account_do_not_both_have_it() {
     world.google.goes(Goes::Closed);
     prompt(&mut pair, "JoinClub");
     press(&mut pair, "Buy");
-    pair.fed_frames(A_WHILE);
+    until(&mut pair, "the prompt is gone", |pair| !is_open(pair));
     assert_eq!(label(&pair, "Club"), NOT_JOINED);
     world.google.goes(Goes::Bought);
     world.join_club(&mut pair);

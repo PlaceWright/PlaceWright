@@ -179,7 +179,7 @@ For a game that sells something, by what is made and who is paid together (`Wiza
 | Google Play, with an output for Android | `Google Play sells only in copies installed from Google Play. In an APK you hand out yourself nobody can buy but the testers you name there.` |
 | PayPal, with outputs for Android alone | As the third row, of `Windows, Linux and browsers` |
 
-Where a [subscription](design/subscriptions.md) is sold, or Premium offered, it also says where nobody can subscribe yet, and that nothing stands for Premium.
+Where a [subscription](design/subscriptions.md) is sold, or Premium offered, it also says where nobody can subscribe, such as in the single-player game on Android, and that nothing stands for Premium.
 
 A server made with no client serves clients made elsewhere, so it counts as for every platform. A provider no output uses has no stages, and a build leaves it out.
 

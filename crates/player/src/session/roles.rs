@@ -66,6 +66,7 @@ use crate::erasing::{self, Erasing};
 use crate::face::{Asked, Face};
 use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
+use crate::renewing::{self, Renewing};
 use crate::server::Door;
 use crate::teleports::Replies;
 
@@ -292,6 +293,7 @@ fn single_player_link(
 ) -> Result<Box<dyn CoordinatorLink>, String> {
     let (tell, notices) = mpsc::channel();
     let places = setup.places.clone();
+    let sells = setup.sells.clone();
     let servers = Servers::new(setup, save, tell, clock);
     let launcher = {
         let network = network.clone();
@@ -317,7 +319,12 @@ fn single_player_link(
             placewright_store::guest_key(save)?,
         );
         let erasing = Erasing::start(stores(&places, save), None)?;
-        return Ok(Box::new(AloneLink { link, erasing }));
+        let ending = ending(&sells, &places, save)?;
+        return Ok(Box::new(AloneLink {
+            link,
+            erasing,
+            _ending: ending,
+        }));
     }
     // Alone, the player is the fixed local user.
     let identity = Box::new(LocalIdentity::default());
@@ -326,6 +333,23 @@ fn single_player_link(
         identity,
         Login::Local,
     )))
+}
+
+/// How often it is looked whether a subscription of a user who was deleted is to be cancelled.
+const ENDS_EVERY: Duration = Duration::from_secs(5);
+
+/// Cancels the subscriptions of those who deleted their account, whom no game server has any
+/// more. The record stays until the relay has done it, and is gone on with at each start.
+fn ending(sells: &Alone, places: &Places, save: &Path) -> Result<Option<Renewing>, String> {
+    let Some(data) = stores(places, save).data else {
+        return Ok(None);
+    };
+    let sells = sells.clone();
+    let open = move || {
+        let tellers = sells.renewers(|| Box::<Internet>::default());
+        tellers.unwrap_or_default()
+    };
+    renewing::start(open, ENDS_EVERY, places.target.game, data)
 }
 
 /// Where what the game keeps of its players is: all of it in the save folder.
@@ -346,6 +370,8 @@ fn stores(places: &Places, save: &Path) -> erasing::Stores {
 struct AloneLink {
     link: DeskLink,
     erasing: Erasing,
+    /// Ends with this.
+    _ending: Option<Renewing>,
 }
 
 impl CoordinatorLink for AloneLink {

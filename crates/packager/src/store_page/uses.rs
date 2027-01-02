@@ -43,8 +43,10 @@ pub struct Uses {
     /// and what it is called. Nobody, for a game that sells nothing.
     pub paid_alone: Vec<Seller>,
     pub paid_online: Vec<Seller>,
-    /// Whether any of what is paid on a server is paid each month.
+    /// Whether any of what is paid on a server is paid each month, and who takes that where the
+    /// game is played alone.
     pub paid_monthly: bool,
+    pub monthly_alone: Vec<Seller>,
     /// Whether the scripts send requests over the web, to which hosts as far as is known, and
     /// what, as the developer says.
     pub asks: bool,
@@ -89,8 +91,14 @@ impl Uses {
             .through()
             .iter()
             .map(|paid| paid.provider());
-        let paid_monthly = sells
-            && !project.purchases.sales.subscriptions.is_empty()
+        let sells_monthly = sells && !project.purchases.sales.subscriptions.is_empty();
+        let subscribes = |one: &Seller| {
+            placewright_payments::provider(one.name).is_some_and(|by| by.subscribes(Use::Alone))
+        };
+        let paid_alone: Vec<Seller> = sellers(Use::Alone);
+        let monthly_alone = paid_alone.iter().copied();
+        let monthly_alone = monthly_alone.filter(|one| sells_monthly && subscribes(one));
+        let paid_monthly = sells_monthly
             && online_by
                 .filter(|one| {
                     project
@@ -121,7 +129,8 @@ impl Uses {
             saves: keeps.saves || keeps.memory,
             player_keys,
             untold_keys,
-            paid_alone: sellers(Use::Alone),
+            monthly_alone: monthly_alone.collect(),
+            paid_alone,
             paid_online: sellers(Use::Hosted),
             paid_monthly,
             asks: !keeps.asks.is_empty(),

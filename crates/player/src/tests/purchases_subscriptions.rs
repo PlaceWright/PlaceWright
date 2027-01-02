@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use placewright_core::word::{Details, Word, SHOP};
 use placewright_pack::MemoryFetch;
-use placewright_payments::relay::stand_in as relays;
 use placewright_payments::stand_in::{self, StandIn};
 use placewright_payments::{Practice, Renewals, Till};
 use placewright_roles::{erase_user, read_time, Checkout, Goods, Outcome, UserId};
@@ -18,12 +17,21 @@ use super::purchases_place::{
 };
 use super::*;
 
-const PAGE: &str = "https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=";
+pub(super) const PAGE: &str =
+    "https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=";
 pub(super) const CLUB: &str = "EXP-2718281828";
 
 pub(super) const NOT_JOINED: &str = "Club: not joined";
 pub(super) const RENEWS: &str = "Club: joined, and renews";
 pub(super) const ENDS: &str = "Club: joined, until the month is over";
+
+/// How a player who has just come has the club, once the game knows.
+pub(super) fn club_of(mut pair: Pair) -> String {
+    until(&mut pair, "it is known", |pair| {
+        label(pair, "Club") != "Club: one moment"
+    });
+    label(&pair, "Club")
+}
 
 pub(super) fn at(time: &str) -> u64 {
     read_time(&format!("{time}:00Z")).unwrap()
@@ -298,7 +306,7 @@ fn one_that_is_cancelled_at_paypal_is_noticed() {
     drop(pair);
     world.pass_to("2027-03-01T10:00");
     world.host();
-    assert_eq!(label(&world.enter(), "Club"), NOT_JOINED);
+    assert_eq!(club_of(world.enter()), NOT_JOINED);
     assert_eq!(world.paypal.charged().len(), 1);
 }
 
@@ -541,7 +549,7 @@ fn a_player_who_pays_keeps_it_while_paypal_cannot_be_reached() {
     world.host();
     assert_eq!(world.stands(&name), "CANCELLED");
     assert_eq!(world.paypal.charged().len(), 2);
-    assert_eq!(label(&world.enter(), "Club"), ENDS);
+    assert_eq!(club_of(world.enter()), ENDS);
 }
 
 /// A player who came with a key and no account.
@@ -676,7 +684,7 @@ fn what_the_game_no_longer_lists_can_still_be_cancelled() {
     });
 }
 
-const OWN: &str = "CoreGui.Subscriptions.Panel";
+pub(super) const OWN: &str = "CoreGui.Subscriptions.Panel";
 
 /// Opens the host's menu and closes it, as a player does to look what it has.
 fn open_menu(pair: &mut Pair) {
@@ -686,7 +694,7 @@ fn open_menu(pair: &mut Pair) {
     }
 }
 
-fn has(pair: &Pair, path: &str) -> bool {
+pub(super) fn has(pair: &Pair, path: &str) -> bool {
     find(&pair.client.runtime.model().borrow(), path).is_some()
 }
 
@@ -880,16 +888,6 @@ fn a_place_played_from_its_file_subscribes_and_charges_nobody() {
         label(pair, "Club") == NOT_JOINED
     });
     assert_eq!(world.store.sales(), []);
-}
-
-#[test]
-fn a_game_played_alone_says_that_nobody_can_subscribe_there() {
-    let world = World::new();
-    let relay = relays::StandIn::new(&[]);
-    let checkout = relay.relay().open(Box::new(relay.clone())).unwrap();
-    let mut pair = world.enter_by(Box::new(checkout), &user());
-    let [_, _, says] = prompt(&mut pair, "JoinClub");
-    assert!(says.contains("cannot be bought"), "{says}");
 }
 
 #[test]

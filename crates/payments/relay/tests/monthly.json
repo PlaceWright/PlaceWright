@@ -1,0 +1,28 @@
+{
+  "about": "A receipt of a subscription, signed with the made-up key of receipt.json, which both the relay (subscriptions.test.mjs) and the game (src/relay/monthly.rs) must agree on.",
+  "said": {
+    "game": "9",
+    "player": "1",
+    "order": "9/1/abababababababababababababababab",
+    "item": "subscription/7",
+    "payment": "I-1",
+    "once": "12121212121212121212121212121212",
+    "said": "2027-02-10T10:00:00Z",
+    "plan": "P-1",
+    "test": false,
+    "state": "active",
+    "failed": false,
+    "next": "2027-02-28T10:00:00Z",
+    "until": "2027-02-28T10:00:00Z",
+    "payments": [
+      {
+        "id": "PAID1",
+        "time": "2027-01-31T10:00:00Z",
+        "amount": "4.99",
+        "currency": "USD",
+        "went": "paid"
+      }
+    ]
+  },
+  "receipt": "eyJnYW1lIjoiOSIsInBsYXllciI6IjEiLCJvcmRlciI6IjkvMS9hYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsIml0ZW0iOiJzdWJzY3JpcHRpb24vNyIsInBheW1lbnQiOiJJLTEiLCJvbmNlIjoiMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIxMjEyMTIiLCJzYWlkIjoiMjAyNy0wMi0xMFQxMDowMDowMFoiLCJwbGFuIjoiUC0xIiwidGVzdCI6ZmFsc2UsInN0YXRlIjoiYWN0aXZlIiwiZmFpbGVkIjpmYWxzZSwibmV4dCI6IjIwMjctMDItMjhUMTA6MDA6MDBaIiwidW50aWwiOiIyMDI3LTAyLTI4VDEwOjAwOjAwWiIsInBheW1lbnRzIjpbeyJpZCI6IlBBSUQxIiwidGltZSI6IjIwMjctMDEtMzFUMTA6MDA6MDBaIiwiYW1vdW50IjoiNC45OSIsImN1cnJlbmN5IjoiVVNEIiwid2VudCI6InBhaWQifV19.2AJhTnOG97uClY05Xks5ikEzCTsgc0JreXSLhzQ7V_fNFXjfvLHo5KVwmCWnMd7C2t14KdD5GIZcUpUuk3uBDA"
+}

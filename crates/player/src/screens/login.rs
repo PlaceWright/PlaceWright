@@ -178,6 +178,8 @@ pub enum Shown<'a> {
         notice: &'a str,
         /// Whether they are a guest, whom this machine alone proves.
         guest: bool,
+        /// Whether nobody goes on with it once the game is closed.
+        alone: bool,
     },
     /// Waiting for the player to come back from this provider's page.
     Away(&'a str),
@@ -261,12 +263,19 @@ pub fn draw(
             rows.extend([Row::Gap(18.0), Row::Cancel]);
         }
         Shown::Choosing(notice) | Shown::Deleting { notice, .. } => {
-            if let Shown::Deleting { guest, .. } = shown {
+            if let Shown::Deleting { guest, alone, .. } = shown {
+                let monthly = match alone {
+                    false => "A subscription is cancelled.",
+                    true => {
+                        "A subscription is cancelled as soon as this game is online: if you are \
+                         not now, start it again once you are, before you remove it. Or cancel \
+                         it where you pay for it."
+                    }
+                };
                 let lost = format!(
                     "This deletes your account in {name} for good: your name, how you log in, \
                      and what the game saved of you, such as your progress and what you \
-                     bought. A subscription is cancelled. No money is given back, and it cannot \
-                     be undone."
+                     bought. {monthly} No money is given back, and it cannot be undone."
                 );
                 rows.push(Row::Text(text("Delete your account?", 20.0, TEXT)));
                 rows.push(Row::Gap(12.0));
@@ -631,7 +640,11 @@ mod tests {
             email: true,
             ..Logins::default()
         };
-        let shown = |guest| Shown::Deleting { notice: "", guest };
+        let shown = |guest| Shown::Deleting {
+            notice: "",
+            guest,
+            alone: false,
+        };
         assert_eq!(
             down_the_middle(&every, &shown(false)),
             [Choice::Email, Choice::Steam, Choice::Google, Choice::Keep]

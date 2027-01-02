@@ -10,23 +10,27 @@
 //! Its own code is in `crates/payments/relay`, and its protocol in
 //! `.claude/docs/design/purchase-relay.md`.
 
+mod monthly;
 mod package;
 mod receipt;
 pub mod stand_in;
 
 use ed25519_dalek::VerifyingKey;
-use placewright_roles::{Begun, Bill, Goods, Looked, Money, Order, OrderId};
+use placewright_roles::{
+    Begun, Bill, Goods, Looked, Money, Order, OrderId, Subscription, SubscriptionId, Tend, Tended,
+    RELAY,
+};
 use serde_json::{json, Value};
 
-use crate::asks::{is_plain, Asks, Method, Reply, Request};
+use crate::asks::{is_plain, Asks, Method, Request};
 use crate::till::Counter;
 use crate::{Alone, Cashier, Teller, PAGES};
 
 pub use package::{relay_name, try_out, Package, PRIVATE_KEY};
 pub use receipt::make_key;
 
-/// What an order paid through a relay says that it was paid through.
-const NAME: &str = "relay";
+/// What a relay says of a route it does not have.
+const NOTHING_THERE: &str = "nothing is here";
 
 /// What an item is called between the game and its relay: `product/71`.
 fn item_name(goods: Goods, id: impl std::fmt::Display) -> String {
@@ -83,10 +87,11 @@ impl Relay {
         };
         // Whoever takes the money behind it, the player pays on a page.
         Ok(Counter {
-            name: NAME,
+            name: RELAY,
+            believes: Box::new(move |id, record| monthly::believed(&key, id, record)),
             platforms: PAGES,
             product: Box::new(|_, _| None),
-            subscribes: false,
+            subscribes: true,
             teller: Box::new(teller),
         })
     }
@@ -99,29 +104,39 @@ struct AtWork {
 }
 
 /// What an answer of the relay's says is wrong.
-fn wrong(reply: &Reply) -> String {
-    let said: Value = serde_json::from_str(&reply.body).unwrap_or_default();
+fn wrong(status: u16, said: &Value) -> String {
     let why = said["error"].as_str().unwrap_or("nothing more");
-    format!("the relay answered {}: {why}", reply.status)
+    format!("the relay answered {status}: {why}")
 }
 
 impl AtWork {
-    fn call(&self, path: &str, body: &Value) -> Result<Value, String> {
+    /// What a call is answered with, its status first.
+    fn ask(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
         let reply = self.asks.ask(&Request {
             method: Method::Post,
             address: format!("{}{path}", self.address),
             headers: vec![("Content-Type", "application/json".to_owned())],
             body: body.to_string(),
         })?;
-        if reply.status != 200 {
-            return Err(wrong(&reply));
-        }
-        serde_json::from_str(&reply.body).map_err(|_| "the relay's answer is garbled".to_owned())
+        let said = serde_json::from_str(&reply.body).unwrap_or_default();
+        Ok((reply.status, said))
     }
-}
 
-impl Teller for AtWork {
-    fn begin(&mut self, bill: &Bill) -> Result<Begun, String> {
+    fn good(&self, status: u16, said: Value) -> Result<Value, String> {
+        match (status, said.is_object()) {
+            (200, true) => Ok(said),
+            (200, false) => Err("the relay's answer is garbled".to_owned()),
+            _ => Err(wrong(status, &said)),
+        }
+    }
+
+    fn call(&self, path: &str, body: &Value) -> Result<Value, String> {
+        let (status, said) = self.ask(path, body)?;
+        self.good(status, said)
+    }
+
+    /// What the relay is asked to begin.
+    fn wants(&self, bill: &Bill) -> Value {
         let mut wants = json!({
             "order": bill.order.to_string(),
             "item": item_name(bill.goods, bill.item),
@@ -129,20 +144,35 @@ impl Teller for AtWork {
         if let Some(back) = &bill.back {
             wants["back"] = json!(back);
         }
-        let said = self.call("/orders", &wants)?;
+        wants
+    }
+
+    /// The relay says what it asks for. A player who was shown another price is not sent to pay
+    /// it.
+    fn same_price(&self, said: &Value, bill: &Bill) -> Result<(), String> {
         let text = |name: &str| said[name].as_str().unwrap_or_default();
-        // The relay says what it asks for. A player who was shown another price is not sent
-        // to pay it.
-        if Money::parse(text("amount"), text("currency")) != Some(bill.amount) {
-            return Err(format!(
-                "the relay sells it for {} {} and this copy of the game for {} {}: one of them \
-                 is older than the other",
-                text("amount"),
-                text("currency"),
-                bill.amount.amount(),
-                bill.amount.currency()
-            ));
+        if Money::parse(text("amount"), text("currency")) == Some(bill.amount) {
+            return Ok(());
         }
+        Err(format!(
+            "the relay sells it for {} {} and this copy of the game for {} {}: one of them is \
+             older than the other",
+            text("amount"),
+            text("currency"),
+            bill.amount.amount(),
+            bill.amount.currency()
+        ))
+    }
+}
+
+impl Teller for AtWork {
+    fn begin(&mut self, bill: &Bill) -> Result<Begun, String> {
+        if bill.goods == Goods::Subscription {
+            return self.subscribe(bill);
+        }
+        let said = self.call("/orders", &self.wants(bill))?;
+        self.same_price(&said, bill)?;
+        let text = |name: &str| said[name].as_str().unwrap_or_default();
         let (payment, page) = (text("payment"), text("page"));
         if !is_plain(payment) || !page.starts_with("https://") {
             return Err("the relay gave no page to pay on".to_owned());
@@ -179,5 +209,16 @@ impl Teller for AtWork {
             },
             _ => Looked::Unknown("the relay's answer says nothing".to_owned()),
         }
+    }
+
+    fn tend(
+        &mut self,
+        id: &SubscriptionId,
+        record: &Subscription,
+        what: Tend,
+        _now_ms: u64,
+    ) -> Tended {
+        self.tended(id, record, what)
+            .unwrap_or_else(Tended::Unknown)
     }
 }

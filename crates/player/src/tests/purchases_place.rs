@@ -258,10 +258,18 @@ pub(super) fn is_open(pair: &Pair) -> bool {
 pub(super) fn prompt(pair: &mut Pair, button: &str) -> [String; 3] {
     pair.click(&format!("{}.List.{button}", screen(pair)));
     pair.fed_frames(20);
+    // The server may have to ask somebody first.
+    until(pair, "the panel says something", |pair| {
+        is_open(pair) && message(pair) != "One moment..."
+    });
     ["Item", "Price", "Message"].map(|name| text(pair, &format!("{PANEL}.{name}")))
 }
 
 pub(super) fn press(pair: &mut Pair, button: &str) {
+    until(pair, button, |pair| {
+        let model = pair.client.runtime.model().borrow();
+        find(&model, &format!("{PANEL}.{button}")).is_some()
+    });
     pair.click(&format!("{PANEL}.{button}"));
     pair.fed_frames(20);
 }

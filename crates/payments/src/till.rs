@@ -7,10 +7,11 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use placewright_roles::{
     hex, month_after, Begun, Bill, Checkout, Goods, Heard, Looked, Offer, Order, OrderId, Platform,
-    Standing, Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went,
+    Standing, Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went, RELAY,
 };
 use toml_edit::{DocumentMut, Item};
 
+use crate::renewals::Tellers;
 use crate::{env_var, providers, Asks, Provider, Relay, Settings, Teller, Use};
 
 /// The providers and their settings.
@@ -100,10 +101,7 @@ impl Till {
     }
 
     /// The providers that players subscribe through, each with who asks it, by its name.
-    pub fn renewers(
-        &self,
-        asks: impl Fn(&dyn Provider) -> Box<dyn Asks>,
-    ) -> Vec<(&'static str, Box<dyn Teller>)> {
+    pub fn renewers(&self, asks: impl Fn(&dyn Provider) -> Box<dyn Asks>) -> Tellers {
         let each = self.0.iter();
         let each = each.filter(|(provider, _)| provider.subscribes(Use::Hosted));
         each.map(|(provider, settings)| (provider.name(), provider.open(settings, asks(*provider))))
@@ -116,7 +114,7 @@ impl Till {
             let teller = provider.open(settings, asks(*provider));
             counter(*provider, teller, Use::Hosted)
         });
-        Cashier::start(counters.collect())
+        Cashier::start(counters.collect(), false)
     }
 }
 
@@ -146,7 +144,16 @@ impl Alone {
             let no = || format!("{} needs a relay", provider.title());
             counters.push(counter(*provider, teller.ok_or_else(no)??, Use::Alone));
         }
-        Cashier::start(counters)
+        Cashier::start(counters, true)
+    }
+
+    /// Who is asked about the subscriptions of players who are not here, each by its name.
+    /// `asks` is how the relay is reached.
+    pub fn renewers(&self, asks: impl Fn() -> Box<dyn Asks>) -> Result<Tellers, String> {
+        let counters = self.relay.iter().map(|relay| relay.counter(asks()));
+        counters
+            .map(|counter| counter.map(|one| (one.name, one.teller)))
+            .collect()
     }
 }
 
@@ -156,6 +163,7 @@ fn counter(provider: &'static dyn Provider, teller: Box<dyn Teller>, how: Use) -
         name: provider.name(),
         platforms: provider.platforms(),
         product: Box::new(move |goods, item| provider.product(goods, item)),
+        believes: Box::new(|_, record| record),
         subscribes: provider.subscribes(how),
         teller,
     }
@@ -193,6 +201,9 @@ fn settings(
     Ok(settings)
 }
 
+/// Takes what is not to be believed out of a record: see [`Checkout::believed`].
+type Believes = Box<dyn Fn(&SubscriptionId, Subscription) -> Subscription>;
+
 /// One who takes payments, about to go to work.
 pub(crate) struct Counter {
     /// What its orders say they are paid through.
@@ -200,6 +211,7 @@ pub(crate) struct Counter {
     pub platforms: &'static [Platform],
     /// See [`Provider::product`].
     pub product: Box<dyn Fn(Goods, i64) -> Option<String>>,
+    pub believes: Believes,
     /// See [`Provider::subscribes`].
     pub subscribes: bool,
     pub teller: Box<dyn Teller>,
@@ -210,6 +222,7 @@ struct Served {
     name: &'static str,
     platforms: &'static [Platform],
     product: Box<dyn Fn(Goods, i64) -> Option<String>>,
+    believes: Believes,
     subscribes: bool,
     asked: Sender<Work>,
 }
@@ -217,7 +230,7 @@ struct Served {
 impl Cashier {
     /// Puts each to work on a thread of its own, which waits for the provider, so that one
     /// that is slow holds up no other. The threads end with what is returned.
-    pub(crate) fn start(counters: Vec<Counter>) -> Result<Cashier, String> {
+    pub(crate) fn start(counters: Vec<Counter>, is_alone: bool) -> Result<Cashier, String> {
         let (said, heard) = channel();
         let mut served = Vec::new();
         for counter in counters {
@@ -252,12 +265,14 @@ impl Cashier {
                 name: counter.name,
                 platforms: counter.platforms,
                 product: counter.product,
+                believes: counter.believes,
                 subscribes: counter.subscribes,
                 asked,
             });
         }
         Ok(Cashier {
             served,
+            is_alone,
             said,
             heard,
         })
@@ -282,12 +297,14 @@ enum Work {
 /// The payment providers a game chose, or the relay to one, at work for a game server.
 pub struct Cashier {
     served: Vec<Served>,
+    /// Whether the one player of this machine is all there is.
+    is_alone: bool,
     said: Sender<Heard>,
     heard: Receiver<Heard>,
 }
 
 /// A part of an order's id: 128 random bits.
-fn unique() -> String {
+pub(crate) fn unique() -> String {
     let mut bytes = [0; 16];
     // The system's own source, which does not fail on a machine that runs.
     let _ = getrandom::fill(&mut bytes);
@@ -309,8 +326,24 @@ impl Checkout for Cashier {
     }
 
     fn title(&self, through: &str) -> String {
-        let by = crate::provider(through).map(|by| by.title());
+        let by = known(through).map(|by| by.title());
         by.unwrap_or(through).to_owned()
+    }
+
+    fn wants_account(&self) -> bool {
+        !self.is_alone
+    }
+
+    fn cancelled_by_hand(&self, through: &str) -> Option<String> {
+        let by = known(through).filter(|_| self.is_alone);
+        by.and_then(|by| by.cancelled_at()).map(str::to_owned)
+    }
+
+    fn believed(&self, id: &SubscriptionId, record: Subscription) -> Subscription {
+        match self.served.iter().find(|one| one.name == record.through) {
+            Some(by) => (by.believes)(id, record),
+            None => record,
+        }
     }
 
     fn offer_subscription(&self, platform: Platform, item: i64) -> Result<Offer, String> {
@@ -369,6 +402,15 @@ impl Checkout for Cashier {
 
     fn poll(&mut self) -> Vec<Heard> {
         self.heard.try_iter().collect()
+    }
+}
+
+/// The provider that an order or a subscription says it is paid through. A relay does not say
+/// whose it is, and there is one provider that has any.
+fn known(through: &str) -> Option<&'static dyn Provider> {
+    match through {
+        RELAY => providers().iter().copied().find(|by| by.relay().is_some()),
+        name => crate::provider(name),
     }
 }
 
@@ -437,6 +479,7 @@ impl Checkout for Practice {
                     failed: false,
                     is_test: false,
                     payments,
+                    proof: None,
                 })
             }
             other => Tended::Unknown(nobody(other)),

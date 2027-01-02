@@ -42,10 +42,10 @@ pub use fault::Fault;
 pub use guide::Step;
 pub use hosts::{host, hosts, Host};
 pub use provider::{
-    env_var, planned, provider, providers, serving, Field, FromFile, Provider, Settings, Store,
-    Teller, Use, DEFAULT_PROVIDER, PAGES,
+    env_var, planned, provider, providers, serving, Closer, Field, FromFile, Provider, Renewed,
+    Settings, Store, Teller, Use, DEFAULT_PROVIDER, PAGES,
 };
 pub use relay::Relay;
-pub use renewals::{CancelledAll, Chargeable, Left, Renewals};
+pub use renewals::{CancelledAll, Chargeable, Left, Renewals, Tellers};
 pub use sales::{amount, Item, Sales};
 pub use till::{Alone, Cashier, Practice, Till};

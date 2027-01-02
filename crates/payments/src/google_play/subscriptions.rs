@@ -121,6 +121,7 @@ impl Hosted {
                 failed: false,
                 is_test: false,
                 payments: Vec::new(),
+                proof: None,
             }));
         };
         let Some(token) = alone::token_of(handed) else {
@@ -226,6 +227,7 @@ impl Hosted {
             failed: now.has_failed(),
             is_test: now.is_test,
             payments,
+            proof: None,
         }))
     }
 

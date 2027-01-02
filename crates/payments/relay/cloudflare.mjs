@@ -14,6 +14,7 @@ export default {
       secret: (name) => env[name],
       ask: (address, how) => fetch(address, how),
     });
-    return answer(request);
+    // Cloudflare sets this itself, whatever the caller sent.
+    return answer(request, request.headers.get("CF-Connecting-IP") ?? undefined);
   },
 };

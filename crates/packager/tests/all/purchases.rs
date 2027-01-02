@@ -914,15 +914,18 @@ fn the_ids_of_subscriptions_are_found_and_what_they_need_is_said() {
         purchases::unsubscribed(&project, &evidence).join("\n")
     };
     let hosted = "standalone = false\nserver = true";
-    // PayPal renews them for a hosted game, and nothing does yet for one played alone.
+    // PayPal renews them for a hosted game, and for one played alone.
     assert_eq!(said(hosted, MONTHLY), "");
+    assert_eq!(said("standalone = true\nserver = true", MONTHLY), "");
     // So does Google Play, on a phone.
     let google = MONTHLY.replace("provider = \"paypal\"", "provider = \"google-play\"");
     let phone = format!("{hosted}\nclient-android = true\nclient-app-id = \"com.studio.game\"");
     assert_eq!(said(&phone, &google), "");
-    let alone = said("standalone = true\nserver = true", MONTHLY);
+    // Played alone there, nothing that is signed says until when one is paid.
+    let alone = "standalone = true\nstandalone-android = true\n[android]\nstandalone-app-id = \"com.studio.game\"";
+    let alone = said(alone, &google);
     assert!(
-        alone.contains("nobody can subscribe in the single-player game yet"),
+        alone.contains("nobody can subscribe in the single-player game on Android"),
         "{alone}"
     );
     assert_eq!(alone.lines().count(), 1, "{alone}");

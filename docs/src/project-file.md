@@ -176,7 +176,7 @@ name = "The club"
 price = "4.99"                 # or robux = 499
 ```
 
-On Android players see Google Play's own price. Subscriptions are sold in a hosted game only.
+On Android players see Google Play's own price. The single-player app for Android sells no subscriptions.
 
 Each provider has a table of its own. For Google Play it is:
 

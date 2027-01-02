@@ -9,6 +9,7 @@ mod pack;
 mod project;
 mod run;
 mod store_page;
+mod subscriptions;
 mod tree;
 mod upload;
 
@@ -75,6 +76,12 @@ commands:
                                 --send sends the page to each app, by the key that
                                 upload has. --replace lets it take the place of
                                 what somebody put there in Play Console
+  cancel-subscriptions <placewright.toml> [--yes]
+                                say how many subscriptions begun in the single-player
+                                game may still be charged for, and with --yes cancel
+                                them all at PayPal. Its secret is given as
+                                PLACEWRIGHT_PAYPAL_SECRET. A hosted game's are
+                                cancelled by its server's `subscriptions cancel-all`
   build-id                      print this build's id, which the runtimes and
                                 every pack this packager makes must match
   serve <folder> [--port N]     serve a folder over HTTP on 127.0.0.1 until
@@ -143,6 +150,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),
+        "cancel-subscriptions" => subscriptions::command(rest),
         "store-page" => store_page::command(rest),
         "build-id" => print(&format!("{}\n", placewright_roles::BUILD_ID)),
         "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),

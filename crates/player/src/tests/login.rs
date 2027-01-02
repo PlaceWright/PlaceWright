@@ -355,6 +355,7 @@ fn an_account_is_deleted_once_its_own_login_is_shown_again() {
     let leaver = Leaver {
         user: ada,
         guest: false,
+        alone: false,
     };
     s.log_in = LogIn::deleting(leaver);
     let tries = [

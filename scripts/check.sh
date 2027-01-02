@@ -62,7 +62,7 @@ fi
 # The relay of single-player purchases is JavaScript, as its hosts run it. Needs Node 20 or
 # later; REQUIRE_NODE=1 (set in CI) makes a missing one an error instead of a skip.
 if command -v node >/dev/null; then
-    node --test crates/payments/relay/tests/relay.test.mjs
+    node --test crates/payments/relay/tests/*.test.mjs
 elif [[ "${REQUIRE_NODE:-0}" == 1 ]]; then
     echo "check: Node missing, which the relay's tests need" >&2
     exit 1

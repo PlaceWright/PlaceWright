@@ -190,7 +190,7 @@ A guest is a key on one computer, so what a guest bought is gone when the key is
 ## Not built
 
 - [Restoring](purchase-relay.md#restoring-what-was-bought) what was bought in the single-player game on another machine or after a lost save.
-- [Subscriptions](subscriptions.md#to-come) in the single-player game.
+- [Subscriptions](subscriptions.md#in-a-game-played-alone) in the single-player game on Android.
 - `BindReceiptHandler`, `GetDeveloperProductsAsync`, `GetPassOwnershipAsync`.
 - Taking back a product or pass that was refunded.
 - The item's icon in the prompt. A game's own text that says `R$` is left as it is.
