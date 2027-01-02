@@ -96,7 +96,8 @@ impl Game {
         // the same step of the servers here.
         let steps = clock.steps() != self.stepped;
         self.stepped = clock.steps();
-        let stands = clock.stands() && !steps;
+        // While a script is stopped in the middle of something, nothing goes on without it.
+        let stands = clock.stands() && !steps || self.client.runtime.is_behind();
         if steps && clock.stands() {
             clock.until_at_rest(STEPPING);
         }

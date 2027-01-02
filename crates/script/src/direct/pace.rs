@@ -39,6 +39,8 @@ thread_local! {
     /// Set where a thread that was just spawned left something for the next turn, up to
     /// where the one that spawned it is stopped too.
     static HOLDS: Cell<bool> = const { Cell::new(false) };
+    /// The threads that wait for the one that was last stopped, from the one that resumed it.
+    static WAITERS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     static LEFT: Cell<u32> = const { Cell::new(TURNS) };
     /// Of the runtime whose code runs on this thread. One that runs inside a host function
     /// of another's puts back what it found.
@@ -100,6 +102,22 @@ pub(crate) fn stopping<R>(
     let result = run();
     STOP.set(before);
     (result, STOPPED.take())
+}
+
+/// Whether the thread at this address, which could yield where it is, may be stopped there
+/// now. If so it is taken for stopped, and has to yield with nothing.
+pub(crate) fn stops(thread: usize) -> bool {
+    let may = STOP.get().is_some_and(|stop| stop.now == thread);
+    if may {
+        WAITERS.with_borrow_mut(Vec::clear);
+        STOPPED.set(true);
+    }
+    may
+}
+
+/// The threads that wait for the one that was last stopped so.
+pub(crate) fn waiters() -> Vec<usize> {
+    WAITERS.with_borrow(Vec::clone)
 }
 
 /// Lets the thread that runs go on to where it waits. A module that it requires was stopped,
@@ -192,6 +210,7 @@ unsafe extern "C-unwind" fn enter(state: *mut ffi::lua_State) -> c_int {
 
 unsafe extern "C-unwind" fn leave(state: *mut ffi::lua_State) -> c_int {
     if STOPPED.get() {
+        WAITERS.with_borrow_mut(|waiters| waiters.push(state as usize));
         // SAFETY: only a thread that was entered is stopped, so this one could yield then,
         // and it is in the same call now. Resumed with nothing, it gives nothing.
         return unsafe { ffi::lua_yield(state, 0) };

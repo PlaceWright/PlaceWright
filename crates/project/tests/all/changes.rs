@@ -364,7 +364,7 @@ fn a_file_that_was_changed_meanwhile_is_not_written_over() {
         .unwrap();
     let file = folder.join("src/A.model.json");
     assert_eq!(changes.files().len(), 1);
-    assert!(matches!(changes.content(changes.files()[0]), Some(Some(_))));
+    assert!(matches!(changes.content(&file), Some(Some(_))));
     fs::write(&file, "{\"className\": \"Model\"}").unwrap();
     let problem = changes.write().unwrap_err();
     assert!(problem.to_string().contains("something else"), "{problem}");

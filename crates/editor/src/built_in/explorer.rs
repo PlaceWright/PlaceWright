@@ -1,12 +1,17 @@
-//! The explorer: the place's tree, to look through, to search and to select in.
+//! The explorer: the place's tree, to look through, to search and to select in, to name what
+//! is in it, and to put things in others by dragging them there.
 
 use egui::{
     pos2, vec2, CornerRadius, Id, Key, Rect, Role, Sense, Shape, TextStyle, Ui, WidgetInfo,
 };
 
+use placewright_core::InstanceId;
+
+use crate::commands;
 use crate::explorer::Row;
 use crate::registry::Registry;
-use crate::screens::parts::{self, ROW};
+use crate::screens::bar;
+use crate::screens::parts::{self, TypedBox, ROW};
 use crate::selection::Pick;
 use crate::state::State;
 use crate::theme::Use;
@@ -14,7 +19,13 @@ use crate::theme::Use;
 /// How much further in each level of the tree starts, in points.
 const STEP: f32 = 14.0;
 
-pub fn show(ui: &mut Ui, state: &mut State, _: &Registry) {
+/// How long what is carried is held over a row before the row folds open, in seconds.
+const OPENS_AFTER: f64 = 0.6;
+
+/// How near the top or the foot of the list what is carried scrolls it, in points.
+const NEAR_EDGE: f32 = 24.0;
+
+pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     let mut search = std::mem::take(&mut state.explorer.search);
     let hint = "Search, or is:Part";
     let typed = parts::search(ui, state, &mut search, hint).changed();
@@ -64,14 +75,117 @@ pub fn show(ui: &mut Ui, state: &mut State, _: &Registry) {
         let first = (viewport.top() / ROW).max(0.0) as usize;
         let last = ((viewport.bottom() / ROW).ceil() as usize).min(rows.len());
         for n in first..last {
-            row(ui, state, &rows, n, line(n), list);
+            row(ui, state, registry, &rows, n, line(n), list);
         }
+        carry(ui, state, &rows, viewport.translate(corner.to_vec2()));
     });
 }
 
-fn row(ui: &mut Ui, state: &mut State, rows: &[Row], n: usize, rect: Rect, list: Id) {
+/// Puts what is carried into the row it is let go over.
+fn carry(ui: &mut Ui, state: &mut State, rows: &[Row], sight: Rect) {
+    if state.explorer.carried.is_empty() {
+        return;
+    }
+    let (at, down, now) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.time));
+    let corner = ui.max_rect().min;
+    let over = at.filter(|at| sight.intersect(ui.clip_rect()).contains(*at));
+    let over = over.and_then(|at| {
+        rows.get(((at.y - corner.y) / ROW) as usize)
+            .map(|row| (at, row))
+    });
+    let takes = |state: &State, to: InstanceId| {
+        let document = state.document.as_ref()?;
+        let model = document.model();
+        let within = |id: &InstanceId| *id == to || model.is_descendant_of(to, *id) == Ok(true);
+        (!state.explorer.carried.iter().any(within)).then_some(())
+    };
+    let to = over.filter(|(_, row)| takes(state, row.id).is_some());
+    if !down {
+        let carried = std::mem::take(&mut state.explorer.carried);
+        if let Some((_, row)) = to {
+            put_in(state, &carried, row.id);
+        }
+        return;
+    }
+    ui.ctx().request_repaint();
+    ui.ctx().set_cursor_icon(match to {
+        Some(_) => egui::CursorIcon::Grabbing,
+        None => egui::CursorIcon::NoDrop,
+    });
+    if let Some((_, row)) = to {
+        let n = rows
+            .iter()
+            .position(|other| other.id == row.id)
+            .unwrap_or(0);
+        let at = pos2(corner.x, corner.y + ROW * n as f32);
+        let rect = Rect::from_min_size(at, vec2(ui.max_rect().width(), ROW));
+        let edge = egui::Stroke::new(1.5, state.colour(Use::Accent));
+        let inside = egui::StrokeKind::Inside;
+        ui.painter()
+            .rect_stroke(rect, CornerRadius::same(3), edge, inside);
+        // Held there a while, it opens.
+        let id = ui.scope_id().with("held over");
+        let since = ui.data(|data| data.get_temp::<(InstanceId, f64)>(id));
+        match since.filter(|(held, _)| *held == row.id) {
+            Some((_, since)) if now - since > OPENS_AFTER && row.holds && !row.open => {
+                state.explorer.fold(row.id, true);
+            }
+            Some(_) => {}
+            None => {
+                ui.data_mut(|data| data.insert_temp(id, (row.id, now)));
+            }
+        }
+    }
+    let Some(at) = at else { return };
+    let clip = ui.clip_rect();
+    if at.y < clip.top() + NEAR_EDGE {
+        ui.scroll_with_delta(vec2(0.0, 6.0));
+    } else if at.y > clip.bottom() - NEAR_EDGE {
+        ui.scroll_with_delta(vec2(0.0, -6.0));
+    }
+    let words = match &state.explorer.carried[..] {
+        [one] => {
+            let model = state.document.as_ref().map(|document| document.model());
+            let name = model.and_then(|model| model.name(*one).ok());
+            name.map_or_else(String::new, |name| name.to_string())
+        }
+        all => format!("{} instances", all.len()),
+    };
+    let tip = egui::Area::new(ui.scope_id().with("carried"))
+        .order(egui::Order::Tooltip)
+        .interactable(false)
+        .fixed_pos(at + vec2(14.0, 10.0));
+    tip.show(ui.ctx(), |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(words));
+    });
+}
+
+/// Gives these another parent, the last of whose children they become.
+fn put_in(state: &mut State, ids: &[InstanceId], parent: InstanceId) {
+    let moved = state.edit("Move in the tree", |edit| {
+        for id in ids {
+            if edit.model().parent(*id) != Ok(Some(parent)) {
+                edit.set_parent(*id, parent)?;
+            }
+        }
+        Ok(())
+    });
+    if moved.is_some() {
+        state.reveal_selected();
+    }
+}
+
+fn row(
+    ui: &mut Ui,
+    state: &mut State,
+    registry: &Registry,
+    rows: &[Row],
+    n: usize,
+    rect: Rect,
+    list: Id,
+) {
     let row = &rows[n];
-    let response = ui.interact(rect, ui.scope_id().with(row.id), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(row.id), Sense::click_and_drag());
     let selected = state.selection.contains(row.id);
     response.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, selected, &*row.name));
     let ground = match (selected, response.hovered()) {
@@ -111,8 +225,26 @@ fn row(ui: &mut Ui, state: &mut State, rows: &[Row], n: usize, rect: Rect, list:
         (false, true) => Use::Text,
         (false, false) => Use::TextFaint,
     };
+    if state.explorer.naming == Some(row.id) {
+        return rename(ui, state, row, name);
+    }
     parts::line(ui, name, &row.name, TextStyle::Body, colour, state);
 
+    if response.drag_started_by(egui::PointerButton::Primary) && state.can_change() {
+        if !selected {
+            state.selection.pick(row.id, Pick::Only);
+        }
+        if let Some(document) = &state.document {
+            let model = document.model();
+            let mut ids = commands::outermost(model, state.selection.ids());
+            ids.retain(|id| commands::may_leave(model, *id));
+            state.explorer.carried = ids;
+        }
+    }
+    if response.secondary_clicked() && !selected {
+        state.selection.pick(row.id, Pick::Only);
+    }
+    response.context_menu(|ui| bar::menu(ui, state, registry, bar::EDIT));
     if response.double_clicked() && row.holds {
         state.explorer.fold(row.id, !row.open);
     } else if response.clicked() {
@@ -130,12 +262,37 @@ fn row(ui: &mut Ui, state: &mut State, rows: &[Row], n: usize, rect: Rect, list:
                 state.selection.set(others.chain([rows[from].id]));
             }
             None if toggle => state.selection.pick(row.id, Pick::Toggle),
-            None => state.selection.pick(row.id, Pick::Only),
+            None => state.select(row.id, Pick::Only),
         }
         // The arrow keys go on from here.
         ui.memory_mut(|memory| memory.request_focus(list));
     }
     response.on_hover_text(format!("{} ({})", row.name, row.class));
+}
+
+/// The box an instance is given another name in, where its name was.
+fn rename(ui: &mut Ui, state: &mut State, row: &Row, rect: Rect) {
+    let id = ui.scope_id().with("rename");
+    let begun = state.typing.as_ref().is_some_and(|typing| typing.id == id);
+    let mut within = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let of = TypedBox {
+        id,
+        name: "Name in the explorer",
+        shown: &row.name,
+        exact: &row.name,
+        hint: "",
+    };
+    let named = row.id;
+    if !begun {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    parts::typed_box(&mut within, state, &of, || {
+        std::rc::Rc::new(move |state: &mut State, name: &str| {
+            state.edit("Rename", |edit| edit.set(named, "Name", name.into()));
+        })
+    });
+    // Beginning to type ends what was typed before, and with it what was being named.
+    state.explorer.naming = Some(named);
 }
 
 fn triangle(ui: &Ui, rect: Rect, open: bool, colour: egui::Color32) {

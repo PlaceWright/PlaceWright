@@ -90,7 +90,8 @@ pub struct Served {
 
 impl Served {
     /// Starts a server on a loaded place, by `clock`, and then runs `scripts`, each a name
-    /// and its source, on it. `failed` is called for each that fails.
+    /// and its source, on it. `before` is called on the runtime before any script starts, and
+    /// `failed` for each of `scripts` that fails.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         model: DataModel,
@@ -100,12 +101,17 @@ impl Served {
         sink: impl OutputSink + 'static,
         scripts: &[(String, String)],
         clock: &GameClock,
+        before: impl FnOnce(&Runtime),
         failed: impl Fn(),
     ) -> Result<Served, String> {
         let reads = clock.clone();
         let reads = move || reads.seconds();
+        let prepare = |runtime: &Runtime| {
+            give_real_time(runtime);
+            before(runtime);
+        };
         let server =
-            GameServer::start_prepared(model, listener, door, stores, sink, reads, give_real_time)?;
+            GameServer::start_prepared(model, listener, door, stores, sink, reads, prepare)?;
         if let Some(pulse) = server.runtime().pulse() {
             placewright_native::work::pulse(clock, "server scripts", move || pulse.beat());
         }
@@ -135,6 +141,12 @@ impl Turns for Served {
     fn turn(&mut self) -> f64 {
         if let Some(beside) = &mut self.beside {
             beside.turn(&self.server);
+        }
+        if self.server.runtime().is_behind() {
+            // A script is stopped in the middle of something, and nothing goes on without it.
+            self.clock.rests();
+            (self.clock.clock()).until_it_moves(self.clock.clock().steps(), LOOKED_AT);
+            return 0.0;
         }
         if self.clock.clock().stands() {
             if self.clock.clock().steps() != self.stepped {

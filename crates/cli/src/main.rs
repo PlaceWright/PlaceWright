@@ -60,7 +60,7 @@ commands:
                                 --test-timeout says otherwise
   dev [<placewright.toml | place>] [--place <id>] [--clients <n>]
       [--lag <ms>] [--player <file>] [--trust | --no-compile]
-      [-- <player options>]
+      [--wait-for-debugger] [-- <player options>]
                                 play a game from its source in a window, and
                                 start it again when a file it is made of is
                                 saved (default: the placewright.toml here). F8
@@ -72,7 +72,9 @@ commands:
                                 its own compiler, once you trust its folder:
                                 --trust says so without being asked, and
                                 --no-compile leaves it to a compiler that you run
-                                yourself. What comes
+                                yourself. --wait-for-debugger starts the game
+                                once a code editor has said where its scripts
+                                stop, or after 10 seconds. What comes
                                 after -- is for placewright-player, {player} in
                                 it being the player's number; --player names
                                 another one to run

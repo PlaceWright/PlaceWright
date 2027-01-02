@@ -7,7 +7,12 @@ mod file;
 mod folder;
 mod names;
 pub(crate) mod print;
+mod recovery;
+mod save;
 pub(crate) mod values;
+mod variant;
 
 pub use changes::Changes;
 pub use folder::{Folder, Options, LOOSE_PARTS};
+pub use recovery::{whole_place, Recovered};
+pub use save::{Changed, Files, Plan};

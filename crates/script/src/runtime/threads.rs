@@ -400,11 +400,14 @@ impl Shared {
     ) -> mlua::Result<Function> {
         let (chunk, bytecode) = match code {
             Code::Bytecode(bytes) => (lua.load(&bytes[..]), Some(Rc::clone(bytes))),
-            Code::Text(source) => match compiler(Optimised::ToDebug).compile(source) {
-                Ok(bytes) => (lua.load(bytes.clone()), Some(bytes.into())),
-                // Luau says what is wrong with it, and where, as it is loaded.
-                Err(_) => (lua.load(source.as_str()), None),
-            },
+            Code::Text(source) => {
+                let named = self.debugs.get().is_some();
+                match compiler(Optimised::ToDebug, named).compile(source) {
+                    Ok(bytes) => (lua.load(bytes.clone()), Some(bytes.into())),
+                    // Luau says what is wrong with it, and where, as it is loaded.
+                    Err(_) => (lua.load(source.as_str()), None),
+                }
+            }
         };
         let mode = match bytecode {
             Some(_) => ChunkMode::Binary,
@@ -417,6 +420,9 @@ impl Shared {
         let function = chunk.into_function()?;
         if let Some(bytecode) = bytecode {
             self.native.loaded(lua, &function, &bytecode);
+        }
+        if let (Some(debugs), Code::Text(source)) = (self.debugs.get(), code) {
+            debugs.loaded(lua, chunk_name, source, &function);
         }
         Ok(function)
     }

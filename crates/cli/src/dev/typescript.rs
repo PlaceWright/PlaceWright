@@ -58,6 +58,40 @@ impl TypeScript {
     }
 }
 
+impl TypeScript {
+    /// The Luau file that a TypeScript file is compiled to, where that is there.
+    pub fn made_of(&self, typescript: &Path) -> Option<PathBuf> {
+        let source = placewright_project::whole(typescript);
+        let inside = source.strip_prefix(&self.from).ok()?;
+        let name = inside.file_name()?.to_str()?;
+        let name = name
+            .strip_suffix(".ts")
+            .or_else(|| name.strip_suffix(".tsx"))?;
+        let init = match name.strip_prefix("index") {
+            Some(rest) if rest.is_empty() || rest.starts_with('.') => Some(format!("init{rest}")),
+            _ => None,
+        };
+        let names = [init, Some(name.to_owned())].into_iter().flatten();
+        let mut files = names.flat_map(|name| [format!("{name}.luau"), format!("{name}.lua")]);
+        files.find_map(|name| {
+            let file = self.to.join(inside).with_file_name(name);
+            file.is_file().then_some(file)
+        })
+    }
+}
+
+/// The first line of `luau` that was made of a line of `typescript`: of that one, or of the
+/// nearest after it that can be told. Gives both, the TypeScript's first.
+pub(super) fn made_at(typescript: &str, luau: &str, line: usize) -> Option<(usize, usize)> {
+    let lines = Lines::of(typescript);
+    let made = (1..=luau.lines().count()).filter_map(|at| Some((lines.line_of(luau, at)?, at)));
+    let near = made.filter(|(from, _)| (line..line + NEAR).contains(from));
+    near.min()
+}
+
+/// How many lines on a breakpoint is put at most, from one that cannot be told.
+const NEAR: usize = 10;
+
 /// The names and words in a piece of code. What the compiler makes up starts with `_`.
 fn words(code: &str) -> HashSet<&str> {
     let parts = code.split(|c: char| !(c.is_alphanumeric() || c == '_'));
@@ -67,26 +101,43 @@ fn words(code: &str) -> HashSet<&str> {
 
 /// The line of `typescript` that line `line` of `luau` was made of, if only one can be.
 fn line_of(typescript: &str, luau: &str, line: usize) -> Option<usize> {
-    let all = words(typescript);
-    let made = luau.lines().nth(line.checked_sub(1)?)?;
-    if made.trim_start().starts_with("--") {
-        return None;
+    Lines::of(typescript).line_of(luau, line)
+}
+
+/// The words of a TypeScript file: all, and those of each line with code.
+struct Lines<'t> {
+    all: HashSet<&'t str>,
+    lines: Vec<(usize, HashSet<&'t str>)>,
+}
+
+impl<'t> Lines<'t> {
+    fn of(typescript: &'t str) -> Lines<'t> {
+        let lines = typescript.lines().enumerate().filter(|(_, text)| {
+            let start = text.trim_start();
+            let other = ["import ", "//", "/*", "*"];
+            !other.iter().any(|it| start.starts_with(it))
+        });
+        Lines {
+            all: words(typescript),
+            lines: lines.map(|(at, text)| (at + 1, words(text))).collect(),
+        }
     }
-    let mut looked = words(made);
-    // What one language has and the other writes otherwise tells nothing.
-    looked.retain(|word| all.contains(word));
-    if looked.is_empty() {
-        return None;
+
+    fn line_of(&self, luau: &str, line: usize) -> Option<usize> {
+        let made = luau.lines().nth(line.checked_sub(1)?)?;
+        if made.trim_start().starts_with("--") {
+            return None;
+        }
+        let mut looked = words(made);
+        // What one language has and the other writes otherwise tells nothing.
+        looked.retain(|word| self.all.contains(word));
+        if looked.is_empty() {
+            return None;
+        }
+        let mut lines = self.lines.iter().filter(|(_, its)| looked.is_subset(its));
+        let (only, _) = lines.next()?;
+        lines.next().is_none().then_some(*only)
     }
-    let mut lines = typescript.lines().enumerate().filter(|(_, text)| {
-        let start = text.trim_start();
-        let is_code = !["import ", "//", "/*", "*"]
-            .iter()
-            .any(|it| start.starts_with(it));
-        is_code && looked.is_subset(&words(text))
-    });
-    let (only, _) = lines.next()?;
-    lines.next().is_none().then_some(only + 1)
 }
 
 #[cfg(test)]
@@ -140,6 +191,18 @@ start()
         assert_eq!(of(7), None);
         assert_eq!(of(0), None);
         assert_eq!(of(99), None);
+    }
+
+    #[test]
+    fn a_breakpoint_goes_to_the_luau_of_its_line_or_of_one_soon_after() {
+        let at = |line| made_at(TYPESCRIPT, LUAU, line);
+        assert_eq!(at(8), Some((8, 8)));
+        assert_eq!(at(9), Some((9, 9)));
+        // The function's own line is made at line 3, and a comment is no code.
+        assert_eq!(at(6), Some((7, 3)));
+        // The call is of no one line, and nothing that can be told comes after it.
+        assert_eq!(at(10), None);
+        assert_eq!(made_at("", LUAU, 1), None);
     }
 
     #[test]

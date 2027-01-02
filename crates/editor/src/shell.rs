@@ -2,8 +2,10 @@
 //! happened. It rests otherwise, with the world still, so that an editor left open costs
 //! nothing.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,7 +37,8 @@ const LATE: Duration = Duration::from_millis(4);
 /// How the window is opened.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// The place to open at once.
+    /// What to open at once. With a picture to write or a window that is never shown, a place
+    /// is looked at as it is and nothing is asked.
     pub place: Option<PathBuf>,
     /// The window is never shown: for a check that runs by itself.
     pub hidden: bool,
@@ -47,8 +50,11 @@ pub struct Options {
 
 /// Opens the window and runs the editor in it until it is closed.
 pub fn run(mut editor: Editor, options: Options) -> Result<(), String> {
-    if let Some(place) = &options.place {
-        editor.state.open(place);
+    match &options.place {
+        // With nobody to answer, nothing is asked.
+        Some(place) if options.hidden || options.picture.is_some() => editor.state.look(place),
+        Some(place) => editor.state.open(place),
+        None => {}
     }
     let events = EventLoop::with_user_event()
         .build()
@@ -60,6 +66,7 @@ pub fn run(mut editor: Editor, options: Options) -> Result<(), String> {
         open: None,
         started: Instant::now(),
         next: None,
+        choosing: None,
         failed: None,
     };
     let ran = events
@@ -117,6 +124,8 @@ struct Shell {
     started: Instant,
     /// When the window is next drawn: at once after an event that changes it.
     next: Option<Instant>,
+    /// What the dialog that is open is for, and where what is chosen in it comes.
+    choosing: Option<(Ask, Receiver<Option<PathBuf>>)>,
     failed: Option<String>,
 }
 
@@ -219,6 +228,7 @@ impl Shell {
     fn draw(&mut self, events: &ActiveEventLoop) {
         let began = Instant::now();
         let now = self.started.elapsed().as_secs_f64();
+        self.take_choice();
         self.editor.tick(now);
         if let Err(why) = self.replace_lost_device() {
             return self.fail(events, why);
@@ -303,25 +313,94 @@ impl Shell {
                     self.editor.state.output.say(Level::Error, words);
                 }
             }
-            // A dialog nobody sees would wait for ever.
-            Ask::ChoosePlace if self.options.hidden => {}
+            // A dialog nobody sees would wait for ever, and one at a time is enough.
+            Ask::ChooseProject | Ask::ChoosePlace | Ask::ChooseFolder
+                if self.options.hidden || self.choosing.is_some() => {}
+            Ask::ChooseProject => {
+                let dialog = self.dialog("Open a project by its folder");
+                self.choose(ask, dialog.pick_folder());
+            }
             Ask::ChoosePlace => {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title("Open a place")
-                    .add_filter("Places", &["rbxl", "rbxlx"]);
-                if let Some(open) = &self.open {
-                    dialog = dialog.set_parent(&*open.window);
-                }
-                let beside = self.editor.state.path().and_then(Path::parent);
-                if let Some(folder) = beside {
-                    dialog = dialog.set_directory(folder);
-                }
-                if let Some(place) = dialog.pick_file() {
-                    self.editor.state.open(place);
-                }
+                let dialog = self.dialog("Make a project of a place file");
+                let dialog = dialog.add_filter("Places", &["rbxl", "rbxlx"]);
+                self.choose(ask, dialog.pick_file());
+            }
+            Ask::ChooseFolder => {
+                let dialog = self.dialog("The folder for the project");
+                self.choose(ask, dialog.pick_folder());
             }
         }
         self.ask_for_picture();
+    }
+
+    /// Waits for what is chosen in a dialog, on a thread: a system that is busy may take
+    /// seconds to show one, and the window is drawn meanwhile.
+    fn choose(
+        &mut self,
+        ask: Ask,
+        dialog: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static,
+    ) {
+        let (send, chosen) = mpsc::channel();
+        let window = self.open.as_ref().map(|open| Arc::clone(&open.window));
+        let wait = move || {
+            let file = pollster::block_on(dialog);
+            // The editor may be closed by now.
+            let _ = send.send(file.map(|file| file.path().to_owned()));
+            if let Some(window) = window {
+                window.request_redraw();
+            }
+        };
+        let started = std::thread::Builder::new()
+            .name("dialog".to_owned())
+            .spawn(wait);
+        match started {
+            Ok(_) => {
+                self.choosing = Some((ask, chosen));
+                self.editor.state.choosing = true;
+            }
+            Err(error) => {
+                let words = format!("cannot open a dialog: {error}");
+                self.editor.state.output.say(Level::Error, words);
+            }
+        }
+    }
+
+    /// Does what a dialog was opened for, once something is chosen in it.
+    fn take_choice(&mut self) {
+        let Some((_, coming)) = &self.choosing else {
+            return;
+        };
+        let chosen = match coming.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(chosen) => chosen,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let state = &mut self.editor.state;
+        state.choosing = false;
+        let ask = self.choosing.take().map(|(ask, _)| ask);
+        match (ask, chosen) {
+            (Some(Ask::ChooseFolder), Some(folder)) => {
+                if let Some(making) = &mut state.making {
+                    making.choose_folder(folder);
+                }
+            }
+            (Some(_), Some(path)) => state.open(path),
+            _ => {}
+        }
+    }
+
+    /// A dialog of the system's, which begins beside the project that is open.
+    fn dialog(&self, title: &str) -> rfd::AsyncFileDialog {
+        let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+        if let Some(open) = &self.open {
+            dialog = dialog.set_parent(&*open.window);
+        }
+        let document = self.editor.state.document.as_ref();
+        let project = document.and_then(|document| document.game()?.parent());
+        if let Some(folder) = project.and_then(Path::parent) {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog
     }
 
     fn write_picture(&mut self, events: &ActiveEventLoop) {
@@ -381,7 +460,11 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
             return;
         };
         match &event {
-            WindowEvent::CloseRequested => return events.exit(),
+            WindowEvent::CloseRequested => {
+                self.editor.state.quit();
+                self.ask_for_picture();
+                return self.draw_if_late(events);
+            }
             WindowEvent::RedrawRequested => return self.draw(events),
             WindowEvent::Focused(focused) => {
                 open.focused = *focused;

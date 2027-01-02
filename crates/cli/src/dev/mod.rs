@@ -1,6 +1,6 @@
 //! `placewright-cli dev [<placewright.toml | place>] [--place <id>] [--trust | --no-compile]
-//! [--clients <n>] [--lag <ms>] [--player <file>] [-- <player options>]`: runs a game from its
-//! source, and starts it again when what it is made of is saved.
+//! [--clients <n>] [--lag <ms>] [--player <file>] [--wait-for-debugger] [-- <player options>]`:
+//! runs a game from its source, and starts it again when what it is made of is saved.
 //!
 //! The game is run by `placewright-dev-player`, in a process of its own, or with `--clients`
 //! in one for the servers and one for each player. This one opens the game's places
@@ -10,6 +10,7 @@
 //! of changes is over.
 
 mod compiler;
+mod debug;
 mod link;
 mod names;
 mod player;
@@ -72,6 +73,8 @@ struct Asked {
     clients: Option<u32>,
     /// What is added to the way to the server and back, in milliseconds.
     lag: u64,
+    /// Whether the game starts once a code editor has said where scripts are to stop.
+    waits: bool,
     /// What is handed on to the player.
     options: Vec<String>,
 }
@@ -103,6 +106,7 @@ fn asked(args: &[String]) -> Result<Asked, CliError> {
                 let lag = lag.ok().filter(|lag| *lag <= MOST_LAG);
                 asked.lag = lag.ok_or_else(|| CliError::usage(&needs))?;
             }
+            "--wait-for-debugger" => asked.waits = true,
             "--trust" => asked.trust = true,
             "--no-compile" => asked.no_compile = true,
             "--" => asked.options = rest.by_ref().cloned().collect(),
@@ -149,7 +153,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let alone = &places[this];
     let (events, happens) = mpsc::channel();
     // Of a whole game alone: a place file by itself gets no folder of ours beside it.
-    let (link, _listed) = match is_game(&asked.from) {
+    let (link, listed) = match is_game(&asked.from) {
         true => link::open(&asked.from, &events),
         false => Default::default(),
     };
@@ -157,6 +161,9 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         true => None,
         false => compiler::of(alone, asked.trust, &events, &link)?,
     };
+    if let Some(debug) = link.debug().filter(|_| asked.waits && program.has_tools) {
+        debug.wait();
+    }
     hear_stop(events.clone());
     say(match program.has_tools {
         true => "F8 in the game's window opens the inspector",
@@ -169,7 +176,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         lag: asked.lag,
     };
     let launch = Launch::new(program, plays, asked.options.clone()).map_err(CliError::failed)?;
-    let launch = launch.telling(link);
+    let launch = launch.telling(link, listed.as_ref().map(link::Listed::file));
     Dev::new(asked, &places, launch, compiler, events)?.run(&happens)
 }
 
@@ -363,7 +370,7 @@ impl Dev {
                 }
             }
             self.look_at_compiler()?;
-            let waits = self.compiling || !self.compiled;
+            let waits = self.compiling || !self.compiled || self.launch.waits();
             if !waits && self.settle.is_over(Instant::now()) {
                 self.open_again();
             }
@@ -657,7 +664,7 @@ mod tests {
                     };
                     let test = ["--exact", "dev::tests::stand_in", "--nocapture", "--"];
                     let launch = Launch::new(program, plays, Vec::new()).unwrap();
-                    let launch = launch.standing_in(&test, LOG, &log).telling(link);
+                    let launch = launch.standing_in(&test, LOG, &log).telling(link, None);
                     let (places, _) = places_of(&asked).unwrap();
                     let dev = Dev::new(asked, &places, launch, None, events);
                     dev.unwrap().run(&happens).unwrap();

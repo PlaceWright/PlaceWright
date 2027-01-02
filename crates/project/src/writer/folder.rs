@@ -12,7 +12,7 @@ use rbx_types::{Attributes, Ref, Variant};
 use sha2::{Digest, Sha256};
 
 use super::disk;
-use super::names::{stems, Stem};
+use super::names::{stems_beside, Stem};
 use super::print::{file, Out};
 use super::values::{attributes, is_nothing, property, Defaults};
 use crate::json::Node;
@@ -225,7 +225,7 @@ struct Under {
     height: usize,
 }
 
-struct Writer<'a> {
+pub(crate) struct Writer<'a> {
     dom: &'a WeakDom,
     classes: &'a ClassDb,
     /// The properties of each instance as JSON, by name. References are not among them,
@@ -240,6 +240,12 @@ struct Writer<'a> {
     ids: HashMap<Ref, String>,
     /// The references that are made by an id: the property and what it is to.
     links: HashMap<Ref, Vec<(String, Ref)>>,
+    /// Instances that something outside this tree refers to, so that each is given an id.
+    named: HashSet<Ref>,
+    /// The references to what is outside this tree, by its id there.
+    outside: HashMap<Ref, Vec<(String, String)>>,
+    /// What makes the ids given here others than those given at another time.
+    salt: String,
     files: BTreeMap<PathBuf, Vec<u8>>,
     notes: Vec<String>,
 }
@@ -255,6 +261,9 @@ impl<'a> Writer<'a> {
             unit: HashMap::new(),
             ids: HashMap::new(),
             links: HashMap::new(),
+            named: HashSet::new(),
+            outside: HashMap::new(),
+            salt: String::new(),
             files: BTreeMap::new(),
             notes: Vec::new(),
         }
@@ -468,6 +477,10 @@ impl<'a> Writer<'a> {
             nodes.extend(more);
             left.extend(files);
         }
+        self.find_units_in(left);
+    }
+
+    fn find_units_in(&mut self, mut left: Vec<Ref>) {
         while let Some(id) = left.pop() {
             match self.form(id) {
                 Form::Folder => left.extend(self.get(id).children()),
@@ -488,7 +501,7 @@ impl<'a> Writer<'a> {
     /// Rojo loses.
     fn link(&mut self, services: &[Ref]) {
         let all = self.all(services);
-        let mut wanted = HashSet::new();
+        let mut wanted = self.named.clone();
         for from in &all {
             let instance = self.get(*from);
             let class = instance.class.as_str();
@@ -544,7 +557,7 @@ impl<'a> Writer<'a> {
                 let path = self.dom.full_path_of(id, "\0");
                 let number = paths.entry(path.clone()).or_default();
                 *number += 1;
-                let hash = Sha256::digest(format!("{path}\0{number}"));
+                let hash = Sha256::digest(format!("{}{path}\0{number}", self.salt));
                 hash[..16]
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
@@ -597,6 +610,9 @@ impl<'a> Writer<'a> {
         for (property, to) in self.links.get(&id).into_iter().flatten() {
             let named = self.ids[to].as_str();
             all.insert(format!("{TARGET}{property}"), named.into());
+        }
+        for (property, named) in self.outside.get(&id).into_iter().flatten() {
+            all.insert(format!("{TARGET}{property}"), named.as_str().into());
         }
         if let Some(named) = self.ids.get(&id) {
             if with_id || self.own_id(id).is_some() {
@@ -662,13 +678,18 @@ impl<'a> Writer<'a> {
 
     /// Writes instances as the files of a folder.
     fn folder(&mut self, folder: &str, children: &[Ref]) {
+        self.folder_beside(folder, children, HashSet::new());
+    }
+
+    /// The same in a folder where these names are taken, in small letters.
+    fn folder_beside(&mut self, folder: &str, children: &[Ref], taken: HashSet<String>) {
         let forms: Vec<Form> = children.iter().map(|child| self.form(*child)).collect();
         let names: Vec<(&str, &str)> = children
             .iter()
             .zip(&forms)
             .map(|(child, form)| (self.get(*child).name.as_str(), form.ending()))
             .collect();
-        for ((child, form), stem) in children.iter().zip(forms).zip(stems(&names)) {
+        for ((child, form), stem) in children.iter().zip(forms).zip(stems_beside(&names, taken)) {
             let Stem { stem, within } = stem;
             match within {
                 None => self.content(*child, form, folder, &stem),
@@ -772,7 +793,13 @@ impl<'a> Writer<'a> {
 
     fn binary(&self, id: Ref) -> Result<Vec<u8>, String> {
         let mut file = WeakDom::new(InstanceBuilder::new("Folder"));
-        let top = self.dom.clone_into_external(id, &mut file);
+        let top = self.copy_into(id, &mut file);
+        write_dom(&file, &[top], Format::Binary)
+    }
+
+    /// Puts a copy of an instance in the tree of a binary file, with no parent yet.
+    pub(crate) fn copy_into(&self, id: Ref, file: &mut WeakDom) -> Ref {
+        let top = self.dom.clone_into_external(id, file);
         let mut left = vec![(id, top)];
         while let Some((ours, copy)) = left.pop() {
             let attributes = self.all_attributes(ours, true);
@@ -794,8 +821,89 @@ impl<'a> Writer<'a> {
                 instance.properties.insert(property, attributes.into());
             }
         }
-        write_dom(&file, &[top], Format::Binary)
+        top
     }
+}
+
+/// For instances that are put in a project that is there.
+impl<'a> Writer<'a> {
+    /// A writer of the instances at the top of a tree. Ids are given to `named`, which
+    /// something outside refers to, and `outside` are the references to what is there.
+    pub(crate) fn of_some(
+        dom: &'a WeakDom,
+        classes: &'a ClassDb,
+        named: HashSet<Ref>,
+        outside: HashMap<Ref, Vec<(String, String)>>,
+        salt: &str,
+    ) -> Writer<'a> {
+        let mut writer = Writer {
+            named,
+            outside,
+            salt: salt.to_owned(),
+            ..Writer::new(dom, classes)
+        };
+        writer.look(dom.root().children());
+        writer
+    }
+
+    /// Finds the references among them. `models` are those that are to be in a binary file
+    /// that is there.
+    pub(crate) fn join(&mut self, models: &[Ref]) {
+        let mut tops = self.dom.root().children().to_vec();
+        for top in models {
+            let within = self.dom.descendants_of(*top);
+            let within = within.map(|within| (within.referent(), *top));
+            self.unit.extend(within);
+        }
+        tops.retain(|top| !models.contains(top));
+        self.find_units_in(tops);
+        self.link(self.dom.root().children());
+    }
+
+    /// Whether an instance can be in a `.model.json` with all that is in it.
+    pub(crate) fn fits_json(&self, id: Ref) -> bool {
+        let under = self.under[&id];
+        !under.scripts && !under.binary && under.height < DEEPEST
+    }
+
+    pub(crate) fn id(&self, id: Ref) -> Option<&str> {
+        self.ids.get(&id).map(String::as_str)
+    }
+
+    /// An instance as an item of the `children` of another.
+    pub(crate) fn child(&self, id: Ref) -> Out {
+        self.model(id, false)
+    }
+
+    /// The files of these instances in a folder where these names are taken, by their paths
+    /// from there.
+    pub(crate) fn files_beside(
+        &mut self,
+        children: &[Ref],
+        taken: HashSet<String>,
+    ) -> BTreeMap<PathBuf, Vec<u8>> {
+        self.folder_beside("", children, taken);
+        let files = std::mem::take(&mut self.files).into_iter();
+        let within = files.map(|(path, bytes)| {
+            let path = path.to_string_lossy();
+            (PathBuf::from(path.trim_start_matches('/')), bytes)
+        });
+        within.collect()
+    }
+
+    pub(crate) fn notes(self) -> Vec<String> {
+        self.notes
+    }
+}
+
+/// The folder that the files of a service are in, from the project's own.
+pub(crate) fn folder_of(class: &str, name: &str) -> String {
+    let is_service = database().classes.contains_key(class) && class == name;
+    let part = match CODE.contains(&class) || !is_service {
+        true => "src",
+        false => "world",
+    };
+    format!("{part}/{name}")
 }
 
 /// Whether it is a `Script` that only a plugin runs, which its file's ending says.

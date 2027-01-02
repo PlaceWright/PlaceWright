@@ -287,6 +287,21 @@ const RULES: &[Rule] = &[
                 why: "reads the value of any type kept in an `OtherValue`, not a role",
             },
             Allow {
+                path: "crates/editor/src/built_in/build.rs",
+                item: Some("fn run"),
+                why: "takes up what an editor's tool holds while the pointer is down, not a role",
+            },
+            Allow {
+                path: "crates/editor/src/built_in/select.rs",
+                item: Some("fn carry"),
+                why: "takes up what an editor's tool holds while the pointer is down, not a role",
+            },
+            Allow {
+                path: "crates/editor/src/built_in/select.rs",
+                item: Some("fn draw_box"),
+                why: "takes up what an editor's tool holds while the pointer is down, not a role",
+            },
+            Allow {
                 path: "crates/script/src/characters/describe.rs",
                 item: Some("fn emote_table"),
                 why: "reads the list of emotes a signal carries in a `Value::Other`, not a role",

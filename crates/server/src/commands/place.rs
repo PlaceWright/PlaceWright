@@ -438,6 +438,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         sink,
         &scripts,
         &clock,
+        |_| {},
         || failed.set(true),
     )?;
     if let Some(till) = till {

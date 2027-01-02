@@ -13,7 +13,7 @@ use placewright_core::InstanceId;
 use placewright_native::clock::GameClock;
 use placewright_project::{Alone, Source};
 use placewright_roles::PlaceId;
-use placewright_script::InputEvent;
+use placewright_script::{InputEvent, Runtime};
 
 use crate::client::Client;
 use crate::host::Beside;
@@ -30,12 +30,24 @@ pub struct Started<'a> {
     pub clock: &'a GameClock,
 }
 
-/// Makes what has a look at a game server each turn. It is called on the server's own
-/// thread, and what it makes stays there.
-pub type ServerTool = Arc<dyn Fn(Started<'_>) -> Box<dyn Beside> + Send + Sync>;
+/// What is beside each game server. It is called on the server's own thread, and what it makes
+/// stays there.
+pub trait OfServers: Send + Sync {
+    /// Before any script of the server starts, which runs the place of this name by `clock`.
+    fn before(&self, _runtime: &Runtime, _place: &str, _clock: &GameClock) {}
+
+    /// Makes what has a look at the server each turn.
+    fn started(&self, started: Started<'_>) -> Box<dyn Beside>;
+}
+
+pub type ServerTool = Arc<dyn OfServers>;
 
 /// What is beside the game in its window.
 pub trait WindowTool {
+    /// Before any script of a client starts, which runs by `clock`: once for each game server
+    /// that the player is in.
+    fn before(&mut self, _runtime: &Runtime, _clock: &GameClock) {}
+
     /// Each frame of the game, shown or not.
     fn turn(&mut self, client: &Client, clock: &GameClock);
 
@@ -98,8 +110,14 @@ mod tests {
 
     #[test]
     fn a_built_game_is_given_no_tool() {
+        struct Never;
+        impl OfServers for Never {
+            fn started(&self, _: Started<'_>) -> Box<dyn Beside> {
+                unreachable!()
+            }
+        }
         let tools = || Tools {
-            servers: Some(Arc::new(|_| unreachable!())),
+            servers: Some(Arc::new(Never)),
             join: Some("code".to_owned()),
             lag: Duration::from_secs(1),
             ..Tools::default()

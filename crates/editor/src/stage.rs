@@ -1,17 +1,15 @@
 //! The world of the place that is open, as a picture: read from its tree with no client and
 //! no scripts, in the way a client's is, and drawn by the same renderer.
 
-use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 
 use placewright_client::FontFeed;
 use placewright_core::adorn::Wires;
 use placewright_core::DataModel;
 use placewright_gui::{Gui, View};
-use placewright_native::loose;
 use placewright_native::work::runner;
-use placewright_pack::{MemoryFetch, PackBuilder, Side};
-use placewright_place::Unions;
+use placewright_pack::{MemoryFetch, Side};
 use placewright_render::{Automatic, Camera, Detail, Frame, Left, Renderer, TerrainChunk};
 use placewright_roles::BUILD_ID;
 use placewright_scene::gui::GuiPainter;
@@ -21,6 +19,7 @@ use placewright_view::{Scenery, Seen};
 
 use crate::document::Document;
 use crate::output::Level;
+use crate::pick::Surfaces;
 
 /// The longest the effects run on by for one picture, in seconds.
 const LONGEST: f64 = 0.1;
@@ -58,7 +57,7 @@ impl Stage {
         let mut gui = Gui::default();
         gui.fonts
             .find_system_fonts_with(placewright_native::system_fonts::finder());
-        gui.attach_saved(&mut document.model);
+        gui.attach_saved(document.drawn());
         let mut scenery = Scenery::default();
         scenery.mesh_with(runner("mesh"), at_once());
         let mut stage = Stage {
@@ -74,8 +73,17 @@ impl Stage {
             moves: false,
             said: Vec::new(),
         };
-        stage.read_files(document.path().to_owned());
+        stage.read_files(document);
         stage
+    }
+
+    /// Gives what was drawn since the last time to who asks where a line meets it.
+    pub fn tell_surfaces(&mut self, surfaces: &mut Surfaces, frame: &Frame) {
+        surfaces.set_terrain(frame.terrain.as_ref().map(|terrain| &terrain.mesh));
+        let images = self.images.as_mut();
+        for (name, mesh) in images.map(ImageFeed::take_meshes).unwrap_or_default() {
+            surfaces.add_mesh(name, &mesh);
+        }
     }
 
     /// Whether it is this place's.
@@ -85,19 +93,23 @@ impl Stage {
 
     /// Reads the engine's own content and the assets beside the place, which takes a while,
     /// on a thread.
-    fn read_files(&mut self, place: PathBuf) {
+    fn read_files(&mut self, document: &Document) {
         let (send, coming) = mpsc::channel();
-        let read = move || {
-            // A tree that was made and not opened has no file, and nothing beside it.
-            let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
-                match place.exists() {
-                    true => add_place(builder, &place),
-                    false => Ok(()),
-                }
-            });
-            // The stage may be gone by now.
-            let _ = send.send(files);
-        };
+        // A tree that was made and not opened has no file, and nothing beside it.
+        let (around, unions) = (document.around(), Arc::clone(document.unions()));
+        let read =
+            move || {
+                let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
+                    match around {
+                        Some(around) => {
+                            placewright_native::loose::add_place(builder, &around, &unions)
+                        }
+                        None => Ok(()),
+                    }
+                });
+                // The stage may be gone by now.
+                let _ = send.send(files);
+            };
         let started = std::thread::Builder::new()
             .name("content".to_owned())
             .spawn(read);
@@ -129,6 +141,8 @@ impl Stage {
                 let mut images = ImageFeed::new(loader());
                 images.set_runner(runner("images"), at_once());
                 images.take_blocks(renderer.takes_blocks());
+                // From now on it says which it gives.
+                images.take_meshes();
                 self.images = Some(images);
                 self.fonts = Some(FontFeed::new(loader()));
             }
@@ -173,8 +187,8 @@ impl Stage {
                 takes_in: camera.takes_in,
             }),
         };
-        self.gui.refresh(&mut document.model, &through);
-        let model = &document.model;
+        self.gui.refresh(document.drawn(), &through);
+        let model = document.model();
         let seen = Seen {
             model,
             wires: &Wires::default(),
@@ -310,25 +324,7 @@ fn moves(model: &DataModel, frame: &Frame) -> bool {
             && terrain.water.wave_speed > 0.0
             && terrain.mesh.chunks().any(|(_, chunk)| wet(chunk))
     });
-    let lively = |class: &&str| model.instances_of(class).next().is_some();
+    // One that was deleted is kept, and is in no place.
+    let lively = |class: &&str| !model.under(model.root(), class).is_empty();
     waves || frame.post.clouds.is_some() || LIVELY.iter().any(lively)
-}
-
-/// Adds what a place shows beside the engine's own content.
-fn add_place(builder: &mut PackBuilder, place: &Path) -> Result<(), String> {
-    let alone = placewright_project::alone(place);
-    let said = |problem: placewright_project::Problem| problem.to_string();
-    let mut unions = Unions::default();
-    // The place is opened again only for its unions, of which most places have none.
-    if alone.may_hold_unions().map_err(said)? {
-        let classes = std::rc::Rc::new(placewright_classdata::class_db());
-        let mut model = alone.open(&classes).map_err(said)?.model;
-        unions = loose::mesh_unions(&mut model, &alone.assets);
-    }
-    let around = loose::Around {
-        name: alone.name,
-        assets: alone.assets,
-        game: alone.game,
-    };
-    loose::add_place(builder, &around, &unions)
 }

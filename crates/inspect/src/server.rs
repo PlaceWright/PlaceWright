@@ -3,16 +3,18 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use placewright_core::InstanceId;
 use placewright_player::tool::Started;
-use placewright_project::{Origin, Place, Source};
+use placewright_project::{whole, Origin, Place, Source};
 use placewright_script::Runtime;
 use placewright_server::host::Beside;
 use placewright_server::server::GameServer;
 
+use crate::debug::Side as Scripts;
 use crate::hub::{Asked, Hub};
 use crate::look::Look;
 use crate::remotes::Remotes;
@@ -33,6 +35,8 @@ pub(crate) struct ServerLook {
     number: u64,
     asked: Receiver<Asked>,
     files: Files,
+    /// Its scripts, if they may be stopped.
+    scripts: Option<Rc<Scripts>>,
     /// While somebody looks at the remotes, and when they last did.
     remotes: Option<(Remotes, Instant)>,
 }
@@ -41,11 +45,12 @@ struct Files {
     sources: HashMap<InstanceId, Source>,
     /// The file the whole place is in, and all that was in it.
     whole: Option<(PathBuf, HashSet<InstanceId>)>,
+    /// As the paths of `sources` are: by its one true path, whatever it was opened by.
     folder: PathBuf,
 }
 
 impl ServerLook {
-    pub fn new(hub: &Hub, started: Started<'_>) -> ServerLook {
+    pub fn new(hub: &Hub, started: Started<'_>, scripts: Option<Rc<Scripts>>) -> ServerLook {
         hub.set_clock(started.clock);
         let name = started.alone.name.clone();
         let (number, asked) = hub.add_server(started.place.0, name);
@@ -55,9 +60,10 @@ impl ServerLook {
             asked,
             files: Files {
                 sources: started.sources,
-                whole: (started.file).map(|(file, all)| (file.to_owned(), all)),
-                folder: started.alone.folder.clone(),
+                whole: (started.file).map(|(file, all)| (whole(file), all)),
+                folder: whole(&started.alone.folder),
             },
+            scripts,
             remotes: None,
         }
     }
@@ -102,6 +108,9 @@ impl ServerLook {
 
 impl Beside for ServerLook {
     fn turn(&mut self, server: &GameServer) {
+        if let Some(scripts) = &self.scripts {
+            scripts.turn(server.runtime());
+        }
         while let Ok(asked) = self.asked.try_recv() {
             let answer = self.answer(server, &asked.what);
             self.hub.answer(asked.window, asked.number, answer);

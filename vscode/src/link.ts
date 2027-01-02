@@ -7,7 +7,7 @@ import * as net from "node:net";
 import { Lines, object } from "./lines";
 
 /** What is said over the link is of this version. */
-const VERSION = 1;
+const VERSION = 2;
 
 /** How often the link's file is looked at, in milliseconds. */
 const LOOK = 300;
@@ -27,6 +27,15 @@ export interface State {
     problems: Problem[];
 }
 
+/** What is said of scripts that stop, to who asked for that. */
+export type Said = Record<string, unknown>;
+
+interface More {
+    /** Told all that is no state. */
+    said?: (said: Said) => void;
+    interval?: number;
+}
+
 export class Link {
     private socket: net.Socket | undefined;
     /** The secret of the run that is connected to. */
@@ -40,8 +49,9 @@ export class Link {
     constructor(
         private readonly file: string,
         private readonly heard: (state: State | undefined) => void,
-        interval = LOOK,
+        private readonly more: More = {},
     ) {
+        const interval = more.interval ?? LOOK;
         // By its time and not by the system's news of changes: the folder may not be there.
         fs.watchFile(file, { interval, persistent: false }, this.look);
         this.connect();
@@ -49,7 +59,12 @@ export class Link {
 
     /** Whether it was said. */
     ask(what: "restart" | "stop"): boolean {
-        return this.socket?.write(`${JSON.stringify({ do: what })}\n`) !== undefined;
+        return this.say({ do: what });
+    }
+
+    /** Whether it was said. */
+    say(what: object): boolean {
+        return this.socket?.write(`${JSON.stringify(what)}\n`) !== undefined;
     }
 
     dispose(): void {
@@ -78,9 +93,14 @@ export class Link {
         socket.write(`${at.secret}\n`);
         socket.on("data", (chunk) => {
             for (const line of lines.take(chunk)) {
+                if (this.socket !== socket) {
+                    return;
+                }
                 const state = stateOf(line);
-                if (state !== undefined && this.socket === socket) {
+                if (state !== undefined) {
                     this.heard(state);
+                } else {
+                    this.more.said?.(object(line) ?? {});
                 }
             }
         });

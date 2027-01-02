@@ -12,11 +12,9 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_classdata::kept::{read_kept, write_kept, MORE_ATTRIBUTES};
-use placewright_classdata::{convert, opaque, Record};
-use placewright_core::value::{FontStyle, UDim};
+use placewright_classdata::{attribute_name_fault, convert, opaque, to_variant, Record};
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
-use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
-use rbx_types::{NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
+use rbx_types::{Attributes, Variant};
 
 use crate::runtime::call::{fail, guard, or_fail};
 use crate::runtime::collecting::{forget, Gone};
@@ -30,9 +28,6 @@ const PROPERTY: &str = "Attributes";
 
 /// The signal that tells of any attribute.
 pub(crate) const CHANGED: &str = "AttributeChanged";
-
-/// The longest name, in characters.
-const NAME_LIMIT: usize = 100;
 
 /// The attributes, as last told, of each instance a script listens to.
 #[derive(Default)]
@@ -168,81 +163,7 @@ fn compare(shared: &Shared, id: InstanceId) {
 }
 
 fn check_name(name: &str) -> mlua::Result<()> {
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/' | '_');
-    if name.is_empty() || !name.chars().all(allowed) {
-        return fail(
-            "Attribute names can only contain letters, digits, periods, hyphens, slashes \
-             and underscores, and cannot be empty",
-        );
-    }
-    if name.chars().count() > NAME_LIMIT {
-        return fail("Attribute names cannot be longer than 100 characters");
-    }
-    if name.starts_with("RBX") {
-        return fail("Attribute names cannot start with RBX");
-    }
-    Ok(())
-}
-
-fn udim(u: UDim) -> rbx_types::UDim {
-    rbx_types::UDim::new(u.scale, u.offset)
-}
-
-/// A value as a place file keeps it in an attribute, or `None` if no attribute can hold
-/// a value of its type.
-pub(crate) fn to_variant(value: &Value) -> Option<Variant> {
-    let vector2 = |v: [f32; 2]| rbx_types::Vector2::new(v[0], v[1]);
-    let vector3 = |v: [f32; 3]| rbx_types::Vector3::new(v[0], v[1], v[2]);
-    let color = |c: [f32; 3]| rbx_types::Color3::new(c[0], c[1], c[2]);
-    Some(match value {
-        Value::Bool(b) => Variant::Bool(*b),
-        Value::Number(n) => Variant::Float64(*n),
-        // A file keeps text as bytes, so that is how it is kept here too.
-        Value::String(text) => Variant::BinaryString(BinaryString::from(text.as_bytes())),
-        Value::Bytes(bytes) => Variant::BinaryString(BinaryString::from(&bytes[..])),
-        Value::Vector2(v) => Variant::Vector2(vector2(*v)),
-        Value::Vector3(v) => Variant::Vector3(vector3(*v)),
-        Value::Color3(c) => Variant::Color3(color(*c)),
-        Value::UDim(u) => Variant::UDim(udim(*u)),
-        Value::UDim2(u) => Variant::UDim2(rbx_types::UDim2::new(udim(u.x), udim(u.y))),
-        Value::Rect(r) => Variant::Rect(rbx_types::Rect::new(vector2(r.min), vector2(r.max))),
-        Value::NumberRange(r) => Variant::NumberRange(NumberRange::new(r.min, r.max)),
-        Value::CFrame(frame) => {
-            let [x, y, z] = frame.rotation.map(vector3);
-            Variant::CFrame(rbx_types::CFrame::new(
-                vector3(frame.position),
-                rbx_types::Matrix3::new(x, y, z),
-            ))
-        }
-        Value::NumberSequence(points) => Variant::NumberSequence(NumberSequence {
-            keypoints: points
-                .iter()
-                .map(|k| NumberSequenceKeypoint::new(k.time, k.value, k.envelope))
-                .collect(),
-        }),
-        Value::ColorSequence(points) => Variant::ColorSequence(ColorSequence {
-            keypoints: points
-                .iter()
-                .map(|k| ColorSequenceKeypoint::new(k.time, color(k.color)))
-                .collect(),
-        }),
-        Value::Font(font) => Variant::Font(rbx_types::Font::new(
-            &font.family,
-            rbx_types::FontWeight::from_u16(font.weight).unwrap_or_default(),
-            match font.style {
-                FontStyle::Normal => rbx_types::FontStyle::Normal,
-                FontStyle::Italic => rbx_types::FontStyle::Italic,
-            },
-        )),
-        Value::Enum(item) => Variant::EnumItem(EnumItem {
-            ty: item.enum_name.to_string(),
-            value: item.value,
-        }),
-        other => match variant(other) {
-            Some(color @ Variant::BrickColor(_)) => color.clone(),
-            _ => return None,
-        },
-    })
+    attribute_name_fault(name).map_or(Ok(()), fail)
 }
 
 fn to_value(variant: &Variant) -> Value {

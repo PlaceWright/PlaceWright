@@ -5,13 +5,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{Lua, MultiValue, Value as LuaValue};
-use placewright_classdata::{attributes_of, opaque};
+use placewright_classdata::{attributes_of, opaque, to_variant};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_gui::{conditions, transitions, EVERY};
 use rbx_types::{Attributes, Variant};
 
 use super::{list, nothing, one, Methods};
-use crate::instance::attributes::to_variant;
+
 use crate::instance::{scriptable, set_any};
 use crate::runtime::call::{cannot_cast, fail, instance_of, key_text, missing, or_fail, Args};
 use crate::runtime::signal::{fire, flush_if_immediate, SignalRef};

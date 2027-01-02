@@ -1,14 +1,19 @@
 //! Who asks whom: the windows and the servers of one game, in the process with the servers.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use placewright_native::clock::GameClock;
-use placewright_player::tool::ServerTool;
+use placewright_player::tool::{OfServers, ServerTool, Started};
+use placewright_script::Runtime;
+use placewright_server::host::Beside;
 use placewright_simulation::pace::Pace;
 
+use crate::debug::{self, Debugger, Side as Scripts};
 use crate::say::{Answer, Control, ServerSide, Side, State, ToHub, ToWindow, What};
 use crate::server::ServerLook;
 
@@ -51,6 +56,8 @@ struct Shared {
     clock: Mutex<GameClock>,
     /// Whether the windows run by clocks of their own, in processes of their own.
     apart: bool,
+    /// What stops the scripts at a line, if anything does.
+    debugger: Option<Debugger>,
     all: Mutex<All>,
 }
 
@@ -60,8 +67,42 @@ pub struct Hub(Arc<Shared>);
 
 /// A window's end. Dropping it is the window gone.
 pub struct Link {
-    pub(crate) send: Box<dyn Fn(ToHub) + Send>,
+    pub(crate) send: Rc<dyn Fn(ToHub)>,
     pub(crate) from: Receiver<ToWindow>,
+}
+
+struct Servers(Hub);
+
+thread_local! {
+    /// The scripts of the server that starts on this thread, until it has.
+    static STARTING: RefCell<Option<Rc<Scripts>>> = const { RefCell::new(None) };
+}
+
+impl OfServers for Servers {
+    fn before(&self, runtime: &Runtime, place: &str, clock: &GameClock) {
+        let hub = &self.0;
+        // A script may stop before the server has started.
+        hub.set_clock(clock);
+        let Some(debugger) = &hub.0.debugger else {
+            return;
+        };
+        let (stops, goes) = (hub.clone(), hub.clone());
+        let game = debug::Game {
+            clock: clock.clone(),
+            apart: false,
+            stop: Box::new(move || stops.control(Control::Pause)),
+            go: Box::new(move || goes.control(Control::Resume)),
+        };
+        let name = match place {
+            "" => "Server".to_owned(),
+            place => format!("Server of {place}"),
+        };
+        STARTING.set(Some(Scripts::attach(debugger, runtime, &name, game)));
+    }
+
+    fn started(&self, started: Started<'_>) -> Box<dyn Beside> {
+        Box::new(ServerLook::new(&self.0, started, STARTING.take()))
+    }
 }
 
 /// Takes a window off the hub's list as it goes.
@@ -80,29 +121,29 @@ impl Drop for Listed {
 impl Hub {
     /// For a game with its window in this process, which runs by the same clock. That is
     /// known once its server starts.
-    pub fn here() -> (Hub, ServerTool) {
-        let hub = Hub::of(GameClock::default(), false);
+    pub fn here(debugger: Option<Debugger>) -> (Hub, ServerTool) {
+        let hub = Hub::of(GameClock::default(), false, debugger);
         let tool = hub.server_tool();
         (hub, tool)
     }
 
     /// For a game whose windows are in other processes.
-    pub fn apart(clock: GameClock) -> Hub {
-        Hub::of(clock, true)
+    pub fn apart(clock: GameClock, debugger: Option<Debugger>) -> Hub {
+        Hub::of(clock, true, debugger)
     }
 
-    fn of(clock: GameClock, apart: bool) -> Hub {
+    fn of(clock: GameClock, apart: bool, debugger: Option<Debugger>) -> Hub {
         Hub(Arc::new(Shared {
             clock: Mutex::new(clock),
             apart,
+            debugger,
             all: Mutex::default(),
         }))
     }
 
     /// What gives each server of the game an end here.
     pub fn server_tool(&self) -> ServerTool {
-        let hub = self.clone();
-        Arc::new(move |started| Box::new(ServerLook::new(&hub, started)))
+        Arc::new(Servers(self.clone()))
     }
 
     fn all(&self) -> MutexGuard<'_, All> {
@@ -136,7 +177,7 @@ impl Hub {
             key,
         };
         Link {
-            send: Box::new(move |said| listed.hub.take(listed.key, said)),
+            send: Rc::new(move |said| listed.hub.take(listed.key, said)),
             from,
         }
     }

@@ -1,10 +1,11 @@
 # The dev runner
 
-Part of the [headless core design](../core-design.md): `placewright-cli dev`, which plays a game from its source and starts it again when a file is saved, with an [inspector](#the-inspector) in the game's window and, if asked, [several players](#several-players). What it is for, and the slices still to be built on it, are in [the editor and project folders](../editor.md#the-dev-runner). The command is `crates/cli/src/dev/`, and the player it runs, with the inspector, is `crates/inspect`.
+Part of the [headless core design](../core-design.md): `placewright-cli dev`, which plays a game from its source and starts it again when a file is saved, with an [inspector](#the-inspector) in the game's window and, if asked, [several players](#several-players), and with its scripts [stopped at breakpoints](#breakpoints) by a code editor. What it is for, and the slices still to be built on it, are in [the editor and project folders](../editor.md#the-dev-runner). The command is `crates/cli/src/dev/`, and the player it runs, with the inspector, is `crates/inspect`.
 
 ```text
 placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>]
                     [--clients <n>] [--lag <ms>] [--trust | --no-compile]
+                    [--wait-for-debugger]
                     [-- <player options>]
 ```
 
@@ -19,6 +20,7 @@ placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>
 | `player.rs` | The player's processes: found, started, closed, their output handed on |
 | `compiler.rs` | The roblox-ts compiler's process, and asking for trust |
 | `link.rs` | What a code editor is told of the game, and what it asks for: [the link](vscode.md#the-link) |
+| `debug.rs` | What an editor and the players say to each other of [breakpoints](#breakpoints) |
 | `names.rs`, `typescript.rs` | Which file a script in an error came from, and which TypeScript that was made of |
 
 ## Starting again
@@ -92,13 +94,51 @@ A game that is built must not hold the inspector, nor answer one. What makes sur
 | What | Test |
 |---|---|
 | `placewright-player` and `placewright-server` do not have the crate in them: no crate depends on `placewright-inspect` | `crates/dev/tests/inspector_guard.rs` |
-| The words that open its connection are in neither program, and are in `placewright-dev-player`, so looking for them does tell | `crates/player/tests/all/uninspected.rs`, `crates/server/tests/uninspected.rs`, `crates/inspect/tests/all/apart.rs` |
+| The words that open its connection, and those that [breakpoints](#breakpoints) are greeted by, are in neither program, and are in `placewright-dev-player`, so looking for them does tell | `crates/player/tests/all/uninspected.rs`, `crates/server/tests/uninspected.rs`, `crates/inspect/tests/all/apart.rs` |
 | The player's library drops every tool it is given where the game is not [from its source](../core-design.md), so the dev player plays a pack without them | `a_built_game_is_given_no_tool` |
 | The packager copies the player and the server by name, and never the dev player | `crates/packager/src/shipping/outputs.rs` |
 
 **A game that is run by `dev` cannot see it either.** It is no instance, adds nothing to what scripts can name, and is drawn by the window and not in the tree. A script can tell that time stood still no more than it can on a phone.
 
 **Between processes,** with several players, the servers' process listens on `127.0.0.1` alone. Whoever connects must first say the opening words and a secret of 32 random bytes, which is compared in constant time; anyone else is closed without a word. The secret and the address are in a file in a folder that only the user may look into, which goes when `dev` ends. With one player there is one process, and nothing listens for it.
+
+## Breakpoints
+
+A code editor stops a script of the server or a client at a line, reads what it holds, and has it go on or step. What is said over the link, and what the editor's side does, is in [the extension's design](vscode.md#breakpoints). The player's side is `crates/inspect/src/debug`. **Proposed:** all of this section.
+
+| File | Holds |
+|---|---|
+| `mod.rs` | `Debugger`: the connection to `dev`'s link, which `--link <file>` names, so the player listens nowhere |
+| `side.rs` | `Side`: one server's or client's scripts, on the thread they run on; what stops, steps and is asked |
+| `luau.rs` | Luau's own debug interface |
+| `values.rs` | Values in words, and what is inside them |
+
+- **Luau's debug interface is foreign functions,** which `mlua` declares and does not wrap, so calling them is `unsafe`. That is allowed in `luau.rs` alone. It sets a line with `lua_breakpoint`, is called back by `debugbreak` and `debugstep`, and reads functions with `lua_getinfo`, `lua_getlocal` and `lua_getupvalue`. No address leaves the module in a way that it could be read by.
+- **Scripts are compiled with the names of their locals** only where `Runtime::debug_with` was called, which only a player with `--link` does.
+- **A script stops as at the end of a [turn](scheduler-and-luau.md#turns):** its thread yields with all that wait for it, the runtime is behind, and everything that was to run waits in order. So nothing is held up in the middle of the host's work, and the window answers, draws and can be closed.
+- **The whole game stands still,** as when the inspector pauses it, servers and clients of every process. The [clock](android-player.md#a-game-stands-still) stops, and the time limit of a script, `task.wait` and what the game waits for go by it. The connections are kept alive by threads of their own: nobody is dropped after 45 seconds stopped.
+- **Where a thread cannot yield,** in a sort's comparison, a metamethod, or a listener of an event fired from a script, it waits in the middle of the call and is looked at and stepped there. The window does not answer meanwhile.
+- **Lines are set before anything runs.** The player asks for them as it starts, before its first script, for 3 seconds at most, and sets each as a script with its name is loaded. `--wait-for-debugger` has `dev` hold the first start until an editor has said them, for 10 seconds at most.
+- **After a save** `dev` has what is stopped go on, closes the game as always, and gives the next run the same lines.
+- **A line with no code** is set at the next that has some, and the editor shows it there. After the last it is not set, and the editor is told why.
+- **A condition** is an expression. One that fails stops the script and says so.
+- **Steps** set every line of the functions on the thread's stack for as long as they last. Over ends at the next line of this function or one that called it; out, at the next of a caller; into goes through the thread an instruction at a time, and ends at the first line elsewhere. A step past the end of a thread ends nowhere, and the game goes on.
+- **An expression** sees the function's locals and upvalues, and its script's environment. It cannot set a local. It may take 5,000,000 instructions and may not wait, and it stops at no breakpoint.
+- **Copies.** A script is known by its name in the tree, as in [an error](#errors-name-the-source). One cloned elsewhere is known by having the file's whole text, and a breakpoint stops it too. A script inside a model file has no lines to set.
+- **When the editor goes,** all lines are taken away and all goes on.
+
+**Nothing is measured to be slower with no line set.** Seven loops of calls, tables, sorting, `task.spawn`, coroutines, events and properties took the same with `--link` as without, within the tenth or so by which they vary.
+
+**A built game has none of it,** as it has [no inspector](#a-built-game-has-none): it is the same crate, and the words by which it greets the link are looked for in the same tests.
+
+### In TypeScript
+
+roblox-ts writes no source map, so what can be offered is what the words of the lines tell, by [the rule for errors](#errors-name-the-source) turned round:
+
+- **A breakpoint in a `.ts` file** goes to the first line of Luau that can only have come from its line. Where that cannot be told, it goes to the nearest of the 10 lines after it where it can, and the editor shows it moved. Where there is none, it is not set, and the editor says to set it in the compiled Luau.
+- **Where a script stops** is shown in the `.ts` file where the line can be told, and otherwise in the Luau. So a step may go from one file to the other.
+- **Names and values are the Luau's.** What the compiler makes up, such as `_result`, is among the locals, and a class is a table.
+- **A breakpoint in the Luau** under `outDir` always works, and is shown in the `.ts` where that can be told.
 
 ## Several players
 

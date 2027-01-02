@@ -41,7 +41,7 @@ pub struct Canvas {
     size: [u32; 2],
     scale: f32,
     /// What the world's picture was last drawn from.
-    drawn: Option<(u64, Shot)>,
+    drawn: Option<(u64, u64, Shot)>,
     /// What picks how much detail the world is drawn in, where it is picked.
     automatic: Option<Automatic>,
     /// When the world was last drawn and shown, if it was in the last picture.
@@ -186,7 +186,7 @@ impl Canvas {
             .zip(editor.state.document.as_mut())
             .zip(self.stage.as_mut());
         let frame = world.and_then(|((shot, document), stage)| {
-            let key = (document.serial(), shot);
+            let key = (document.serial(), document.revision(), shot);
             let same = self.drawn == Some(key);
             if same && !stage.waits() && !(moving && stage.moves()) {
                 return None;
@@ -194,6 +194,7 @@ impl Canvas {
             self.drawn = Some(key);
             let budget = Budget::of(clock, BUDGET);
             let frame = stage.picture(document, &shot, &mut self.renderer, clock(), &budget);
+            stage.tell_surfaces(&mut editor.state.surfaces, &frame);
             for (level, words) in stage.take_said() {
                 editor.state.output.say(level, words);
             }
@@ -235,6 +236,7 @@ impl Canvas {
         let frame = match world {
             Some(((shot, document), stage)) => {
                 let frame = stage.whole_picture(document, &shot, &mut self.renderer);
+                stage.tell_surfaces(&mut editor.state.surfaces, &frame);
                 for (level, words) in stage.take_said() {
                     editor.state.output.say(level, words);
                 }

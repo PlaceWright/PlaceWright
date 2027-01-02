@@ -22,7 +22,7 @@ pub use pictures::{avatar, cursors, helpers, images, placeholders, wardrobe};
 
 pub use adorn::Adornments;
 pub use effects::EffectsCache;
-pub use kept::kept_blocks;
+pub use kept::{kept_block, kept_blocks};
 pub use lighting::lighting;
 pub use lighting::post::post;
 pub use placewright_core::lighting::{moon_direction, sun_direction};

@@ -206,9 +206,32 @@ Changes are made in the files' text in memory, one on top of another, and a `Sou
 - **Only what must change does.** The rest of the text stays, letter for letter: fields nobody knows, their order, comments, tabs, `\r\n`, and a list with a line for each number. A new field goes where `import` would put it. A value that is the same already changes nothing.
 - **A property set to its default is taken out**, with `properties` and a meta file if nothing is left in them.
 - **A `.rbxm` is written anew.**
-- **Refused, with the reason:** a `.jsonc` file, a model in XML, the text of a module made from JSON, TOML or CSV, and the name of an instance that is called after its file.
+- **Refused, with the reason:** a `.jsonc` file, a model in XML, the text of a module made from JSON, TOML or CSV, and, from `Changes` alone, the name of an instance that is called after its file.
 
-Adding, removing and moving instances, and renaming files, are not built.
+## Saving a place
+
+```rust
+let mut files = Files::new(path, &mut opened)?;         // none for a place file by itself
+let plan = files.plan(&model, &Changed { properties, parents });
+plan.problems;                                          // what cannot be saved; the rest is
+files.write(&plan)?;                                    // or files.keep(&plan, place, file), for `Recovered`
+```
+
+What is to be in the files is worked out from what was in them when the place was opened and from what is different in the place since, and never from an earlier save. So changes that are taken back leave each file as it was, letter for letter, and each `Source` stays good for as long as the place is open.
+
+- **An instance in its place** has its properties and references changed where they are stated, as above.
+- **One that is renamed, or moved to another folder,** takes its files along with all that is in them, those of other tools too. Where its name cannot be a file's or is taken there, it is written anew.
+- **Any other that is new where it is** is taken out of the files it was in and written as `import` would write it: as a file in its parent's folder, or at the end of the children in a `.model.json` or `.rbxm`. A node of a project file is given a folder, and a service with no node is given one.
+- **One that is deleted** takes all that is in its folder along, what is not in the tree too, unless the folder is a git repository. What another place of the tree has by the same file stays, and that is told.
+- **A file or folder that a project file names** keeps its name and place: what is renamed or moved there is written anew.
+- **What cannot have children becomes what can:** a script with something in it becomes a folder, and a `.model.json` that gets a script does too.
+- **An empty folder** that is an instance gets an `init.meta.json`, since git keeps no empty folder.
+- **Refused, with the reason:** what is in a file or folder that two places of the tree have, where a change in one is made in the other; a folder for a node whose project file is in a folder of the tree; and what `Changes` refuses. What is refused stays in its files as it was.
+- **Files that differ in their ending alone** share one meta file. One of them that needs something in it is written anew under another name.
+- **A name that one of the project's own `syncRules` matches** is not looked for: a file or folder that gets one is read as the rule says.
+- The order of a folder's children is that of their files' names, so one that was changed by hand is not kept.
+
+Files are written only where they differ from what is there, and none is if something else changed one of them since.
 
 ## Writing a project as a place file
 
@@ -229,6 +252,22 @@ It writes the project's own instances and not our tree, as `import` starts from 
 - **In a `.rbxl` all instances of a class have a property that one has.** One the reflection database does not know is zero or empty in the others, as it is when Rojo builds it.
 
 Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. So does a project laid over each of them. That it opens in Studio is [to verify](to-verify.md).
+
+## A game's folder
+
+`placewright_project::game` is for a program that works on [whole projects](../editor.md#opening-a-project), those with a `placewright.toml`, as the editor does.
+
+| Function | Does |
+|---|---|
+| `look_at(path)` | Tells what a path is of: a `Game` and the place to begin with, a `PlaceFile`, a Rojo project that is `Unlisted` in the game above it, a `Project` of no game, or a `Folder` with none of these |
+| `ways(project)` | How a game can be made round a Rojo project, the best first: `Above`, `Moved` into `places/`, or `Beside`. `Way::moves` lists what would be moved, and `Way::make` does it |
+| `add(game, project)` | Lists a Rojo project as one more place. Places without an id are given one, as a game of several needs them |
+| `import(place, assets, to)`, `begin(to)` | A game in an empty folder, of a place file or of ground and a `SpawnLocation` |
+| `bring_in(game, place)` | Writes a place file of the game as a folder in `places/`, and lists that |
+
+- A repository is told by `.git`, a folder or a file, and git is not run. At the top of one only `Beside` is offered: what moves there has to be told to git.
+- A move goes through `.placewright-moving` in the same folder, by renaming. If one rename fails, those before it are taken back.
+- What fails leaves nothing behind, and a place file is only ever read.
 
 ## The samples
 

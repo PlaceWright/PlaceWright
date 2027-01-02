@@ -1,9 +1,11 @@
 //! `placewright-dev-player <place> [options of placewright-player] [--serve <file> |
-//! --with <file> --player <n> --of <n>] [--lag <ms>] [--inspect] [--theme dark|light]`:
+//! --with <file> --player <n> --of <n>] [--lag <ms>] [--link <file>] [--inspect]
+//! [--theme dark|light]`:
 //! the player that `placewright-cli dev` runs. It is part of PlaceWright and of no game.
 //!
 //! By itself it is a game played in one window. With `--serve` it has the servers of a game
 //! alone, and writes where they are to the file, which each window is then started `--with`.
+//! `--link` names the file of `dev`'s link, over which a code editor stops scripts at a line.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -11,6 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use placewright_inspect::debug::Debugger;
 use placewright_inspect::wire::{self, Meeting};
 use placewright_inspect::{Hub, Inspector, Options};
 use placewright_native::clock::GameClock;
@@ -23,6 +26,7 @@ struct Asked {
     player: Option<u32>,
     of: Option<u32>,
     lag: Duration,
+    link: Option<PathBuf>,
     inspector: Options,
     /// What is the player's own.
     rest: Vec<String>,
@@ -47,6 +51,7 @@ fn asked(args: impl Iterator<Item = String>) -> Result<Asked, String> {
                 let lag = lag.parse().map_err(|_| "`--lag` needs milliseconds")?;
                 asked.lag = Duration::from_millis(lag);
             }
+            "--link" => asked.link = Some(value()?.into()),
             "--inspect" => asked.inspector.open = true,
             "--theme" => {
                 asked.inspector.dark = Some(match value()?.as_str() {
@@ -69,9 +74,16 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let debugger = asked.link.as_deref().and_then(|link| {
+        let connected = Debugger::connect(link);
+        let note = |why: &String| {
+            eprintln!("placewright-dev-player: note: no breakpoint stops this game: {why}");
+        };
+        connected.inspect_err(note).ok()
+    });
     if let Some(file) = &asked.serve {
         let clock = GameClock::default();
-        let hub = Hub::apart(clock.clone());
+        let hub = Hub::apart(clock.clone(), debugger);
         let tool = hub.server_tool();
         return placewright_player::serve_with(&asked.rest, tool, asked.lag, &clock, |join| {
             let (inspector, secret) = wire::listen(&hub)?;
@@ -83,7 +95,7 @@ fn main() -> ExitCode {
             meeting.write(file)
         });
     }
-    match tools(&asked) {
+    match tools(&asked, debugger) {
         Ok(tools) => placewright_player::main_with(asked.rest, tools),
         Err(error) => {
             eprintln!("placewright-dev-player: {error}");
@@ -92,10 +104,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn tools(asked: &Asked) -> Result<Tools, String> {
+fn tools(asked: &Asked, debugger: Option<Debugger>) -> Result<Tools, String> {
     let Some(file) = &asked.with else {
-        let (hub, servers) = Hub::here();
+        let (hub, servers) = Hub::here(debugger.clone());
         let window = Inspector::new(hub.link(1), 1, false, asked.inspector);
+        let window = window.debugging(debugger);
         return Ok(Tools {
             servers: Some(servers),
             window: Some(Box::new(window)),
@@ -106,7 +119,7 @@ fn tools(asked: &Asked) -> Result<Tools, String> {
     let meeting = Meeting::read(file)?;
     let number = asked.player.unwrap_or(1);
     let link = wire::connect(&meeting, number)?;
-    let window = Inspector::new(link, number, true, asked.inspector);
+    let window = Inspector::new(link, number, true, asked.inspector).debugging(debugger);
     Ok(Tools {
         window: Some(Box::new(window)),
         join: Some(meeting.join),

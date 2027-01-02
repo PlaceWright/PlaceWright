@@ -4,18 +4,50 @@ use std::rc::Rc;
 
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
-use crate::document::name_of;
+use crate::commands::{may_leave, History};
+use crate::document::Document;
 use crate::icons::Icon;
+use crate::making::folder_name;
 use crate::registry::{Action, Adding, Button, MenuEntry, MenuItem, Registry, Shortcut};
 use crate::state::{Ask, State};
 
 pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     to.action(
-        Action::new("open", "Open\u{2026}", |state| state.ask(Ask::ChoosePlace))
-            .about("Open a place file"),
+        Action::new("open", "Open project\u{2026}", |state| {
+            state.ask(Ask::ChooseProject);
+        })
+        .about("Open a project by its folder"),
+    )?;
+    to.action(Action::new("new", "New project\u{2026}", State::start_new))?;
+    to.action(
+        Action::new("import", "Import a place file\u{2026}", |state| {
+            state.ask(Ask::ChoosePlace);
+        })
+        .about("Make a project of a .rbxl or .rbxlx file, which stays as it is"),
+    )?;
+    let can_bring = |state: &State| {
+        let document = state.document.as_ref();
+        document.is_some_and(Document::can_be_brought_in)
+    };
+    to.action(
+        Action::new("bring-in", "Bring into the project", State::bring_in)
+            .about("Make a folder of this place file in the project, to change it here")
+            .can(can_bring),
+    )?;
+    to.action(
+        Action::new("save", "Save", State::save_now)
+            .about("Write what was changed to the project's files")
+            .can(|state| state.document.as_ref().is_some_and(|it| !it.is_saved())),
+    )?;
+    to.action(
+        Action::new("auto-save", "Save by itself", |state| {
+            state.preferences.auto_save = !state.preferences.auto_save;
+        })
+        .about("Write each change to the project's files as it is made")
+        .on(|state| state.preferences.auto_save),
     )?;
     to.action(Action::new("close", "Close", State::close).can(|state| state.document.is_some()))?;
-    to.action(Action::new("quit", "Quit", |state| state.ask(Ask::Quit)))?;
+    to.action(Action::new("quit", "Quit", State::quit))?;
     to.action(
         Action::new("focus", "Look at the selection", State::look_at_selected)
             .about("Bring the camera to what is selected")
@@ -23,9 +55,42 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     )?;
     to.action(
         Action::new("select-none", "Select nothing", |state| {
-            state.selection.clear()
+            // What is being done is called off first.
+            if !state.call_off() {
+                state.selection.clear();
+            }
         })
-        .can(|state| !state.selection.is_empty()),
+        .can(|state| state.document.is_some()),
+    )?;
+    to.action(
+        Action::new("undo", "Undo", State::undo)
+            .named(|state| Some(format!("Undo {}", lower(history(state)?.undo_name()?))))
+            .can(|state| history(state).is_some_and(|all| all.undo_name().is_some())),
+    )?;
+    to.action(
+        Action::new("redo", "Redo", State::redo)
+            .named(|state| Some(format!("Redo {}", lower(history(state)?.redo_name()?))))
+            .can(|state| history(state).is_some_and(|all| all.redo_name().is_some())),
+    )?;
+    to.action(
+        Action::new("rename", "Rename", |state| {
+            state.reveal_selected();
+            state.explorer.search.clear();
+            state.explorer.naming = state.selection.last();
+        })
+        .can(|state| {
+            let one = state.selection.ids().len() == 1;
+            one && state.can_change() && can_leave(state)
+        }),
+    )?;
+    to.action(
+        Action::new("delete", "Delete", |state| {
+            let ids = state.outermost_selected();
+            state.edit("Delete", |edit| {
+                ids.iter().try_for_each(|id| edit.remove(*id))
+            });
+        })
+        .can(|state| state.can_change() && can_leave(state)),
     )?;
     to.action(
         Action::new("interfaces", "Show interfaces", |state| {
@@ -54,6 +119,8 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
 
     for (action, icon) in [
         ("open", Icon::Open),
+        ("undo", Icon::Undo),
+        ("redo", Icon::Redo),
         ("focus", Icon::Focus),
         ("interfaces", Icon::Interfaces),
     ] {
@@ -67,10 +134,19 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     let of = |id: &str| MenuItem::Action(id.to_owned());
     let drawn = |draw: fn(&mut Ui, &mut State, &Registry)| MenuItem::Drawn(Rc::new(draw));
     for (menu, group, id, item) in [
+        ("File", "place", "new", of("new")),
         ("File", "place", "open", of("open")),
         ("File", "place", "recent", drawn(recent)),
+        ("File", "place", "import", of("import")),
+        ("File", "place", "bring-in", of("bring-in")),
         ("File", "place", "close", of("close")),
+        ("File", "save", "save", of("save")),
+        ("File", "save", "auto-save", of("auto-save")),
         ("File", "leave", "quit", of("quit")),
+        ("Edit", "history", "undo", of("undo")),
+        ("Edit", "history", "redo", of("redo")),
+        ("Edit", "change", "rename", of("rename")),
+        ("Edit", "change", "delete", of("delete")),
         ("Edit", "selection", "select-none", of("select-none")),
         ("View", "camera", "focus", of("focus")),
         ("View", "camera", "camera-speed", drawn(camera_speed)),
@@ -87,8 +163,16 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     }
 
     for (modifiers, key, action) in [
+        (Modifiers::COMMAND, Key::N, "new"),
         (Modifiers::COMMAND, Key::O, "open"),
+        (Modifiers::COMMAND, Key::S, "save"),
         (Modifiers::COMMAND, Key::Q, "quit"),
+        (Modifiers::COMMAND, Key::Z, "undo"),
+        (Modifiers::COMMAND, Key::Y, "redo"),
+        (Modifiers::COMMAND | Modifiers::SHIFT, Key::Z, "redo"),
+        (Modifiers::NONE, Key::F2, "rename"),
+        (Modifiers::NONE, Key::Delete, "delete"),
+        (Modifiers::NONE, Key::Backspace, "delete"),
         (Modifiers::NONE, Key::F, "focus"),
         (Modifiers::NONE, Key::Escape, "select-none"),
     ] {
@@ -100,12 +184,61 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     Ok(())
 }
 
+fn history(state: &State) -> Option<&History> {
+    state.document.as_ref().map(Document::history)
+}
+
+/// What a step is called within a line of a menu.
+fn lower(name: &str) -> String {
+    let mut letters = name.chars();
+    let first = letters.next().map(|first| first.to_lowercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+/// Whether all that is selected may be deleted and named.
+fn can_leave(state: &State) -> bool {
+    let ids = state.selection.ids();
+    let Some(document) = &state.document else {
+        return false;
+    };
+    !ids.is_empty() && ids.iter().all(|id| may_leave(document.model(), *id))
+}
+
+/// The view's tools by the keys, as Studio has them.
+pub fn tools(to: &mut Adding<'_>) -> Result<(), String> {
+    for (tool, name, key) in [
+        ("select", "Select", Key::Num1),
+        ("move", "Move", Key::Num2),
+        ("resize", "Resize", Key::Num3),
+        ("turn", "Turn", Key::Num4),
+    ] {
+        let id = format!("tool-{tool}");
+        let take = move |state: &mut State| tool.clone_into(&mut state.tool);
+        to.action(
+            Action::new(&id, name, take)
+                .can(|state| state.document.is_some() && !state.is_changing())
+                .on(move |state| state.tool == tool),
+        )?;
+        to.menu(MenuEntry {
+            id: id.clone(),
+            menu: "Build".to_owned(),
+            group: "tools".to_owned(),
+            item: MenuItem::Action(id.clone()),
+        })?;
+        to.shortcut(Shortcut {
+            keys: KeyboardShortcut::new(Modifiers::COMMAND, key),
+            action: id,
+        })?;
+    }
+    Ok(())
+}
+
 fn recent(ui: &mut Ui, state: &mut State, _: &Registry) {
     let places = state.preferences.recent.clone();
     ui.add_enabled_ui(!places.is_empty(), |ui| {
         ui.menu_button("Opened lately", |ui| {
             for path in places {
-                let entry = ui.button(name_of(&path));
+                let entry = ui.button(folder_name(&path));
                 if entry.on_hover_text(path.display().to_string()).clicked() {
                     state.open(path);
                     ui.close();

@@ -5,15 +5,21 @@
 //! it out with `egui`, which needs no window, and the [window](shell) is the one part that
 //! a test cannot have. Every tool is an entry in the [`registry`], the editor's own too.
 
+pub mod building;
 mod built_in;
 pub mod canvas;
+pub mod commands;
 pub mod document;
 pub mod explorer;
+pub mod handles;
 pub mod icons;
+pub mod making;
 pub mod output;
 pub mod pick;
 pub mod properties;
+mod recovering;
 pub mod registry;
+mod saving;
 mod screens;
 pub mod selection;
 pub mod settings;
@@ -23,6 +29,7 @@ pub mod state;
 mod steady;
 pub mod theme;
 pub mod themes;
+pub mod values;
 pub mod view;
 
 use std::path::PathBuf;
@@ -32,6 +39,7 @@ use egui::Ui;
 pub use registry::Registry;
 pub use state::{Ask, State};
 
+use document::Document;
 use output::Level;
 use settings::{Preferences, Settings};
 use theme::Theme;
@@ -81,8 +89,9 @@ impl Editor {
     /// folder and keeps the preferences. `now` is in seconds on any clock that goes forward.
     /// Returns whether there is something new to show for it.
     pub fn tick(&mut self, now: f64) -> bool {
-        let before = (self.state.theme().clone(), self.state.output.said());
+        let before = self.seen();
         self.state.finish_opening();
+        self.state.save_if_due(now);
         for (level, words) in self.state.themes.look(now) {
             self.state.output.say(level, words);
         }
@@ -90,7 +99,14 @@ impl Editor {
             self.saved = now;
             self.save();
         }
-        before != (self.state.theme().clone(), self.state.output.said())
+        before != self.seen()
+    }
+
+    /// What may be another after a tick, and is then to be drawn.
+    fn seen(&self) -> (Theme, u64, bool) {
+        let document = self.state.document.as_ref();
+        let saved = document.is_none_or(Document::is_saved);
+        (self.state.theme().clone(), self.state.output.said(), saved)
     }
 
     /// Writes the preferences, if they changed.
@@ -123,8 +139,32 @@ impl Editor {
             self.state.open(path);
         }
         screens::show(ui, &mut self.state, &self.registry);
+        self.settle(ui);
         while let Some(action) = self.state.take_action() {
             self.act(&action);
+        }
+        if let Some(text) = self.state.copied.take() {
+            ui.ctx().copy_text(text);
+        }
+    }
+
+    /// Takes what was typed once the person is done with the box, and ends the step that a
+    /// drag was once the pointer lets go.
+    fn settle(&mut self, ui: &Ui) {
+        let (down, called_off) = ui.input(|input| {
+            (
+                input.pointer.any_down(),
+                input.key_pressed(egui::Key::Escape),
+            )
+        });
+        let focused = ui.memory(|memory| memory.focused());
+        let typing = self.state.typing.as_ref().map(|typing| typing.id);
+        if typing.is_some() && typing != focused {
+            self.state.end_typing(called_off);
+        }
+        if !down {
+            self.state.held = None;
+            self.state.finish();
         }
     }
 

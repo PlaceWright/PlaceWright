@@ -19,6 +19,8 @@ placewright-script.workspace = true
 placewright-server.workspace = true
 placewright-simulation.workspace = true
 egui.workspace = true
+# What a stopped script holds, and Luau's debug interface.
+mlua.workspace = true
 getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -48,6 +48,7 @@ pub struct Row {
 struct Made {
     place: u64,
     moves: u64,
+    names: u64,
     folded: u64,
     search: String,
     every_service: bool,
@@ -60,6 +61,10 @@ pub struct Explorer {
     open: HashSet<InstanceId>,
     /// Another whenever something is folded open or shut.
     folded: u64,
+    /// What is being given another name, in its row.
+    pub naming: Option<InstanceId>,
+    /// What the pointer carries to another parent.
+    pub carried: Vec<InstanceId>,
     /// What is to be scrolled to.
     reveal: Option<InstanceId>,
     made: Option<(Made, Rc<[Row]>)>,
@@ -69,7 +74,7 @@ impl Explorer {
     /// Starts over on another place, with what is in the world to be seen.
     pub fn start(&mut self, document: &Document) {
         *self = Explorer::default();
-        self.open.extend(document.model.service("Workspace"));
+        self.open.extend(document.model().service("Workspace"));
     }
 
     pub fn fold(&mut self, id: InstanceId, open: bool) {
@@ -98,7 +103,8 @@ impl Explorer {
     pub fn rows(&mut self, document: &Document, every_service: bool) -> Rc<[Row]> {
         let from = Made {
             place: document.serial(),
-            moves: document.model.moves(),
+            moves: document.model().moves(),
+            names: document.history().names(),
             folded: self.folded,
             search: self.search.trim().to_owned(),
             every_service,
@@ -108,7 +114,7 @@ impl Explorer {
                 return Rc::clone(rows);
             }
         }
-        let rows = self.list(&document.model, &from);
+        let rows = self.list(document.model(), &from);
         self.made = Some((from, Rc::clone(&rows)));
         rows
     }
@@ -273,8 +279,8 @@ mod tests {
         );
         let rows = explorer.rows(&place, true);
         assert_eq!(names(&rows).last().unwrap(), "RunService");
-        let door = place.model.instances_of("Part").next().unwrap();
-        explorer.reveal(&place.model, door);
+        let door = place.model().instances_of("Part").next().unwrap();
+        explorer.reveal(place.model(), door);
         assert_eq!(explorer.take_reveal(), Some(door));
         assert_eq!(explorer.take_reveal(), None);
         let rows = explorer.rows(&place, false);
