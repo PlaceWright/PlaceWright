@@ -1,0 +1,283 @@
+# The editor and project folders
+
+A design for building a game on PlaceWright from source: a project that is a folder of text files, a command that runs it while it is written, and an editor for its worlds.
+
+**Proposed:** everything in this doc. None of it is built. In these docs "Studio" is Roblox Studio; ours is "the editor".
+
+## Section map
+
+1. [What it is for](#what-it-is-for)
+2. [The project](#the-project)
+3. [A place as a folder](#a-place-as-a-folder)
+4. [Where a place's world comes from](#where-a-places-world-comes-from)
+5. [Reading and writing](#reading-and-writing)
+6. [Who owns an instance](#who-owns-an-instance)
+7. [Prefabs](#prefabs)
+8. [The cache](#the-cache)
+9. [The dev runner](#the-dev-runner)
+10. [The editor](#the-editor)
+11. [Crates](#crates)
+12. [Roadmap](#roadmap)
+13. [Not in this plan](#not-in-this-plan)
+14. [Risks](#risks)
+15. [Open questions](#open-questions)
+
+## What it is for
+
+Many programmers write their game in their own code editor, sync it with Rojo and open Studio only to play, test, preview the interface and look at the tree. Builders work in Studio all day. Both work on one game, whose code is in git and whose world is in a place file that git cannot merge.
+
+| Who | What they get |
+|---|---|
+| Programmers | The game runs from its source folder with one command, restarts when a file is saved, and has tests, an inspector and interface previews. Code stays in their own editor |
+| Builders | An editor for the world whose changes are small text changes that git can merge |
+| Beginners | The same editor with templates and a simple script editor. They need not know there is a folder |
+
+- **The files are the truth.** The editor is a view of them and keeps nothing a person would miss that is not in them.
+- **One tool, no modes.** There is no beginner or professional mode.
+- **Useful before there is an editor.** Each milestone is worth having if the next is never built.
+- **Nobody is locked in.** A place can be written out as a place file for Studio, and Rojo can build the same folders.
+
+## The project
+
+A project is a whole game, what Roblox calls an experience: its settings, its assets and all of its places. Its file is [`placewright.toml`](packager.md#the-project-file), which already lists the places. What is new is that a place may be a [Rojo project](https://rojo.space/docs/v7/project-format/), named by its `.project.json` file.
+
+```toml
+[game]
+name = "Harbour Run"
+
+[[places]]
+id = 1001
+file = "places/lobby/default.project.json"
+start = true
+
+[[places]]
+id = 1002
+file = "places/arena/default.project.json"
+```
+
+```text
+harbour-run/
+  placewright.toml            the whole game
+  shared/                     code, prefabs and interface that several places use
+  places/
+    lobby/
+      default.project.json    how this place's folders map to its tree
+      src/                    this place's own code
+      world/                  this place's own parts
+    arena/
+      default.project.json
+      src/
+      world/
+  assets/                     the game's assets, by id
+  .placewright/               the cache and recovery files; ignored by git
+```
+
+- **Rojo knows one place at a time.** A project file of its describes one place or one model. That the places make one game is said only in `placewright.toml`.
+- **Each setting has one home.** What belongs to the whole game (products, icon, logins, hosting, each place's id) is in `placewright.toml`. What is in a place's tree is in its Rojo project. A `placeId` or `gameId` in a Rojo project is for its own syncing and is not read; `check` warns where `placeId` differs from the place's id.
+- **Sharing** is a `$path` to a folder in `shared/` from each place's project file. A file is stored once, whichever places use it.
+- **A game of one place** keeps `default.project.json` beside `placewright.toml`, with no `places/` folder, as most Rojo projects are laid out.
+- **Places may differ in kind.** One may be a place file while another is a folder.
+
+Rojo is not needed to run, build or edit a game. A developer runs it only to sync the same folders into Studio.
+
+## A place as a folder
+
+The format is Rojo's. We add nothing that stops Rojo from building the same place; where we need to say more, it is in attributes, which Rojo carries through.
+
+```text
+places/lobby/world/
+  Workspace/
+    Harbour/                  a folder in the tree
+      init.meta.json          its class and properties, where it is not a plain Folder
+      Lighthouse.model.json   a model and all that is in it
+      Bridge.model.json
+    Racetrack.model.json
+  Terrain.rbxm
+  Lighting/
+    Sky.model.json
+```
+
+```json
+"Workspace": {
+  "$path": "world/Workspace",
+  "$properties": { "Gravity": 196.2 },
+  "Terrain": { "$path": "world/Terrain.rbxm" }
+}
+```
+
+- **A folder in the tree is a folder on disk, and a model in it is one file.** A builder decides how the world is split by how they arrange it.
+- **Never a file for each part of a model.** Tens of thousands of small files are slow to open, on Windows above all. A big world should be hundreds of files.
+- **A file that grows too large is named**, with an offer to split it. The size is set by [measurement](#m13-project-folders-m).
+- **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions: Rojo's JSON has no form for the shared strings their shapes are kept in. Git keeps these files but cannot merge them.
+- **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
+- **Names.** Siblings may share a name in a tree and not on disk, and some names cannot be file names. The file's name is then changed and the real one kept inside. How, in a form Rojo reads alike, is settled in M13 slice 4.
+- **Loose parts**, those directly in `Workspace`, get a file each. Above 200 of them, import and the editor offer to group them into a model. They never do it unasked, since scripts may look for the parts where they are.
+
+## Where a place's world comes from
+
+Most Rojo projects hold only code, and their world is in a place file that Rojo syncs into. So there are two ways:
+
+| | World in a place file | World in the folder |
+|---|---|---|
+| Said by | `world = "lobby.rbxl"` beside `file` in `[[places]]` | The Rojo project's own tree |
+| Who it suits | A team that builds in Studio | A team that builds in the editor |
+| To start | One line | `import`, once |
+| In the editor | The world can be looked at and played, not changed | Everything can be changed |
+
+With `world`, the place file is loaded and the Rojo project laid over it by Rojo's rule for what it does not know: under a node with `$ignoreUnknownInstances` true, what the place file has is kept; where it is false, it is removed. The defaults are Rojo's, false with a `$path` and true without.
+
+`placewright-cli import <place> <folder>` splits a place file into a folder. `placewright-cli export <placewright.toml> --place <id> <file>` writes a place file from one. Rojo's own `syncback` command, in 7.7, does what `import` does; its public documentation is the guide to how a tree is laid out as files, so that the two agree where they can.
+
+## Reading and writing
+
+**Reading.** The reader follows a `.project.json` file through its `$path`s and nested projects, and reads folders, scripts (`.lua`, `.luau`), `.model.json`, `.rbxm`, `.rbxmx`, `.meta.json`, `.json`, `.toml`, `.csv` and `.txt`, with `globIgnorePaths`, `syncRules` and `emitLegacyScripts`. It makes the tree the place loader makes from a place file, through the same conversion, so nothing after loading knows which it was.
+
+We write our own reader, from Rojo's public documentation and what it is seen to build. Rojo's own code is under MPL 2.0 and could be used as a library, but it is made to sync one way at a time into Studio; we need to know which file and which place in it every property came from, in order to write it back.
+
+**Writing.** A change is written to the file it came from, and changes only that:
+
+- **The same world always gives the same bytes:** properties in a fixed order, those at their default left out, and numbers in the shortest form that reads back the same.
+- **What we do not understand is kept:** unknown fields, and the order of what is there. A `.jsonc` file is not written at first, since its comments would be lost.
+- **A file is replaced whole:** written beside the old one, then renamed over it, so a crash leaves the old file or the new one.
+
+**Changes from outside.** The folder is watched. A file changed by a code editor or by git is read again and the difference applied to the tree. Where the editor has unsaved changes in that same file, it applies what does not clash and asks about what does; it never picks a side in silence.
+
+## Who owns an instance
+
+Each instance knows where it came from. The explorer marks it and the properties panel names the file:
+
+| Owner | What | Edited by |
+|---|---|---|
+| World file | Parts and models in `world/` | The editor, which writes that file |
+| Prefab | A copy of a [prefab](#prefabs) | The editor: this copy, or the prefab for all of them |
+| Code | Scripts, and anything that is in a code folder | The developer's code editor, opened at the file |
+| Place file | The world of a place with `world` | Studio |
+| The running game | What a script made | Nobody: it has no file. The panel names the script line that made it |
+
+A change made while the game runs is to the running game alone, and the panel says so beside a button, **Keep in project**, that writes it to the instance's file. What a script made has none to be kept in.
+
+## Prefabs
+
+A prefab is a model file that is used in several spots. Rojo can map one file to several nodes, but has no copy that differs from its original.
+
+Each copy is written out in full in its world file, with attributes that name the prefab and list what this copy changes. Changing the prefab rewrites the copies, except for what they list. This is how Roblox's packages behave as they are seen in Studio, and it leaves files that Rojo builds as they are. The costs are larger files, and a change to a prefab that touches every file with a copy; the editor says which files and places those are before it writes. The attributes are removed from a baked place.
+
+## The cache
+
+The folder is the truth, and the cache is a fast copy that may be deleted at any time.
+
+- **What it is:** one SQLite file in `.placewright/cache`, with an entry for each source file: its size, its time, a hash of its bytes, and its instances in a binary form.
+- **Opening:** a file whose size and time are unchanged is taken from the cache. One whose time alone changed, as after a `git checkout`, is hashed before it is parsed.
+- **One entry for each file,** so that a small change does not rewrite a large cache.
+- **The index:** the same file answers where a prefab, a class, a tag or an id is used, across every place, without loading them.
+- **Safe:** source files are written first. An entry of another format version is thrown away. A test opens each sample with and without the cache and wants the same tree, and `--no-cache` rules it out when something looks wrong.
+
+It is built only when it is shown to be needed: for speed if [M13's measurements](#m13-project-folders-m) call for it, and for search when the editor needs that.
+
+## The dev runner
+
+```text
+placewright-cli dev [<placewright.toml>] [--place <id>] [--clients <n>] [--lag <ms>]
+placewright-cli test [<placewright.toml>]
+```
+
+- **`dev`** runs the game from its folder in a window and watches the files. A saved script restarts the game. The restart is what has to be fast; keeping a game's state across a changed module is not promised, because Luau modules hold state and connections that cannot be moved in general.
+- **Several clients** run with a real server between them, with lag added if asked. Teleports go between the project's own places.
+- **The inspector** is a panel in the same window: the tree of the server and of each client, live properties, search, the remotes as they pass, pause, and one step at a time.
+- **roblox-ts** projects are compiled by their own `rbxtsc`, which `dev` starts in watch mode, showing its errors with the game's. That runs programs out of the project's folder, so the first time a folder is opened it asks whether the folder is trusted.
+- **Errors name the source.** The position in the Luau is always given. The position in the TypeScript is given where it can be told; whether the compiler can say is checked in M14 slice 2.
+- **`test`** runs the project's tests with no window, prints the results, writes them in a form code editors and build servers read, and fails if one fails.
+- **Interface stories** show one piece of the interface alone, at several screen sizes, with controls for its values. A saved file unmounts it and mounts it again with the same values.
+
+## The editor
+
+A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view drawn by the engine's own renderer. What the editor shows is what a player sees, because it is the same code.
+
+- **Layout:** the explorer on the left, the view in the middle, properties on the right, and changes and output below. A bar on top has the place being edited and Play.
+- **Every change is a command** with an undo. The panels, the handles in the view and the plugins to come all go through the same commands.
+- **Saving is asked for,** as in Studio and in code editors. Play uses what is on screen, saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
+- **No scripts run while editing.** Play starts the game as the dev runner does, from a copy of the tree, and Stop throws that copy away.
+- **Scripts** open in the developer's code editor. A simple one is built in for those who have none.
+- **Git is not hidden and not needed.** The changes panel shows what would be committed. Without git everything else works.
+
+## Crates
+
+| Crate | Holds | Depends on |
+|---|---|---|
+| `placewright-project` | Reading and writing project folders, where each property came from, watching, the cache | place, classdata, core |
+| `placewright-editor` | The window, its commands and its tools | project, packager, and what the player depends on |
+
+- `placewright-place` gains a way in for a tree that did not come from a place file's bytes.
+- The packager, the command, the player and the wizard open a place through `placewright-project`, so a folder works wherever a place file does.
+- **Dependencies go one way.** No engine crate depends on either, or asks whether it is in an editor. A test holds this, as the [tier guard](design/tier-guard.md) does for tiers.
+- The editor is in this repo because it uses most of the engine's crates, which have no stable interface, and will need changes in them. It is a download of its own, so that nobody else's grows.
+
+## Roadmap
+
+Three milestones in order, each divided as the [roadmap](roadmap.md) divides the others. Sizes are relative. None starts until the owner asks.
+
+| Milestone | Result | Size | Depends on |
+|---|---|---|---|
+| M13 Project folders | A game of several places is built from Rojo folders, with no Rojo | M | M8 |
+| M14 Dev runner | A programmer's daily work needs no Studio | L | M13 |
+| M15 Editor | A world is built, changed and merged without Studio | XL | M13, and M14 slices 1 and 4 |
+
+### M13: Project folders (M)
+
+1. **The reader.** Project files, folders and every file type above, into the tree the loader makes. **Check:** for a set of sample projects of our own, the place Rojo builds and the folder we read give the same tree. The places Rojo built are kept as XML fixtures, so the test needs no Rojo.
+2. **In the project file.** `file` takes a `.project.json`, in `check`, `build`, `run`, the player and the wizard. **Check:** a project of two places with shared code builds every output from its folders.
+3. **World in a place file.** The `world` field and the laying over. **Check:** a code-only project over a fixture place gives the tree that syncing it into that place in Studio gives.
+4. **The writer and `import`.** References, names, terrain and unions. **Check:** every fixture place, imported and read again, is the same tree; importing twice gives the same bytes; moving one part changes only that part's lines.
+5. **`export`.** **Check:** an imported fixture, exported, loads as the same tree here and opens in Studio.
+6. **Measuring.** A made world of 50,000 parts as `.rbxlx`, as `.rbxl` and as folders split at several sizes: opening, saving one change, and reading one changed file. **Check:** the numbers are in this doc, and from them the size at which a file is called too large, and whether the cache is built now.
+- **Exit test:** on a machine without Rojo, a game of two places is built from its folders and a player teleports from one to the other.
+
+### M14: Dev runner (L)
+
+1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
+2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.
+3. **`test`.** Begins with a trial of Lunit, the roblox-ts test library, on the headless core. **Check:** a real suite gives the same passes and failures as in Studio, and a failing test fails the command.
+4. **The inspector.** **Check:** for an instance that differs between server and client, both values are seen; the game is paused, stepped and resumed.
+5. **Several clients.** **Check:** two clients and a server with 80 ms of lag, and a teleport between two of the project's places, from one command.
+6. **Interface stories.** Begins with a study of UI Labs' public story format, to read existing stories if that can be done. **Check:** a React story is shown at three sizes and keeps its values when its file is saved.
+- **Exit test:** the owner works on one of their own games for a week, and opens Studio for none of: play-testing, running tests, previewing the interface, looking at the tree.
+
+### M15: Editor (XL)
+
+1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera.
+2. **Changing things.** Selection, properties, commands, undo, saving and recovery. **Check:** any mix of changes undone to the start leaves every file as it was; a killed editor loses no change.
+3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
+4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
+5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
+6. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
+7. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
+8. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
+9. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
+- **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, git merges them with no clash, and the merged game plays.
+
+## Not in this plan
+
+- Terrain sculpting, an animation editor, solid modelling and a visual interface designer. Models come from Blender, and the rest from Studio, until each has a plan of its own.
+- Several people in one world at once. Teams share work through git.
+- Plugins. Commands are built so that they can be offered later. Studio's plugins are not run.
+- Code editing beyond the simple editor.
+- Changing a world that is in a place file.
+
+## Risks
+
+| Risk | Effect | Response |
+|---|---|---|
+| Something in a place is lost on its way through a folder | Nobody trusts the editor | The round trip of every fixture place is M13's test, before there is an editor |
+| Rojo's format changes, or differs from its documentation | The same folder gives two different places | The sample projects are built with each new Rojo release and compared |
+| Diffs are large or noisy | The reason for the folder is gone | Writing changes only what changed; the check in M13 slice 4 |
+| Large worlds are slow to open | Builders stay in Studio | Measured in M13, with the cache ready as the answer |
+| A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
+| The editor grows to be all of Studio | It never ships | What is not in this plan stays out until M15's exit test passes |
+
+## Open questions
+
+1. Is the editor part of the product at all? The [overview](project-overview.md#version-1-scope) says place files only, with a Rojo project built to one first. M13 changes that, and the overview changes with it if this is accepted.
+2. What is it called? "Studio" alone invites confusion with Roblox's.
+3. Does the editor replace the wizard's window, or open it? This plan opens it.
+4. Is copying a prefab out in full right for a world with thousands of copies? M13's measurements will help to tell.
+5. Is the editor free and open, as the runtime and the packager are? This plan takes it that it is.
