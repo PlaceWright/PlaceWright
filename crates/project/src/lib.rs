@@ -12,6 +12,7 @@
 //! The reader is our own, made from Rojo's public documentation and from what Rojo is seen
 //! to build. Where the two differ it does what Rojo does.
 
+mod copy;
 pub mod game;
 mod json;
 mod luau;
@@ -38,8 +39,10 @@ use placewright_place::{load_dom, load_dom_model, SkipReason, Skipped};
 use rbx_dom_weak::WeakDom;
 use rbx_types::Ref;
 
+pub use copy::{place_copied, Copied, Copying};
 pub use open::{
-    alone, is_project, name_of, open, open_over, project_file, Alone, Form, Opened, StatedId,
+    alone, is_project, is_same, name_of, open, open_over, project_file, Alone, Form, Opened,
+    StatedId,
 };
 pub use played::{game, game_file, Game, GamePlace};
 pub use problem::Problem;

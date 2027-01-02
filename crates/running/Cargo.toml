@@ -1,0 +1,25 @@
+[package]
+name = "placewright-running"
+description = "A game that the editor plays, as the editor sees and changes it: what its server tells of its tree, and what it is told."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-native.workspace = true
+placewright-replication.workspace = true
+placewright-transport.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -29,7 +29,7 @@ pub fn serve(
     ready: impl FnOnce(String) -> Result<(), String>,
 ) -> Result<(), String> {
     let place = options.place.as_ref().ok_or("there is no place to serve")?;
-    let source = Source::read(place.as_ref(), options.place_id)?;
+    let source = Source::read(place.as_ref(), options.place_id, options.copy())?;
     let save = match &options.save {
         Some(folder) => PathBuf::from(folder),
         None => placewright_store::place_save_folder(&source.first().alone.name)?,

@@ -192,7 +192,7 @@ fn not_built(
 }
 
 /// The script whose code runs now, by the name its errors have, and the line.
-fn place(lua: &Lua) -> Option<(String, usize)> {
+pub(super) fn place(lua: &Lua) -> Option<(String, usize)> {
     (0..)
         .map_while(|level| {
             lua.inspect_stack(level, |frame| {

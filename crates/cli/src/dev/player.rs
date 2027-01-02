@@ -78,6 +78,8 @@ pub(super) struct Plays {
     pub from: PathBuf,
     /// Which place of a game is played first.
     pub place: Option<u64>,
+    /// The copy of a place that is played in its stead.
+    pub tree: Option<PathBuf>,
     pub clients: u32,
     /// What is added to the way to the server and back, in milliseconds.
     pub lag: u64,
@@ -229,6 +231,7 @@ impl Launch {
             .envs(self.variable.clone())
             .arg(&self.plays.from)
             .args(place)
+            .args((self.plays.tree.iter()).flat_map(|tree| [OsStr::new("--tree"), tree.as_ref()]))
             .arg("--until-input-ends")
             .args(more)
             .args(

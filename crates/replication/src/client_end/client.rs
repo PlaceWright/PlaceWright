@@ -116,6 +116,12 @@ impl Mirror {
         self.names.insert(id, name);
     }
 
+    /// Takes an instance that is here already for the one the server has by this name, as where
+    /// it was made here first.
+    pub fn know(&mut self, model: &mut DataModel, name: NetId, id: InstanceId) {
+        self.remember(model, name, id);
+    }
+
     /// The client has let go of an instance.
     pub fn forget(&mut self, id: InstanceId) {
         self.out.remove(&id);

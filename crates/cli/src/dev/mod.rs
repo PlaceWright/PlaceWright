@@ -1,5 +1,6 @@
 //! `placewright-cli dev [<placewright.toml | place>] [--place <id>] [--trust | --no-compile]
-//! [--clients <n>] [--lag <ms>] [--player <file>] [--wait-for-debugger] [-- <player options>]`:
+//! [--clients <n>] [--lag <ms>] [--player <file>] [--wait-for-debugger] [--tree <file>]
+//! [--until-input-ends] [-- <player options>]`:
 //! runs a game from its source, and starts it again when what it is made of is saved.
 //!
 //! The game is run by `placewright-dev-player`, in a process of its own, or with `--clients`
@@ -64,6 +65,10 @@ enum Event {
 struct Asked {
     from: PathBuf,
     place: Option<u64>,
+    /// The copy of the place, as an editor has it, that is run in its stead.
+    tree: Option<PathBuf>,
+    /// Whether the game ends when this command's input does.
+    until_input_ends: bool,
     /// Whether the folder's own programs may be run without asking.
     trust: bool,
     /// Whether a roblox-ts project is left for somebody else to compile.
@@ -106,6 +111,11 @@ fn asked(args: &[String]) -> Result<Asked, CliError> {
                 let lag = lag.ok().filter(|lag| *lag <= MOST_LAG);
                 asked.lag = lag.ok_or_else(|| CliError::usage(&needs))?;
             }
+            "--tree" => {
+                let tree = flags::value(&mut rest, "dev: --tree needs a file")?;
+                asked.tree = Some(tree.into());
+            }
+            "--until-input-ends" => asked.until_input_ends = true,
             "--wait-for-debugger" => asked.waits = true,
             "--trust" => asked.trust = true,
             "--no-compile" => asked.no_compile = true,
@@ -165,6 +175,9 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         debug.wait();
     }
     hear_stop(events.clone());
+    if asked.until_input_ends {
+        hear_end(events.clone());
+    }
     say(match program.has_tools {
         true => "F8 in the game's window opens the inspector",
         false => "note: this player has no inspector, which placewright-dev-player has",
@@ -172,6 +185,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let plays = Plays {
         from: asked.from.clone(),
         place: asked.place,
+        tree: asked.tree.clone(),
         clients,
         lag: asked.lag,
     };
@@ -196,6 +210,15 @@ fn hear_stop(events: mpsc::Sender<Event>) {
     }
 }
 
+/// Closes the game once this command's input ends, as it does with the program that runs it,
+/// however that ends.
+fn hear_end(events: mpsc::Sender<Event>) {
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        let _ = events.send(Event::Stop);
+    });
+}
+
 /// What the command says for itself, on standard error. Nobody there to read it is no error.
 fn say(words: &str) {
     let _ = writeln!(io::stderr(), "placewright: {words}");
@@ -204,10 +227,16 @@ fn say(words: &str) {
 /// The places of the game, with what it has for each, as the files say now, and which of them
 /// is run.
 fn places_of(asked: &Asked) -> Result<(Vec<Alone>, usize), CliError> {
-    match is_game(&asked.from) {
-        true => crate::folder::places_of(&asked.from, asked.place),
-        false => Ok((vec![placewright_project::alone(&asked.from)], 0)),
-    }
+    let copied = asked.tree.as_deref().map(placewright_project::place_copied);
+    let copied = copied.transpose();
+    let copied = copied.map_err(|why| CliError::failed(why.to_string()))?;
+    let (mut places, this) = match (is_game(&asked.from), &copied) {
+        (true, Some(place)) => crate::folder::places_with(&asked.from, place)?,
+        (true, None) => crate::folder::places_of(&asked.from, asked.place)?,
+        (false, _) => (vec![placewright_project::alone(&asked.from)], 0),
+    };
+    places[this].copy.clone_from(&asked.tree);
+    Ok((places, this))
 }
 
 /// One place of the game, as it was last opened.
@@ -659,6 +688,7 @@ mod tests {
                     let plays = Plays {
                         from: asked.from.clone(),
                         place: None,
+                        tree: None,
                         clients,
                         lag: 0,
                     };

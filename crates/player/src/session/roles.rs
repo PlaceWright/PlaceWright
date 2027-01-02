@@ -954,7 +954,8 @@ fn start_server(
             if matches!(setup.place, PlaceFrom::Source(_, Some(_))) {
                 there = model.instances().collect();
             }
-            let unions = loose::mesh_unions(&mut model, &alone.assets);
+            let mut unions = loose::mesh_unions(&mut model, &alone.assets);
+            unions.meshes.extend(opened.unions.meshes);
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }

@@ -7,6 +7,7 @@ use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::constraint;
 use placewright_core::{DataModel, InstanceId};
 
+use crate::instance::makers;
 use crate::remote::session::local_player;
 use crate::runtime::call::{fail, guard, or_fail, Args};
 use crate::runtime::signal::{destroy, flush_if_immediate};
@@ -104,7 +105,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
 
     type Find = fn(&Shared, InstanceId, &Args) -> mlua::Result<Option<InstanceId>>;
     let finds: [(&'static str, Find); 5] = [
-        ("Clone", |s, id, _| clone(s, id)),
+        ("Clone", |s, id, _| {
+            let copy = clone(s, id)?;
+            if let (Some(copy), Some(lua)) = (copy, s.lua.try_upgrade()) {
+                makers::note(&lua, s, copy);
+            }
+            Ok(copy)
+        }),
         ("FindFirstAncestor", |s, id, args| {
             let name = args.string(1)?;
             let model = s.model.borrow();

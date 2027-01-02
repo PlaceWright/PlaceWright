@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel, InstanceId};
-use placewright_place::{load_with_report, may_hold_unions, Format, Skipped};
+use placewright_place::{load_with_report, may_hold_unions, Format, Skipped, Unions};
 use toml_edit::{DocumentMut, Item, Table};
 
 use crate::reader::{without_prefix, DEFAULT_PROJECTS};
@@ -54,6 +54,11 @@ pub struct Opened {
     pub stated_id: Option<StatedId>,
     /// What [`Files`](crate::Files) saves a project by. None for a place file by itself.
     pub stated: Option<Stated>,
+    /// What its unions were made into already, for [a copy](crate::Copying) of a place.
+    pub unions: Unions,
+    /// The number each instance had where a copy was made, by
+    /// [`InstanceId::number`](placewright_core::InstanceId::number). Empty for what is none.
+    pub numbers: HashMap<InstanceId, u64>,
 }
 
 /// Opens a place: a `.rbxl` or `.rbxlx` file, a `.project.json` file, or a folder with a
@@ -95,6 +100,8 @@ pub fn open_over(
         files: [absolute(path)].into(),
         stated_id: None,
         stated: None,
+        unions: Unions::default(),
+        numbers: HashMap::new(),
     })
 }
 
@@ -141,6 +148,8 @@ fn open_project(
         files: loaded.files,
         stated_id,
         stated: Some(loaded.stated),
+        unions: Unions::default(),
+        numbers: HashMap::new(),
     })
 }
 
@@ -241,6 +250,9 @@ pub struct Alone {
     pub assets: PathBuf,
     /// The game's `placewright.toml`, if there is one.
     pub game: Option<PathBuf>,
+    /// The file with [a copy](crate::Copying) of the place, where that is to be opened and
+    /// not the place itself.
+    pub copy: Option<PathBuf>,
     /// A `placewright.toml` that could not be read, which is as good as none.
     broken: Option<Problem>,
 }
@@ -255,6 +267,7 @@ pub fn alone(place: &Path) -> Alone {
         assets: folder.join(ASSETS),
         world: None,
         game: None,
+        copy: None,
         broken: None,
         folder: folder.clone(),
     };
@@ -308,7 +321,7 @@ pub(crate) fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Pro
 }
 
 /// Whether two paths are of one place.
-pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
+pub fn is_same(one: &Path, other: &Path) -> bool {
     let whole = |path: &Path| {
         let file = project_file(path);
         file.canonicalize().unwrap_or(file)
@@ -332,7 +345,10 @@ pub(crate) fn entry_of<'d>(
 impl Alone {
     /// Opens the place, over its world where the game takes that from a place file.
     pub fn open(&self, classes: &Rc<ClassDb>) -> Result<Opened, Problem> {
-        let mut opened = open_over(&self.place, self.world.as_deref(), classes)?;
+        let mut opened = match &self.copy {
+            Some(copy) => crate::copy::open(copy, &self.place, classes)?,
+            None => open_over(&self.place, self.world.as_deref(), classes)?,
+        };
         opened.warnings.extend(self.broken.clone());
         Ok(opened)
     }
@@ -347,6 +363,7 @@ impl Alone {
 
     /// Whether the place may hold a union, where that can be told without opening it.
     pub fn may_hold_unions(&self) -> Result<bool, Problem> {
-        Ok(is_project(&self.place) || may_hold_unions(&place_bytes(&self.place)?))
+        let is_any = self.copy.is_some() || is_project(&self.place);
+        Ok(is_any || may_hold_unions(&place_bytes(&self.place)?))
     }
 }

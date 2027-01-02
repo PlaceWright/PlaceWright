@@ -92,7 +92,8 @@ pub struct ClientView {
     made: ViewMade,
     /// Whether this view is of the whole tree, as the server itself holds it: every
     /// service, every instance and every property. No client is given one; the
-    /// packager writes a baked place with it.
+    /// packager writes a baked place with it, and a tool beside a running game tells of
+    /// that game with it.
     pub(super) whole: bool,
 }
 
@@ -119,7 +120,7 @@ impl ClientView {
 
     /// A view of the whole tree, told nothing yet: given the tree, it is told every
     /// service, instance and property, server scripts' sources among them. It is for
-    /// writing a place down whole, never for a client.
+    /// writing a place down whole, or for a tool, and never for a client.
     pub fn whole() -> Self {
         ClientView {
             whole: true,

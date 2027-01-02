@@ -1,5 +1,7 @@
 //! The command line: what it may say, and what it asked for.
 
+use std::path::Path;
+
 use placewright_render::{Gpu, Level, Quality};
 use placewright_transport::routes::RouteChoice;
 
@@ -11,7 +13,7 @@ pub const USAGE: &str = "usage: placewright-player <place> [--place <id>] [--scr
                           [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10] [--resolution <share>]
                           [--save <folder>] [--keep-window <file>]
-                          [--until-input-ends]
+                          [--until-input-ends] [--tree <file>]
                           [--loading-screenshot <file.png>] [--timings]
                           [--device-timings] [--unpaced]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
@@ -105,6 +107,8 @@ pub const USAGE: &str = "usage: placewright-player <place> [--place <id>] [--scr
   --until-input-ends   close when standard input ends, for a program that starts this
                        one. A line before the end says that what is printed is still
                        read. Closed by hand, it then ends well though a script failed
+  --tree <file>        play the place as it is in this copy of it, which the editor
+                       writes, with what was changed there and is not saved
   --locale <id>        the player's language and country, such as de-at, instead of
                        what the system is set to. A hidden run without it is
                        en-us, so its pictures are the same on any machine
@@ -143,6 +147,8 @@ pub struct Options {
     pub place: Option<String>,
     /// Which place of the game `place` names is played, if not its start place.
     pub place_id: Option<u64>,
+    /// The copy of the place that is played in its stead.
+    pub tree: Option<String>,
     /// Whether friends on the local network are taken in too, and the address they
     /// reach this machine at, if not the one found.
     pub host: bool,
@@ -205,9 +211,17 @@ pub fn share_drawn(given: &str) -> Option<f32> {
     (0.5..=1.0).contains(&share).then_some(share)
 }
 
+impl Options {
+    /// The file with the copy that is played.
+    pub fn copy(&self) -> Option<&Path> {
+        self.tree.as_deref().map(Path::new)
+    }
+}
+
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
     let mut place_id = None;
+    let mut tree = None;
     let mut host = false;
     let mut host_address = None;
     let mut join = None;
@@ -318,6 +332,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 keep_window = Some(rest.next().ok_or("`--keep-window` needs a file")?.clone());
             }
             "--until-input-ends" => until_input_ends = true,
+            "--tree" => tree = Some(rest.next().ok_or("`--tree` needs a file")?.clone()),
             "--place" => {
                 const WORDS: &str = "`--place` needs the id of a place";
                 let id = rest.next().and_then(|id| id.parse().ok());
@@ -392,6 +407,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     Ok(Options {
         place,
         place_id,
+        tree,
         host,
         host_address,
         join,

@@ -105,6 +105,8 @@ pub(crate) struct Shared {
     /// and whether anything ever was.
     pub(super) finish: OnceCell<Function>,
     pub(super) has_finalizers: Cell<bool>,
+    /// Whether each instance remembers the script that made it.
+    pub(crate) notes_makers: Cell<bool>,
     /// The classes that have each method of the services, and what they gave scripts.
     pub(crate) service_methods: super::services::ServiceMethods,
     pub(crate) loose: super::services::Loose,

@@ -169,6 +169,12 @@ pub fn union(hash: &crate::Hash) -> String {
     format!("{SCHEME}unions/{hash}")
 }
 
+/// Whether a content id is that of a mesh a union was made into.
+pub fn is_union(id: &str) -> bool {
+    let name = id.strip_prefix(SCHEME);
+    name.is_some_and(|name| name.starts_with("unions/"))
+}
+
 /// The folders in an assets folder whose files stand for references that name no asset
 /// id: each is the scheme of such a reference.
 pub const NAMED_FOLDERS: [&str; 3] = ["rbxasset", "rbxgameasset", "rbxthumb"];

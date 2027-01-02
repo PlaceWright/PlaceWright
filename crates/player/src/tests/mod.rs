@@ -104,7 +104,7 @@ fn place() -> DataModel {
 
 /// A place by itself, as it is played from its file.
 fn source(place: &str) -> crate::session::source::Source {
-    crate::session::source::Source::read(place.as_ref(), None).unwrap()
+    crate::session::source::Source::read(place.as_ref(), None, None).unwrap()
 }
 
 fn quiet(_: OutputLevel, _: &str) {}
