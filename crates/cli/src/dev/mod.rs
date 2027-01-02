@@ -10,6 +10,7 @@
 //! of changes is over.
 
 mod compiler;
+mod link;
 mod names;
 mod player;
 mod typescript;
@@ -23,9 +24,10 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use placewright_core::ClassDb;
-use placewright_project::{Alone, Opened};
+use placewright_project::{Alone, Opened, Problem};
 
 use self::compiler::{Compiler, Heard};
+use self::link::{By, Severity};
 use self::names::Names;
 use self::player::{Ended, Launch, Plays, Running};
 use self::watch::{Change, Known, Settle, Watcher};
@@ -50,7 +52,9 @@ const GAME_FILE: &str = placewright_packager::project::FILE_NAME;
 enum Event {
     Changed(Change),
     Compiler(Heard),
-    /// Ctrl-C.
+    /// Asked for over the link.
+    Restart,
+    /// Ctrl-C, or asked for over the link.
     Stop,
 }
 
@@ -144,9 +148,14 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let (places, this) = places_of(&asked)?;
     let alone = &places[this];
     let (events, happens) = mpsc::channel();
+    // Of a whole game alone: a place file by itself gets no folder of ours beside it.
+    let (link, _listed) = match is_game(&asked.from) {
+        true => link::open(&asked.from, &events),
+        false => Default::default(),
+    };
     let compiler = match asked.no_compile {
         true => None,
-        false => compiler::of(alone, asked.trust, &events)?,
+        false => compiler::of(alone, asked.trust, &events, &link)?,
     };
     hear_stop(events.clone());
     say(match program.has_tools {
@@ -160,6 +169,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         lag: asked.lag,
     };
     let launch = Launch::new(program, plays, asked.options.clone()).map_err(CliError::failed)?;
+    let launch = launch.telling(link);
     Dev::new(asked, &places, launch, compiler, events)?.run(&happens)
 }
 
@@ -202,6 +212,8 @@ struct Opening {
     names: Names,
     /// What is to be said of it.
     words: String,
+    /// The same for a code editor, each with how bad it is.
+    problems: Vec<(Severity, Problem)>,
 }
 
 impl Opening {
@@ -214,11 +226,16 @@ impl Opening {
             known: Known::of(alone, opened, from),
             names,
             words: words_of(opened),
+            problems: opened
+                .warnings
+                .iter()
+                .map(|warning| (Severity::Warning, warning.clone()))
+                .collect(),
         }
     }
 
     /// Of one that cannot be opened, which any change may put right.
-    fn failed(alone: &Alone, why: &str) -> Opening {
+    fn failed(alone: &Alone, why: Problem) -> Opening {
         let mut known = Known::default();
         known.nothing_is_known();
         Opening {
@@ -230,6 +247,7 @@ impl Opening {
                 "warning: {why}\nplacewright: a player who is sent to `{}` cannot go there",
                 alone.place.display()
             ),
+            problems: vec![(Severity::Error, why)],
         }
     }
 
@@ -311,6 +329,14 @@ impl Dev {
                 Ok(Event::Stop) => return Ok(()),
                 Ok(Event::Changed(change)) => self.take_change(change),
                 Ok(Event::Compiler(heard)) => self.take_compiler(heard),
+                Ok(Event::Restart) => {
+                    // As if anything may have changed.
+                    self.changed.push(Change {
+                        path: None,
+                        shape: true,
+                    });
+                    self.settle.at_once();
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 // The watcher holds the other end.
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
@@ -319,10 +345,12 @@ impl Dev {
                 if let Err(why) = self.launch.go_on(game, &self.names) {
                     say(&why);
                     self.game = None;
+                    self.launch.link.waiting();
                 }
             }
             if let Some(ended) = self.game.as_mut().and_then(Running::ended) {
                 self.game = None;
+                self.launch.link.waiting();
                 match ended {
                     Ended::Closed => return Ok(()),
                     Ended::Refused => {
@@ -413,6 +441,8 @@ impl Dev {
             return;
         }
         self.tell(words);
+        let link = &self.launch.link;
+        link.project(self.places.iter().flat_map(|place| &place.problems));
         self.names = Arc::new(Names::of_all(self.places.iter().map(|place| &place.names)));
         // The old one first: the two would have the same saved data.
         if let Some(mut game) = self.game.take() {
@@ -422,15 +452,21 @@ impl Dev {
             }
             game.stop();
         }
+        // Once for them all: what any program of this run finds stays until the next.
+        self.launch.link.clear(By::Script);
         match self.launch.start(&self.names) {
-            Ok(game) => self.game = Some(game),
+            Ok(game) => {
+                self.game = Some(game);
+                self.launch.link.playing();
+            }
             Err(why) => say(&why),
         }
     }
 
     /// Opens each place that `changed` may have changed. Gives the game's folder.
     fn open_places(&mut self, changed: &[Change]) -> Result<PathBuf, CliError> {
-        let (all, this) = places_of(&self.asked)?;
+        let all = places_of(&self.asked);
+        let (all, this) = all.map_err(|why| self.launch.link.not_read(&self.asked.from, why))?;
         self.watch_around(&all[this]);
         let mut before: Vec<Opening> = std::mem::take(&mut self.places);
         let mut places = Vec::new();
@@ -442,8 +478,8 @@ impl Dev {
             }
             places.push(match alone.open(&self.classes) {
                 Ok(opened) => Opening::of(alone, &opened, &self.asked.from),
-                Err(why) if n == this => return Err(CliError::failed(why.to_string())),
-                Err(why) => Opening::failed(alone, &why.to_string()),
+                Err(why) if n == this => return Err(self.launch.link.not_opened(why)),
+                Err(why) => Opening::failed(alone, why),
             });
         }
         self.places = places;
@@ -518,7 +554,8 @@ mod tests {
 
     /// What is started for a player: this test program, asked for this one test. It says what
     /// the place's script holds, and that its input has ended, or that it was told to leave. As
-    /// the servers of several players it says where they are.
+    /// the servers of several players it says where they are. Each has one error that they all
+    /// have and, of several, one of its own.
     #[test]
     fn stand_in() {
         let Some(log) = std::env::var_os(LOG) else {
@@ -539,8 +576,11 @@ mod tests {
         let project = args.iter().find(|arg| arg.ends_with(".project.json"));
         let script = Path::new(project.unwrap()).with_file_name("src/Main.server.luau");
         let script = std::fs::read_to_string(script).unwrap();
+        let fails = |line: &str| eprintln!("error: ServerScriptService.Main:{line}: {script}");
+        fails("9");
         if let Some(file) = after("--serve") {
             note(&format!("serves {script}\n"));
+            fails("5");
             std::fs::write(file, "here").unwrap();
             io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
             return note("ended\n");
@@ -550,6 +590,7 @@ mod tests {
             io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
             return note("closed\n");
         };
+        fails(player);
         assert_eq!(std::fs::read(after("--with").unwrap()).unwrap(), b"here");
         let (closes, closed) = mpsc::channel();
         std::thread::spawn(move || {
@@ -573,6 +614,8 @@ mod tests {
         project: PathBuf,
         script: PathBuf,
         stop: mpsc::Sender<Event>,
+        link: link::Link,
+        _listed: Option<link::Listed>,
         thread: std::thread::JoinHandle<()>,
     }
 
@@ -592,6 +635,7 @@ mod tests {
             let log = home.join("log");
             let (events, happens) = mpsc::channel();
             let stop = events.clone();
+            let (link, _listed) = link::open(&game.join(GAME_FILE), &events);
             let asked = Asked {
                 from: project.clone(),
                 clients: Some(clients),
@@ -599,6 +643,7 @@ mod tests {
             };
             let thread = std::thread::spawn({
                 let log = log.clone();
+                let link = link.clone();
                 move || {
                     let program = player::Program {
                         path: std::env::current_exe().unwrap(),
@@ -612,7 +657,7 @@ mod tests {
                     };
                     let test = ["--exact", "dev::tests::stand_in", "--nocapture", "--"];
                     let launch = Launch::new(program, plays, Vec::new()).unwrap();
-                    let launch = launch.standing_in(&test, LOG, &log);
+                    let launch = launch.standing_in(&test, LOG, &log).telling(link);
                     let (places, _) = places_of(&asked).unwrap();
                     let dev = Dev::new(asked, &places, launch, None, events);
                     dev.unwrap().run(&happens).unwrap();
@@ -624,6 +669,8 @@ mod tests {
                 project,
                 script,
                 stop,
+                link,
+                _listed,
                 thread,
             }
         }
@@ -644,6 +691,22 @@ mod tests {
         fn waits_for_players(&self, players: &[u32]) {
             let here = || (1..=4).filter(|player| self.of(*player, "here").exists());
             until(|| here().eq(players.iter().copied()), || self.logged());
+        }
+
+        /// Waits until the link tells of a game that runs, with an error of these words in
+        /// each of these lines and no others.
+        fn waits_for_errors(&self, words: &str, lines: &[u64]) {
+            let is = || {
+                let (game, problems) = self.link.told();
+                let mut found: Vec<u64> = problems
+                    .iter()
+                    .filter(|it| it["message"] == words)
+                    .filter_map(|it| it["line"].as_u64())
+                    .collect();
+                found.sort();
+                game == "playing" && problems.len() == lines.len() && found == lines
+            };
+            until(is, || format!("{:?}", self.link.told()));
         }
     }
 
@@ -700,6 +763,21 @@ mod tests {
         runs.thread.join().unwrap();
         let logged = std::fs::read_to_string(&runs.log).unwrap();
         assert_eq!(logged, "serves one\nended\nserves two\nended\n");
+        std::fs::remove_dir_all(runs.home).unwrap();
+    }
+
+    #[test]
+    fn the_link_tells_what_any_of_several_players_finds_until_all_start_again() {
+        let runs = Runs::new("linked", 2);
+        // The servers' stay when the players come, and what all find is there once.
+        runs.waits_for_errors("one", &[1, 2, 5, 9]);
+        save(&runs.script, "two");
+        runs.waits_for_errors("two", &[1, 2, 5, 9]);
+        runs.stop.send(Event::Restart).unwrap();
+        runs.waits_for("serves one\nended\nserves two\nended\nserves two\n");
+        runs.waits_for_errors("two", &[1, 2, 5, 9]);
+        runs.stop.send(Event::Stop).unwrap();
+        runs.thread.join().unwrap();
         std::fs::remove_dir_all(runs.home).unwrap();
     }
 }

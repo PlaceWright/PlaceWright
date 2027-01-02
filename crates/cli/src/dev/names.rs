@@ -1,6 +1,7 @@
 //! Which file a script came from. The player knows a script by where it is in the tree, as
 //! `ServerScriptService.Main:12`, and its developer by its file.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use placewright_project::{Opened, Place};
@@ -41,6 +42,17 @@ struct Script {
     file: PathBuf,
     /// Whether the file is the script's text, and not a model with the script in it.
     is_text: bool,
+}
+
+/// Where a line that the player wrote says that something happened.
+pub(super) struct Found {
+    /// The name and the number in the line.
+    pub at: Range<usize>,
+    /// The file to open: the TypeScript, where its line can be told.
+    pub file: PathBuf,
+    pub line: Option<usize>,
+    /// The file and line of the Luau, where `file` is not that.
+    pub compiled: Option<(PathBuf, usize)>,
 }
 
 /// The scripts of a place, and the files they came from.
@@ -96,26 +108,68 @@ impl Names {
     pub fn in_place(&self, line: &str) -> String {
         let mut said = String::new();
         let mut from = 0;
-        for (colon, _) in line.match_indices(':') {
-            let digits = line[colon + 1..].bytes().take_while(u8::is_ascii_digit);
-            let end = colon + 1 + digits.count();
-            let (Ok(number), true) = (line[colon + 1..end].parse(), colon > from) else {
-                continue;
-            };
-            let Some((start, files)) = self.before(&line[from..colon]) else {
-                continue;
-            };
-            let name = &line[from + start..colon];
+        while let Some((at, colon, number, files)) = self.next(line, from) {
+            let name = &line[at.start..colon];
             let all: Vec<String> = files
                 .iter()
                 .map(|script| self.position(script, name, number))
                 .collect();
-            said.push_str(&line[from..from + start]);
+            said.push_str(&line[from..at.start]);
             said.push_str(&all.join(" or "));
-            from = end;
+            from = at.end;
         }
         said.push_str(&line[from..]);
         said
+    }
+
+    /// The first script in a line that is named with a line number, for a program to read.
+    pub fn first(&self, line: &str) -> Option<Found> {
+        let (at, _, number, scripts) = self.next(line, 0)?;
+        let script = scripts.first()?;
+        let luau = (script.file.clone(), number);
+        // The lines of a script inside a model are not its file's.
+        let (file, line, compiled) = match script.is_text {
+            false => (luau.0, None, None),
+            true => match self.typescript_of(script, number) {
+                Some((source, Some(line))) => (source, Some(line), Some(luau)),
+                _ => (luau.0, Some(number), None),
+            },
+        };
+        Some(Found {
+            at,
+            file,
+            line,
+            compiled,
+        })
+    }
+
+    /// The next script with a line number after `from`: where both are in the line, the colon
+    /// between them, the number, and the scripts of that name.
+    fn next(&self, line: &str, from: usize) -> Option<(Range<usize>, usize, usize, Vec<&Script>)> {
+        line[from..].match_indices(':').find_map(|(colon, _)| {
+            let colon = from + colon;
+            let digits = line[colon + 1..].bytes().take_while(u8::is_ascii_digit);
+            let end = colon + 1 + digits.count();
+            let number = line[colon + 1..end].parse().ok()?;
+            let (start, files) = self.before(&line[from..colon])?;
+            Some((from + start..end, colon, number, files))
+        })
+    }
+
+    fn typescript_of(&self, script: &Script, line: usize) -> Option<(PathBuf, Option<usize>)> {
+        let mut all = self.typescript.iter();
+        all.find_map(|of| of.source_of(&script.file, line))
+    }
+
+    #[cfg(test)]
+    pub fn for_tests() -> Names {
+        let mut names = Names::default();
+        names.add(
+            "ServerScriptService.Main",
+            Path::new("/g/Main.server.luau"),
+            true,
+        );
+        names
     }
 
     /// Where in `text` the name of a script that it ends in starts, and the scripts of that
@@ -139,8 +193,7 @@ impl Names {
         if !script.is_text {
             return format!("{name}:{line} (in {file})");
         }
-        let mut typescript = self.typescript.iter();
-        match typescript.find_map(|of| of.source_of(&script.file, line)) {
+        match self.typescript_of(script, line) {
             Some((source, Some(at))) => format!("{}:{at} ({file}:{line})", short(&source)),
             Some((source, None)) => format!("{} ({file}:{line})", short(&source)),
             None => format!("{file}:{line}"),

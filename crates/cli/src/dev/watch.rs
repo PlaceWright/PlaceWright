@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use notify::event::{EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
+use placewright_native::files;
 use placewright_project::{Alone, Opened};
 
 use super::say;
@@ -18,7 +19,7 @@ use super::say;
 const QUIET: Duration = Duration::from_millis(100);
 
 /// Folders that hold no part of a game, whatever changes in them.
-const NEVER: [&str; 2] = [".git", ".placewright"];
+const NEVER: [&str; 2] = [".git", files::OWN_FOLDER];
 
 /// Folders a place played alone has things in beside what its tree is made of.
 const ANIMATIONS: &str = "animations";

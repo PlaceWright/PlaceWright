@@ -22,6 +22,7 @@ mod problem;
 mod reader;
 mod rules;
 mod source;
+mod sourcemap;
 mod texts;
 mod values;
 mod views;
@@ -42,6 +43,7 @@ pub use open::{
 };
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use sourcemap::sourcemap;
 pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
 pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
 

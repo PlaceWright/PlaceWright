@@ -13,6 +13,7 @@ mod merge;
 mod pack;
 mod project;
 mod run;
+mod sourcemap;
 mod store_page;
 mod stories;
 mod subscriptions;
@@ -75,6 +76,12 @@ commands:
                                 after -- is for placewright-player, {player} in
                                 it being the player's number; --player names
                                 another one to run
+  sourcemap [<placewright.toml | place>] [--place <id>] [--output <file>]
+      [--include-non-scripts]
+                                write which file each script of a place came
+                                from, for a Luau language server to complete
+                                by. --include-non-scripts has the rest of the
+                                place in it too
   stories [<placewright.toml | place | package>] [<story>] [--place <id>]
       [--size <width>x<height>]... [--set <control>=<value>]...
       [--list | --screenshot <folder>]
@@ -250,6 +257,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "dev" => dev::command(rest),
         "stories" => stories::command(rest),
         "tree" => tree::command(rest),
+        "sourcemap" => sourcemap::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),

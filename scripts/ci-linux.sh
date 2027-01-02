@@ -29,7 +29,7 @@ docker build --tag placewright-ci --build-arg "PACKAGES=$packages" --build-arg "
 # What ubuntu-latest is: a run's log names its image under "Set up job".
 FROM ubuntu:26.04
 # What the runner's image already has.
-RUN apt-get update && apt-get install -y build-essential cmake curl git nodejs openjdk-21-jdk-headless pkg-config python3 rsync sudo unzip
+RUN apt-get update && apt-get install -y build-essential cmake curl git nodejs npm openjdk-21-jdk-headless pkg-config python3 rsync sudo unzip
 ARG PACKAGES
 RUN apt-get install -y $PACKAGES
 ARG SDK

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use placewright_packager::outputs::{Runtimes, DEV_PLAYER, PLAYER};
 use placewright_roles::BUILD_ID;
 
+use super::link::{Errors, Link};
 use super::names::Names;
 use crate::CliError;
 
@@ -93,6 +94,8 @@ pub(super) struct Launch {
     /// Where each run keeps its windows' places on the screen for the next, and says where
     /// its servers are. Nobody else may look into it.
     folder: PathBuf,
+    /// Is told how the game gets on, with the errors of its scripts.
+    pub link: Link,
 }
 
 /// What is said for which player it is, in the options that are handed on.
@@ -116,7 +119,13 @@ impl Launch {
             before: Vec::new(),
             variable: None,
             folder,
+            link: Link::default(),
         })
+    }
+
+    pub fn telling(mut self, link: Link) -> Launch {
+        self.link = link;
+        self
     }
 
     #[cfg(test)]
@@ -225,9 +234,12 @@ impl Launch {
             })
         });
         let names = Arc::clone(names);
+        let mut errors = Errors::to(self.link.clone());
         let err = child.stderr.take().map(|err| {
             hand_on(err, move |line| {
-                let line = names.in_place(&String::from_utf8_lossy(line));
+                let line = String::from_utf8_lossy(line);
+                errors.hear(&names, &line);
+                let line = names.in_place(&line);
                 let _ = io::stderr().write_all(format!("{second}{line}").as_bytes());
             })
         });
