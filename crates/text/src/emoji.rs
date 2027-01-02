@@ -71,6 +71,13 @@ fn is_picture(character: char) -> bool {
         | '\u{27bf}' | '\u{2b1b}' | '\u{2b1c}' | '\u{2b50}' | '\u{2b55}' | '\u{1f000}'..='\u{1faff}')
 }
 
+/// Whether a character, with what follows it, is shown as an emoji wherever there are any.
+pub(crate) fn is_emoji(text: &str) -> bool {
+    let first = text.chars().next();
+    first.is_some_and(|first| may_start(first) && is_picture(first))
+        || (text.contains(['\u{fe0f}', '\u{20e3}']) && first.is_some_and(may_start))
+}
+
 impl Fonts {
     /// Has emoji drawn by `by`. Text laid out before is to be laid out again. Where there
     /// is none, an emoji is what the fonts held make of it, which is an empty box.

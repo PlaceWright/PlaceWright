@@ -460,3 +460,52 @@ fn a_blank_asset_reference_creates_no_empty_alias() {
     let built = build(&project).unwrap();
     assert!(!built.client.index.aliases.contains_key(""));
 }
+
+#[test]
+fn a_projects_own_fonts_for_the_characters_others_lack_are_packed_with_a_list_of_what_they_have() {
+    use placewright_text::{Face, Fonts, Request, FALLBACK_LIST};
+
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let folder = common::folder("assets", "fallback-fonts");
+    std::fs::copy(fonts.join("Kalam.ttf"), folder.join("a.ttf")).unwrap();
+    std::fs::copy(fonts.join("Kalam-Bold.ttf"), folder.join("b.ttf")).unwrap();
+    let more = "\n[assets]\nfallback-fonts = [ \"a.ttf\", \"b.ttf\" ] # Hindi\n";
+    let project = common::project_in(&folder, PLACE, "", more);
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert!(project.to_toml().contains(more.trim()), "kept as it was");
+    let built = build(&project).unwrap();
+
+    // The client lays words out with what the pack has, and asks for no more than it needs.
+    let mut drawn = Fonts::new();
+    let has = |id: &str| built.client.index.assets.contains_key(id);
+    drawn.expect_fallback(has);
+    let face = Face::from_name("GothamSSm");
+    let mut asked = Vec::new();
+    for text in ["Ag", "हिन्दी"] {
+        while drawn.layout(&Request::new(text, &face, 20.0)).pending {
+            for id in drawn.take_wanted() {
+                let bytes = load(&built.client, Side::Client, &id);
+                drawn.supply(&id, bytes.into()).unwrap();
+                asked.push(id.to_string());
+            }
+        }
+    }
+    assert_eq!(asked[1..], [FALLBACK_LIST, &format!("{FALLBACK_LIST}/1")]);
+    assert!(!built.server.index.assets.contains_key(FALLBACK_LIST));
+
+    // None is packed for a game that names none, and one that is no font is told of.
+    let plain = build(&project_in("no-fallback-fonts", "")).unwrap();
+    assert!(!plain.client.index.assets.contains_key(FALLBACK_LIST));
+    std::fs::write(folder.join("b.ttf"), "no font").unwrap();
+    let error = build(&project).unwrap_err();
+    assert!(error.contains("b.ttf is not a font"), "{error}");
+    std::fs::remove_file(folder.join("b.ttf")).unwrap();
+    let error = project::read(&project.path).unwrap_err();
+    assert!(error
+        .message
+        .contains("the fallback font `b.ttf` is not there"));
+    assert!(error.line.is_some());
+    let wrong = project.to_toml().replace("\"b.ttf\"", "5");
+    let error = project::parse(&project.path, &wrong).unwrap_err();
+    assert!(error.message.contains("must be a list of files"), "{error}");
+}

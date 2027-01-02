@@ -6,10 +6,13 @@ use std::rc::Rc;
 use harfrust::Feature;
 use skrifa::Font;
 
-use crate::emoji::Emoji;
+use crate::emoji::{self, Emoji};
+use crate::fallback::{self, Fallback};
 use crate::families::{self, Choice, File, FontRef, FONT_FILES};
 use crate::raster::{self, GlyphImage, GlyphKey};
 use crate::shape::Cut;
+use crate::system::{StandIn, System};
+use crate::words::Words;
 
 /// The fonts a game has been given, and what is worked out from them.
 #[derive(Default)]
@@ -30,6 +33,10 @@ pub struct Fonts {
     features: Vec<(Box<str>, Rc<[Feature]>)>,
     featured: usize,
     pub(crate) emoji: Emoji,
+    pub(crate) system: System,
+    pub(crate) words: Words,
+    /// The game's own fonts for what others lack.
+    fallback: Fallback,
 }
 
 /// What a font family has.
@@ -71,6 +78,12 @@ impl Fonts {
     /// Takes a font file's bytes, by the content id [`Fonts::take_wanted`] named it by.
     /// Text laid out before it came is to be laid out again.
     pub fn supply(&mut self, content_id: &str, bytes: Rc<[u8]>) -> Result<(), String> {
+        if content_id == fallback::LIST {
+            let listed = fallback::read(&bytes, |id| self.game_file(id));
+            self.fallback = Fallback::Listed(listed.unwrap_or_default());
+            self.changed();
+            return Ok(());
+        }
         let is_family = self.game.contains_key(content_id);
         if let Some(faces) = is_family.then(|| families::game_family(&bytes)).flatten() {
             let faces = faces
@@ -96,20 +109,27 @@ impl Fonts {
             let one = vec![(400, false, file)];
             self.game.insert(content_id.into(), GameFamily::Faces(one));
         }
-        self.files.insert(file, State::Held(font));
+        let before = self.files.insert(file, State::Held(font));
+        if matches!(before, Some(State::Held(_))) {
+            self.forget();
+        }
         self.changed();
         Ok(())
     }
 
     /// Notes that a font cannot be had: text in it is drawn with another held font.
     pub fn refuse(&mut self, content_id: &str) {
-        let mut known = false;
+        let mut known = content_id == fallback::LIST;
+        if known {
+            self.fallback = Fallback::None;
+        }
         if let Some(family) = self.game.get_mut(content_id) {
             *family = GameFamily::Refused;
             known = true;
         }
         if let Some(file) = self.file_of(content_id) {
             self.files.insert(file, State::Refused);
+            self.forget();
             known = true;
         }
         if known {
@@ -133,16 +153,31 @@ impl Fonts {
         }) as u32
     }
 
+    /// Has text laid out again.
     pub(crate) fn changed(&mut self) {
+        self.generation += 1;
+    }
+
+    /// Forgets what was made of the files held, as one is another now.
+    fn forget(&mut self) {
         self.cuts.clear();
         self.by_choice.clear();
-        self.generation += 1;
+    }
+
+    /// Says what the game's pack has. If that is a [list](crate::FALLBACK_LIST) of fonts of
+    /// its own for the characters others lack, it is asked for when one is first missing.
+    pub fn expect_fallback(&mut self, has: impl FnOnce(&str) -> bool) {
+        if matches!(self.fallback, Fallback::None) && has(fallback::LIST) {
+            self.fallback = Fallback::Expected;
+            self.changed();
+        }
     }
 
     /// The content ids of the font files that text laid out so far needed and that have
     /// not been supplied, each told once.
     pub fn take_wanted(&mut self) -> Vec<Rc<str>> {
         self.fed = true;
+        self.take_found();
         std::mem::take(&mut self.wanted)
     }
 
@@ -183,6 +218,9 @@ impl Fonts {
 
     /// Draws a glyph of a layout, without colour. Nothing is kept: the caller keeps it.
     pub fn raster(&mut self, key: &GlyphKey) -> GlyphImage {
+        if key.file == FontRef::Drawn {
+            return self.drawn(key);
+        }
         let choice = Choice {
             file: key.file,
             weight: key.weight,
@@ -228,13 +266,17 @@ impl Fonts {
     }
 
     /// The cut a choice asks for, if its file is held; if not, the file is wanted.
-    fn cut(&mut self, choice: &Choice) -> Option<usize> {
+    pub(crate) fn cut(&mut self, choice: &Choice) -> Option<usize> {
         let key = (choice.file, choice.weight, choice.width, self.featured);
         if let Some(at) = self.by_choice.get(&key) {
             return Some(*at);
         }
-        let State::Held(font) = self.files.get(&choice.file)? else {
-            return None;
+        let font = match choice.file {
+            FontRef::System(file) => &self.system.files.get(usize::from(file))?.font,
+            file => match self.files.get(&file)? {
+                State::Held(font) => font,
+                _ => return None,
+            },
         };
         let features = self
             .featured
@@ -252,7 +294,7 @@ impl Fonts {
             self.wanted.push(match file {
                 FontRef::Ours(file) => Rc::from(file.info().id),
                 FontRef::Game(file) => Rc::clone(&self.game_files[file as usize]),
-                FontRef::Emoji => return State::Refused,
+                FontRef::System(_) | FontRef::Drawn | FontRef::Emoji => return State::Refused,
             });
             State::Asked
         });
@@ -332,32 +374,91 @@ impl Fonts {
             .filter(|file| matches!(self.files.get(file), Some(State::Held(_))))
     }
 
-    /// A held font with a character the text's own font lacks. When none has it, the
-    /// file that is likely to is wanted.
-    pub(crate) fn stand_in(&mut self, character: char, choice: &Choice) -> Option<(Choice, usize)> {
-        let held: Vec<FontRef> = self.held().filter(|file| *file != choice.file).collect();
-        for file in held {
-            let other = Choice {
-                file,
-                line: None,
-                ..*choice
-            };
-            if let Some(cut) = self.cut(&other) {
-                if self.cuts[cut].has(character) {
-                    return Some((other, cut));
+    /// What draws a character, with the marks on it, that the text's own font lacks: a font
+    /// of the game's own for that, one of ours that is held, the one of ours that has it, and
+    /// last the system's. A file that is likely to have it and is not held is wanted.
+    pub(crate) fn stand_in(
+        &mut self,
+        text: &str,
+        own: &Choice,
+        (weight, italic): (u16, bool),
+        language: &Rc<str>,
+    ) -> StandIn {
+        let Some(character) = text.chars().next() else {
+            return StandIn::None;
+        };
+        if emoji::is_emoji(text) {
+            return StandIn::None;
+        }
+        match self.of_fallback(text, character, weight, italic) {
+            StandIn::None => {}
+            found => return found,
+        }
+        if matches!(character, '\u{900}'..='\u{97f}') {
+            // Ours for Devanagari is as written by hand, so the system's own goes before it.
+            match self.of_system(text, language, weight, italic) {
+                StandIn::None => {}
+                found => return found,
+            }
+        }
+        if fallback::is_of_ours(character) {
+            let held: Vec<FontRef> = self.held().filter(|file| *file != own.file).collect();
+            for file in held {
+                let FontRef::Ours(file) = file else { continue };
+                let other = families::stand_in(file, weight, italic);
+                if let Some(cut) = self.cut(&other) {
+                    if self.cuts[cut].draws(text) {
+                        return StandIn::Font(other, cut);
+                    }
+                }
+            }
+            if let Some(file) = fallback::ours_for(character).map(FontRef::Ours) {
+                if file != own.file {
+                    self.want(file);
+                    if matches!(self.files.get(&file), Some(State::Asked)) {
+                        return StandIn::Coming;
+                    }
                 }
             }
         }
-        match character {
-            '\u{900}'..='\u{97f}' => self.want(FontRef::Ours(File::Kalam)),
-            '\0'..='\u{2bff}' | '\u{fb00}'..='\u{fb4f}' => {
-                SPARE
-                    .iter()
-                    .for_each(|file| self.want(FontRef::Ours(*file)));
+        self.of_system(text, language, weight, italic)
+    }
+
+    /// What of the game's own fonts for that draws a character others lack: the nearest
+    /// weight of those that have it.
+    fn of_fallback(&mut self, text: &str, character: char, weight: u16, italic: bool) -> StandIn {
+        let listed = match &self.fallback {
+            Fallback::None => return StandIn::None,
+            Fallback::Asked => return StandIn::Coming,
+            Fallback::Expected => {
+                self.fallback = Fallback::Asked;
+                self.wanted.push(fallback::LIST.into());
+                return StandIn::Coming;
             }
-            _ => {}
+            Fallback::Listed(listed) => listed,
+        };
+        let mut choices: Vec<Choice> = listed
+            .iter()
+            .filter(|font| font.has(character))
+            .map(|font| font.choice(weight, italic))
+            .collect();
+        // The sort keeps the project's order among those that are as near.
+        choices.sort_by_key(|choice| (choice.bold, choice.slant, choice.weight.abs_diff(weight)));
+        for choice in choices {
+            self.want(choice.file);
+            match self.files.get(&choice.file) {
+                Some(State::Asked) => return StandIn::Coming,
+                Some(State::Held(_)) => {
+                    if let Some(cut) = self.cut(&choice) {
+                        if self.cuts[cut].draws(text) {
+                            return StandIn::Font(choice, cut);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
-        None
+        StandIn::None
     }
 }
 

@@ -14,6 +14,8 @@ use crate::fonts::Fonts;
 use crate::raster::{GlyphKey, StrokeJoin, STEPS};
 use crate::rich::{self, Caps, Rich, Style};
 use crate::shape::{self, Measures, Shaped, ShapedGlyph};
+use crate::system::{self, StandIn, Tongue};
+use crate::words;
 use crate::Colour;
 
 /// How much smaller than a capital a small capital is.
@@ -138,6 +140,9 @@ pub struct TextLayout {
     /// At least one, even of no text.
     pub lines: Vec<Line>,
     pub(crate) stops: Vec<Stop>,
+    /// How much of its cluster is before the end of each character of it, for the stops
+    /// that know it.
+    pub(crate) shares: Vec<f32>,
 }
 
 /// A glyph and where its pen stands: draw [`GlyphKey`]'s picture `left` and `top` from
@@ -204,11 +209,15 @@ pub struct Line {
 }
 
 /// A stretch of text of one style, font and direction.
+#[derive(Clone)]
 struct Run {
     style: usize,
     choice: Choice,
     cut: Option<usize>,
+    /// Those of the words' own font: one that stands in for it moves no line.
     measures: Measures,
+    /// How high a line of the letters' own font is, in ems: how large they are.
+    line: f32,
     /// Its own size in pixels, or its share of the text's.
     size: Size,
     pixels: f32,
@@ -232,12 +241,21 @@ impl Run {
     /// The em its letters are drawn at. They are a pixel of the window larger than the
     /// whole pixels of the text size, as Roblox was seen to draw them.
     fn em(&self, base: f32) -> f32 {
+        self.em_of(self.line, base)
+    }
+
+    /// The em of the words' own font.
+    fn own_em(&self, base: f32) -> f32 {
+        self.em_of(self.measures.ascent + self.measures.descent, base)
+    }
+
+    fn em_of(&self, line: f32, base: f32) -> f32 {
         let size = self.size(base);
         if size <= 0.0 {
             return 0.0;
         }
         let drawn = ((size * self.pixels + 0.001).floor() + 1.0) / self.pixels;
-        drawn / (self.measures.ascent + self.measures.descent)
+        drawn / line
     }
 
     /// How far below a line's top its baseline is.
@@ -256,9 +274,14 @@ struct Cluster {
     /// In ems.
     advance: f32,
     glyphs: Range<usize>,
+    /// Where the characters in it end, among [`Prepared::shares`]; none for as wide as each
+    /// other.
+    shares: Range<usize>,
     kind: Kind,
     /// Whether a line may start with it.
     breaks: bool,
+    /// Whether it is part of the letter before it, from which no line parts it.
+    clings: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -274,6 +297,9 @@ struct Prepared<'a> {
     runs: Vec<Run>,
     clusters: Vec<Cluster>,
     glyphs: Vec<ShapedGlyph>,
+    shares: Vec<f32>,
+    /// Each span's run in its own font, with no text.
+    plain: Vec<Run>,
     bidi: Option<BidiInfo<'a>>,
     pending: bool,
     pixels: f32,
@@ -387,6 +413,7 @@ impl Fonts {
             pending: prepared.pending,
             content: Rc::from(content.as_str()),
             glyphs: Vec::with_capacity(prepared.glyphs.len()),
+            shares: prepared.shares.clone(),
             rects: Vec::new(),
             lines: Vec::with_capacity(lines.len()),
             stops: Vec::with_capacity(prepared.clusters.len()),
@@ -448,22 +475,32 @@ impl Fonts {
             runs: Vec::new(),
             clusters: Vec::with_capacity(content.len()),
             glyphs: Vec::with_capacity(content.len()),
+            shares: Vec::new(),
+            plain: Vec::with_capacity(spans.len()),
             bidi: mixed.then(|| BidiInfo::new(content, level)),
             pending: false,
             pixels,
         };
         let mut start = 0;
+        let mut tongue = Tongue::new(content, &self.system.language);
         for (index, (end, style)) in spans.iter().enumerate() {
-            self.prepare_span(&mut prepared, content, start..*end, index, style);
+            self.prepare_span(&mut prepared, &mut tongue, start..*end, index, style);
             start = *end;
         }
+        let starts = match !content.is_ascii() && content.chars().any(words::is_unspaced) {
+            true => self.words.starts(content, &mut self.system),
+            false => Vec::new(),
+        };
         // Clusters are cut where a line may break by the characters on either side.
         let mut before: Option<char> = None;
         for cluster in &mut prepared.clusters {
             let text = &content[cluster.start..cluster.end];
             let first = text.chars().next();
             if let (Some(before), Some(first)) = (before, first) {
-                cluster.breaks = may_break(before, first);
+                cluster.clings = system::clings(first)
+                    || (system::is_virama(before) && !is_space(first) && !first.is_ascii());
+                let starts = || starts.binary_search(&cluster.start).is_ok();
+                cluster.breaks = !cluster.clings && (may_break(before, first) || starts());
             }
             before = text.chars().next_back();
         }
@@ -474,11 +511,12 @@ impl Fonts {
     fn prepare_span(
         &mut self,
         prepared: &mut Prepared,
-        content: &str,
+        tongue: &mut Tongue,
         range: Range<usize>,
         index: usize,
         style: &Style,
     ) {
+        let content = tongue.text;
         let face = &style.face;
         let (choice, cut) = self.primary(&face.family, face.weight, face.italic);
         prepared.pending |= cut.is_none();
@@ -489,51 +527,66 @@ impl Fonts {
                 .as_ref()
                 .is_some_and(|bidi| bidi.levels.get(at).is_some_and(Level::is_rtl))
         };
-        let run = |fonts: &Fonts, choice: Choice, cut: Option<usize>, small, right_to_left| {
-            let mut measures = cut.map_or(Measures::ESTIMATE, |cut| fonts.at(cut).measures);
-            if let Some((ascent, descent)) = choice.line {
-                measures.ascent = ascent;
-                measures.descent = descent;
-            }
-            let share = if small { SMALL_CAPITAL } else { 1.0 };
+        let mut measures = cut.map_or(Measures::ESTIMATE, |cut| self.at(cut).measures);
+        if let Some((ascent, descent)) = choice.line {
+            measures.ascent = ascent;
+            measures.descent = descent;
+        }
+        let run = |piece: Gathered| {
+            let share = if piece.small { SMALL_CAPITAL } else { 1.0 };
             Run {
                 style: index,
-                choice,
-                cut,
+                choice: piece.choice,
+                cut: piece.cut,
                 measures,
+                line: piece.line,
                 size: match style.size {
                     Some(size) => Size::Own(size * share),
                     None => Size::Share(share),
                 },
                 pixels,
-                right_to_left,
+                right_to_left: piece.right_to_left,
             }
         };
+        let own = Gathered {
+            choice,
+            cut,
+            line: measures.ascent + measures.descent,
+            small: false,
+            right_to_left: false,
+        };
+        // A run in the words' own font.
+        let plain = |right_to_left| {
+            run(Gathered {
+                right_to_left,
+                ..own
+            })
+        };
+        prepared.plain.push(plain(false));
         if range.is_empty() {
             // No text at all: its one line is still as tall as its font.
-            prepared
-                .runs
-                .push(run(self, choice, cut, false, level_at(prepared, 0)));
+            let level = level_at(prepared, 0);
+            prepared.runs.push(plain(level));
             return;
         }
 
         // The run being gathered: where it starts, and what sets it apart.
         let mut from = range.start;
-        let mut current: Option<(Choice, Option<usize>, bool, bool)> = None;
+        let mut current: Option<Gathered> = None;
         let mut script = None;
         let mut characters = content[range.clone()].char_indices().peekable();
         while let Some((at, character)) = characters.next() {
             let at = range.start + at;
             if matches!(character, '\n' | '\r' | '\t') {
-                if let Some((choice, cut, small, rtl)) = current.take() {
-                    let run = run(self, choice, cut, small, rtl);
+                if let Some(piece) = current.take() {
+                    let run = run(piece);
                     self.shape_run(prepared, run, content, from..at, style.caps);
                 }
                 let mut end = at + 1;
                 if character == '\r' && characters.next_if(|next| next.1 == '\n').is_some() {
                     end += 1;
                 }
-                let run = run(self, choice, cut, false, level_at(prepared, at));
+                let run = plain(level_at(prepared, at));
                 let advance = if character == '\t' {
                     TAB * self.space(&run)
                 } else {
@@ -545,12 +598,14 @@ impl Fonts {
                     run: prepared.runs.len(),
                     advance,
                     glyphs: 0..0,
+                    shares: 0..0,
                     kind: if character == '\t' {
                         Kind::Space
                     } else {
                         Kind::Newline
                     },
                     breaks: false,
+                    clings: false,
                 });
                 prepared.runs.push(run);
                 from = end;
@@ -558,8 +613,8 @@ impl Fonts {
                 continue;
             }
             if let Some((glyph, length)) = self.emoji.at(&content[at..range.end]) {
-                if let Some((choice, cut, small, rtl)) = current.take() {
-                    let run = run(self, choice, cut, small, rtl);
+                if let Some(piece) = current.take() {
+                    let run = run(piece);
                     self.shape_run(prepared, run, content, from..at, style.caps);
                 }
                 let end = at + length;
@@ -568,7 +623,7 @@ impl Fonts {
                     .is_some()
                 {}
                 // It is as high and as wide as the line of the words' own font.
-                let run = run(self, choice, cut, false, level_at(prepared, at));
+                let run = plain(level_at(prepared, at));
                 let advance = run.measures.ascent + run.measures.descent;
                 let first = prepared.glyphs.len();
                 prepared.glyphs.push(ShapedGlyph {
@@ -583,36 +638,108 @@ impl Fonts {
                     run: prepared.runs.len(),
                     advance,
                     glyphs: first..first + 1,
+                    shares: 0..0,
                     kind: Kind::Text,
                     breaks: false,
+                    clings: false,
                 });
                 prepared.runs.push(run);
                 from = end;
                 script = None;
                 continue;
             }
+            // What is written on a letter is drawn with the letter's font.
+            let length = cluster_at(&content[at..range.end]);
+            let cluster = &content[at..at + length];
+            while characters
+                .next_if(|(next, _)| range.start + next < at + length)
+                .is_some()
+            {}
             let small = style.caps == Caps::Small
                 && !character.to_uppercase().eq(std::iter::once(character));
-            let mut found = (choice, cut);
-            if let Some(cut) = cut.filter(|cut| !self.at(*cut).has(character)) {
-                if joins(character) {
-                    // A mark is drawn with the font of the letter it is on.
-                    if let Some(current) = &current {
-                        found = (current.0, current.1);
+            let right_to_left = level_at(prepared, at);
+            let mut next = Gathered {
+                small,
+                right_to_left,
+                ..own
+            };
+            let lacks = |fonts: &mut Fonts, cut: usize| !fonts.at_mut(cut).draws(cluster);
+            let own_script = cluster.chars().find_map(shape::script_of);
+            let shows = !character.is_whitespace()
+                && !character.is_control()
+                && !cluster.chars().all(shape::is_ignored);
+            if !shows {
+                // A mark that says how those about it are drawn stays with them.
+                if let Some(current) = current.filter(|_| !character.is_whitespace()) {
+                    next = Gathered { small, ..current };
+                }
+            } else if cut.is_some_and(|cut| lacks(self, cut)) {
+                // A stop or a mark of no script of its own goes with the letters before it.
+                let beside = current
+                    .filter(|current| own_script.is_none() && current.choice != choice)
+                    .and_then(|current| Some((current, current.cut?)))
+                    .filter(|(_, cut)| !lacks(self, *cut));
+                let language = tongue.at(at);
+                let looks = (face.weight, face.italic);
+                let found = match beside {
+                    Some((current, cut)) => {
+                        next.line = current.line;
+                        StandIn::Font(current.choice, cut)
                     }
-                } else if !character.is_whitespace() && !character.is_control() {
-                    found = match self.stand_in(character, &choice) {
-                        Some((other, cut)) => (other, Some(cut)),
-                        None => (choice, Some(cut)),
-                    };
+                    None => self.stand_in(cluster, &choice, looks, &language),
+                };
+                match found {
+                    StandIn::Font(other, cut) => {
+                        if beside.is_none() {
+                            next.line = match other.file {
+                                FontRef::System(_) => system::line_of(cluster),
+                                _ => {
+                                    let own = self.at(cut).measures;
+                                    own.ascent + own.descent
+                                }
+                            };
+                        }
+                        next.choice = other;
+                        next.cut = Some(cut);
+                    }
+                    StandIn::Coming => {
+                        prepared.pending = true;
+                        next.cut = None;
+                        next.line = system::line_of(cluster);
+                    }
+                    StandIn::Drawn => {
+                        if let Some(piece) = current.take() {
+                            let run = run(piece);
+                            self.shape_run(prepared, run, content, from..at, style.caps);
+                        }
+                        let end = at + system::piece_of(&content[at..range.end]).max(length);
+                        while characters
+                            .next_if(|(next, _)| range.start + next < end)
+                            .is_some()
+                        {}
+                        next.line = system::line_of(cluster);
+                        next.choice = Choice {
+                            file: FontRef::Drawn,
+                            weight: face.weight,
+                            width: 100,
+                            slant: face.italic,
+                            bold: false,
+                            line: None,
+                        };
+                        next.cut = None;
+                        self.draw_piece(prepared, run(next), content, at..end, &language);
+                        from = end;
+                        script = None;
+                        continue;
+                    }
+                    StandIn::None => {}
                 }
             }
-            let next = (found.0, found.1, small, level_at(prepared, at));
-            let own = shape::script_of(character);
+            let own = own_script;
             let other_script = own.is_some() && script.is_some() && own != script;
             if other_script || current.is_some_and(|current| current != next) {
-                if let Some((choice, cut, small, rtl)) = current.take() {
-                    let run = run(self, choice, cut, small, rtl);
+                if let Some(piece) = current.take() {
+                    let run = run(piece);
                     self.shape_run(prepared, run, content, from..at, style.caps);
                 }
                 from = at;
@@ -621,10 +748,50 @@ impl Fonts {
             script = script.or(own);
             current = Some(next);
         }
-        if let Some((choice, cut, small, rtl)) = current {
-            let run = run(self, choice, cut, small, rtl);
+        if let Some(piece) = current {
+            let run = run(piece);
             self.shape_run(prepared, run, content, from..range.end, style.caps);
         }
+    }
+
+    /// Puts in a stretch of text that the system draws as one.
+    fn draw_piece(
+        &mut self,
+        prepared: &mut Prepared,
+        run: Run,
+        content: &str,
+        range: Range<usize>,
+        language: &Rc<str>,
+    ) {
+        let text = &content[range.clone()];
+        let looks = (run.choice.weight, run.choice.slant);
+        let first = prepared.glyphs.len();
+        let shares = prepared.shares.len();
+        let mut advance = 0.0;
+        if let Some((glyph, ends)) = self.piece(text, language, looks, run.right_to_left) {
+            advance = ends.last().copied().unwrap_or(0.0);
+            prepared.glyphs.push(ShapedGlyph {
+                id: glyph,
+                x: 0.0,
+                y: 0.0,
+                emoji: false,
+            });
+            if ends.len() > 1 && advance > 0.0 {
+                prepared.shares.extend(ends.iter().map(|end| end / advance));
+            }
+        }
+        prepared.clusters.push(Cluster {
+            start: range.start,
+            end: range.end,
+            run: prepared.runs.len(),
+            advance,
+            glyphs: first..prepared.glyphs.len(),
+            shares: shares..prepared.shares.len(),
+            kind: Kind::Text,
+            breaks: false,
+            clings: false,
+        });
+        prepared.runs.push(run);
     }
 
     fn shape_text(&mut self, run: &Run, text: &str, capitals: bool) -> Rc<Shaped> {
@@ -668,11 +835,24 @@ impl Fonts {
                     run: index,
                     advance: cluster.advance,
                     glyphs: first + cluster.first..first + cluster.last,
+                    shares: 0..0,
                     kind,
                     breaks: false,
+                    clings: false,
                 }
             }));
     }
+}
+
+/// What sets a run that is being gathered apart from the next.
+#[derive(Clone, Copy, PartialEq)]
+struct Gathered {
+    choice: Choice,
+    cut: Option<usize>,
+    /// As [`Run::line`].
+    line: f32,
+    small: bool,
+    right_to_left: bool,
 }
 
 /// Where a line goes.
@@ -715,6 +895,8 @@ impl Prepared<'_> {
         // The room taken so far, spaces and all, and the last place to break.
         let mut taken = 0.0;
         let mut place: Option<Broken> = None;
+        // The last place where a word that is too long may be split.
+        let mut within: Option<Broken> = None;
         let mut at = 0;
         while at < self.clusters.len() {
             let cluster = &self.clusters[at];
@@ -724,6 +906,7 @@ impl Prepared<'_> {
                 line = Broken::from(at);
                 taken = 0.0;
                 place = None;
+                within = None;
                 continue;
             }
             let shown = line.seen > line.from;
@@ -736,11 +919,15 @@ impl Prepared<'_> {
                 if cluster.breaks {
                     place = Some(here);
                 }
+                if !cluster.clings {
+                    within = Some(here);
+                }
                 if self.whole(taken + self.advance(cluster, size)) > limit + SLACK {
                     let broken = place.take().unwrap_or_else(|| {
                         split = true;
-                        here
+                        within.unwrap_or(here)
                     });
+                    within = None;
                     lines.push(broken);
                     at = broken.to;
                     line = Broken::from(at);
@@ -823,13 +1010,17 @@ impl Prepared<'_> {
         low as f32
     }
 
-    /// The run dots at a line's end are drawn in: that of the last cluster shown.
-    fn dots_run(&self, line: &Broken) -> Option<&Run> {
+    /// The run dots at a line's end are drawn in: as the last cluster shown, in the words'
+    /// own font.
+    fn dots_run(&self, line: &Broken) -> Option<Run> {
         let last = line.seen.saturating_sub(1).max(line.from);
-        self.clusters
-            .get(last)
-            .map(|cluster| &self.runs[cluster.run])
-            .or(self.runs.first())
+        let last = self.clusters.get(last).map(|cluster| cluster.run);
+        let run = last.map(|run| &self.runs[run]).or(self.runs.first())?;
+        Some(Run {
+            size: run.size,
+            right_to_left: run.right_to_left,
+            ..self.plain[run.style].clone()
+        })
     }
 
     /// Cuts a line short so that it and its dots are within a width.
@@ -844,7 +1035,7 @@ impl Prepared<'_> {
         let Some(run) = self.dots_run(line) else {
             return;
         };
-        let dots = fonts.shape_text(run, ELLIPSIS, false);
+        let dots = fonts.shape_text(&run, ELLIPSIS, false);
         let dots = dots.clusters.iter().map(|dot| dot.advance).sum::<f32>() * run.em(size);
         // The last place the text may end, at any character and at the end of a word.
         let mut any = (line.from, 0.0);
@@ -898,6 +1089,7 @@ impl Prepared<'_> {
             x: place.x,
             width: self.advance(cluster, place.size),
             right_to_left: self.runs[cluster.run].right_to_left,
+            shares: (cluster.shares.start as u32, cluster.shares.end as u32),
         }));
 
         let paragraph = self.bidi.as_ref().and_then(|bidi| {
@@ -1047,11 +1239,11 @@ impl Prepared<'_> {
             return;
         };
         let em = run.em(pen.place.size);
-        let dots = fonts.shape_text(run, ELLIPSIS, false);
+        let dots = fonts.shape_text(&run, ELLIPSIS, false);
         let shown = end < pen.place.hidden_from;
         for dot in &dots.clusters {
             if shown {
-                self.place_glyphs(run, &dots.glyphs[dot.first..dot.last], pen, layout);
+                self.place_glyphs(&run, &dots.glyphs[dot.first..dot.last], pen, layout);
             }
             pen.x += dot.advance * em;
         }
@@ -1063,7 +1255,7 @@ impl Prepared<'_> {
             return;
         };
         let run = &self.runs[bar.run];
-        let em = run.em(pen.place.size);
+        let em = run.own_em(pen.place.size);
         let style = &self.spans[run.style].1;
         let mut add = |kind, y: f32, height: f32, colour, transparency| {
             layout.rects.push(Rect {
@@ -1135,9 +1327,14 @@ fn is_space(character: char) -> bool {
         || (character.is_whitespace() && !matches!(character, '\u{a0}' | '\u{202f}' | '\u{2007}'))
 }
 
-/// Whether a character is drawn on or joined to the one before it.
-fn joins(character: char) -> bool {
-    matches!(character, '\u{300}'..='\u{36f}' | '\u{200d}' | '\u{20d0}'..='\u{20ff}' | '\u{fe00}'..='\u{fe0f}')
+/// How long the character a text starts with is, with the marks on it.
+fn cluster_at(text: &str) -> usize {
+    let mut each = text.chars();
+    match (each.next(), each.next()) {
+        // Nothing is written on a letter that another plain one follows.
+        (Some(first), None | Some('\0'..='\u{2ff}')) => first.len_utf8(),
+        _ => text.graphemes(true).next().map_or(0, str::len),
+    }
 }
 
 fn is_right_to_left(character: char) -> bool {
@@ -1150,6 +1347,11 @@ fn is_right_to_left(character: char) -> bool {
 fn may_break(before: char, after: char) -> bool {
     if is_space(before) {
         return !is_space(after);
+    }
+    // Tibetan puts a mark after each syllable, and Ethiopic may put one after each word.
+    if matches!(before, '\u{f0b}' | '\u{1361}') {
+        return !is_space(after)
+            && !matches!(after, '\u{f0b}'..='\u{f14}' | '\u{1361}'..='\u{1368}');
     }
     if !is_ideographic(before) && !is_ideographic(after) {
         return false;
