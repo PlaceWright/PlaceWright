@@ -342,14 +342,17 @@ impl WgpuRenderer {
             whole &= self.draw_pointer(&mut pass, &self.pointer_last, frame, encodes);
         }
         self.whole = whole;
-        self.overlay.draw(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            shown,
-            [self.config.width, self.config.height],
-            encodes,
-        );
+        // Where the picture is a part of a window, the overlay is that window's.
+        if self.around.is_none() {
+            self.overlay.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                shown,
+                [self.config.width, self.config.height],
+                encodes,
+            );
+        }
         if let Some(stamps) = &mut stamps {
             // A pass that draws nothing, to stamp the end of the last pass's resolve
             // and of the overlay.

@@ -18,6 +18,7 @@ use crate::device::later::{Away, Later};
 use crate::device::setup::GlobalsParts;
 use crate::device::targets::Targets;
 use crate::device::viewports::Viewports;
+use crate::device::window::Around;
 use crate::effects::EffectPainter;
 use crate::frame::done_watch::{Clock, DoneWatch};
 use crate::frame::frame_timer::FrameTimer;
@@ -152,6 +153,8 @@ pub struct WgpuRenderer {
     /// And the roofs' map.
     pub(super) kept_roofs: Option<Cascade>,
     pub(super) planned: Planned,
+    /// The window around the picture, where the picture is only a part of it.
+    pub(super) around: Option<Around>,
     /// The window's picture the next frame is drawn to, if it has been waited for.
     pub(super) acquired: Option<wgpu::SurfaceTexture>,
 }
@@ -237,7 +240,7 @@ impl WgpuRenderer {
     }
 
     /// Waits for the window's next picture, if there is one.
-    fn next_picture(&self) -> Option<wgpu::SurfaceTexture> {
+    pub(super) fn next_picture(&self) -> Option<wgpu::SurfaceTexture> {
         match self.surface.as_ref()?.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(picture)
             | wgpu::CurrentSurfaceTexture::Suboptimal(picture) => Some(picture),
@@ -307,8 +310,8 @@ impl Renderer for WgpuRenderer {
         self.config.height = height;
         // One of the old size is let go of before the surface is set up again.
         self.acquired = None;
-        if let Some(surface) = &self.surface {
-            surface.configure(&self.device, &self.config);
+        if self.around.is_none() {
+            self.configure_surface();
         }
         self.remake_targets(self.targets.resolution);
     }
@@ -431,9 +434,7 @@ impl Renderer for WgpuRenderer {
             return Presented::Skipped;
         }
         let Some(target) = self.acquired.take().or_else(|| self.next_picture()) else {
-            if let Some(surface) = &self.surface {
-                surface.configure(&self.device, &self.config);
-            }
+            self.configure_surface();
             return Presented::Skipped;
         };
         if !self.host_prepares {
