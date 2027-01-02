@@ -184,15 +184,18 @@ It is built only when it is shown to be needed: for speed if [M13's measurements
 ## The dev runner
 
 ```text
-placewright-cli dev [<placewright.toml>] [--place <id>] [--clients <n>] [--lag <ms>]
+placewright-cli dev [<placewright.toml>] [--place <id>] [--player <file>] [--trust | --no-compile]
+                    [--clients <n>] [--lag <ms>] [-- <player options>]
 placewright-cli test [<placewright.toml>]
 ```
+
+What is built of it is in [the dev runner's design](design/dev-runner.md).
 
 - **`dev`** runs the game from its folder in a window and watches the files. A saved script restarts the game. The restart is what has to be fast; keeping a game's state across a changed module is not promised, because Luau modules hold state and connections that cannot be moved in general.
 - **Several clients** run with a real server between them, with lag added if asked. Teleports go between the project's own places.
 - **The inspector** is a panel in the same window: the tree of the server and of each client, live properties, search, the remotes as they pass, pause, and one step at a time.
 - **roblox-ts** projects are compiled by their own `rbxtsc`, which `dev` starts in watch mode, showing its errors with the game's. That runs programs out of the project's folder, so the first time a folder is opened it asks whether the folder is trusted.
-- **Errors name the source.** The position in the Luau is always given. The position in the TypeScript is given where it can be told; whether the compiler can say is checked in M14 slice 2.
+- **Errors name the source.** The position in the Luau is always given. The file of the TypeScript is given with it, and the line there [where it can be told](design/dev-runner.md#errors-name-the-source), as the compiler keeps no record of it.
 - **`test`** runs the project's tests with no window, prints the results, writes them in a form code editors and build servers read, and fails if one fails.
 - **Interface stories** show one piece of the interface alone, at several screen sizes, with controls for its values. A saved file unmounts it and mounts it again with the same values.
 
@@ -382,7 +385,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 ### M14: Dev runner (L)
 
-**Progress:** the studies that slices 3 and 6 begin with are [done](design/tests-and-stories.md): Lunit and a React story run unchanged.
+**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. The studies that slices 3 and 6 begin with are [done](design/tests-and-stories.md): Lunit and a React story run unchanged.
 
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.

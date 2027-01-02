@@ -1,0 +1,267 @@
+//! Which file a script came from. The player knows a script by where it is in the tree, as
+//! `ServerScriptService.Main:12`, and its developer by its file.
+
+use std::path::{Path, PathBuf};
+
+use placewright_project::{Opened, Place};
+
+use super::typescript::TypeScript;
+
+/// What is before a script's name, where that is not the name it has in the place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Before {
+    /// Nothing: it is where it was in the place.
+    Nothing,
+    /// A player: it is a copy in one of their containers.
+    Player,
+    /// A character, in Workspace.
+    Character,
+}
+
+/// The containers whose contents are copied to each player, and what those are called there.
+const COPIED: [(&str, Before, &str); 4] = [
+    (
+        "StarterPlayer.StarterPlayerScripts.",
+        Before::Player,
+        "PlayerScripts.",
+    ),
+    (
+        "StarterPlayer.StarterCharacterScripts.",
+        Before::Character,
+        "",
+    ),
+    ("StarterGui.", Before::Player, "PlayerGui."),
+    ("StarterPack.", Before::Player, "Backpack."),
+];
+
+#[derive(Debug)]
+struct Script {
+    before: Before,
+    name: String,
+    file: PathBuf,
+    /// Whether the file is the script's text, and not a model with the script in it.
+    is_text: bool,
+}
+
+/// The scripts of a place, and the files they came from.
+#[derive(Default)]
+pub(super) struct Names {
+    scripts: Vec<Script>,
+    typescript: Option<TypeScript>,
+}
+
+impl Names {
+    /// Of an opened place. `compiled` is the folder of the roblox-ts project it is made by.
+    pub fn of(opened: &Opened, compiled: Option<&Path>) -> Names {
+        let mut names = Names {
+            scripts: Vec::new(),
+            typescript: compiled.map(TypeScript::of),
+        };
+        for (id, source) in &opened.sources {
+            let is_script = opened.model.is_a(*id, "LuaSourceContainer");
+            let text = source.of("Source").filter(|_| is_script == Ok(true));
+            let (Some(text), Ok(name)) = (text, opened.model.full_name(*id)) else {
+                continue;
+            };
+            names.add(&name, &text.file, matches!(text.place, Place::File));
+        }
+        names
+    }
+
+    fn add(&mut self, name: &str, file: &Path, is_text: bool) {
+        let mut add = |before, name: String| {
+            self.scripts.push(Script {
+                before,
+                name,
+                file: file.to_owned(),
+                is_text,
+            });
+        };
+        add(Before::Nothing, name.to_owned());
+        for (from, before, to) in COPIED {
+            if let Some(rest) = name.strip_prefix(from) {
+                add(before, format!("{to}{rest}"));
+            }
+        }
+    }
+
+    /// The line with every script and its line number in it given as a file and a line.
+    pub fn in_place(&self, line: &str) -> String {
+        let mut said = String::new();
+        let mut from = 0;
+        for (colon, _) in line.match_indices(':') {
+            let digits = line[colon + 1..].bytes().take_while(u8::is_ascii_digit);
+            let end = colon + 1 + digits.count();
+            let (Ok(number), true) = (line[colon + 1..end].parse(), colon > from) else {
+                continue;
+            };
+            let Some((start, files)) = self.before(&line[from..colon]) else {
+                continue;
+            };
+            let name = &line[from + start..colon];
+            let all: Vec<String> = files
+                .iter()
+                .map(|script| self.position(script, name, number))
+                .collect();
+            said.push_str(&line[from..from + start]);
+            said.push_str(&all.join(" or "));
+            from = end;
+        }
+        said.push_str(&line[from..]);
+        said
+    }
+
+    /// Where in `text` the name of a script that it ends in starts, and the scripts of that
+    /// name: several, if the place has some that are called alike.
+    fn before(&self, text: &str) -> Option<(usize, Vec<&Script>)> {
+        let found = self.scripts.iter().filter_map(|script| {
+            let start = text.strip_suffix(script.name.as_str())?.len();
+            starts(&text[..start], script.before).map(|start| (start, script))
+        });
+        let found: Vec<(usize, &Script)> = found.collect();
+        let first = found.iter().map(|(start, _)| *start).min()?;
+        let found = found.into_iter().filter(|(start, _)| *start == first);
+        let mut scripts: Vec<&Script> = found.map(|(_, script)| script).collect();
+        scripts.sort_by(|a, b| a.file.cmp(&b.file));
+        scripts.dedup_by(|a, b| a.file == b.file);
+        Some((first, scripts))
+    }
+
+    fn position(&self, script: &Script, name: &str, line: usize) -> String {
+        let file = short(&script.file);
+        if !script.is_text {
+            return format!("{name}:{line} (in {file})");
+        }
+        let typescript = self.typescript.as_ref();
+        match typescript.and_then(|of| of.source_of(&script.file, line)) {
+            Some((source, Some(at))) => format!("{}:{at} ({file}:{line})", short(&source)),
+            Some((source, None)) => format!("{} ({file}:{line})", short(&source)),
+            None => format!("{file}:{line}"),
+        }
+    }
+}
+
+/// Where a script's whole name starts, whose own part starts at the end of `text`. None if it
+/// is the end of another name.
+fn starts(text: &str, before: Before) -> Option<usize> {
+    let whole = |text: &str| {
+        let last = text.chars().next_back();
+        !last.is_some_and(|last| last.is_alphanumeric() || matches!(last, '_' | '.'))
+    };
+    let holder = match before {
+        Before::Nothing => return whole(text).then_some(text.len()),
+        Before::Player => "Players.",
+        Before::Character => "Workspace.",
+    };
+    let start = text.rfind(holder)?;
+    let player = text[start + holder.len()..].strip_suffix('.')?;
+    (!player.is_empty() && !player.contains(['.', ':']) && whole(&text[..start])).then_some(start)
+}
+
+/// A path as it is said: from the folder the command is run in, where it is in that.
+pub(super) fn short(path: &Path) -> String {
+    let here = std::env::current_dir().unwrap_or_default();
+    // Two ways to one folder may be spelled apart.
+    let whole = |path: &Path| placewright_project::whole(path);
+    let (here, path) = (whole(&here), whole(path));
+    path.strip_prefix(here)
+        .unwrap_or(&path)
+        .display()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names() -> Names {
+        let mut names = Names::default();
+        for (name, file, is_text) in [
+            ("ServerScriptService.Main", "/g/Main.server.luau", true),
+            ("ReplicatedStorage.Main", "/g/shared/Main.luau", true),
+            ("ServerScriptService.a b.Main", "/g/a b/Main.luau", true),
+            ("Workspace.Twin", "/g/Twin.luau", true),
+            ("Workspace.Twin", "/g/Twin~2.luau", true),
+            ("Workspace.Bench.Seat", "/g/Bench.rbxmx", false),
+            (
+                "StarterPlayer.StarterPlayerScripts.Input",
+                "/g/Input.client.luau",
+                true,
+            ),
+            (
+                "StarterPlayer.StarterCharacterScripts.Health",
+                "/g/Health.luau",
+                true,
+            ),
+        ] {
+            names.add(name, Path::new(file), is_text);
+        }
+        names
+    }
+
+    /// The same with the slashes of this system.
+    fn told(line: &str) -> String {
+        names().in_place(line).replace('\\', "/")
+    }
+
+    /// An absolute path, with the drive it is on here.
+    fn at(path: &str) -> String {
+        let path = std::path::absolute(path).unwrap();
+        path.display().to_string().replace('\\', "/")
+    }
+
+    #[test]
+    fn an_error_names_its_file() {
+        let main = at("/g/Main.server.luau");
+        assert_eq!(
+            told("error: ServerScriptService.Main:3: attempt to index nil: 4\n"),
+            format!("error: {main}:3: attempt to index nil: 4\n")
+        );
+        let shared = at("/g/shared/Main.luau");
+        assert_eq!(
+            told("\tReplicatedStorage.Main:12 function go, ServerScriptService.Main:3\n"),
+            format!("\t{shared}:12 function go, {main}:3\n")
+        );
+        let spaced = at("/g/a b/Main.luau");
+        assert_eq!(
+            told("ServerScriptService.a b.Main:3"),
+            format!("{spaced}:3")
+        );
+    }
+
+    #[test]
+    fn a_players_copy_is_known_by_what_it_is_a_copy_of() {
+        let input = at("/g/Input.client.luau");
+        assert_eq!(
+            told("error: Players.Player1.PlayerScripts.Input:7: no"),
+            format!("error: {input}:7: no")
+        );
+        let health = at("/g/Health.luau");
+        assert_eq!(told("Workspace.Player1.Health:2"), format!("{health}:2"));
+    }
+
+    #[test]
+    fn scripts_called_alike_are_all_named_and_one_in_a_model_is_said_to_be() {
+        let (one, two) = (at("/g/Twin.luau"), at("/g/Twin~2.luau"));
+        assert_eq!(told("Workspace.Twin:1"), format!("{one}:1 or {two}:1"));
+        let bench = at("/g/Bench.rbxmx");
+        assert_eq!(
+            told("Workspace.Bench.Seat:9: no"),
+            format!("Workspace.Bench.Seat:9 (in {bench}): no")
+        );
+    }
+
+    #[test]
+    fn what_is_no_script_is_left_as_it_is() {
+        for line in [
+            "placewright-player: timings 12:30:05",
+            "MyServerScriptService.Main:3",
+            "ServerScriptService.Main: 3",
+            "Workspace.Model.Other.Health:2",
+            "::1:2 – :5",
+            "",
+        ] {
+            assert_eq!(names().in_place(line), line);
+        }
+    }
+}

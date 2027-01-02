@@ -70,6 +70,18 @@ pub struct Loaded {
     pub files: BTreeSet<PathBuf>,
 }
 
+/// The one path a file or folder has, by whatever way it was come to, as an opened place gives
+/// them. One that is not there is made absolute and no more.
+pub fn whole(path: &Path) -> PathBuf {
+    open::whole(path)
+}
+
+/// What a JSON file says, with the comments and trailing commas that `tsconfig.json` and its
+/// like may have. None where it is no JSON.
+pub fn read_json(text: &str) -> Option<serde_json::Value> {
+    Some(json::parse(text).ok()??.plain())
+}
+
 /// Reads a project: a `.project.json` file, or a folder with a `default.project.json`.
 pub fn read(path: &Path) -> Result<Project, Problem> {
     reader::read(path)
