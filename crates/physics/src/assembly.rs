@@ -49,6 +49,8 @@ pub(crate) struct Weld {
     pub(crate) offset: CFrame,
     /// Whether a motor holds the second part, which its owner turns and places.
     pub(crate) motor: bool,
+    /// Whether only this side has it.
+    pub(crate) local: bool,
 }
 
 /// Parts that move as one: the root, and each other part with where it is from it.

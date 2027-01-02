@@ -3,5 +3,6 @@
 pub mod assets;
 pub mod defaults;
 pub mod ids;
+pub mod naming;
 pub mod references;
 pub mod videos;

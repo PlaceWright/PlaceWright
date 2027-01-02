@@ -51,6 +51,16 @@ pub fn named(reference: &str) -> String {
     format!("{SCHEME}named/{}", &hash[..32])
 }
 
+/// A reference to a file of the project's own, as its alias is written: with its scheme in
+/// small letters.
+pub(crate) fn of_project(reference: &str) -> Option<String> {
+    const SCHEME: &str = "asset://";
+    let start = reference.get(..SCHEME.len())?;
+    start
+        .eq_ignore_ascii_case(SCHEME)
+        .then(|| format!("{SCHEME}{}", &reference[SCHEME.len()..]))
+}
+
 /// What the packager makes of an asset beside the asset itself, so that a player need not
 /// make it each time it loads. It is asked for by the asset's id with the form's suffix;
 /// see [`Loader::request`](crate::Loader::request).

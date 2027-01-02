@@ -232,6 +232,8 @@ impl App {
             warmed: false,
             shown: false,
             held: false,
+            tool: self.tool.clone(),
+            stepped: self.clock.steps(),
             menu_open: false,
             fullscreen: false,
             typing,

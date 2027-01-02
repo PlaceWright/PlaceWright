@@ -4,6 +4,7 @@
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod assets;
 mod dev;
 mod flags;
 mod folder;
@@ -12,6 +13,7 @@ mod merge;
 mod pack;
 mod project;
 mod run;
+mod sourcemap;
 mod store_page;
 mod stories;
 mod subscriptions;
@@ -56,18 +58,30 @@ commands:
                                 --junit a file for build servers. A test may take
                                 30 seconds of the game's time unless
                                 --test-timeout says otherwise
-  dev [<placewright.toml | place>] [--place <id>] [--player <file>]
-      [--trust | --no-compile] [-- <player options>]
+  dev [<placewright.toml | place>] [--place <id>] [--clients <n>]
+      [--lag <ms>] [--player <file>] [--trust | --no-compile]
+      [-- <player options>]
                                 play a game from its source in a window, and
                                 start it again when a file it is made of is
-                                saved (default: the placewright.toml here). A
+                                saved (default: the placewright.toml here). F8
+                                in the window opens the inspector. --clients
+                                opens a window for each of up to 8 players, side
+                                by side; --lag adds so many milliseconds to the
+                                way to the server and back. A
                                 roblox-ts project is compiled as it is saved, by
                                 its own compiler, once you trust its folder:
                                 --trust says so without being asked, and
                                 --no-compile leaves it to a compiler that you run
                                 yourself. What comes
-                                after -- is for placewright-player; --player
-                                names another one to run
+                                after -- is for placewright-player, {player} in
+                                it being the player's number; --player names
+                                another one to run
+  sourcemap [<placewright.toml | place>] [--place <id>] [--output <file>]
+      [--include-non-scripts]
+                                write which file each script of a place came
+                                from, for a Luau language server to complete
+                                by. --include-non-scripts has the rest of the
+                                place in it too
   stories [<placewright.toml | place | package>] [<story>] [--place <id>]
       [--size <width>x<height>]... [--set <control>=<value>]...
       [--list | --screenshot <folder>]
@@ -92,12 +106,15 @@ commands:
                                 would be written and writes nothing.
                                 --group-loose-parts puts the parts directly in
                                 Workspace in one model
-  export <placewright.toml | .project.json> [--place <id>] <file>
+  export <placewright.toml | .project.json> [--place <id>]
+      [--user <id> | --group <id>] <file>
                                 write a place that is a project folder as one
                                 place file, over any file there: binary if its
                                 name ends in .rbxl, XML if in .rbxlx. Of a game
                                 with several places it is the start place, unless
-                                --place gives another's id
+                                --place gives another's id. The game's own assets
+                                are named by the ids they were uploaded under, to
+                                the user or group given if there are several
   merge-file [--path <name>] <common> <ours> <theirs>
                                 join what two sides made of a world file, instance
                                 by instance and property by property, and write it
@@ -111,6 +128,25 @@ commands:
                                 alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
+  assets <placewright.toml>     list the project's assets, what uses each, and those
+                                that are used nowhere
+  assets rename <placewright.toml> <path> <new path>
+                                give a file of the assets folder another path, in
+                                every source file that names it too
+  assets upload <placewright.toml> [--user <id> | --group <id>] [--place <id>]
+      [--file <path>]... [--id <path>=<id>]... [--anew <path>]...
+      [--key-name <name>] [--yes]
+                                say which files that the game names by their paths
+                                are not on Roblox as they are here, and with --yes
+                                send them, to be owned by that user or group.
+                                --place takes what one place names, and --file the
+                                files named. --id gives the id of a file that is
+                                there already, and --anew sends one that was
+                                refused or may be there. The key is one the wizard
+                                keeps, or PLACEWRIGHT_ROBLOX_API_KEY
+  assets write-ids <placewright.toml> [--user <id> | --group <id>] [--yes]
+                                say where the source files name an uploaded file by
+                                its path, and with --yes write its id there
   build <placewright.toml> [--out <folder>] [--runtimes <folder>]
       [--free-number [--key <file>]]
                                 bake the project's places and the engine's own
@@ -221,11 +257,13 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "dev" => dev::command(rest),
         "stories" => stories::command(rest),
         "tree" => tree::command(rest),
+        "sourcemap" => sourcemap::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),
         "export" => folder::export(rest),
         "merge-file" => merge::command(rest),
+        "assets" => assets::command(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),

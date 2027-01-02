@@ -91,6 +91,7 @@ fn setup(folder: &Path, game: &PackBuilder) -> ServerSetup {
         sells: Default::default(),
         outside: Default::default(),
         failed: Arc::new(AtomicBool::new(false)),
+        lag: Duration::ZERO,
     }
 }
 
@@ -335,6 +336,7 @@ fn a_game_of_two_project_folders_is_built_and_teleported_through() {
         sells: Default::default(),
         outside: Default::default(),
         failed: Arc::clone(&failed),
+        lag: Duration::ZERO,
     };
     let roles = Roles::single_player(setup, &folder.join("save")).unwrap();
     let mut player = Traveller::new(roles);

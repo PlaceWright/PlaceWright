@@ -109,11 +109,12 @@ fn files_named_for_ids_are_picked_up_by_what_they_hold() {
     let project = project_in("folder", "\n[assets]\nfolder = \"files\"\n");
     assert!(project.notes.is_empty(), "{:?}", project.notes);
     assert!(project.assets_folder().ends_with("files"));
-    // A wrong extension, none, one no place names, and one named for no id.
+    // A wrong extension, none, one no place names, one named for no id, and no asset.
     supply(&project, "501.jpg", &png());
     supply(&project, "502", &wav());
     supply(&project, "777.png", &png());
     supply(&project, "logo.png", &png());
+    supply(&project, "logo.txt", b"mine");
     supply(&project, "503.png.replaced", &png());
     let list = look(&project);
     let Status::Supplied(file) = &find(&list, 501).status else {
@@ -126,7 +127,8 @@ fn files_named_for_ids_are_picked_up_by_what_they_hold() {
     assert_eq!(find(&list, 777).uses_text(), "no place names it");
     assert_eq!(find(&list, 777).packed(), Some(Ok(Kind::Image)));
     let files = assets::Files::read(&project.assets_folder(), &mut Seen::default()).unwrap();
-    assert_eq!(files.unnamed, ["logo.png"]);
+    assert_eq!(files.unnamed, ["logo.txt"]);
+    assert!(files.by_path.contains_key("logo.png"));
 }
 
 #[test]

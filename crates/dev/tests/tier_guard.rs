@@ -392,7 +392,7 @@ const RULES: &[Rule] = &[
                       that are trusted are kept",
             },
             Allow {
-                path: "crates/wizard/src/keys.rs",
+                path: "crates/download/src/keys.rs",
                 item: Some("fn config_folder"),
                 why: "finds the user's configuration folder, for the wizard's API keys and notes, which no \
                       running game reads",
@@ -402,6 +402,12 @@ const RULES: &[Rule] = &[
                 item: Some("fn give_secrets"),
                 why: "takes a payment provider's secret for a build, as the project file may not \
                       hold it; no running game reads it",
+            },
+            Allow {
+                path: "crates/cli/src/assets/upload.rs",
+                item: Some("fn keys"),
+                why: "takes the developer's API key for an upload of assets, which is given no other \
+                      way without a window",
             },
             Allow {
                 path: "crates/cli/src/upload.rs",

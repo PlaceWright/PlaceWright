@@ -18,10 +18,13 @@ mod luau;
 pub mod merge;
 mod open;
 mod over;
+mod played;
 mod problem;
 mod reader;
 mod rules;
 mod source;
+mod sourcemap;
+mod texts;
 mod values;
 mod views;
 mod writer;
@@ -38,8 +41,11 @@ use rbx_types::Ref;
 pub use open::{
     alone, is_project, name_of, open, open_over, project_file, Alone, Form, Opened, StatedId,
 };
+pub use played::{game, game_file, Game, GamePlace};
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use sourcemap::sourcemap;
+pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
 pub use writer::{Changed, Changes, Files, Folder, Options, Plan, Recovered, LOOSE_PARTS};
 
 /// A project folder, read.

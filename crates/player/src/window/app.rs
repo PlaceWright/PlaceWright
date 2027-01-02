@@ -40,6 +40,11 @@ use crate::session::leave::leave;
 use crate::session::login::{LogIn, Ways};
 use crate::session::pack;
 use crate::session::roles::Target;
+use crate::tool::{Shared, Tile};
+
+/// What the layer over the game was drawn as: the picture's size, the core menu's state if
+/// there is one, and whether a tool was open.
+pub type MenuDrawn = ([u32; 2], Option<(bool, menu::Allowed)>, bool);
 
 /// How long a run with no window on the screen waits between two frames of its
 /// loading screen; how long a join may take is `placewright_client::limits`.
@@ -55,6 +60,8 @@ pub struct Setup {
     pub title: String,
     /// The file the window's place on the screen is kept in, for the next run.
     pub keep_window: Option<PathBuf>,
+    /// Where the window opens among others, where nothing is kept of it.
+    pub tile: Option<Tile>,
     /// The pack the game's images come from, if not the engine's own.
     pub found: Option<pack::Found>,
     /// The folder the player's saves are in here.
@@ -141,9 +148,11 @@ pub struct App {
     pub view: Option<View>,
     pub phase: Phase,
     /// The core menu, unless the game hides it, and what it was last drawn as: the
-    /// picture's size, and whether it was open.
+    /// picture's size, whether it was open, and whether a tool was.
     pub menu: Option<Menu>,
-    pub menu_drawn: Option<([u32; 2], bool, menu::Allowed)>,
+    pub menu_drawn: Option<MenuDrawn>,
+    /// What is beside the game in the window, if anything.
+    pub tool: Option<Shared>,
     /// The time a screen or the core menu was last drawn over the picture at, in seconds,
     /// which never goes back: see [`crate::dev::replay::FrameClock::over`].
     pub over_time: f64,

@@ -25,6 +25,8 @@ const SHORTEST_WAIT: f64 = 0.001;
 const LONGEST_WAIT: f64 = 0.05;
 /// How long a server at rest waits at most before it looks whether it is to stop.
 const AT_REST: Duration = Duration::from_millis(250);
+/// The same where something [beside](Beside) it waits for what it finds.
+const LOOKED_AT: Duration = Duration::from_millis(10);
 /// How long the functions given to `game:BindToClose` have before the server stops all
 /// the same, as documented for Roblox.
 pub const CLOSING_TIME: Duration = Duration::from_secs(30);
@@ -62,6 +64,13 @@ pub trait Turns {
     }
 }
 
+/// What a program does with a game server it runs beside what the server does itself, as a
+/// tool that shows its tree: it is given a look at it each turn, on its thread. A server that
+/// plays a built game has none.
+pub trait Beside {
+    fn turn(&mut self, server: &GameServer);
+}
+
 /// A game server, as its thread runs it. The server holds its own handles on the
 /// game's stores, which are closed when it stops.
 pub struct Served {
@@ -70,6 +79,10 @@ pub struct Served {
     clock: Part,
     /// Whether all that was asked of the data store is done, since the clock stands still.
     settled: bool,
+    /// How many of the steps that a standing clock was moved on by it has run.
+    stepped: u64,
+    /// What else has a look at it each turn.
+    pub beside: Option<Box<dyn Beside>>,
     /// How many steps it runs in all before it is to stop, if it is to stop by itself.
     /// What it does at its close may take more.
     pub most_steps: Option<u64>,
@@ -107,6 +120,8 @@ impl Served {
             server,
             clock: clock.take_part(),
             settled: false,
+            stepped: clock.steps(),
+            beside: None,
             most_steps: None,
         })
     }
@@ -115,13 +130,27 @@ impl Served {
 impl Turns for Served {
     /// Takes what the clients sent, runs the steps the real clock says are due, each
     /// polling the stores, and tells each client what changed. While the clock stands still
-    /// no step is due: what was asked of the data store is carried out, and the server rests.
+    /// no step is due: what was asked of the data store is carried out, and the server rests,
+    /// but for one step each time the clock is moved on by one.
     fn turn(&mut self) -> f64 {
+        if let Some(beside) = &mut self.beside {
+            beside.turn(&self.server);
+        }
         if self.clock.clock().stands() {
+            if self.clock.clock().steps() != self.stepped {
+                self.stepped += 1;
+                self.settled = false;
+                self.server.pump_one(self.clock.clock().seconds());
+                return 0.0;
+            }
             self.settled |= self.server.runtime().settle_data();
             if self.settled {
                 self.clock.rests();
-                self.clock.clock().until_it_goes(AT_REST);
+                let most = match self.beside {
+                    Some(_) => LOOKED_AT,
+                    None => AT_REST,
+                };
+                self.clock.clock().until_it_moves(self.stepped, most);
             }
             return 0.0;
         }

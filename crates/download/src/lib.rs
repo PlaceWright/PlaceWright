@@ -8,14 +8,17 @@
 //! asked for twice. [`OpenCloud`] is the downloader, over the documented asset delivery
 //! endpoint. [`Fetching`] runs it all on a thread of its own. [`look_up`] asks what a game's
 //! developer products and game passes are called and cost, of a [`Catalog`], which
-//! [`OpenCloud`] is too.
+//! [`OpenCloud`] is too. An [`Uploader`], which it is as well, sends files there, and [`keys`]
+//! is where the developer's keys are remembered.
 
 mod cache;
 mod fetch;
 mod key;
+pub mod keys;
 mod open_cloud;
 mod owners;
 mod sold;
+mod upload;
 
 pub use cache::Cache;
 pub use fetch::{fetch, Event, Fetching, Job, Pace, AT_ONCE};
@@ -26,6 +29,7 @@ pub use sold::{
     look_up, look_up_here, scope_of, why_not, Answer, Catalog, Details, Lookup, PASS_SCOPE,
     PRODUCT_SCOPE, SUBSCRIPTION_SCOPE,
 };
+pub use upload::{OfUpload, Outcome, Parcel, Review, Unsent, UploadKind, Uploader, UPLOAD_SCOPES};
 
 use std::fmt;
 use std::time::Duration;

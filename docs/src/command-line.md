@@ -32,6 +32,7 @@ placewright-cli help                      # every command and option
 |---|---|
 | `check <placewright.toml or place>` | Reads the project and its places, or one place, and says what they hold: scripts, each asset and where it stands, and what is missing |
 | `build <placewright.toml>` | Makes the outputs the project asks for. `--out <folder>` writes them elsewhere; `--runtimes <folder>` takes the runtimes from elsewhere. `--free-number` asks Google Play for a build number that is free |
+| `assets <placewright.toml>` | Lists your [assets](assets.md#name-a-file-by-its-path), what uses each and which are used nowhere. `assets rename` renames one with all that names it, and `assets upload` and `assets write-ids` are for [using them on Roblox](assets.md#use-your-files-on-roblox) |
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
@@ -116,7 +117,33 @@ Run this in the folder of your `placewright.toml`. Your game opens in a window. 
 - If a file cannot be read, such as a `.project.json` with a comma missing, `dev` says where, and the game you have open runs on until you put it right.
 - Each start is a new game. What your scripts saved with `DataStoreService` is kept.
 
+In the game's folder `dev` makes `.placewright/`, which is for this computer alone and which git ignores. Through a file in it, [our VS Code extension](vscode.md) shows the errors of the game and starts it again.
+
 What comes after `--` goes to the player, such as `placewright-cli dev -- --size 800x600`.
+
+### Look inside the running game
+
+Press **F8** in the game's window to open the inspector.
+
+- **Tree** shows every instance on the server and on your client. What is on one side only, or differs, is marked. Type in the box to search.
+- **Choose an instance** to see its properties and attributes as the server has them and as the client has them, and the file it came from.
+- **Remotes** lists the remote events and functions as they pass, with their arguments.
+- **Pause** stops the game on both sides. **Step** moves it on by one simulation step.
+
+The inspector is only there when you play with `dev`. The games you build do not have it, so your players cannot open it.
+
+### Play as several players
+
+```sh
+placewright-cli dev --clients 2 --lag 80
+```
+
+This opens a window for each player, up to 8, with a real server between them. `--lag` adds that many milliseconds to the way to the server and back, and also works for one player.
+
+- Teleports go to the other places of your `placewright.toml`. Each place needs its `id`.
+- Closing a window is that player leaving. Closing the last one ends the command.
+- Saving a file starts all of them again.
+- Each line of output says which player or server it is from.
 
 ### With roblox-ts
 
@@ -127,6 +154,14 @@ The compiler is a program from the project's own folder, so the first time, `dev
 An error names your `.ts` file, with the compiled Luau file and its line after it. roblox-ts keeps no record of which line became which, so the line in the `.ts` file is given only where it is clear.
 
 If you start the compiler yourself, add `--no-compile`.
+
+## Write a source map
+
+```sh
+placewright-cli sourcemap --include-non-scripts --output sourcemap.json
+```
+
+This writes which file each script of your game came from, in the form `rojo sourcemap` has, for the Luau language server to complete by. [Our VS Code extension](vscode.md#completion-of-what-is-in-your-game) does it for you. Without `--include-non-scripts` only the scripts and what they are in are written, and without `--output` it is printed. `--place <id>` takes another place than the start place.
 
 ## Keep a place as a folder
 
@@ -154,7 +189,7 @@ placewright-cli export my-game/default.project.json "My Game.rbxl"
 
 This writes the folder as one place file, to open in Roblox Studio. End the name in `.rbxl`, or in `.rbxlx` for a file in XML. It writes over a file of that name.
 
-You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`.
+You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`. Files that you name [by their path](assets.md#use-your-files-on-roblox) and have uploaded are named by their ids there.
 
 A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file is written with that world. `export` does not write over that place file: give another name.
 

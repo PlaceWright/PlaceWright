@@ -23,6 +23,7 @@ The mark on both is `crates/wizard/icon/placewright.png`, 256 pixels, drawn from
 PlaceWright-<version>-windows-x86_64/
     PlaceWright.exe
     placewright-cli.exe
+    placewright-vscode.vsix   the VS Code extension, by scripts/vscode.sh
     runtimes/            fill-runtimes.sh's folder: build, windows-x86_64/, web/, linux-x86_64/,
                          android/placewright-player.zip
     README.txt, LICENSE-MIT, LICENSE-APACHE
@@ -32,9 +33,9 @@ PlaceWright-<version>-setup.exe              the installer, when Inno Setup is f
 PlaceWright-<version>-android-symbols.zip    what an Android crash is read with
 ```
 
-`<version>` is the workspace's version in `Cargo.toml`. The runtimes come from [`fill-runtimes.sh --dist`](packager.md#the-runtimes), with `--web` unless `--no-web` or `--web-from` gives the browser client built elsewhere; `--linux` builds the Linux server and player [in a container](#which-linux-systems), and `--linux-server` and `--linux-player` each take one built elsewhere from the same commit. `--android` and `--android-player` do the same for [the Android player](#the-android-player). All the release's programs link the C runtime in (`+crt-static`).
+`<version>` is the workspace's version in `Cargo.toml`. The [VS Code extension](design/vscode.md#building-it) needs Node with npm. The runtimes come from [`fill-runtimes.sh --dist`](packager.md#the-runtimes), with `--web` unless `--no-web` or `--web-from` gives the browser client built elsewhere; `--linux` builds the Linux server and player [in a container](#which-linux-systems), and `--linux-server` and `--linux-player` each take one built elsewhere from the same commit. `--android` and `--android-player` do the same for [the Android player](#the-android-player). All the release's programs link the C runtime in (`+crt-static`).
 
-`python scripts/release-check.py [<folder>]` checks a laid-out folder as a developer would use it: `PlaceWright.exe` read by its headers alone, never started (the window subsystem, an icon, version information naming PlaceWright at the version), `placewright-cli.exe` a console program; then that folder's `placewright-cli --version`, `check` on the Baseplate, `check` and `build` of a single-player project with no `--runtimes`, and the game it made played hidden for 150 frames with a bare environment. With the Android player in the release, the project is built for Android too, and each APK and bundle is checked as far as no Android tool is needed: its files, its signatures, and a library that is stripped and lies where a phone can map it. `python scripts/android-check.py --outputs <target>/release-check/out/android` has Google's tools check them. It writes only under `<target>/release-check`.
+`python scripts/release-check.py [<folder>]` checks a laid-out folder as a developer would use it: `PlaceWright.exe` read by its headers alone, never started (the window subsystem, an icon, version information naming PlaceWright at the version), `placewright-cli.exe` a console program, the VS Code extension whole and of that version; then that folder's `placewright-cli --version`, `check` on the Baseplate, `check` and `build` of a single-player project with no `--runtimes`, and the game it made played hidden for 150 frames with a bare environment. With the Android player in the release, the project is built for Android too, and each APK and bundle is checked as far as no Android tool is needed: its files, its signatures, and a library that is stripped and lies where a phone can map it. `python scripts/android-check.py --outputs <target>/release-check/out/android` has Google's tools check them. It writes only under `<target>/release-check`.
 
 ## The notices
 
@@ -162,6 +163,8 @@ To run what CI runs on one machine:
 - `cargo test --doc`, as nextest runs no doc test. No doc test is written now.
 
 `.config/nextest.toml` orders the tests for every run: the longest start first, so none runs on alone at the end, and those that draw or open a window run at most four at a time, since a loaded machine drops the frames they wait for.
+
+`REQUIRE_NODE`, set in CI, makes a missing Node fail the check, which else skips the tests of the purchase relay and of [the VS Code extension](design/vscode.md#building-it).
 
 A test of exact pixels allows for the least a software adapter may differ by, stated beside it.
 

@@ -16,6 +16,9 @@ rustls.workspace = true
 serde_json.workspace = true
 flate2.workspace = true
 
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+keyring.workspace = true
+
 [dev-dependencies]
 placewright-unify.workspace = true
 placewright-testkit.workspace = true

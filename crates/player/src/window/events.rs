@@ -16,7 +16,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use super::app::{App, Phase};
 use super::away::UNSEEN_FRAME;
-use super::kept::Kept;
+use super::kept::{self, Kept};
 use super::view::{picture_size, Cursor, View};
 use crate::machine::graphics;
 use crate::machine::hand::Press;
@@ -267,9 +267,12 @@ impl ApplicationHandler for App {
             None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
         };
         let kept = self.setup.keep_window.as_deref().and_then(Kept::read);
-        let attributes = match kept {
-            Some(kept) => kept.laid_on(attributes, event_loop),
-            None => attributes,
+        // Of one no one sees what is recorded has the size it was recorded for.
+        let tile = self.setup.tile.filter(|_| !self.setup.hidden);
+        let attributes = match (kept, tile) {
+            (Some(kept), _) => kept.laid_on(attributes, event_loop),
+            (None, Some(tile)) => kept::tiled(attributes, event_loop, tile),
+            (None, None) => attributes,
         };
         let fills = self.setup.fullscreen && !self.setup.hidden;
         let attributes = attributes.with_fullscreen(fills.then_some(Fullscreen::Borderless(None)));

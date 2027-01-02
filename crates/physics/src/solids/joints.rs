@@ -332,6 +332,7 @@ impl Solids {
                     parts: [*id, other],
                     offset: CFrame::IDENTITY,
                     motor: false,
+                    local: false,
                 });
             }
         }

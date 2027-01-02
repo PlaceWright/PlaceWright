@@ -30,7 +30,10 @@ TEXTS = ROOT / "installer" / "licences"
 FONTS = ROOT / "assets" / "fonts"
 
 # The programs of a release, by the target they are built for.
-NATIVE = ["placewright-player", "placewright-server", "placewright-cli", "placewright-wizard"]
+NATIVE = [
+    "placewright-player", "placewright-server", "placewright-cli", "placewright-wizard",
+    "placewright-inspect",
+]
 SHIPPED = {
     "x86_64-pc-windows-msvc": NATIVE,
     "x86_64-unknown-linux-gnu": NATIVE,

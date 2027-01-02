@@ -633,7 +633,7 @@ fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             style::muted(
                 ui,
                 &format!(
-                    "Not named for an asset, so not used: {}.",
+                    "Not files an asset can be, so not used: {}.",
                     unnamed.join(", ")
                 ),
             );

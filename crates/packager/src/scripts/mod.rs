@@ -14,9 +14,16 @@
 //!   written, unless its name says it is something else. Any other number is not an asset.
 //!
 //! Every number passes [`ids::check`]; one that fails is given with why.
+//!
+//! - A file of the assets folder is named by its path, as `"asset://images/door.png"`: a
+//!   string that is that and nothing else is one path, spaces and all. Pieces put together
+//!   that are each written out are one too. Where a piece is only known as the game runs,
+//!   the line is given: every file of the folder is in the packs, so it is found all the
+//!   same.
 
 pub(crate) mod follow;
 pub(crate) mod luau;
+pub mod paths;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -70,6 +77,8 @@ pub struct Made {
     pub why: String,
     /// Whether some of its ids were found.
     pub some: bool,
+    /// Whether it makes the path of a file of the assets folder, and no id.
+    pub path: bool,
 }
 
 /// A number that was looked at as an id and is not taken for one.
@@ -368,12 +377,20 @@ impl<'t> Scanner<'t> {
     fn chain(&mut self, at: At, parts: &[At]) {
         let mut text = String::new();
         let mut written = Vec::new();
+        // What is known of it from its start, and the strings that is in.
+        let mut start = Some((String::new(), Vec::new()));
+        let mut known = true;
         for (n, &part) in parts.iter().enumerate() {
             if let Some((more, from)) = self.fixed(part, at) {
+                if let (true, Some((start, from_start))) = (known, &mut start) {
+                    start.push_str(&more);
+                    from_start.extend(from);
+                }
                 text.push_str(&more);
                 written.extend(from);
                 continue;
             }
+            known = false;
             if let Some(start) = references::open_end(&text) {
                 self.used.extend(written.drain(..));
                 let mut after = String::new();
@@ -394,6 +411,34 @@ impl<'t> Scanner<'t> {
             text = "?".to_owned();
             written.clear();
         }
+        if let Some((start, from)) = start.take_if(|(start, _)| references::is_by_path(start)) {
+            self.used.extend(from);
+            self.path_made(at, known.then(|| unescaped(&start).into_owned()));
+        }
+    }
+
+    /// Takes the path of a file that is put together, or notes that it is only known as the
+    /// game runs.
+    fn path_made(&mut self, at: At, whole: Option<String>) {
+        let Some(reference) = whole else {
+            let why = "the file's path is only known as the game runs".to_owned();
+            self.made(at, why, false);
+            if let Some(made) = self.scan.made.last_mut() {
+                made.path = true;
+            }
+            return;
+        };
+        let kind = match self.kinds.get(&at) {
+            Some(kind) => Some(*kind),
+            None => self.follow.kind(at),
+        };
+        self.scan.found.push(Found {
+            spot: self.spot(&Origin::Script(at)),
+            reference,
+            kind,
+            possible: false,
+            via: Some("put together there".to_owned()),
+        });
     }
 
     /// `string.format` with a mark just after a prefix.
@@ -401,6 +446,11 @@ impl<'t> Scanner<'t> {
         let Some((format, from)) = self.fixed(text, at) else {
             return;
         };
+        if references::is_by_path(&format) {
+            self.used.extend(from);
+            self.path_made(at, None);
+            return;
+        }
         let mut n = 0;
         let mut from_here = 0;
         while let Some(mark) = format[from_here..].find('%').map(|to| from_here + to) {
@@ -527,6 +577,7 @@ impl<'t> Scanner<'t> {
             line: self.follow.line(at),
             why,
             some,
+            path: false,
         });
     }
 
@@ -698,6 +749,9 @@ impl<'t> Scanner<'t> {
                 continue;
             };
             let whole = text.trim();
+            if references::is_by_path(whole) && self.whole_path(at, whole) {
+                continue;
+            }
             let mut from = 0;
             for start in references::starts(text) {
                 if start < from {
@@ -761,6 +815,38 @@ impl<'t> Scanner<'t> {
                 self.lost.insert(at.script);
             }
         }
+    }
+
+    /// Takes a string that is the path of a file and nothing else. `false` if it is a list of
+    /// several.
+    fn whole_path(&mut self, at: At, whole: &str) -> bool {
+        if whole.matches("://").count() > 1 {
+            return false;
+        }
+        if self.used.contains(&at) {
+            return true;
+        }
+        let reference = unescaped(whole);
+        // The start of a path, or one with a mark for what is put in it.
+        let marked = |(at, _): (usize, _)| references::format_mark(&reference[at..]).is_some();
+        if reference.ends_with('/') || reference.match_indices('%').any(marked) {
+            if self.is_kept(at) {
+                self.path_made(at, None);
+            }
+            return true;
+        }
+        let kind = match self.kinds.get(&at) {
+            Some(kind) => Some(*kind),
+            None => self.follow.kind(at),
+        };
+        self.scan.found.push(Found {
+            spot: self.spot(&Origin::Script(at)),
+            reference: reference.into_owned(),
+            kind,
+            possible: false,
+            via: None,
+        });
+        true
     }
 
     /// Whether a string goes into a variable or a table, from where it may be joined, and
@@ -1050,4 +1136,66 @@ fn is_named_like_an_asset<'n>(names: impl IntoIterator<Item = &'n str>) -> bool 
 /// A text as its script holds it, each backslash written once.
 fn slashed(text: &str) -> String {
     text.replace("\\\\", "\\")
+}
+
+/// The text a string of a script is, from what is written between its quotes. An escape that
+/// is none stays as it is written.
+pub(crate) fn unescaped(text: &str) -> Cow<'_, str> {
+    if !text.contains('\\') {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let Some(mark) = rest.chars().next() else {
+            out.push('\\');
+            break;
+        };
+        let coded = |from: usize, most: usize, base: u32| {
+            let digits = rest[from..].chars().take(most);
+            let length = digits.take_while(|c| c.is_digit(base)).count();
+            let code = u32::from_str_radix(&rest[from..from + length], base).ok()?;
+            Some((char::from_u32(code)?, from + length))
+        };
+        let (made, length) = match mark {
+            'n' => (Some('\n'), 1),
+            't' => (Some('\t'), 1),
+            'r' => (Some('\r'), 1),
+            '\\' | '"' | '\'' | '`' | '{' | '\n' => (Some(mark), 1),
+            'z' => (None, 1 + rest[1..].len() - rest[1..].trim_start().len()),
+            'x' => coded(1, 2, 16).map_or((Some('\\'), 0), |(c, end)| (Some(c), end)),
+            'u' if rest.starts_with("u{") => match coded(2, 6, 16) {
+                Some((c, end)) if rest[end..].starts_with('}') => (Some(c), end + 1),
+                _ => (Some('\\'), 0),
+            },
+            '0'..='9' => coded(0, 3, 10).map_or((Some('\\'), 0), |(c, end)| (Some(c), end)),
+            _ => (Some('\\'), 0),
+        };
+        out.extend(made);
+        rest = &rest[length..];
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_strings_escapes_are_read() {
+        for (written, read) in [
+            ("a b", "a b"),
+            (r#"it\'s \"x\""#, "it's \"x\""),
+            (r"a\\b\n", "a\\b\n"),
+            (r"\x41\065\u{e9}", "AA\u{e9}"),
+            ("a\\z \n  b", "ab"),
+            (r"\q\", r"\q\"),
+            (r"\xzz\999999", "\\xzz\u{3e7}999"),
+        ] {
+            assert_eq!(unescaped(written), read, "{written}");
+        }
+    }
 }

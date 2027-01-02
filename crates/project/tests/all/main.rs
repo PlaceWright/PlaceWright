@@ -8,5 +8,6 @@ mod over;
 mod problems;
 mod round_trip;
 mod samples;
+mod sourcemap;
 mod sources;
 mod written;

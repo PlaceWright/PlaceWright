@@ -354,8 +354,9 @@ impl DataModel {
         top.is_some_and(|top| top.stage.due)
     }
 
-    /// Whether the host holds an instance that was not destroyed.
-    fn is_held_by_host(&self, id: InstanceId) -> bool {
+    /// Whether the host [holds](Self::hold) an instance that was not destroyed. A client's
+    /// holds all that its server told it of.
+    pub fn is_held_by_host(&self, id: InstanceId) -> bool {
         self.inst(id)
             .is_ok_and(|instance| instance.is_hosts && !instance.destroyed)
     }

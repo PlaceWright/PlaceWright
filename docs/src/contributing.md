@@ -30,7 +30,7 @@ You need 64-bit Windows or Linux.
 | Visual Studio C++ build tools (Windows) | Linking, and compiling Luau. Choose **Desktop development with C++** in the installer |
 | A C++ compiler and the ALSA and udev headers (Linux) | The same, and the player's sound and gamepads |
 | [Python 3](https://www.python.org) | The checks of the docs, which are skipped without it |
-| [Node](https://nodejs.org) 20 or later | The tests of the purchase relay, which are skipped without it |
+| [Node](https://nodejs.org) 22.2 or later, with npm | The tests of the purchase relay and of the VS Code extension, which are skipped without it |
 
 On Debian and Ubuntu:
 

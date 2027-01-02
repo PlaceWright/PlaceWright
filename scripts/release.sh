@@ -13,6 +13,7 @@
 #   PlaceWright-<version>-windows-x86_64/        the release folder:
 #       PlaceWright.exe                          the wizard, a window program
 #       placewright-cli.exe                      the command
+#       placewright-vscode.vsix                  the VS Code extension
 #       runtimes/                                what fill-runtimes.sh made, with build
 #       README.txt, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES.txt
 #   PlaceWright-<version>-windows-x86_64.zip     that folder, zipped
@@ -105,6 +106,7 @@ rm -rf "$folder" "$dist/$name.zip" "$symbols"
 mkdir -p "$folder"
 cp "$target/release/PlaceWright.exe" "$target/release/placewright-cli.exe" "$folder/"
 cp -r "$target/release/runtimes" "$folder/runtimes"
+bash scripts/vscode.sh "$folder/placewright-vscode.vsix"
 [[ "$android" == 1 ]] && cp target/android/symbols.zip "$symbols"
 
 # The mark and the version on both programs, and the mark as the installer's icon.
@@ -124,6 +126,9 @@ game you own and host.
                           placewright-cli check placewright.toml
                           placewright-cli build placewright.toml
                           placewright-cli help
+  placewright-vscode.vsix
+                        the extension for VS Code: in its Extensions view,
+                        choose Install from VSIX.
   runtimes\\             the prebuilt game programs the builds are made from. Keep it
                         beside the two programs.
 

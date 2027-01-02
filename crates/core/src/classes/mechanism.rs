@@ -226,6 +226,13 @@ impl Mechanisms {
         self.clusters.values().flat_map(|one| &one.mechanisms)
     }
 
+    /// The mechanism a part is of, if that has a part that is not anchored.
+    pub fn of_part(&self, part: InstanceId) -> Option<&Mechanism> {
+        let cluster = self.clusters.get(self.of.get(&part)?)?;
+        let mut all = cluster.mechanisms.iter();
+        all.find(|one| one.assemblies.iter().flatten().any(|id| *id == part))
+    }
+
     /// Another number whenever a mechanism came, went or changed.
     pub fn revision(&self) -> u64 {
         self.revision
