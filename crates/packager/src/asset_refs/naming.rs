@@ -14,6 +14,7 @@ use std::rc::Rc;
 use placewright_core::value::asset::{asset_id, canonical, reference_to_path, wrong_path};
 use placewright_native::asset_folder::{self, id_of_file, is_kept_for_others};
 use placewright_native::asset_lock::{self, Lock};
+use placewright_native::files;
 use placewright_place::Format;
 use placewright_project::{each_text, json_texts, write_whole, TextAt};
 use toml_edit::{DocumentMut, Item, Value};
@@ -209,21 +210,29 @@ impl Edits {
         }
         for (at, edit) in self.files.iter().enumerate() {
             if let Err(why) = write_whole(&edit.path, &edit.new) {
-                self.files[..at].iter().for_each(Edit::put_back);
-                return Err(why.to_string());
+                let back: Vec<bool> = self.files[..at].iter().map(Edit::put_back).collect();
+                return Err(match back.contains(&false) {
+                    true => format!("{why}. {NOT_PUT_BACK}"),
+                    false => why.to_string(),
+                });
             }
         }
         Ok(())
     }
 
-    fn put_back(&self) {
-        self.files.iter().for_each(Edit::put_back);
+    /// Whether every file holds again what it held.
+    fn put_back(&self) -> bool {
+        let back: Vec<bool> = self.files.iter().map(Edit::put_back).collect();
+        !back.contains(&false)
     }
 }
 
+/// What is said where some of what was written stays so.
+const NOT_PUT_BACK: &str = "Some files were changed before that and cannot be put back now";
+
 impl Edit {
-    fn put_back(&self) {
-        let _ = write_whole(&self.path, &self.old);
+    fn put_back(&self) -> bool {
+        write_whole(&self.path, &self.old).is_ok()
     }
 }
 
@@ -241,16 +250,16 @@ pub enum Where {
 /// and never changed: a path there is left, with why.
 pub fn in_sources(project: &Project, which: Where, turn: &Turner<'_>) -> Result<Edits, String> {
     let classes = Rc::new(placewright_classdata::class_db());
-    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut sources: BTreeSet<PathBuf> = BTreeSet::new();
     for entry in &project.places {
         let world = project.world_path(entry);
         let path = project.place_path(entry);
         let opened = placewright_project::open_over(&path, world.as_deref(), &classes);
-        files.extend(opened.map_err(|why| why.to_string())?.files);
+        sources.extend(opened.map_err(|why| why.to_string())?.files);
     }
     if which == Where::PlacesAndAssets {
         let folder = project.assets_folder();
-        files.extend(asset_folder::by_path(&folder).files.into_values());
+        sources.extend(asset_folder::by_path(&folder).files.into_values());
     }
     let mut turning = Turning {
         turn,
@@ -260,7 +269,7 @@ pub fn in_sources(project: &Project, which: Where, turn: &Turner<'_>) -> Result<
     let mut edits = Edits::default();
     let folder = std::path::absolute(project.folder());
     let folder = folder.unwrap_or_else(|_| project.folder().to_owned());
-    for path in files.into_iter().filter(|path| path.is_file()) {
+    for path in sources.into_iter().filter(|path| path.is_file()) {
         let before = turning.turned;
         let old = placewright_native::files::read(&path)?;
         let called = path.strip_prefix(&folder).unwrap_or(&path);
@@ -393,6 +402,10 @@ pub struct Rename {
     pub moves: Vec<(PathBuf, PathBuf)>,
     /// The record of uploads, as it is to be.
     lock: Option<(PathBuf, Lock)>,
+    /// The same as `moves`, by the paths in the assets folder.
+    renamed: Vec<(String, String)>,
+    /// The project's folder, where a rename that is under way is noted.
+    project: PathBuf,
 }
 
 /// The endings of a file that Roblox is given in the place of another, by that one's.
@@ -507,6 +520,8 @@ pub fn rename(project: &Project, from: &str, to: &str) -> Result<Rename, String>
         edits,
         moves: moves.collect(),
         lock: (lock != before).then_some((lock_file, lock)),
+        project: project.folder().to_owned(),
+        renamed,
     })
 }
 
@@ -564,36 +579,115 @@ fn in_project_file(
     }))
 }
 
+/// The file in the project's own folder that says which rename is under way.
+fn note_of(project: &Path) -> PathBuf {
+    project.join(files::OWN_FOLDER).join("renaming")
+}
+
 impl Rename {
-    /// Does it: all of it, or where something cannot be written, none of it.
+    /// Does it: all of it, or where something cannot be written, none of it. Before anything
+    /// is changed it is noted, so that one the computer went off in is
+    /// [found](unfinished) and can be finished.
     pub fn apply(&self) -> Result<(), String> {
+        let note = files::own_folder(&self.project)?.join("renaming");
+        let renamed = serde_json::to_vec(&self.renamed).map_err(|why| why.to_string())?;
+        write_whole(&note, &renamed).map_err(|why| why.to_string())?;
+        let done = self.apply_noted();
+        // What could not be put back is finished later.
+        let whole = done.as_ref().err();
+        if !whole.is_some_and(|why| why.ends_with(NOT_PUT_BACK)) {
+            let _ = std::fs::remove_file(&note);
+        }
+        done
+    }
+
+    fn apply_noted(&self) -> Result<(), String> {
         self.edits.write()?;
         let mut moved = Vec::new();
-        let undo = |moved: &[&(PathBuf, PathBuf)]| {
-            for (from, to) in moved {
-                let _ = std::fs::rename(to, from);
+        let undo = |moved: &[&(PathBuf, PathBuf)], why: String| {
+            // Each is tried, whatever became of the one before.
+            let back = moved.iter().map(|(from, to)| std::fs::rename(to, from));
+            let back: Vec<bool> = back.map(|one| one.is_ok()).collect();
+            let back = !back.contains(&false);
+            match self.edits.put_back() && back {
+                true => format!("{why}. Nothing was changed"),
+                false => format!("{why}. {NOT_PUT_BACK}"),
             }
-            self.edits.put_back();
         };
         for pair in &self.moves {
             let (from, to) = pair;
-            let folder = to.parent().unwrap_or(Path::new(""));
-            let done = std::fs::create_dir_all(folder).and_then(|()| std::fs::rename(from, to));
-            if let Err(why) = done {
-                undo(&moved);
-                return Err(format!(
-                    "`{}` cannot be renamed: {why}. Nothing was changed",
-                    from.display()
-                ));
+            if let Err(why) = move_file(from, to) {
+                return Err(undo(&moved, why));
             }
             moved.push(pair);
         }
         if let Some((file, lock)) = &self.lock {
             if let Err(why) = lock.write(file) {
-                undo(&moved);
-                return Err(why);
+                return Err(undo(&moved, why));
             }
         }
         Ok(())
+    }
+}
+
+/// Gives a file another path, and never that of one that is there.
+fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    let failed = |why: &dyn fmt::Display| format!("`{}` cannot be renamed: {why}", from.display());
+    // In other letters it may be the file itself.
+    let is_itself = || matches!((from.canonicalize(), to.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if to.exists() && !is_itself() {
+        return Err(failed(&format!("there is a file `{}` now", to.display())));
+    }
+    let folder = to.parent().unwrap_or(Path::new(""));
+    std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::rename(from, to))
+        .map_err(|why| failed(&why))
+}
+
+/// A rename that was begun and never ended, as where the computer went off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unfinished {
+    /// Each file and its new path, in the assets folder.
+    pub renamed: Vec<(String, String)>,
+}
+
+/// The rename of a project that was cut short, if one was.
+pub fn unfinished(project: &Project) -> Option<Unfinished> {
+    let note = std::fs::read(note_of(project.folder())).ok()?;
+    let renamed: Vec<(String, String)> = serde_json::from_slice(&note).ok()?;
+    (!renamed.is_empty()).then_some(Unfinished { renamed })
+}
+
+impl Unfinished {
+    /// Does what is left of it. What is done already is not done again, at whatever moment
+    /// it was cut short.
+    pub fn finish(&self, project: &Project) -> Result<(), String> {
+        let folder = project.assets_folder();
+        let there = |path: &String| asset_folder::by_path(&folder).files.contains_key(path);
+        let Some((from, to)) = self.renamed.first() else {
+            return Ok(());
+        };
+        if there(from) {
+            // The source files come first, so some of them may name the old path still.
+            return rename(project, from, to)?.apply();
+        }
+        let at = |path: &str| {
+            path.split('/')
+                .fold(folder.clone(), |at, part| at.join(part))
+        };
+        for (from, to) in self.renamed.iter().filter(|(from, _)| there(from)) {
+            move_file(&at(from), &at(to))?;
+        }
+        let lock_file = asset_lock::beside(&project.path);
+        let mut lock = Lock::read(&lock_file)?;
+        let before = lock.clone();
+        for (from, to) in &self.renamed {
+            lock.rename(from, to);
+        }
+        if lock != before {
+            lock.write(&lock_file)?;
+        }
+        let note = note_of(project.folder());
+        std::fs::remove_file(&note).map_err(|why| files::cannot_write(&note, &why))
     }
 }

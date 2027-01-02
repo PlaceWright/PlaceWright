@@ -3,6 +3,7 @@
 
 mod actions;
 mod arrange;
+mod assets;
 mod build;
 mod explorer;
 mod fields;
@@ -42,5 +43,6 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         side: Side::Below,
         size: 130.0,
         draw: Rc::new(output::show),
-    })
+    })?;
+    assets::add(to)
 }

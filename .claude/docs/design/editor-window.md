@@ -9,7 +9,7 @@ cargo run -p placewright-editor -- <path>       # a project's folder, a Rojo pro
 
 It shows a place's world, its tree and its properties, and runs no script. A project is changed in it, and [of anything else one is made](#opening) first. How a place is changed is in [changing a place](editor-changes.md). A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
 
-For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and with either of them a place is looked at as it is and nothing is asked. `--gpu software` draws with no graphics card.
+For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and with either of them a place is looked at as it is, nothing is asked, and no key can be read and nothing uploaded. `--gpu software` draws with no graphics card.
 
 ## Opening
 
@@ -45,6 +45,7 @@ It is to stay usable on a busy machine and a slow one, as a game is built and co
 | `document::open` | The one way in for a place, whatever it is kept as |
 | `commands` | [Changing a place](editor-changes.md), and taking changes back |
 | `saving` | [Writing the changes](editor-saving.md) to the project's files |
+| `assets` | [The project's assets](editor-assets.md), and uploading them |
 
 What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`. A dialog is waited for on a thread, one at a time, and the window says that one is coming and goes on being drawn: a busy computer may take seconds to show it.
 

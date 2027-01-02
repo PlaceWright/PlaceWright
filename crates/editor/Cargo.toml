@@ -12,14 +12,17 @@ placewright-assets.workspace = true
 placewright-classdata.workspace = true
 placewright-client.workspace = true
 placewright-core.workspace = true
+placewright-download.workspace = true
 placewright-gui.workspace = true
 placewright-native.workspace = true
 placewright-pack.workspace = true
+placewright-packager.workspace = true
 placewright-place.workspace = true
 placewright-project.workspace = true
 placewright-render.workspace = true
 placewright-roles.workspace = true
 placewright-scene.workspace = true
+placewright-upload.workspace = true
 placewright-view.workspace = true
 # The window is `winit`'s and its layout `egui`'s; the engine's renderer draws both it and
 # the world. `eframe` is not used: it draws with a `wgpu` of its own version, which cannot

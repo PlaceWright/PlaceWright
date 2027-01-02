@@ -53,6 +53,8 @@ pub struct PlaceReport {
     pub warnings: Vec<String>,
     /// The `placeId` a Rojo project states.
     pub stated_id: Option<StatedId>,
+    /// Every file and folder it was read from.
+    pub files: Vec<PathBuf>,
     /// The file of each script, in a place that is a folder.
     pub script_files: HashMap<InstanceId, PathBuf>,
     /// The properties a pack cannot carry, as `Full.Name.Property (type)`: values of
@@ -289,6 +291,7 @@ fn describe(path: &Path, opened: &Opened, said: &mut dyn FnMut(Stage)) -> PlaceR
         not_carried: not_carried(model),
         warnings: opened.warnings.iter().map(ToString::to_string).collect(),
         stated_id: opened.stated_id.clone(),
+        files: opened.files.iter().cloned().collect(),
         script_files,
         skipped: opened
             .skipped

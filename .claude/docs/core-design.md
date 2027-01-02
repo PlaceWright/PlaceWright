@@ -28,6 +28,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [editor-window.md](design/editor-window.md) | Working on the editor: how to run it, its window, the lists its tools are in, its themes and preferences, or how it is tested |
 | [editor-saving.md](design/editor-saving.md) | Working on how the editor saves: when it does, what is kept in case it ends first, and the questions it asks |
 | [editor-changes.md](design/editor-changes.md) | Working on how the editor changes a place: edits, undo, the properties, the explorer, and the tools that move, turn and resize |
+| [editor-assets.md](design/editor-assets.md) | Working on the editor's assets panel, its small pictures, adding or renaming an asset there, or its window for uploading to Roblox |
 | [run-log.md](design/run-log.md) | Working on what the native player says when it fails, or finding out why a game stopped: its log, the message box, and what is said of a graphics device that is lost |
 | [core-menu.md](design/core-menu.md) | Working on the core menu, its button, fullscreen, or what a game hears while the menu is open |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
@@ -131,7 +132,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json`; on Windows and macOS, `keyring` | No |
 | `placewright-upload` | packager, place, pack, download, native, sound, core, `sha2`, `serde_json` | No |
 | `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui` | No |
-| `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
+| `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, packager, assets, download, upload, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
 | `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, stories, `ctrlc`, `notify`, `serde_json` | No |
 | `placewright-stories` | core, classdata, script, project, simulation, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `pollster`, `serde_json` | No |
 | `placewright-http1` | Nothing | No |

@@ -79,7 +79,7 @@ fn words(ui: &mut Ui, state: &mut State, property: &Property) {
     }
 }
 
-fn typed(ui: &mut Ui, state: &mut State, property: &Property) {
+pub(super) fn typed(ui: &mut Ui, state: &mut State, property: &Property) {
     let Some(document) = state.document.as_ref().filter(|_| can(state, property)) else {
         return words(ui, state, property);
     };

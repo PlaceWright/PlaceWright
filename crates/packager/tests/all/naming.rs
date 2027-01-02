@@ -5,6 +5,7 @@ use crate::common;
 use std::path::Path;
 
 use placewright_native::asset_lock::{self, Lock, Sent, To, Uploaded};
+use placewright_packager::assets;
 use placewright_packager::naming::{self, Form, Turn};
 use placewright_packager::{project, Project};
 
@@ -204,4 +205,99 @@ fn the_paths_of_a_tree_are_turned_for_a_copy_of_it() {
     assert_eq!(text.matches("rbxassetid://9").count(), 5);
     // The one left is that of the comment.
     assert_eq!(text.matches("asset://images/door.png").count(), 1);
+}
+
+/// What a game of [`game`] is with its door renamed, by the texts of its files.
+fn door_is(game: &Project, path: &str) {
+    let to = format!("asset://{path}");
+    for file in [
+        "default.project.json",
+        "src/Shown.model.json",
+        "src/Main.luau",
+    ] {
+        assert!(read(game, file).contains(&to), "{file}");
+    }
+    assert_eq!(read(game, "src/Name.txt"), to);
+    assert!(game.assets_folder().join(path).is_file());
+    assert_eq!(naming::unfinished(game), None);
+}
+
+#[test]
+fn a_rename_cut_short_at_any_moment_is_finished() {
+    let (from, to) = ("images/door.png", "doors/front.png");
+    for moment in 0..4 {
+        let game = game(&format!("cut-{moment}"));
+        let plan = naming::rename(&game, from, to).unwrap();
+        let note = game.folder().join(".placewright/renaming");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, format!(r#"[["{from}","{to}"]]"#)).unwrap();
+        if moment == 1 {
+            // Some of the files, as they would be.
+            let path = game.folder().join("src/Name.txt");
+            std::fs::write(path, format!("asset://{to}")).unwrap();
+        }
+        if moment >= 2 {
+            plan.edits.write().unwrap();
+        }
+        if moment == 3 {
+            let (old, new) = &plan.moves[0];
+            std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+            std::fs::rename(old, new).unwrap();
+        }
+        let unfinished = naming::unfinished(&game).unwrap();
+        unfinished.finish(&game).unwrap();
+        door_is(&game, to);
+        assert!(!note.exists());
+    }
+}
+
+#[test]
+fn a_rename_that_fails_leaves_all_as_it_was_and_writes_over_nothing() {
+    let game = game("fails");
+    let plan = naming::rename(&game, "images/door.png", "doors/front.png").unwrap();
+    let taken = game.assets_folder().join("doors/front.png");
+    std::fs::create_dir_all(taken.parent().unwrap()).unwrap();
+    std::fs::write(&taken, "somebody's").unwrap();
+    let why = plan.apply().unwrap_err();
+    assert!(
+        why.contains("there is a file") && why.contains("Nothing was changed"),
+        "{why}"
+    );
+    door_is(&game, "images/door.png");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"somebody's");
+}
+
+#[test]
+fn a_file_is_added_under_a_name_of_its_own() {
+    let folder = common::folder("naming", "added");
+    let assets_folder = folder.join("assets");
+    let put = |name: &str, bytes: &[u8]| {
+        let path = folder.join("from").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let png = |shade| placewright_pack::image::encode_png(1, 1, &[shade; 4]).unwrap();
+    let add = |file: &Path| assets::add(&assets_folder, file);
+    let door = put("Door.png", &png(1));
+    assert_eq!(add(&door).unwrap(), "images/Door.png");
+    assert_eq!(add(&door).unwrap(), "images/Door.png", "it is there");
+    // Another that Windows would take for the same.
+    let other = put("other/door.png", &png(2));
+    assert_eq!(add(&other).unwrap(), "images/door 2.png");
+    assert_eq!(
+        std::fs::read(assets_folder.join("images/Door.png")).unwrap(),
+        png(1)
+    );
+    assert_eq!(
+        add(&put("nul.png", &png(3))).unwrap(),
+        "images/asset nul.png"
+    );
+    // A number is no asset's id there.
+    assert_eq!(add(&put("12.png", &png(4))).unwrap(), "images/12.png");
+    let inside = assets_folder.join("images/Door.png");
+    assert_eq!(add(&inside).unwrap(), "images/Door.png");
+    assert!(add(&put("notes.txt", b"hello"))
+        .unwrap_err()
+        .contains("no asset can be"));
 }

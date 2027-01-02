@@ -125,7 +125,7 @@ struct Shell {
     /// When the window is next drawn: at once after an event that changes it.
     next: Option<Instant>,
     /// What the dialog that is open is for, and where what is chosen in it comes.
-    choosing: Option<(Ask, Receiver<Option<PathBuf>>)>,
+    choosing: Option<(Ask, Receiver<Vec<PathBuf>>)>,
     failed: Option<String>,
 }
 
@@ -314,20 +314,34 @@ impl Shell {
                 }
             }
             // A dialog nobody sees would wait for ever, and one at a time is enough.
-            Ask::ChooseProject | Ask::ChoosePlace | Ask::ChooseFolder
+            Ask::ChooseProject
+            | Ask::ChoosePlace
+            | Ask::ChooseFolder
+            | Ask::ChooseAssets
+            | Ask::ChooseExport(_)
                 if self.options.hidden || self.choosing.is_some() => {}
             Ask::ChooseProject => {
                 let dialog = self.dialog("Open a project by its folder");
-                self.choose(ask, dialog.pick_folder());
+                self.choose(ask, async move { paths(dialog.pick_folder().await) });
             }
             Ask::ChoosePlace => {
                 let dialog = self.dialog("Make a project of a place file");
                 let dialog = dialog.add_filter("Places", &["rbxl", "rbxlx"]);
-                self.choose(ask, dialog.pick_file());
+                self.choose(ask, async move { paths(dialog.pick_file().await) });
             }
             Ask::ChooseFolder => {
                 let dialog = self.dialog("The folder for the project");
-                self.choose(ask, dialog.pick_folder());
+                self.choose(ask, async move { paths(dialog.pick_folder().await) });
+            }
+            Ask::ChooseAssets => {
+                let dialog = self.dialog("Add files to the project's assets");
+                self.choose(ask, async move { paths(dialog.pick_files().await) });
+            }
+            Ask::ChooseExport(ref name) => {
+                let dialog = self.dialog("Export the place");
+                let dialog = dialog.add_filter("Places", &["rbxl", "rbxlx"]);
+                let dialog = dialog.set_file_name(format!("{name}.rbxl"));
+                self.choose(ask, async move { paths(dialog.save_file().await) });
             }
         }
         self.ask_for_picture();
@@ -335,17 +349,13 @@ impl Shell {
 
     /// Waits for what is chosen in a dialog, on a thread: a system that is busy may take
     /// seconds to show one, and the window is drawn meanwhile.
-    fn choose(
-        &mut self,
-        ask: Ask,
-        dialog: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static,
-    ) {
+    fn choose(&mut self, ask: Ask, dialog: impl Future<Output = Vec<PathBuf>> + Send + 'static) {
         let (send, chosen) = mpsc::channel();
         let window = self.open.as_ref().map(|open| Arc::clone(&open.window));
         let wait = move || {
-            let file = pollster::block_on(dialog);
+            let files = pollster::block_on(dialog);
             // The editor may be closed by now.
-            let _ = send.send(file.map(|file| file.path().to_owned()));
+            let _ = send.send(files);
             if let Some(window) = window {
                 window.request_redraw();
             }
@@ -373,12 +383,16 @@ impl Shell {
         let chosen = match coming.try_recv() {
             Err(TryRecvError::Empty) => return,
             Ok(chosen) => chosen,
-            Err(TryRecvError::Disconnected) => None,
+            Err(TryRecvError::Disconnected) => Vec::new(),
         };
         let state = &mut self.editor.state;
         state.choosing = false;
         let ask = self.choosing.take().map(|(ask, _)| ask);
-        match (ask, chosen) {
+        if matches!(ask, Some(Ask::ChooseAssets)) && !chosen.is_empty() {
+            return state.add_assets(chosen);
+        }
+        match (ask, chosen.into_iter().next()) {
+            (Some(Ask::ChooseExport(_)), Some(file)) => state.export(file),
             (Some(Ask::ChooseFolder), Some(folder)) => {
                 if let Some(making) = &mut state.making {
                     making.choose_folder(folder);
@@ -412,6 +426,26 @@ impl Shell {
             Ok(()) => events.exit(),
             Err(why) => self.fail(events, why),
         }
+    }
+}
+
+/// Where the files chosen in a dialog are: none, or one, or several.
+fn paths(chosen: impl Into<Chosen>) -> Vec<PathBuf> {
+    let Chosen(files) = chosen.into();
+    files.iter().map(|file| file.path().to_owned()).collect()
+}
+
+struct Chosen(Vec<rfd::FileHandle>);
+
+impl From<Option<rfd::FileHandle>> for Chosen {
+    fn from(file: Option<rfd::FileHandle>) -> Chosen {
+        Chosen(file.into_iter().collect())
+    }
+}
+
+impl From<Option<Vec<rfd::FileHandle>>> for Chosen {
+    fn from(files: Option<Vec<rfd::FileHandle>>) -> Chosen {
+        Chosen(files.unwrap_or_default())
     }
 }
 

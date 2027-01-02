@@ -125,6 +125,32 @@ pub fn show_choosing(ui: &Ui, state: &State) {
         });
 }
 
+/// Says what is being done that everything else waits for.
+pub fn show_busy(ui: &Ui, state: &State) {
+    let Some(words) = state.assets.busy else {
+        return;
+    };
+    let frame = Frame::popup(ui.style()).inner_margin(Margin::same(16));
+    let waits = egui::Modal::new(egui::Id::unique("busy")).frame(frame);
+    waits.show(ui.ctx(), |ui| ui.label(words));
+}
+
+/// Says what letting go of the files that are held over the window does.
+pub fn show_dropping(ui: &Ui, state: &State) {
+    if state.assets.game().is_none() || ui.input(|input| input.raw.hovered_files.is_empty()) {
+        return;
+    }
+    let popup = Frame::popup(ui.style()).inner_margin(Margin::symmetric(16, 10));
+    egui::Area::new(egui::Id::unique("dropping"))
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .order(egui::Order::Tooltip)
+        .show(ui.ctx(), |ui| {
+            popup.show(ui, |ui| {
+                ui.label("Let go to add them to the project's assets")
+            });
+        });
+}
+
 /// The same over a place that is open still.
 pub fn show_opening(ui: &mut Ui, state: &mut State) {
     let Some(name) = state.tell_opening() else {

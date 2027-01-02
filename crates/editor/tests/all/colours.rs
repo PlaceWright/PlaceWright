@@ -25,6 +25,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "const AS_IT_IS: Color32 = Color32::WHITE;",
         "no tint on the world's picture",
     ),
+    (
+        "built_in/assets.rs",
+        "const AS_IT_IS: Color32 = Color32::WHITE;",
+        "no tint on an asset's picture",
+    ),
 ];
 
 fn sources(folder: &Path, all: &mut Vec<PathBuf>) {
