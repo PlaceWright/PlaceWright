@@ -175,6 +175,7 @@ pub struct Gui {
     lift: f32,
     tree: Tree,
     pages: Pages,
+    attached: bool,
     player: Option<InstanceId>,
     view: View,
     generation: u64,
@@ -208,6 +209,7 @@ impl Default for Gui {
             lift: 0.0,
             tree: Tree::default(),
             pages: Pages::default(),
+            attached: false,
             player: None,
             view: View {
                 size: [0.0; 2],
@@ -243,22 +245,41 @@ impl Gui {
     /// and the engine's own in `CoreGui`, which is made if it is not there. From then on
     /// this reads the tree's journal, so nothing else may.
     pub fn attach(&mut self, model: &mut DataModel, player: InstanceId) {
-        model.record_changes();
-        model.take_changes();
         self.player = Some(player);
         let own = model.find_first_child_of_class(player, "PlayerGui");
         let core = model.create_service("CoreGui").ok();
-        let places = [own.ok().flatten(), model.service("Workspace"), core];
         self.tree.core = core;
+        self.take_in(
+            model,
+            [own.ok().flatten(), model.service("Workspace"), core],
+        );
+    }
+
+    /// Shows the interfaces a place is saved with, in its `StarterGui` and its `Workspace`,
+    /// as an editor does in which nobody plays. From then on this reads the tree's journal,
+    /// so nothing else may.
+    pub fn attach_saved(&mut self, model: &mut DataModel) {
+        let places = ["StarterGui", "Workspace"].map(|class| model.service(class));
+        self.take_in(model, places);
+    }
+
+    fn take_in(
+        &mut self,
+        model: &mut DataModel,
+        places: impl IntoIterator<Item = Option<InstanceId>>,
+    ) {
+        model.record_changes();
+        model.take_changes();
+        self.attached = true;
         self.tree.places = places.into_iter().flatten().collect();
         for place in self.tree.places.clone() {
             self.tree.take_in(model, place);
         }
     }
 
-    /// Whether a player's interfaces are shown.
+    /// Whether any interfaces are shown.
     pub fn is_attached(&self) -> bool {
-        self.player.is_some()
+        self.attached
     }
 
     /// How many instances the interfaces are made of.
@@ -330,7 +351,7 @@ impl Gui {
     /// Lays out what changed, and writes what scripts read of it into the tree: where
     /// everything is, the size of its text and of what a layout arranged.
     pub fn refresh(&mut self, model: &mut DataModel, view: &View) {
-        if self.player.is_none() {
+        if !self.attached {
             return;
         }
         self.follow(model);

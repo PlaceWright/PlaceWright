@@ -5003,6 +5003,7 @@ name = "placewright-view"
 version = "0.2.0"
 dependencies = [
  "placewright-client",
+ "placewright-core",
  "placewright-gui",
  "placewright-pack",
  "placewright-render",
@@ -5010,6 +5011,7 @@ dependencies = [
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",
+ "placewright-text",
 ]
 
 [[package]]

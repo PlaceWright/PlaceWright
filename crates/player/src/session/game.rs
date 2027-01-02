@@ -7,10 +7,9 @@ use placewright_render::{Camera, Frame, Quality};
 use placewright_roles::{ServerId, UserId};
 use placewright_script::{InputEvent, MouseBehavior};
 use placewright_view::work::Budget;
-use placewright_view::{Display, Loading, Mouse, Shot, WorldView};
+use placewright_view::{Display, FlyCamera, Loading, Mouse, Shot, WorldView};
 
 use crate::client::Client;
-use crate::dev::fly_camera::FlyCamera;
 use crate::dev::replay::{FrameClock, Replay};
 use crate::dev::timings::Timings;
 use crate::machine::memory;

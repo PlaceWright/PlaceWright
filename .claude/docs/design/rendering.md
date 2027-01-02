@@ -170,6 +170,8 @@ The world may be drawn at a share of the window's width and height, in steps of 
 - An outline beside its own fill lets a little of what is behind through where both fade, on a turned or rounded edge. Drawn beneath an opaque fill, with its band starting a pixel inside the edge, it does not.
 - `Graphics::off_screen` readies a device with no window, which the tests in `crates/render/tests/all/gui.rs` take pictures with. Two more there are run by hand: one writes a sheet of everything a layer can hold, one says what 5,000 quads cost.
 
+**The picture as part of a window.** An editor has panels round its picture, on the same device. `WgpuRenderer::set_window` says how large the window is, and `resize` from then on how large the picture is. The frame is drawn to a texture of that size exactly as it is to a whole window; the overlay then covers the window and shows the picture where a mesh of it names `Overlay::PICTURE`. `show_window(None)` draws the overlay anew over the picture as it was, for when only the panels changed, and `capture_window` gives the whole window's pixels with no window open. A renderer never told of a window draws as it always has.
+
 ### Layers in the world
 
 `gui_world.wgsl` draws a layer in the world, with the globals of the picture. In linear light:
@@ -331,11 +333,11 @@ A frame runs each time the window's events have all been taken, and what waits f
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error, on either side.
 
-The player's files are in folders by topic: `startup` holds the command line and `run`, which wires the roles and hands them to the window; `window` the window's state (`App` and its `Phase`), its events, and the frames of loading, playing and a fault; `session` the pack, the roles, the join, and the `Game` being played with its input and the work it spreads over frames; `machine` the sound, graphics device and keys; `screens` what is shown over the picture; and `dev` the free camera, recorded input and timings.
+The player's files are in folders by topic: `startup` holds the command line and `run`, which wires the roles and hands them to the window; `window` the window's state (`App` and its `Phase`), its events, and the frames of loading, playing and a fault; `session` the pack, the roles, the join, and the `Game` being played with its input and the work it spreads over frames; `machine` the sound, graphics device and keys; `screens` what is shown over the picture; and `dev` recorded input and timings.
 
 **Gamepads** come through `gilrs`, on Windows from its gaming input and on Linux from `udev`, whose headers (`libudev-dev`) the player needs to build. `machine::gamepads` gives each a place from 0 while it is plugged in, is read before each frame, and runs the two motors. Android has [a way of its own](android-player.md#gamepads). A hidden run opens none, so that a gamepad on the machine does not disturb a check. A finger on the window is a `Touch`; the computer still counts as played with a keyboard and a mouse.
 
-The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts 14 studs above the ground and 28 back from the origin, looking at it: the camera a place saved [stays on the server](client-and-server.md#what-a-client-is-told). Scripts neither see it nor move it.
+The **free camera** is `FlyCamera` in `placewright-view`: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts 14 studs above the ground and 28 back from the origin, looking at it: the camera a place saved [stays on the server](client-and-server.md#what-a-client-is-told). Scripts neither see it nor move it.
 
 ### What the timings say
 
