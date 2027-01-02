@@ -49,6 +49,8 @@ One consumed before is paid as well, since its tags say that it was for this ord
 - **The tags** go with a purchase as its [obfuscated ids](https://developer.android.com/reference/com/android/billingclient/api/BillingFlowParams.Builder), of 64 characters at most, in which Google blocks anything that tells who a player is. The account is 32 characters of a hash of the game's id and the user's; the order is its own random id.
 - **Test purchases** have a `testPurchaseContext`. The server's log says of each that nobody paid real money; they give the same as others.
 
+[Subscriptions](subscriptions.md#in-google-play) are acknowledged in place of consumed, and asked after as long as they go on.
+
 ## A game played alone
 
 There is no relay. Google [signs each purchase](https://developer.android.com/reference/com/android/billingclient/api/Purchase) with a key it keeps for the app, and the game checks that with the public half in its pack (RSA, PKCS #1 v1.5 with SHA-1). The signed text must also name the app, the product, the account, the order and the token that was handed in. What a server would ask Google to do is then the app's to do:
@@ -79,7 +81,7 @@ A payment that is paid later and is not within 30 days is dropped, as nobody tel
 
 ## The products in Google Play
 
-Each product and pass has to be in Google Play before it can be sold. Its id is `product_<id>` or `pass_<id>`, by Play's rules: small letters, digits, `_` and `.`, a letter or digit first; an id can never be changed or used again.
+Each product, pass and [subscription](subscriptions.md#sending-them-to-google-play) has to be in Google Play before it can be sold. Its id is `product_<id>` or `pass_<id>`, by Play's rules: small letters, digits, `_` and `.`, a letter or digit first; an id can never be changed or used again.
 
 `google_play::catalog::send(key, settings, sales, language, prices, job)` puts the list there by [`monetization.onetimeproducts`](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts), for each app. It takes the same `Job` as a relay's deployment: it says what it is doing and how far it is, and stops between two requests when told to. Sent again, it goes on where it was.
 
@@ -164,11 +166,11 @@ Google's [billing library](../android.md#the-app), version 9.2.1, is called as [
 | When | The app |
 |---|---|
 | The first thing is asked | Connects, with pending purchases and reconnecting by itself turned on. What is asked before it is connected waits. If it cannot connect, what waits is answered with the code it gave, and the next question connects again |
-| `price(product)` | `queryProductDetailsAsync`. Keeps the details, and answers with the price of the [offer sold](#which-offer-is-sold), or [why there is none](#what-the-codes-become) |
+| `price(product, monthly)` | `queryProductDetailsAsync`, of a subscription or of a product. Keeps the details, and answers with the price of the [offer sold](#which-offer-is-sold), or [why there is none](#what-the-codes-become) |
 | `buy(sale)` | `launchBillingFlow` with the details kept, the account and the order. While the player is away the system lets no screen open, so it opens as they come back |
 | `onPurchasesUpdated`, `OK` | `Purchase` for each, whether or not a sale is open: a pending one that is paid comes this way too |
 | ... anything else | The sale has ended, and Google is asked at once for what was bought: [see below](#a-sale-that-ends) |
-| `unfinished()`, and each time the game comes to the front | `queryPurchasesAsync`; a `Purchase` for each, pending ones too |
+| `unfinished()`, and each time the game comes to the front | `queryPurchasesAsync`, of products and then of subscriptions; a `Purchase` for each, pending ones too, but for a subscription that is acknowledged |
 | `finish(order, token)` | `consumeAsync` with the token, which is all before the first comma. `OK` or `ITEM_NOT_OWNED`: `Finished`. Anything else says nothing, and the game asks again |
 
 - **A purchase** is handed in as `google_play::handed(token, json, signature)`, the three as Google gave them: the signature is of the JSON's bytes. Its order is the obfuscated profile id, or empty.

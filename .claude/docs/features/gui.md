@@ -22,6 +22,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `StyleSheet`, `StyleRule`, `StyleLink`, `StyleDerive`, `StyleQuery` | Built | [Its members](#styles) |
 | `Path2D` | Built | [Its members](#path2d) |
 | `VideoFrame` | Built | [Its members](#videoframe) |
+| `VideoPlayer`, `VideoDisplay` | Built | [Their members](#videoplayer-and-videodisplay) |
 | `AdGui` | Built | There are no ads: it shows its `FallbackImage`, or nothing. `Status` stays `Inactive` and `OnAdEvent` is never called |
 | `ClickDetector`, `ProximityPrompt`, `DragDetector` | Built | [Their own list](interaction.md) |
 
@@ -80,7 +81,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Property | Status | Note |
 |---|---|---|
 | `Text`, `ContentText`, `RichText` | Built | Every tag of the public guide. [Emoji](../design/text.md#emoji) on Android alone |
-| `FontFace`, `Font` | Partial | Every font Roblox names, each drawn with [an open font](../design/text.md#the-families). Not a game's own |
+| `FontFace`, `Font` | Partial | Every font Roblox names, each drawn with [an open font](../design/text.md#the-families). Characters of other scripts are drawn with [the system's fonts](../design/text.md#characters-our-fonts-lack), so they look a little different from one device to another |
 | `TextSize`, `TextScaled`, `TextWrapped`, `LineHeight` | Built | The older names `FontSize` and `TextWrap` too |
 | `TextXAlignment`, `TextYAlignment`, `TextDirection`, `TextTruncate` | Built | |
 | `MaxVisibleGraphemes` | Built | |
@@ -195,6 +196,20 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Play`, `Pause` | Built | Setting `Playing` does the same |
 | `Loaded`, `Played`, `Paused`, `Ended`, `DidLoop` | Built | |
 
+## VideoPlayer and VideoDisplay
+
+How they behave, and how that was measured, is in [the design](../design/video.md#a-videoplayer).
+
+| Member | Status | Note |
+|---|---|---|
+| `VideoPlayer`: `VideoContent`, `IsLoaded`, `IsPlaying`, `Looping`, `PlaybackSpeed`, `TimeLength`, `TimePosition`, `Resolution`, `Volume` | Built | The files of a [`VideoFrame`](#videoframe) |
+| `Play`, `Pause`, `LoadAsync`, `Unload` | Built | |
+| `DidEnd`, `DidLoop`, `PlayFailed` | Built | |
+| `InternalVideoUsage`, `MaximumResolution` | Platform | Raise an error, as there: no script may use them |
+| `VideoDisplay`: `ScaleType`, `ResampleMode`, `VideoColor3`, `VideoTransparency`, `VideoRectOffset`, `VideoRectSize` | Built | On a `ScreenGui`, a `SurfaceGui` and a `BillboardGui` |
+| `TileSize` | Built | Changes nothing, as there |
+| `GetConnectedWires`, `GetInputPins`, `GetOutputPins`, `WiringChanged` of both | Built | |
+
 ## Dragging
 
 | Member of `UIDragDetector` | Status | Note |
@@ -274,4 +289,4 @@ Each loads, replicates and keeps its properties, and shows nothing.
 | `InputActionLabel` | Shows the key or button of an `InputAction` |
 | `UIBlur` | Blurs what is behind an object |
 | `ParticleEmitter2D` | Particles in the interface |
-| `VideoPlayer`, `VideoDisplay`, `VideoSampler`, `VideoService` | Video by wires, and its frames read by a script. A [`VideoFrame`](#videoframe) plays |
+| `VideoSampler`, `VideoService` | The pictures of a video, read by a script |

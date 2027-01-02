@@ -105,6 +105,20 @@ See [Images, sounds and other assets](assets.md).
 | `extra-ids` | None | Ids to add that were not found |
 | `skipped-ids` | None | Numbers that are not assets after all |
 | `ffmpeg` | The one on the `PATH` | What converts videos |
+| `fallback-fonts` | None | [Fonts for other languages](#fonts-for-other-languages) |
+
+### Fonts for other languages
+
+PlaceWright's fonts have the Latin, Greek, Cyrillic and Hebrew letters. Text in other languages, such as Chinese, Arabic or Thai, is drawn with the fonts of the player's own device, so it works with nothing to set, and looks a little different from one device to another.
+
+For one look everywhere, name font files of your own, from the project file's folder:
+
+```toml
+[assets]
+fallback-fonts = ["fonts/NotoSansJP.ttf", "fonts/NotoSansThai.ttf"]
+```
+
+They are used for the characters that a text's own font does not have, the first file that has one before the others. Use `.ttf` or `.otf` files whose licence lets you ship them. The game grows by their size, which for Chinese, Japanese or Korean is several megabytes. In a browser a player downloads one only when the game shows such a character.
 
 ## `[options]`
 
@@ -161,6 +175,8 @@ id = "EXP-11111111"
 name = "The club"
 price = "4.99"                 # or robux = 499
 ```
+
+On Android players see Google Play's own price. Subscriptions are sold in a hosted game only.
 
 Each provider has a table of its own. For Google Play it is:
 

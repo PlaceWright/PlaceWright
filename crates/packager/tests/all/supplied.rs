@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use common::{bake, find, load, look, supply};
 use placewright_core::Value;
-use placewright_pack::{image, FileType, Kind, Side};
+use placewright_pack::{ids, image, FileType, Kind, Side};
 use placewright_packager::assets::{self, Asset, Key, Seen, Status};
 use placewright_packager::{project, AssetKind, Project};
 use placewright_simulation::models::GameModel;
@@ -478,6 +478,29 @@ fn a_video_goes_to_the_clients_as_it_is() {
     let id = "rbxassetid://60";
     assert_eq!(load(&built.client, Side::Client, id), clip);
     assert!(built.server.index.resolve(id).is_none());
+}
+
+/// Named by the `Content` of a `VideoPlayer`, in the place and in a script.
+#[test]
+fn a_video_players_video_goes_to_the_clients_and_its_length_to_the_server() {
+    let uri = "<Content name=\"VideoContent\"><uri>rbxassetid://60</uri></Content>";
+    let source = "player.VideoContent = Content.fromUri('rbxassetid://61')";
+    let source = format!("<ProtectedString name=\"Source\">{source}</ProtectedString>");
+    let both = item("VideoPlayer", "V", uri) + &item("Script", "Main", &source);
+    let project = project_with("video-player", &both, "");
+    let clip = include_bytes!("../../../video/tests/clips/colours.webm");
+    supply(&project, "60.webm", clip);
+    supply(&project, "61.webm", clip);
+    let built = bake(&project);
+    let lengths = load(&built.server, Side::Server, ids::SOUND_LENGTHS);
+    let lengths = placewright_sound::read_lengths(&lengths);
+    for id in ["rbxassetid://60", "rbxassetid://61"] {
+        assert_eq!(load(&built.client, Side::Client, id), clip);
+        assert!(built.server.index.resolve(id).is_none());
+        let name = placewright_core::video::listed(id, [64, 48]);
+        let found = lengths.iter().find(|(known, _)| *known == name);
+        assert!((found.unwrap().1 - 1.5).abs() < 0.06);
+    }
 }
 
 #[test]

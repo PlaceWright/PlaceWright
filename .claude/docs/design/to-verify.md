@@ -523,3 +523,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 560. What an `IKControl` with a NaN in an offset should do. Studio passes it on to the joints; the design skips the control.
 561. Whether an `IKControl` follows welds from a limb to a tool as its `EndEffector` or `Target`. The design does.
 562. Whether a constraint in `Workspace` on a `Bone`, or words and prompts on an attachment in one, go by the `Transform`s of the bones above. `WorldCFrame` and `TransformedWorldCFrame` do in Studio, and do here; the others go by `CFrame` alone.
+563. When `VideoPlayer.PlayFailed` fires. It is documented, and was not seen in 40 seconds of play of an id that is none, nor after a failed `LoadAsync`; the design fires it for each failed try.
+564. Why `VideoPlayer.TimeLength` reads 0 in some play-tests in Studio while the player stands still after it has played, with no display wired, and the right length in others. The design gives the length.
+565. Whether the server's scripts hear `DidEnd` of a `VideoPlayer` on a published game's server as they do in a play-test in Studio.
+566. How a `VideoDisplay` in a `CanvasGroup` with a `GroupTransparency` looks. The design fades it with the rest of the group.

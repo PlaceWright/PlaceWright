@@ -24,6 +24,7 @@ public final class QueryProductDetailsParams {
 
     public static final class Product {
         String id;
+        String type;
 
         public static Builder newBuilder() {
             return new Builder();
@@ -38,6 +39,7 @@ public final class QueryProductDetailsParams {
             }
 
             public Builder setProductType(String type) {
+                product.type = type;
                 return this;
             }
 

@@ -1,9 +1,9 @@
 # Subscriptions
 
-Part of the [headless core design](../core-design.md), beside [purchases](purchases.md): what a player pays for each month, in a hosted game through PayPal. **Proposed:** everything in this doc but these, which are decided:
+Part of the [headless core design](../core-design.md), beside [purchases](purchases.md): what a player pays for each month, in a hosted game through PayPal or Google Play. **Proposed:** everything in this doc but these, which are decided:
 
-- A subscription renews by itself each month until it is cancelled, by PayPal's Subscriptions service. PlaceWright makes what PayPal needs for each; the developer makes nothing by hand.
-- Three kinds of game are to sell them: hosted with PayPal, hosted with Google Play, and single-player. The first is built, and [the others](#to-come) are not.
+- A subscription renews by itself each month until it is cancelled, by PayPal's Subscriptions service or by Google Play. PlaceWright makes what either needs for each; the developer makes nothing by hand.
+- Three kinds of game are to sell them: hosted with PayPal, hosted with Google Play, and single-player. The first two are built, and [the last](#to-come) is not.
 - In a hosted game a guest cannot subscribe: the prompt tells them to log in with an account first. Guests buy everything else as before.
 - The developer may name one subscription that counts as Roblox Premium. Its subscribers read as Premium members, and the game's Premium prompts offer it. With none named nobody is a member, and the prompt says that it is not for sale.
 - In the single-player game anyone is to subscribe, with no login and nothing restored after a lost save, and what they pay for is to last offline to the end of the paid month.
@@ -30,10 +30,14 @@ script: PromptSubscriptionPurchase
 |---|---|
 | The record, its dates, and what it comes to at a time | `crates/roles/src/purchases/subscriptions.rs`, `calendar.rs` |
 | PayPal's side | `crates/payments/src/paypal/subscriptions.rs` |
+| Google's side | `crates/payments/src/google_play/subscriptions.rs`; sending them there, `catalog.rs` |
+| The app's store | `crates/player/src/machine/store.rs`, `Billing.java` |
 | Renewals of players who are away | `crates/payments/src/renewals.rs`, `crates/server/src/commands/renewing.rs` |
 | The scripts' side and the prompts | `crates/script/src/market/subscriptions.rs` |
 | The list in the game's menu | `crates/script/src/market/listing.rs`, `crates/client/src/subscribed.rs` |
 | Cancelling every one of a game | `crates/payments/src/renewals/all.rs`, `crates/server/src/commands/subscriptions.rs` |
+
+Through Google Play the player pays in the app's own store, and the server hears of it from the phone. [That is below](#in-google-play).
 
 ## The record
 
@@ -46,7 +50,7 @@ There is one for each user and subscription, in an ordered store of the game's d
 | `Agreed` | PayPal is told to begin | Yes |
 | `Active` | It renews | Yes |
 | `Suspended` | PayPal has stopped it and not ended it | Yes |
-| `Cancelled`, `Ended` | Nothing more is taken | No |
+| `Cancelled`, `Over` | Nothing more is taken | No |
 
 - **The player has it** to the end of the month that is paid, cancelled or not. A month ends on the day of the month it began, or the month's last. A renewal that has not been seen yet keeps it for **3 days** more, and for as long as PayPal cannot be reached, unless PayPal said that it failed.
 - **A renewal that fails ends it** until a payment goes through. PayPal [tries a failed payment again every 5 days, twice at most](https://developer.paypal.com/subscriptions/payment-failure-retry), and then counts it as failed. It is told to suspend the subscription at the first that counts, and to add nothing unpaid to a later bill. A try that succeeds gives the month. Until then the player may cancel it in the prompt, and subscribe anew.
@@ -83,13 +87,72 @@ By the [Catalog Products](https://developer.paypal.com/api/catalog-products/v1) 
 - **Cancelling** is taken by PayPal from an active or suspended subscription alone. One it refuses is read again, and is done if it was ended meanwhile.
 - **Nothing was tried with PayPal**, in the sandbox or live. The tests stand in for its servers with the answers its documentation gives. Not verified: what its page says of a subscription begun with `CONTINUE`, how soon the first payment shows, and that searching by description finds a product at once.
 
+## In Google Play
+
+```text
+script: PromptSubscriptionPurchase
+  -> game server: reads the record; writes the new one (Made, then Pending)
+  -> app: Google's price; Google's own screen; the player pays
+  <- app: the token of the purchase
+  -> game server: writes the token (Agreed)
+     game server -> Google: whose is it, to what, and how does it stand?
+     game server -> Google: acknowledged
+  <- game server: Active; the line in the history of sales
+```
+
+**Google is believed and the phone is not.** A token is taken for a record that waits for one, and then Google's answer must name one of the game's apps, this subscription, the base plan `monthly` and this user's [account id](google-play.md#a-hosted-game), a hash that tells nothing of who they are. Anything else is not acknowledged, and is counted as [a token refused](purchases.md#a-store-of-the-device). A record has one token, and one that was used and is over gives nothing to the next.
+
+**Acknowledging.** Google [gives the money back after 3 days](https://developer.android.com/google/play/billing/lifecycle/subscriptions) if nobody acknowledges a purchase. The token is written first, and `placewright-renewing` goes on from there each minute, so a server that stops, an app that closes and an answer that is lost change nothing. What the app could not hand in it hands in when the player next joins. If that is later than 3 days, Google has given the money back and the player has nothing.
+
+| Google says | `Standing` | The player |
+|---|---|---|
+| `PENDING`: to be paid, as in cash | `Agreed` | Has nothing yet, and is told that it is on its way |
+| `ACTIVE` | `Active` | Has it |
+| `IN_GRACE_PERIOD`: a renewal failed and is tried again | `Active`, failed | Has it until Google says, and is told |
+| `ON_HOLD`: the same, later | `Suspended`, failed | Does not have it. It comes back if it is paid |
+| `PAUSED`: the player lets it rest | `Suspended` | Does not have it until it goes on |
+| `CANCELED`, or renewing turned off | `Cancelled` | Has it to the end of what is paid |
+| `EXPIRED`, `PENDING_PURCHASE_CANCELED` | `Over` | Does not have it |
+
+- **How long it lasts is what Google says**, its `expiryTime`, and not a month from the payment.
+- **A refund ends it at once** as with PayPal, whether or not the developer revokes it in Play Console. One that is refunded and not revoked goes on being charged until it is cancelled.
+- **One cancelled in Google Play can be taken back there** until it ends, so it is asked after once more as it does.
+- **Cancelling here is for good**: [`cancel`](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2/cancel) with `DEVELOPER_REQUESTED_STOP_PAYMENTS`, which the player cannot take back in Google Play, as they cannot with PayPal. Every place a subscription is cancelled at uses it, in each state that may be charged, so nobody is sent to Google's own page.
+- **A user deleted before theirs was acknowledged** has it cancelled and not acknowledged, so Google gives the money back.
+- **Payments** are read from [`orders`](https://developers.google.com/android-publisher/api-ref/rest/v3/orders/batchget), with what the player paid in their own currency. Google names only the last, so of several months nobody asked about, the history has the last. One Google has no order for is written with no amount.
+- **A test purchase** is a line with no amount, and the server's log says that nobody paid. For a licence tester [a month is 5 minutes](https://developer.android.com/google/play/billing/test/subscriptions) and there are 6 at most.
+
+**One Google account has each subscription once**, whoever plays. A second user of the game on that account is refused by Google while the first's renews. Once the first's is cancelled the second may buy it, and Google then ends the first's: that player loses what was left of their month, at the latest a day after.
+
+**Google's limits** are [3,000 calls a minute](https://developers.google.com/android-publisher/quotas) for each kind. A look takes two, one of a subscription and one of an order, so the thread's one look a day and one at each renewal serve very many. `voidedpurchases`, of which there are fewer, is not used.
+
+### Across providers
+
+There is one record for a user and a subscription, whoever takes the money. So one who subscribed on a computer has it on their phone, cancels it there by the same prompt, and cannot buy it again, and the other way round. Once it is over they may begin it through either.
+
+**On Android no other way to pay is named.** [Google's policy](https://support.google.com/googleplay/android-developer/answer/9858738) lets a player use what they bought elsewhere, and forbids an app to lead them to another payment method. So the app says "the place where you pay for it" of PayPal, with no link, and shows the price only of what they have already. Its [rules for subscriptions](https://support.google.com/googleplay/android-developer/answer/9900533) ask that the price, how often it is charged and how to cancel are said before the player pays, which the prompt does.
+
+### Sending them to Google Play
+
+`catalog::send` sends each with a price beside the [products and passes](google-play.md#the-products-in-google-play), as `subscription_<number>` with one base plan, `monthly`: a month, renewing, with a price for each country, and turned on. One made without it in Play Console is given it. Other base plans, free trials, offers and benefits made there stay, and the app sells none of them.
+
+- **A new price is for new subscribers.** `Prices::Keep` leaves it. `Prices::Reset` changes the base plan, and Google [keeps those who subscribe already at their own price](https://developer.android.com/google/play/billing/price-changes), in a group apart, until somebody moves them. That takes `migratePrices` or Play Console, and nothing here does it.
+- **Subscribing again in Google Play is turned off.** Google would sell it there with no word to the game.
+- **The days of grace and of hold are Google's own**, 7 days in which the player has it and then up to 60 in all in which they do not. A developer may change them in Play Console, and they stay. Pausing can be turned off only there.
+
+### Google's pages gone by
+
+Of the API: [`purchases.subscriptionsv2`](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2) and its `cancel` and `revoke`, [`purchases.subscriptions.acknowledge`](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptions/acknowledge), [`orders`](https://developers.google.com/android-publisher/api-ref/rest/v3/orders), [`monetization.subscriptions`](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.subscriptions) with its `patch`, `basePlans.activate` and `basePlans.migratePrices`, and the API's discovery document. Of the library: [subscriptions](https://developer.android.com/google/play/billing/subscriptions), [their life](https://developer.android.com/google/play/billing/lifecycle/subscriptions), [price changes](https://developer.android.com/google/play/billing/price-changes), [integrating](https://developer.android.com/google/play/billing/integrate) and [testing](https://developer.android.com/google/play/billing/test/subscriptions). Of the policies: the two above and [the questions on payments](https://support.google.com/googleplay/android-developer/answer/10281818).
+
+**Nothing was tried with Google.** Not verified: that it takes the base plan as sent, which fields `orders` has of a renewal, what it answers to `cancel` on hold or paused, and the app's half on a phone.
+
 ## The prompt
 
-It says the price each month, that it is taken by itself until cancelled, and how to cancel: open the same prompt again, or use PayPal. A player who has it sees until when it is paid and **Cancel subscription**. `PromptCancelSubscription` opens the same question at once. One that the game no longer lists can be cancelled too, as long as a script opens its prompt; its id is enough.
+It says the price each month, that it is taken by itself until cancelled, and how to cancel: open the same prompt again, or use the provider. A player who has it sees until when it is paid and **Cancel subscription**. `PromptCancelSubscription` opens the same question at once. One that the game no longer lists can be cancelled too, as long as a script opens its prompt; its id is enough.
 
-On Android and in the single-player game it says that it cannot be bought there. A place played from its file charges nobody: it says so, and its month is over after a month by the clock.
+On Android the price is Google's own, asked for by the app. In the single-player game, and where no provider serves the player's platform, it says that it cannot be bought there. A place played from its file charges nobody: it says so, and its month is over after a month by the clock.
 
-**If payments are turned off or PayPal's settings are removed**, nobody asks after the subscriptions there are, and PayPal goes on charging for them. The developer is told to [cancel them all](#cancelling-every-one) first. The menu and the prompt tell a player to cancel where they pay for it.
+**If payments are turned off or a provider's settings are removed**, nobody asks after the subscriptions there are, and the provider goes on charging for them. The developer is told to [cancel them all](#cancelling-every-one) first. The menu and the prompt tell a player to cancel where they pay for it.
 
 ## In the game's menu
 
@@ -100,12 +163,12 @@ The [core menu](core-menu.md) has a **Subscriptions** row, so that a player find
 
 ## Cancelling every one
 
-`placewright-server subscriptions cancel-all` is for a developer who closes the game or takes PayPal out of it. It finds the game, its data store and its payment settings as `run` or `agent` does, from `server.toml` or the same flags, and a coordinator's `server.toml` is refused, as it has no payment settings. With `--payments` it works after they are taken out of `server.toml`.
+`placewright-server subscriptions cancel-all` is for a developer who closes the game or takes a provider out of it. It finds the game, its data store and its payment settings as `run` or `agent` does, from `server.toml` or the same flags, and a coordinator's `server.toml` is refused, as it has no payment settings. With `--payments` it works after they are taken out of `server.toml`.
 
 1. Without `--yes` it says how many may still be charged for, and of how many players, and changes nothing.
-2. With it, all are written down as to be cancelled before PayPal is asked for the first, so the servers go on with them if the command is stopped. One whose player has not agreed yet is ended, so no server has it begin.
-3. Each is cancelled as `placewright-renewing` does it, over the version that was read, and tried up to 5 times while others change it. Once PayPal has failed without a break for a minute it is asked no more.
-4. They are gone through up to 3 times, and then counted once more. What is left is named with PayPal's name for it and why, and the command ends with an error. To give it again is always safe.
+2. With it, all are written down as to be cancelled before a provider is asked for the first, so the servers go on with them if the command is stopped. One whose player has not agreed yet is ended, so no server has it begin.
+3. Each is cancelled as `placewright-renewing` does it, over the version that was read, and tried up to 5 times while others change it. Once they have failed without a break for a minute no more is asked.
+4. They are gone through up to 3 times, and then counted once more. What is left is named with the provider's name for it, or its last payment's, and why, and the command ends with an error. To give it again is always safe.
 
 The records are read in the order of their keys, which no renewal changes, so none is passed over. Nothing is refunded, and what is paid lasts.
 
@@ -132,11 +195,9 @@ The records are read in the order of their keys, which no renewal changes, so no
 
 ## Deleted accounts
 
-[Erasing](account-deletion.md) a user marks each subscription that may still be charged to be cancelled, and the record stays. `placewright-renewing` has PayPal cancel it, and only then removes the record. One that fails is tried again each 10 minutes, and each time the server's log names it and says that it may still be charged for, so that the developer can cancel it at PayPal. The store counts it among the keys that are left.
+[Erasing](account-deletion.md) a user marks each subscription that may still be charged to be cancelled, and the record stays. `placewright-renewing` has the provider cancel it, and only then removes the record. One that fails is tried again each 10 minutes, and each time the server's log names it and says that it may still be charged for, so that the developer can cancel it there. The store counts it among the keys that are left.
 
 ## To come
-
-**Google Play, in a hosted game.** `subscribes` and `Teller::tend` of `crates/payments/src/google_play`, with Google's subscription purchases in place of its product ones, and acknowledging in place of consuming; base plans in `catalog.rs`, which today sends products and passes alone; and the app's store asking for and buying a subscription (`device.rs`). The record has a place for the token, and its amount may be none, as Google sets the price. Google needs an account id given at the purchase to tell whose it is.
 
 **The single-player game.** The relay's `/subscriptions` beside its orders (`relay/paypal.mjs`, which has the calls of an order alone), its package's list (`relay/package.rs`), and a receipt it signs with the day to which a month is paid. The `Checkout` there says `wants_account` false, and the record is in the save. What is left offline is the grace time: there it is to be none, as benefits end with the paid month.
 
@@ -144,4 +205,6 @@ The wizard and the packager ask `Provider::subscribes`, and say where nobody can
 
 ## Tests
 
-None reaches PayPal. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, a game played alone, and the menu's list. `renewals.rs` has those of players who are away, and `renewals/tests/all.rs` cancelling all: 130 of them, PayPal away midway, a run that is stopped, servers that change a record meanwhile, and one that begins as it runs. `crates/server/tests/run.rs` gives the command beside a running server.
+None reaches PayPal or Google. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, a game played alone, and the menu's list. `renewals.rs` has those of players who are away, and `renewals/tests/all.rs` cancelling all: 130 of them, PayPal away midway, a run that is stopped, servers that change a record meanwhile, and one that begins as it runs. `crates/server/tests/run.rs` gives the command beside a running server.
+
+`google_play/stand_in/monthly.rs` stands in for Google's subscriptions with a clock too: it renews, tries again, holds, pauses, expires and gives back what nobody acknowledged. `crates/player/src/tests/purchases_monthly_google.rs` plays the place on a phone through it: a server that stops at each step, each lost answer, an app that closes, each state above, a refund, cancelling from each place, tokens made up, of another and used before, two users of one Google account, two servers, a guest, Google away, and a player who pays through one provider and plays where the other serves. `google_play/tests.rs` has what is sent to Google Play.

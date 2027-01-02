@@ -121,7 +121,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `hulls` | The hulls a mesh collides as, beside the mesh | Yes | Yes |
 | `sound` | A WAV, an Ogg Vorbis or an MP3 file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `video` | A WebM file of VP8 and Vorbis; see [video](design/video.md#the-file) | Yes | No |
-| `sound-lengths` | How many seconds each sound is, a line each under every name it has; see [sound](design/sound.md#between-the-sides) | No | Yes |
+| `sound-lengths` | How many seconds each sound and each video is, a line each under every name it has; see [sound](design/sound.md#between-the-sides) | No | Yes |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or a [game's own animation](design/rig-and-animation.md#a-games-own-animations): its clip as bytes and its instances as the frames of a `place` | Yes | Yes |
 | `model` | A [game's own model](design/game-models.md), as the frames of a `place` | No | Yes |

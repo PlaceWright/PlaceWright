@@ -34,6 +34,10 @@ There are no dates. Team size and hours are not known, so each milestone carries
 | M10 Many machines | A second machine hosts a second server | M | M6, M8 |
 | M11 Android | The single-player game and the client on phones, selling through Google Play | XL | M6, M8, M9 |
 | M12 Server admin panel | A host watches and runs their game from a web page behind a login | L | M6, M8, M10 |
+| M13 Project folders | A game of several places is built from Rojo folders, with no Rojo | M | M8 |
+| M14 Dev runner | A programmer's daily work needs no Studio | L | M13 |
+| M15 Editor | A world is built, changed and merged without Studio | XL | M13, and M14 slices 1, 4 and 7 |
+| M16 Plugins | Anyone can add tools to the editor, safely | L | M15 slices 1 to 4 |
 
 M1 and M2 can run in parallel. M7 and M10 can overlap once M6 is done, and M9 and M10 can overlap once M8 is done. Everything else is in sequence.
 
@@ -233,6 +237,10 @@ Slices. Slices 4 to 7 need only 1 to 3, and can be built in any order.
 8. **Release.** The packager's `server.toml` and `README.txt`, hosting, and the documentation site. **Check:** the exit test below.
 - **Progress:** slices 1 to 8 are built; the exit test remains.
 - **Exit test:** on a public demo, with the panel opened over SSH and then through the proxy, every action of every screen is done once from a computer and once from a phone.
+
+### M13 to M16: Project folders, dev runner, editor and plugins
+
+A game kept as a folder of text files, run from its source while it is written, with an editor for its worlds that others can add to. They are not part of version 1, and are under way. The design, the slices and the exit tests are in [the editor and project folders](editor.md#roadmap).
 
 ## Tracks that run alongside
 

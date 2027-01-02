@@ -310,7 +310,9 @@ impl<A: Asks> AtWork<A> {
         Ok(Tended::Told(Told {
             stands,
             next_ms: time("/next_billing_time"),
+            until_ms: None,
             failed,
+            is_test: is_tried,
             payments,
         }))
     }
@@ -455,6 +457,7 @@ mod tests {
             failed: false,
             was_paid: false,
             next_ms: None,
+            lasts_ms: None,
             heard_ms: 0,
             payments: Vec::new(),
         }

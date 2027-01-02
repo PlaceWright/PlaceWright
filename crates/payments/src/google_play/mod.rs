@@ -2,7 +2,8 @@
 //!
 //! The app shows Google's screen and gets a token for the purchase. In a hosted game the
 //! server asks Google about the token with the key of a service account of the developer's,
-//! and consumes the purchase ([`teller`]). A game played alone has no server that may hold
+//! and consumes the purchase ([`teller`]), or acknowledges a subscription and has it cancelled
+//! ([`subscriptions`]). A game played alone has no server that may hold
 //! that key: what it believes is Google's signature on the purchase ([`alone`]), and the app
 //! consumes it. [`catalog`] puts what the game sells in Google Play.
 //!
@@ -12,6 +13,7 @@ pub(crate) mod alone;
 pub mod catalog;
 mod service;
 pub mod stand_in;
+mod subscriptions;
 mod teller;
 pub mod upload;
 
@@ -23,6 +25,9 @@ use crate::{Fault, Field, FromFile, Provider, Settings, Step, Store, Teller, Use
 use service::Of;
 
 pub use alone::handed;
+
+/// The one base plan a subscription has in Google Play: each month, until it is cancelled.
+pub const PLAN: &str = "monthly";
 
 const APP_ID: &str = "app-id";
 const SERVICE_ACCOUNT: &str = "service-account";
@@ -203,7 +208,7 @@ impl Provider for GooglePlay {
         &[Platform::Android]
     }
 
-    /// `product_71` or `pass_71`. Google Play's ids are of small letters, digits, `_` and
+    /// `product_71`, `pass_71` or `subscription_71`. Google Play's ids are of small letters, digits, `_` and
     /// `.`, begin with a letter or a digit, and can never be used again.
     fn product(&self, goods: Goods, item: i64) -> Option<String> {
         Some(format!("{}_{item}", goods.name()))
@@ -313,6 +318,11 @@ impl Provider for GooglePlay {
 
     fn serves(&self, _: Use) -> Result<(), &'static str> {
         Ok(())
+    }
+
+    /// A game played alone has nobody who may ask Google whether a month is paid.
+    fn subscribes(&self, how: Use) -> bool {
+        how == Use::Hosted
     }
 
     /// Any: players are asked Google Play's own price, in their own currency.

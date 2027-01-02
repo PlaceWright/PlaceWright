@@ -25,6 +25,7 @@ placewright-scene.workspace = true
 placewright-script.workspace = true
 placewright-sound.workspace = true
 placewright-starter.workspace = true
+placewright-text.workspace = true
 placewright-transport.workspace = true
 placewright-view.workspace = true
 wgpu.workspace = true
@@ -33,7 +34,7 @@ wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 # The guest key's seed, from the browser's `crypto.getRandomValues`.
 getrandom = { workspace = true, features = ["wasm_js"] }
-web-sys = { workspace = true, features = ["AudioContext", "AudioContextState", "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode", "AudioWorkletNodeOptions", "BaseAudioContext", "console", "ErrorEvent", "Event", "Headers", "HtmlCanvasElement", "Location", "MediaQueryList", "MessageEvent", "MessagePort", "Navigator", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Storage", "Window", "Worker", "WorkerOptions", "WorkerType", "Worklet"] }
+web-sys = { workspace = true, features = ["AudioContext", "AudioContextState", "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode", "AudioWorkletNodeOptions", "BaseAudioContext", "CanvasRenderingContext2d", "console", "Document", "Element", "ErrorEvent", "Event", "Headers", "HtmlCanvasElement", "ImageData", "Location", "MediaQueryList", "MessageEvent", "MessagePort", "Navigator", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Storage", "TextMetrics", "Window", "Worker", "WorkerOptions", "WorkerType", "Worklet"] }
 
 [lints]
 workspace = true

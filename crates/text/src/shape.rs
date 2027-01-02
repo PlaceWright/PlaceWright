@@ -131,6 +131,23 @@ impl Cut {
         }
     }
 
+    /// Whether it has all that a character with its marks is drawn with. A mark it lacks
+    /// may be part of a letter it has.
+    pub fn draws(&mut self, character: &str) -> bool {
+        let mut each = character.chars();
+        match (each.next(), each.next()) {
+            (Some(one), None) => self.has(one),
+            (Some(first), _) => {
+                let all = character.chars().all(|c| self.has(c) || is_ignored(c));
+                all || (self.has(first) && {
+                    let shaped = self.shape(character, false, false);
+                    shaped.glyphs.iter().all(|glyph| glyph.id != 0)
+                })
+            }
+            _ => true,
+        }
+    }
+
     /// Shapes a stretch of text in one direction, as capitals if asked, or finds it as
     /// it was shaped before.
     pub fn shape(&mut self, text: &str, right_to_left: bool, capitals: bool) -> Rc<Shaped> {
@@ -240,6 +257,13 @@ impl Cut {
         }
         path
     }
+}
+
+/// Whether a character is never drawn: it only says how those about it are.
+pub(crate) fn is_ignored(character: char) -> bool {
+    matches!(character, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180b}'..='\u{180f}'
+        | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// The script a character belongs to, if it is of one alone.

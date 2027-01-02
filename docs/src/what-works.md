@@ -11,7 +11,7 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 | Physics | Welds, constraints and movers, collision groups, touch events, ray casts and overlaps, pathfinding |
 | Characters | R6 and R15, `Humanoid`, animation, emotes, `IKControl`, tools, seats and vehicles, clothing and accessories |
 | Players | Spawns, teams, `leaderstats`, chat, teleports between your places |
-| Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, click detectors, prompts, highlights |
+| Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, videos, click detectors, prompts, highlights |
 | Input and camera | Keyboard, mouse, touch and gamepads, every camera type |
 | Sound and effects | `Sound` and its effects, the newer audio instances, particles, beams, trails, explosions |
 | Hosting | One machine or several, players in a browser, an [admin panel](admin-panel.md) |
@@ -21,7 +21,8 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 ## Missing or different
 
 - **Roblox's platform is not there.** Friends, groups, badges, policies and analytics answer as for a player who has none. Nor are there private servers of players' own, parties or teleports to other people's experiences.
-- **Some characters are not drawn.** Chinese, Japanese, Korean, Arabic and Thai show as empty boxes, and so do emoji but in the Android app.
+- **Emoji in text** show as empty boxes, except in the Android app.
+- **Text in some languages looks a little different from one device to another.** Chinese, Japanese, Korean, Arabic, Thai and others are drawn with the fonts of the player's own device. To have one look everywhere, [add a font](project-file.md#fonts-for-other-languages).
 - **Looks differ.** Materials, the default character, the sky and the default sounds are PlaceWright's own.
 - **Physics is close to Studio's, not the same.** A machine that depends on exact friction or on long chains may behave otherwise.
 - **Voice chat and VR** are not built.
@@ -53,7 +54,7 @@ Test your own game with your own accounts, as with any engine. Each service has 
 | If your game has | Test it |
 |---|---|
 | PayPal | In PayPal's sandbox, then with one real payment of your own |
-| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox: subscribe, cancel, and see the sale in the admin panel |
+| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox, and as a Google Play licence tester: subscribe, let a month pass, cancel, and see the sale in the admin panel |
 | Google Play purchases | As a [licence tester](purchases.md#try-it), who pays with test cards |
 | Steam or Google Login | With a real account, on each system you make the game for |
 | An Android app | In Google Play's [internal testing](android.md#publish-on-google-play), on a real phone |

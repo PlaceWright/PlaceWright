@@ -113,7 +113,10 @@ impl Renewals {
         if record.is_test() {
             // Begun where the place was played from its file.
             later = Some(now + DAY_MS);
-        } else if record.may_charge() || record.payments.iter().any(|one| one.until_ms > now) {
+        } else if record.may_charge()
+            || record.is_due(now)
+            || record.payments.iter().any(|one| one.until_ms > now)
+        {
             let what = record.owes();
             let tellers = self.tellers.iter_mut();
             let mut tellers = tellers.filter(|(name, _)| *name == record.through);
@@ -128,7 +131,7 @@ impl Renewals {
             let why = record.take(&said, now);
             log.last = why.map(str::to_owned);
             if let Some(why) = why {
-                let name = record.begun.as_deref().unwrap_or("none");
+                let name = was.called();
                 match (record == was, what) {
                     (true, Tend::Cancel) => log.lines.push(format!(
                         "the subscription {name} of user {} is to be cancelled and is not yet, so \
@@ -148,7 +151,7 @@ impl Renewals {
                     )),
                 }
             } else if what == Tend::Cancel && !record.may_charge() {
-                let name = record.begun.as_deref().unwrap_or("none");
+                let name = record.called();
                 log.lines.push(format!(
                     "the subscription {name} of user {} is cancelled",
                     id.user
@@ -289,6 +292,7 @@ mod tests {
                 failed: false,
                 was_paid: false,
                 next_ms: None,
+                lasts_ms: None,
                 heard_ms: 0,
                 payments: Vec::new(),
             };

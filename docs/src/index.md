@@ -44,4 +44,6 @@ Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. If i
 
 Found a bug? [Open an issue](https://github.com/PlaceWright/PlaceWright/issues) and say what you did and what you saw.
 
+For help, or to show what you are making, [join the Discord server](https://discord.gg/bHky4EwvVD).
+
 Not affiliated with Roblox Corporation.

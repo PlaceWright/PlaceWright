@@ -219,6 +219,11 @@ fn describe(project: &Project) -> String {
             let _ = writeln!(text, "{what}: {}", ids.join(", "));
         }
     }
+    if !project.fallback_fonts.is_empty() {
+        let fonts = project.fallback_fonts.iter();
+        let fonts: Vec<String> = fonts.map(|font| font.display().to_string()).collect();
+        let _ = writeln!(text, "fallback fonts: {}", fonts.join(", "));
+    }
     let _ = writeln!(text, "compression: {}", project.compression.text());
     if o.client || o.server {
         let joined = project.coordinator.as_deref().unwrap_or("not given");

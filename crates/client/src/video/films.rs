@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
+use placewright_core::video::{sound_of, Facts};
 use placewright_pack::Loader;
 use placewright_sound::Clip;
 use placewright_video::{Film, Soundtrack};
@@ -40,11 +41,6 @@ fn read(bytes: Vec<u8>) -> Read {
     Ok((film, clip))
 }
 
-/// The name the output has the sound of a video under.
-pub(super) fn sound_of(content: &str) -> String {
-    format!("video {content}")
-}
-
 pub(super) struct Films {
     loader: Loader,
     states: HashMap<Rc<str>, State>,
@@ -73,6 +69,20 @@ impl Films {
                 None
             }
         }
+    }
+
+    /// What there is to know of a video, as [`get`](Self::get) gives it, or that it cannot
+    /// be had.
+    pub(super) fn known(&mut self, content: &str) -> Option<Result<Facts, ()>> {
+        if let Some(State::Failed) = self.states.get(content) {
+            return Some(Err(()));
+        }
+        let (film, sounds) = self.get(&content.into())?;
+        Some(Ok(Facts {
+            seconds: film.length(),
+            size: film.size(),
+            sounds,
+        }))
     }
 
     /// Lets go of what nothing shows any more. One that could not be had is remembered,

@@ -242,7 +242,17 @@ fn host_runs_servers(hosted: &Hosted, machine: &str) {
     assert!(host.refused("servers/start", &json!({ "place": 77 })).len() > 5);
 
     let overview = host.read("overview?from=1");
-    assert_eq!(overview["wrong"], json!([]));
+    // The disk of the machine the test runs on may well be nearly full.
+    let wrong = overview["wrong"].as_array().unwrap().iter();
+    let wrong: Vec<_> = wrong
+        .filter(|one| {
+            !one["title"]
+                .as_str()
+                .unwrap()
+                .ends_with("out of disk space.")
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
     assert_eq!(overview["today"]["players"], json!([3, 3]));
     let on = machine.replace("This", "this");
     let started = format!("Game server {third} (place) started on {on}");

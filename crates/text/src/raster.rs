@@ -51,6 +51,11 @@ pub struct GlyphKey {
 }
 
 impl GlyphKey {
+    /// Whether it is the box that stands for a character no font has.
+    pub fn is_missing(self) -> bool {
+        self.glyph == 0 && self.file != FontRef::Drawn
+    }
+
     /// The same glyph grown outwards by `width` pixels, to the nearest quarter, to be
     /// drawn beneath it. A width that rounds to nothing gives the glyph itself.
     pub fn stroked(self, width: f32) -> GlyphKey {
@@ -189,6 +194,30 @@ pub(crate) fn draw(path: &[PathElement], units: f32, key: &GlyphKey) -> GlyphIma
         top: top as i32,
         width: width as u32,
         height: height as u32,
+        coverage: coverage
+            .iter()
+            .map(|covered| (covered.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect(),
+    }
+}
+
+/// A picture made elsewhere, blurred by so many quarters of a pixel.
+pub(crate) fn blurred(image: GlyphImage, quarters: u16) -> GlyphImage {
+    if quarters == 0 || image.width == 0 || image.height == 0 {
+        return image;
+    }
+    let coverage: Vec<f32> = image
+        .coverage
+        .iter()
+        .map(|covered| f32::from(*covered) / 255.0)
+        .collect();
+    let sides = [image.width as usize, image.height as usize];
+    let (coverage, pad) = blur(&coverage, sides, f32::from(quarters) / 4.0);
+    GlyphImage {
+        left: image.left - pad as i32,
+        top: image.top - pad as i32,
+        width: image.width + pad as u32 * 2,
+        height: image.height + pad as u32 * 2,
         coverage: coverage
             .iter()
             .map(|covered| (covered.clamp(0.0, 1.0) * 255.0).round() as u8)

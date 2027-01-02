@@ -189,16 +189,21 @@ impl Client {
         self.videos = Some(videos);
     }
 
-    /// Has each `VideoFrame` go on by `passed` seconds. [`frame`](Self::frame) does it
+    /// Has each `VideoFrame` and `VideoPlayer` go on by `passed` seconds. [`frame`](Self::frame) does it
     /// before it [plays the sounds](Self::play_sounds), those of videos among them.
     pub fn play_videos(&mut self, passed: f64) {
         let Some(videos) = self.videos.as_mut() else {
+            self.runtime.play_videos(passed, &mut |_| None);
             return;
         };
+        videos.take((self.clock)());
+        let known = &mut |content: &str| videos.known(content);
+        self.runtime.play_videos(passed, known);
+        let (loaded, displays) = (self.runtime.videos(), self.runtime.video_displays());
         let listener = self.runtime.listener();
         let turn = {
             let mut model = self.runtime.model().borrow_mut();
-            videos.run(&mut model, self.player, listener, (self.clock)(), passed)
+            videos.run(&mut model, self.player, listener, passed, loaded, displays)
         };
         if let Some(sounds) = self.sounds.as_mut() {
             sounds.hear_videos(turn.clips, turn.heard);

@@ -16,6 +16,7 @@ use placewright_roles::{
 };
 
 use super::server::{now, user_of, warn};
+use super::subscriptions::{is_paused, who};
 use super::{say, word, words, Kind};
 use crate::assets::details::{sold, when_known};
 use crate::remote::session::{is_here, local_player};
@@ -112,7 +113,7 @@ pub(super) fn answer(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &
         };
         ask_data(shared, lua, list.request(), move |shared, lua, reply| {
             let found = match reply {
-                Ok(reply) => Ok(listed(shared, lua, list.read(reply))),
+                Ok(reply) => Ok(listed(shared, lua, player, list.read(reply))),
                 Err(why) => {
                     warn(shared, "a player's subscriptions could not be listed", why);
                     Err(())
@@ -129,7 +130,12 @@ type Record = (
     placewright_roles::Version,
 );
 
-fn listed(shared: &Shared, lua: &Lua, records: Vec<Record>) -> Vec<OwnSubscription> {
+fn listed(
+    shared: &Shared,
+    lua: &Lua,
+    player: InstanceId,
+    records: Vec<Record>,
+) -> Vec<OwnSubscription> {
     let now_ms = shared.stores.unix_ms();
     let takes_payments = shared.market.server.checkout.borrow().is_some();
     let list = records.into_iter().filter_map(|(id, record, _)| {
@@ -147,8 +153,8 @@ fn listed(shared: &Shared, lua: &Lua, records: Vec<Record>) -> Vec<OwnSubscripti
         if record.is_free(now_ms) {
             return None;
         }
-        let price = record.amount.map(|amount| format!("{amount} each month"));
-        let mut stands = stands_in_short(&record, now_ms);
+        let price = record.price().map(|amount| format!("{amount} each month"));
+        let mut stands = stands_in_short(&record, now_ms, &who(shared, player, &record));
         let may_cancel = record.may_charge() && !record.to_cancel;
         if record.may_charge() && !takes_payments {
             stands.push_str(" This game takes no payments now, so cancel it where you pay for it.");
@@ -167,11 +173,14 @@ fn listed(shared: &Shared, lua: &Lua, records: Vec<Record>) -> Vec<OwnSubscripti
 }
 
 /// How one that the player has, or may be charged for, stands.
-fn stands_in_short(record: &Subscription, now_ms: u64) -> String {
+fn stands_in_short(record: &Subscription, now_ms: u64, who: &str) -> String {
     let until = record.paid_until_ms().map(day_in_words);
     let until = until.unwrap_or_default();
     match record.renewal(now_ms) {
         Renewal::WillRenew => format!("Renews on {until}."),
+        Renewal::Pending if record.failed => format!(
+            "The last payment did not go through, and is tried again. You have it until {until}."
+        ),
         Renewal::Pending => format!("The payment of {until} is due."),
         Renewal::WillNotRenew if !record.may_charge() => {
             format!("Cancelled. You have it until {until}.")
@@ -183,6 +192,7 @@ fn stands_in_short(record: &Subscription, now_ms: u64) -> String {
             format!("Its payments are stopped for now. You have it until {until}.")
         }
         _ if record.to_cancel => "Being cancelled.".to_owned(),
+        _ if is_paused(record) => format!("Paused in {who}. It goes on when the pause is over."),
         _ if !record.was_paid => "The first payment is on its way.".to_owned(),
         _ => "The last payment did not go through. It may be tried again until you cancel."
             .to_owned(),

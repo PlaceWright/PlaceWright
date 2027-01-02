@@ -57,6 +57,14 @@ impl Shared {
         self.fails.set(changes.map(Fails::ChangingSubscriptions));
     }
 
+    /// How many more [`end_after`](Self::end_after) lets through.
+    pub(super) fn changes_left(&self) -> u32 {
+        match self.fails.get() {
+            Some(Fails::ChangingSubscriptions(left)) => left,
+            _ => u32::MAX,
+        }
+    }
+
     /// Has the lists of subscriptions fail, or no longer.
     pub(super) fn fail_lists(&self, fails: bool) {
         self.fails.set(fails.then_some(Fails::ListingSubscriptions));
