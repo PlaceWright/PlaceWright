@@ -33,7 +33,7 @@ pub(crate) fn plain(class: &str, name: &str, value: &Variant) -> Variant {
     }
 }
 
-fn plain_attribute(value: &Variant) -> Variant {
+pub(crate) fn plain_attribute(value: &Variant) -> Variant {
     match value {
         Variant::BinaryString(bytes) => match std::str::from_utf8(bytes.as_ref()) {
             Ok(text) => text.into(),
