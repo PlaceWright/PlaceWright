@@ -4,9 +4,13 @@
 //! `assets.folder` says otherwise, each named for its asset's id: `123456.png`,
 //! `123456.ogg`, `123456`. A reference that names no id has its file in a folder there
 //! named for its scheme, as `rbxasset/textures/Star.png`: see
-//! [`placewright_pack::ids::file_of`]. The folder is the whole record: the same folder
-//! builds the same game on any machine. A file's type is read from its contents, not its
-//! name.
+//! [`placewright_pack::ids::file_of`]. Every other file, in a folder there or in none, is
+//! named by its path: `asset://images/door.png` is `images/door.png`. The folder is the whole
+//! record: the same folder builds the same game on any machine. A file's type is read from
+//! its contents, not its name.
+//!
+//! A file that was uploaded to Roblox is also found by the ids it was given there, which
+//! [the record of uploads](placewright_native::asset_lock) keeps.
 //!
 //! What a file itself names, as a model names its images, is of the project's assets too.
 
@@ -17,9 +21,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use placewright_core::value::asset::{project_path, reference_to_path, references_to, wrong_path};
 use placewright_core::ClassDb;
 pub use placewright_native::asset_folder::id_of_file;
-use placewright_native::asset_folder::{self, is_set_aside, store};
+use placewright_native::asset_folder::{self, is_kept_for_others, is_set_aside, store, Paths};
+use placewright_native::asset_lock::{self, Lock};
 use placewright_native::details;
 use placewright_pack::ids::{self as content_ids, Thumbnail};
 pub use placewright_pack::FileType;
@@ -319,10 +325,19 @@ pub struct Files {
     /// The files for each reference that names no id, by [`file_key`], each with the
     /// reference its place in the folder gives it.
     pub by_name: BTreeMap<String, Vec<(String, AssetFile)>>,
+    /// The files named by their paths, each by its path in the folder. One named for an id
+    /// is not among them, though its path names it too.
+    pub by_path: BTreeMap<String, AssetFile>,
+    /// The files of [`by_path`](Self::by_path) that were uploaded, by each id they were
+    /// given: one a file is named for is left out.
+    pub uploaded: BTreeMap<u64, String>,
     /// The files that say how an outfit or a user looks. What they name is the game's too.
     pub looks: Vec<AssetFile>,
-    /// The names of files that are named for no asset, and so are not used.
+    /// The names of files that no asset can be: of a type that is none, or named for nothing
+    /// in a folder whose files stand for references.
     pub unnamed: Vec<String>,
+    /// What [`asset_folder::by_path`] found.
+    paths: Paths,
 }
 
 impl Files {
@@ -330,6 +345,7 @@ impl Files {
     /// cannot be is of no use, and says why.
     pub fn of(project: &Project, seen: &mut Seen) -> Result<Files, String> {
         let mut files = Files::read(&project.assets_folder(), seen)?;
+        files.take_ids(&Lock::read(&asset_lock::beside(&project.path))?);
         for (file, mut conversion) in files.waiting() {
             conversion.look(project);
             if conversion.made.is_none() {
@@ -340,6 +356,31 @@ impl Files {
             file.conversion = Some(conversion);
         }
         Ok(files)
+    }
+
+    /// Has the files found by the ids they were uploaded under.
+    fn take_ids(&mut self, lock: &Lock) {
+        for (id, file) in lock.ids() {
+            if self.by_path.contains_key(file) && !self.by_id.contains_key(&id) {
+                self.uploaded.entry(id).or_insert_with(|| file.to_owned());
+            }
+        }
+    }
+
+    /// What the developer should know of how the files are named: those no reference can
+    /// name, and those only the case of their names tells apart.
+    pub fn notes(&self) -> Vec<String> {
+        let wrong = self.paths.wrong.iter();
+        let wrong =
+            wrong.map(|(name, why)| format!("the asset file `{name}` cannot be used: {why}"));
+        let alike = self.paths.alike().into_iter().map(|names| {
+            format!(
+                "the asset files `{}` differ by their case alone, which Windows and macOS cannot \
+                 keep apart",
+                names.join("` and `")
+            )
+        });
+        wrong.chain(alike).collect()
     }
 
     /// How many videos a build has yet to convert.
@@ -372,6 +413,7 @@ impl Files {
     fn waiting(&mut self) -> impl Iterator<Item = (&mut AssetFile, Conversion)> {
         let named = self.by_name.values_mut().flatten().map(|(_, file)| file);
         let all = self.by_id.values_mut().flatten().chain(named);
+        let all = all.chain(self.by_path.values_mut());
         all.filter(|file| file.packed.is_ok()).filter_map(|file| {
             let conversion = file.conversion.clone()?;
             conversion.made.is_none().then_some((file, conversion))
@@ -416,6 +458,13 @@ impl Files {
         for looks in [details::OUTFITS, details::USERS] {
             files_under(&folder.join(looks), &mut paths).map_err(failed)?;
         }
+        files.paths = asset_folder::by_path(folder);
+        for (name, path) in &files.paths.files {
+            if name.contains('/') {
+                let meta = std::fs::metadata(path).map_err(failed)?;
+                paths.push((path.clone(), meta.len(), meta.modified().ok()));
+            }
+        }
         paths.sort();
         let named = |path: &Path| {
             let name = within(folder, path);
@@ -424,7 +473,7 @@ impl Files {
                 .any(|looks| name.starts_with(&format!("{looks}/")));
             let id = id_of_file(path).filter(|_| of_look || !name.contains('/'));
             let reference = content_ids::reference_of(&name).filter(|_| !is_set_aside(path));
-            id.is_some() || reference.is_some()
+            id.is_some() || reference.is_some() || files.paths.files.contains_key(&name)
         };
         let new: Vec<&Path> = paths
             .iter()
@@ -444,8 +493,10 @@ impl Files {
             let id = id_of_file(&path).filter(|_| of_look || !name.contains('/'));
             let set_aside = is_set_aside(&path);
             let reference = content_ids::reference_of(&name).filter(|_| !set_aside);
-            if id.is_none() && reference.is_none() {
-                if !set_aside && !file_name(&path).starts_with('.') {
+            let has_path = files.paths.files.contains_key(&name);
+            if id.is_none() && reference.is_none() && !has_path {
+                let wrong = files.paths.wrong.iter().any(|(wrong, _)| *wrong == name);
+                if !set_aside && !wrong && !file_name(&path).starts_with('.') {
                     files.unnamed.push(name);
                 }
                 continue;
@@ -465,9 +516,41 @@ impl Files {
                     let all = files.by_name.entry(key).or_default();
                     all.push((reference, file));
                 }
+            } else {
+                if kinds_of(file.file_type).is_empty() && file.file_type != FileType::Model {
+                    files.unnamed.push(name.clone());
+                }
+                files.by_path.insert(name, file);
             }
         }
+        files.pass_over_originals();
         Ok(files)
+    }
+
+    /// Leaves out each MP4 or MOV with a WebM of its name beside it: the WebM is what the
+    /// game plays, and the other is kept for Roblox, which takes no WebM.
+    fn pass_over_originals(&mut self) {
+        let webm_of = |name: &str| {
+            let webm = Path::new(name).with_extension("webm");
+            let webm = webm.to_string_lossy().replace('\\', "/");
+            (webm != name && self.by_path.contains_key(&webm)).then_some(webm)
+        };
+        let originals = self
+            .by_path
+            .iter()
+            .filter(|(_, file)| file.conversion.is_some());
+        let originals: Vec<_> = originals
+            .filter_map(|(name, _)| Some((name.clone(), webm_of(name)?)))
+            .collect();
+        for (name, webm) in originals {
+            if let Some(file) = self.by_path.get_mut(&name) {
+                file.conversion = None;
+                file.packed = Err(format!(
+                    "the game plays the WebM beside it: name that, {}",
+                    reference_to_path(&webm)
+                ));
+            }
+        }
     }
 
     /// Every file that is named for an asset, or says how somebody looks.
@@ -477,13 +560,29 @@ impl Files {
             .values()
             .flatten()
             .chain(named)
+            .chain(self.by_path.values())
             .chain(&self.looks)
     }
 
     /// The bytes of the file for the asset a reference names, if there is one.
     pub fn bytes_of(&self, reference: &str) -> Option<Vec<u8>> {
-        let id = references::asset_id(reference)?;
-        std::fs::read(&self.by_id.get(&id)?.first()?.path).ok()
+        let file = match key_of(reference, self) {
+            Key::Id(id) => self.by_id.get(&id)?.first()?,
+            Key::Other(reference) => self.by_path.get(project_path(&reference)?)?,
+        };
+        std::fs::read(&file.path).ok()
+    }
+
+    /// The id the file at a path is named for, if it is one of those.
+    fn id_at(&self, path: &str) -> Option<u64> {
+        let id = id_of_file(Path::new(path)).filter(|_| !path.contains('/'))?;
+        self.paths.files.contains_key(path).then_some(id)
+    }
+
+    /// The ids the file at a path was uploaded under.
+    fn ids_of<'f>(&'f self, path: &'f str) -> impl Iterator<Item = u64> + 'f {
+        let all = self.uploaded.iter().filter(move |(_, file)| *file == path);
+        all.map(|(id, _)| *id)
     }
 
     /// Where the scripts of the folder's models make ids that cannot be told.
@@ -639,12 +738,22 @@ pub struct Asset {
     pub uses: Vec<Use>,
     /// Whether the developer added it to the project by hand.
     pub added: bool,
+    /// The ids it was uploaded under, for a file named by its path.
+    pub uploaded: Vec<u64>,
     pub status: Status,
 }
 
 impl Asset {
     pub fn id(&self) -> Option<u64> {
         self.key.id()
+    }
+
+    /// Its path in the assets folder, where it is named by that.
+    pub fn path(&self) -> Option<&str> {
+        match &self.key {
+            Key::Id(_) => None,
+            Key::Other(reference) => project_path(reference),
+        }
     }
 
     /// Whether every use of it is only a number that may be an id.
@@ -699,7 +808,14 @@ impl Asset {
                 .as_deref()
                 .filter(|_| as_animation && !animation),
         };
-        if made.model || made.animation || made.image.is_some() || made.plays.is_some() {
+        let others = made.animation || made.image.is_some() || made.plays.is_some();
+        if made.model && !others && self.path().is_some() && self.uploaded.is_empty() {
+            return Err(
+                "a model is loaded by its asset id, so its file has to be named for that"
+                    .to_owned(),
+            );
+        }
+        if made.model || others {
             return Ok(Some(made));
         }
         if used(AssetKind::Union) {
@@ -817,8 +933,16 @@ impl fmt::Display for Asset {
 /// What the asset a reference names is kept under in the list. A thumbnail of an asset is
 /// that asset, unless it has a file of its own.
 fn key_of(reference: &str, files: &Files) -> Key {
+    let of_id = |id| match files.uploaded.get(&id) {
+        Some(path) => Key::Other(reference_to_path(path)),
+        None => Key::Id(id),
+    };
     if let Some(id) = references::asset_id(reference) {
-        return Key::Id(id);
+        return of_id(id);
+    }
+    if let Some(path) = project_path(reference) {
+        let id = files.id_at(path).map(Key::Id);
+        return id.unwrap_or_else(|| Key::Other(reference_to_path(path)));
     }
     let Some(thumbnail) = Thumbnail::read(reference) else {
         // One file stands for every way of writing it, so it is listed once.
@@ -830,7 +954,7 @@ fn key_of(reference: &str, files: &Files) -> Key {
     let has_file = file_key(&own).is_some_and(|key| files.by_name.contains_key(&key));
     match thumbnail.of {
         "Asset" if !has_file && ids::check(&thumbnail.id.to_string(), Sure::Meant).is_ok() => {
-            Key::Id(thumbnail.id)
+            of_id(thumbnail.id)
         }
         _ => Key::Other(own),
     }
@@ -855,7 +979,17 @@ pub fn list<'u>(
     uses.into_iter().for_each(&mut note);
     files.all().flat_map(|file| &file.uses).for_each(&mut note);
     for &id in files.by_id.keys().chain(&project.extra_ids) {
-        found.entry(Key::Id(id)).or_default();
+        let key = key_of(&references::reference_to(id), files);
+        found.entry(key).or_default();
+    }
+    for path in files
+        .by_path
+        .keys()
+        .filter(|path| !files.unnamed.contains(path))
+    {
+        found
+            .entry(Key::Other(reference_to_path(path)))
+            .or_default();
     }
     for (reference, _) in files.by_name.values().filter_map(|all| all.first()) {
         found.entry(Key::Other(reference.clone())).or_default();
@@ -864,10 +998,17 @@ pub fn list<'u>(
         .into_iter()
         .map(|(key, uses)| {
             let id = key.id();
+            let uploaded: Vec<u64> = match &key {
+                Key::Other(reference) => project_path(reference)
+                    .map(|path| files.ids_of(path).collect())
+                    .unwrap_or_default(),
+                Key::Id(_) => Vec::new(),
+            };
             let mut asset = Asset {
                 status: status(&key, project, files),
                 kinds: uses.iter().filter_map(|used| used.kind).collect(),
-                added: id.is_some_and(|id| project.extra_ids.contains(&id)),
+                added: (id.iter().chain(&uploaded)).any(|id| project.extra_ids.contains(id)),
+                uploaded,
                 key,
                 uses,
             };
@@ -899,6 +1040,12 @@ fn status(key: &Key, project: &Project, files: &Files) -> Status {
         }
         Key::Other(reference) => reference,
     };
+    if let Some(path) = project_path(reference) {
+        return match files.by_path.get(path) {
+            Some(file) => Status::Supplied(Box::new(file.clone())),
+            None => Status::NoFile(no_file_at(path, files)),
+        };
+    }
     // The developer's own file goes before what the engine has.
     let own = file_key(reference).and_then(|key| files.by_name.get(&key));
     let own = own.map(|all| all.iter().map(|(_, file)| file).collect());
@@ -929,6 +1076,27 @@ fn status(key: &Key, project: &Project, files: &Files) -> Status {
     })
 }
 
+/// Why there is no file at a path of the assets folder that the game names, in words.
+fn no_file_at(path: &str, files: &Files) -> String {
+    if let Some(why) = wrong_path(path) {
+        return format!("no file of the assets folder can be named so: {why}");
+    }
+    if is_kept_for_others(path) {
+        let folder = path.split('/').next().unwrap_or_default();
+        return format!(
+            "a file in the folder `{folder}` is not named by its path: that folder is for files \
+             that stand for other references"
+        );
+    }
+    match files.paths.in_other_case(path) {
+        Some(other) => format!(
+            "the file is `{other}`, and the case of its letters counts: write {}",
+            reference_to_path(other)
+        ),
+        None => format!("there is no file {path} in the assets folder"),
+    }
+}
+
 /// A project's assets: what its places name, by their reports in the project's order,
 /// and what its folder holds. With several places, each use says which it is in.
 pub fn of_project(
@@ -936,8 +1104,11 @@ pub fn of_project(
     places: &[PlaceReport],
     seen: &mut Seen,
 ) -> Result<(Vec<Asset>, Files), String> {
-    let files = Files::of(project, seen)?;
-    Ok((list(project, &uses(project, places), &files), files))
+    let mut files = Files::of(project, seen)?;
+    let list = list(project, &uses(project, places), &files);
+    let is_listed = |name: &String| list.iter().any(|asset| asset.path() == Some(name));
+    files.unnamed.retain(|name| !is_listed(name));
+    Ok((list, files))
 }
 
 /// How the use of an icon by something the game sells begins.
@@ -1078,21 +1249,31 @@ pub fn pack(
             let (_, bytes) = placewright_place::supply(&bytes).map_err(failed)?;
             builder.add(&ours, kind, bytes.into_owned());
             name_as_used(builder, asset, &ours);
+            name_as_file(builder, asset, file, &ours);
             held.insert(&asset.key, ours);
             continue;
         }
         let Some(made) = asset.of_model(&file.model)? else {
             continue;
         };
-        if let (true, Some(id)) = (made.model, asset.id()) {
+        let ids: Vec<u64> = asset
+            .id()
+            .into_iter()
+            .chain(asset.uploaded.clone())
+            .collect();
+        if made.model && !ids.is_empty() {
             let model = pack_model(builder, &asset.key, &bytes, files, wants, &mut boxes);
-            builder.add(&content_ids::model(id), Kind::Model, model.map_err(failed)?);
+            let model = model.map_err(failed)?;
+            for id in ids {
+                builder.add(&content_ids::model(id), Kind::Model, model.clone());
+            }
         }
         if made.animation {
             let animation = placewright_place::pack_animation(&bytes);
             let animation = animation.map_err(|why| failed(why.to_string()))?;
             builder.add(&ours, Kind::Animation, animation);
             name_as_used(builder, asset, &ours);
+            name_as_file(builder, asset, file, &ours);
             held.insert(&asset.key, ours);
         } else if let Some(of) = made.image.or(made.plays) {
             stand_ins.push((asset, of));
@@ -1111,6 +1292,9 @@ pub fn pack(
             continue;
         };
         name_as_used(builder, asset, ours);
+        if let Status::Supplied(file) = &asset.status {
+            name_as_file(builder, asset, file, ours);
+        }
         // A thumbnail of it is looked for under the id of its own.
         if let Some(id) = asset.id() {
             builder.alias(&content_ids::asset(id), ours);
@@ -1160,6 +1344,22 @@ fn name_as_used(builder: &mut PackBuilder, asset: &Asset, ours: &str) {
     }
 }
 
+/// Has it found by the other names its file has, which a script may put together: its path
+/// where it is named for an id, and the ids it was uploaded under where it is named by its
+/// path.
+fn name_as_file(builder: &mut PackBuilder, asset: &Asset, file: &AssetFile, ours: &str) {
+    let name = file.name();
+    if asset.id().is_some() && wrong_path(&name).is_none() {
+        builder.alias(&reference_to_path(&name), ours);
+    }
+    for &id in &asset.uploaded {
+        for reference in references_to(id) {
+            builder.alias(&reference, ours);
+        }
+        builder.alias(&content_ids::asset(id), ours);
+    }
+}
+
 /// What the developer must know of the assets after a build: one line for each that is
 /// missing or whose file is not used, and how many of the project's own went in.
 pub fn report(assets: &[Asset]) -> Vec<String> {
@@ -1169,6 +1369,8 @@ pub fn report(assets: &[Asset]) -> Vec<String> {
         let used = asset.packed();
         match (&asset.status, used) {
             (_, Some(Ok(_))) => packed += 1,
+            // Files are kept beside those the game uses, as the originals they are made from.
+            (_, Some(Err(_))) if asset.path().is_some() && asset.uses.is_empty() => {}
             (_, Some(Err(_))) => lines.push(format!("not used: {asset}")),
             (Status::Missing, _) if asset.is_sale_icon() => {
                 lines.push(format!("no icon: {asset}"));

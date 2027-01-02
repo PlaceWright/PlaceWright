@@ -4,6 +4,7 @@
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod assets;
 mod flags;
 mod folder;
 mod headless;
@@ -77,6 +78,11 @@ commands:
                                 alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
+  assets <placewright.toml>     list the project's assets, what uses each, and those
+                                that are used nowhere
+  assets rename <placewright.toml> <path> <new path>
+                                give a file of the assets folder another path, in
+                                every source file that names it too
   build <placewright.toml> [--out <folder>] [--runtimes <folder>]
       [--free-number [--key <file>]]
                                 bake the project's places and the engine's own
@@ -189,6 +195,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),
         "export" => folder::export(rest),
+        "assets" => assets::command(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),

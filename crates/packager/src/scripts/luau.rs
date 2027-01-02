@@ -30,8 +30,8 @@ pub enum Word<'s> {
 }
 
 /// An interpolated string with something in it starts and ends so, and each `{ }` in it.
-const TICK: &str = "`";
-const TICK_END: &str = "`.";
+pub(super) const TICK: &str = "`";
+pub(super) const TICK_END: &str = "`.";
 const HOLE: &str = "`{";
 const HOLE_END: &str = "}`";
 
@@ -1011,7 +1011,7 @@ const SIGNS: [&str; 24] = [
 ];
 
 /// Splits a source into its words, each with its line.
-fn words(source: &str) -> Vec<(Word<'_>, usize)> {
+pub(super) fn words(source: &str) -> Vec<(Word<'_>, usize)> {
     let mut lexer = Lexer {
         source,
         bytes: source.as_bytes(),

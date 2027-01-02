@@ -94,7 +94,7 @@ scope = "global"       # default global
 key = "player-{UserId}" # left out: every key of the store in the scope
 
 [assets]
-folder = "assets"      # the files of the game's own assets, each named for its id; default assets
+folder = "assets"      # the files of the game's own assets, each named for its id or by its path; default assets
 ffmpeg = "C:/ffmpeg/bin/ffmpeg.exe"  # what converts videos; default the one on the PATH
 extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
 skipped-ids = [1234567]       # possible assets that are none; no default
@@ -226,7 +226,8 @@ A field the packager does not know is not an error: it is noted with its line, k
 | `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
 | `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Opens a place file or a project folder, with [`placewright_project::open`](design/project-folders.md#opening-a-place), and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, what the loader left out, and the [warnings](design/project-folders.md#the-interface) of a project folder |
-| `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files named for no asset |
+| `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files no asset can be |
+| `naming::rename(project, from, to)`, `naming::in_tree`, `naming::in_sources` | [Gives a file another path](design/project-assets.md#renaming) in all that names it, and turns paths into other references |
 | `ids::check(text, sure)`, `ids::read_list(text)` | The id a text gives, or why it gives none; and every id in what is typed or pasted by hand |
 | `assets::made(project, reports)`, `assets::refused(project, reports)` | The lines that make ids that cannot be told, and the numbers not taken for ids, each with why |
 | `assets::attach(folder, id, file)`, `assets::store(folder, id, bytes, extension)` | Puts a file in the assets folder as an asset's, named for its id and its type |
@@ -428,7 +429,8 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 - Two files for one id stop the build, which names both.
 - A file taken over by another, attached or downloaded, is kept beside it as `<name>.replaced`, which is not read.
 - A file whose id no place names is packed too.
-- A file named for no asset is listed as not used.
+- A file with any other name, in a folder there or in none, is named by its path, as `asset://images/door.png`: see [assets by path](design/project-assets.md).
+- A file of a kind no asset can be is listed as not used.
 
 #### References with no id
 

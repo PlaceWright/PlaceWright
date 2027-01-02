@@ -19,6 +19,7 @@ mod problem;
 mod reader;
 mod rules;
 mod source;
+mod texts;
 mod values;
 mod views;
 mod writer;
@@ -37,6 +38,7 @@ pub use open::{
 };
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
 pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
 
 /// A project folder, read.

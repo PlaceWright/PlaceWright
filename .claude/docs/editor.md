@@ -75,7 +75,7 @@ harbour-run/
       default.project.json
       src/
       world/
-  assets/                     the game's assets, by id
+  assets/                     the game's assets, by path or by id
   .placewright/               the cache, recovery files and checkpoints; ignored by git
 ```
 
@@ -345,7 +345,7 @@ The editor has the part of git that is used every day, and shows what other git 
 
 The source files keep an asset's path after it is uploaded, and not its id. How the rest is done below is **Proposed**.
 
-**An asset is a file in the project,** named by its path, as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
+**An asset is a file in the project,** named by [its path](design/project-assets.md), as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
 
 **What is uploaded is kept in `assets.lock.toml`,** beside `placewright.toml` and in git, so that a team uploads a thing once. For each file it has the hash of what was uploaded, the kind, and for each Roblox user or group it was uploaded to, the id. No key is ever in it. The assets panel shows each file as not uploaded, uploaded, changed since, waiting, or refused, with why.
 
@@ -495,7 +495,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M15: Editor (XL)
 
-**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library.
+**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library. Of slice 12 all but the panel is built: [assets by path](design/project-assets.md).
 
 1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte; a Rojo folder that a project lists opens that project; and one at the top of its own repository can be left as it is. The two choices that need git come with slice 6.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.

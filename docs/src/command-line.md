@@ -32,6 +32,7 @@ placewright-cli help                      # every command and option
 |---|---|
 | `check <placewright.toml or place>` | Reads the project and its places, or one place, and says what they hold: scripts, each asset and where it stands, and what is missing |
 | `build <placewright.toml>` | Makes the outputs the project asks for. `--out <folder>` writes them elsewhere; `--runtimes <folder>` takes the runtimes from elsewhere. `--free-number` asks Google Play for a build number that is free |
+| `assets <placewright.toml>` | Lists your [assets](assets.md#name-a-file-by-its-path), what uses each and which are used nowhere. `assets rename` renames one with all that names it |
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |

@@ -14,6 +14,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [parallel-luau.md](design/parallel-luau.md) | Working on `Actor`, the parallel phase, thread safety, messages between actors or `SharedTable` |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
+| [project-assets.md](design/project-assets.md) | Working on assets named by their path in the project, `asset://`, on finding those names in scripts, or on renaming a file with what names it |
+| [asset-uploads.md](design/asset-uploads.md) | Working on uploading a project's assets to Roblox, the record of them, or a place written out with their ids |
 | [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
