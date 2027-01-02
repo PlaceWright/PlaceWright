@@ -212,7 +212,7 @@ The [feature detail](../features/animation.md) lists every member. What its line
 
 A joint's `Transform` is never sent: each side poses its own rigs from the tracks that play.
 
-- A client reports the tracks it plays on its own character, and the server's copy plays the same.
+- A client reports the tracks it plays on its own character, and the server's copy plays the same. A track is reported by the id it was loaded by, whatever its `Animation` names since.
 - The server tells each client what plays on every `Animator`, a player's character's or any other's, when more changes than time passing: what it is told of a character by the client that owns it goes to the others, and what the server itself plays there goes to all.
 - `AnimationPlayed`, the markers and the tracks' other signals fire on each side as its copy plays. A script on another side that stops such a track stops its own copy, until the next report.
 - A track of a graph is sent with its parameters, up to 64 of them. What its nodes have chosen is not sent.
