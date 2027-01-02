@@ -20,13 +20,14 @@ A design for building a game on PlaceWright from source: a project that is a fol
 10. [The editor](#the-editor)
 11. [Scripts in VS Code](#scripts-in-vs-code)
 12. [Git in the editor](#git-in-the-editor)
-13. [Themes](#themes)
-14. [Plugins](#plugins)
-15. [Crates](#crates)
-16. [Roadmap](#roadmap)
-17. [Not in this plan](#not-in-this-plan)
-18. [Risks](#risks)
-19. [Open questions](#open-questions)
+13. [Assets and Roblox](#assets-and-roblox)
+14. [Themes](#themes)
+15. [Plugins](#plugins)
+16. [Crates](#crates)
+17. [Roadmap](#roadmap)
+18. [Not in this plan](#not-in-this-plan)
+19. [Risks](#risks)
+20. [Open questions](#open-questions)
 
 ## What it is for
 
@@ -338,6 +339,39 @@ The editor has the part of git that is used every day, and shows what other git 
 
 **Where git is not installed,** or the project is in no repository, checkpoints take its place and nothing asks for git. Once it is installed, the editor can make the project a repository, if asked, with an ignore file for `.placewright/`, build outputs and the game's keys.
 
+## Assets and Roblox
+
+**A game can be made and shipped with no Roblox account.** Who also wants it on Roblox gives their own API key, and the editor uploads the project's assets, keeps which has which id, and writes places that open in Studio with those ids. Nothing else in the editor asks for a key, and no build of ours needs an upload.
+
+How it is done below is **Proposed**.
+
+**An asset is a file in the project,** named by its path, as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
+
+**What is uploaded is kept in `assets.lock.toml`,** beside `placewright.toml` and in git, so that a team uploads a thing once. For each file it has the hash of what was uploaded, the kind, and for each Roblox user or group it was uploaded to, the id. No key is ever in it. The assets panel shows each file as not uploaded, uploaded, changed since, waiting, or refused, with why.
+
+**Uploading is asked for:** for chosen files, or for all that a place needs when it is [exported](#where-a-places-world-comes-from). The editor lists what will be sent, to whom and what it counts against first, since an upload is another company's to keep and check, and sounds are few a month. A preference uploads on adding; it is off to begin with.
+
+**A place for Studio** is the exported place file with each path turned into its id. In a script only a whole piece of text that is a path is turned, in the exported copy alone. What is left is listed and not hidden: a path that a script joins together, a file with no id, and one changed since. Rojo knows nothing of `asset://`, so a team that syncs its folders straight into Studio sees no picture there: for them a command writes the ids into the source files, which then stay as ids.
+
+What the public [Assets API](https://create.roblox.com/docs/cloud/guides/usage-assets) takes, and what follows:
+
+| Asset | Taken | A changed file |
+|---|---|---|
+| Image | PNG, JPEG, BMP, TGA, under 8000 pixels a side. Others are converted first | A new id |
+| Sound | MP3, Ogg, WAV, FLAC, up to 7 minutes; 100 a month, or 10 with no verified identity | A new id |
+| Video | MP4 and MOV, up to 5 minutes. The engine plays WebM, so the project keeps both | A new id |
+| Animation | `.rbxm`, `.rbxmx` | To be tried |
+| Mesh | Not by itself: an FBX or glTF is taken as a model, and the ids of its meshes are read from that | FBX: the same id. glTF: a new one |
+| Font | Not at all. It is listed, and the game's text shows in another font there | |
+
+One file is up to 20 MB.
+
+- **The key** is the person's own, used from their computer straight to Roblox and never sent to us or to anyone. It is kept where the wizard keeps its keys, and the two share them. It needs `asset:read` and `asset:write`, as the documentation names them for apps; that a key's are called the same is to be tried. Roblox tells people not to give keys to the makers of other programs, so the editor says where the key stays.
+- **Roblox checks what is uploaded,** and may refuse it. A file is uploaded only once an id has come, and a refusal is shown with what Roblox said.
+- **Publishing the place itself** by key is possible for a place that is there already, but [leaves out](https://create.roblox.com/docs/cloud/guides/usage-place-publishing) changes to unions and surface appearances, among others. So the way is to export, open it in Studio and publish there.
+
+**To be found out before it is built:** how many requests a minute are taken; whether a sound or a mesh must be allowed for each game before it can be used there; what is answered while a file waits to be checked; and whether an id read from an uploaded model's mesh can be used alone.
+
 ## Themes
 
 - **Light or dark follows the computer's setting** unless a person chooses otherwise, and changes with it while the editor is open. The preference is System, or any theme by name; System has one theme for light and one for dark, and either can be changed.
@@ -474,6 +508,8 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 9. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
 10. **Starting out.** Templates of our own making, [VS Code as a step of our installer](#scripts-in-vs-code) and of the first screen, new scripts, and building the game through the wizard. **Check:** on a computer with neither PlaceWright nor VS Code, someone who has never made a game runs one installer, changes a script, and gets to a game they can send to a friend, with no help; with no connection, and with VS Code already there, the installer ends well too.
 11. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
+12. **Assets.** The `asset://` path in the engine, the packager and the assets panel: adding, finding, renaming with what names it, and what is used nowhere. Built before slice 11. **Check:** an image and a sound are dropped on the editor, used in a part and by a script, and are in a built game, with no Roblox account.
+13. **[Roblox](#assets-and-roblox).** The key, uploading, `assets.lock.toml`, and ids in an exported place. Built before slice 11, against a stand-in for the service. **Check:** a second upload sends only what changed; a teammate's clone uploads nothing; the exported place has an id for each path; no key is in any file, log or message. The owner uploads with a real key, and the place shows its images and plays its sounds in Studio.
 - **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
 ### M16: Plugins (L)
