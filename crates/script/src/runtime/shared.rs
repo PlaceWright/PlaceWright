@@ -122,6 +122,7 @@ pub(crate) struct Shared {
     pub(crate) market: crate::market::MarketState,
     /// Every `Sound` in the game and what the host's output was told of it.
     pub(crate) sound: crate::playback::sound::SoundState,
+    pub(crate) video: crate::playback::video::VideoState,
     /// What was asked of effects, and the explosions to set off.
     pub(crate) effects: crate::playback::effects::EffectState,
     pub(crate) lighting: crate::lighting::LightingState,

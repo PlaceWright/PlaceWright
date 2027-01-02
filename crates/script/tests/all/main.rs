@@ -59,5 +59,6 @@ mod tweens;
 mod unbuilt;
 mod value_math;
 mod value_types;
+mod video_player;
 mod wires;
 mod wraps;

@@ -11,7 +11,7 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 | Physics | Welds, constraints and movers, collision groups, touch events, ray casts and overlaps, pathfinding |
 | Characters | R6 and R15, `Humanoid`, animation, `IKControl`, tools, seats and vehicles, clothing and accessories |
 | Players | Spawns, teams, `leaderstats`, chat, teleports between your places |
-| Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, click detectors, prompts, highlights |
+| Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, videos, click detectors, prompts, highlights |
 | Input and camera | Keyboard, mouse, touch and gamepads, every camera type |
 | Sound and effects | `Sound` and its effects, the newer audio instances, particles, beams, trails, explosions |
 | Hosting | One machine or several, players in a browser, an [admin panel](admin-panel.md) |

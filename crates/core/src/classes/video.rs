@@ -1,5 +1,6 @@
-//! What the crates share about a `VideoFrame`: how it is played and stopped, which of its
-//! properties each side finds out for itself, and the picture each shows now.
+//! What the crates share about videos: how a `VideoFrame` is played and stopped, which
+//! properties of it and of a `VideoPlayer` each side finds out for itself, the picture
+//! each shows now, and which `VideoDisplay` shows whose.
 //!
 //! See `.claude/docs/design/video.md`.
 
@@ -10,6 +11,8 @@ use std::rc::Rc;
 use crate::{DataModel, Error, InstanceId, Value};
 
 pub const CLASS: &str = "VideoFrame";
+pub const PLAYER: &str = "VideoPlayer";
+pub const DISPLAY: &str = "VideoDisplay";
 
 /// Its signals. Each gives the content id of the video, as text.
 pub const LOADED: &str = "Loaded";
@@ -22,12 +25,50 @@ pub const DID_LOOP: &str = "DidLoop";
 /// `fresh` is for an instance the client is only now told of: it has what the place has
 /// it play, and from where, and goes on from there by itself.
 pub fn is_of_this_side(class: &str, property: &str, fresh: bool) -> bool {
-    class == CLASS
-        && match property {
-            "IsLoaded" | "TimeLength" | "Resolution" => true,
-            "Playing" | "TimePosition" => !fresh,
-            _ => false,
-        }
+    match property {
+        "IsLoaded" | "TimeLength" | "Resolution" => class == CLASS || class == PLAYER,
+        "Playing" => class == CLASS && !fresh,
+        // What the server did to a player crosses as its cue.
+        "IsPlaying" => class == PLAYER && !fresh,
+        "TimePosition" => (class == CLASS || class == PLAYER) && !fresh,
+        _ => false,
+    }
+}
+
+/// Whether a property of a class is of one playing of a video, and so no copy's.
+pub fn is_of_one_playing(class: &str, property: &str) -> bool {
+    class == PLAYER
+        && matches!(
+            property,
+            "IsLoaded" | "IsPlaying" | "TimeLength" | "Resolution"
+        )
+}
+
+/// The name the host's output has the sound of a video under.
+pub fn sound_of(content: &str) -> String {
+    format!("video {content}")
+}
+
+/// What is known of a video that can be played.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facts {
+    pub seconds: f64,
+    pub size: [u32; 2],
+    /// Whether it has sound.
+    pub sounds: bool,
+}
+
+/// The name of a video in the list a server's pack has of how long each sound is.
+pub fn listed(content: &str, size: [u32; 2]) -> String {
+    format!("video {} {} {content}", size[0], size[1])
+}
+
+/// The video a name in that list is of, and its size, if it is a video's.
+pub fn from_list(name: &str) -> Option<(&str, [u32; 2])> {
+    let mut words = name.strip_prefix("video ")?.splitn(3, ' ');
+    let mut side = || words.next()?.parse().ok();
+    let size = [side()?, side()?];
+    Some((words.next()?, size))
 }
 
 /// Whether the last `Played` or `Paused` of a video was a `Played`.
@@ -91,11 +132,15 @@ pub struct Picture {
     pub serial: u64,
 }
 
-/// The picture each video of a tree shows now.
+/// The picture each video of a tree shows now, and which `VideoPlayer` each `VideoDisplay`
+/// shows the picture of.
 #[derive(Debug, Default)]
 pub struct Pictures {
     all: RefCell<BTreeMap<InstanceId, Rc<Picture>>>,
     serial: Cell<u64>,
+    displays: RefCell<BTreeMap<InstanceId, InstanceId>>,
+    /// Counts the times a display came to be drawn another way.
+    changes: Cell<u64>,
 }
 
 impl Pictures {
@@ -108,11 +153,40 @@ impl Pictures {
         self.serial.set(self.serial.get() + 1);
         let serial = self.serial.get();
         let picture = Picture { size, rgba, serial };
-        self.all.borrow_mut().insert(id, Rc::new(picture));
+        let was = self.all.borrow_mut().insert(id, Rc::new(picture));
+        if was.is_none_or(|was| was.size != size) {
+            self.changed();
+        }
     }
 
     pub fn remove(&self, id: InstanceId) {
-        self.all.borrow_mut().remove(&id);
+        if self.all.borrow_mut().remove(&id).is_some() {
+            self.changed();
+        }
+    }
+
+    fn changed(&self) {
+        self.changes.set(self.changes.get() + 1);
+    }
+
+    /// Says which player each display shows.
+    pub fn show_on(&self, displays: BTreeMap<InstanceId, InstanceId>) {
+        if *self.displays.borrow() != displays {
+            self.displays.replace(displays);
+            self.changed();
+        }
+    }
+
+    /// The name and the size of the picture on a display, if there is one.
+    pub fn on(&self, display: InstanceId) -> Option<(Rc<str>, [u32; 2])> {
+        let player = *self.displays.borrow().get(&display)?;
+        Some((name_of(player), self.get(player)?.size))
+    }
+
+    /// Another number each time a display has another player, or a picture of another size,
+    /// or none.
+    pub fn changes(&self) -> u64 {
+        self.changes.get()
     }
 
     pub fn get(&self, id: InstanceId) -> Option<Rc<Picture>> {

@@ -1,5 +1,7 @@
 //! Paints one layer of the interface: each object turned into quads.
 
+use std::rc::Rc;
+
 use placewright_core::{video, InstanceId};
 use placewright_gui::{
     overlap, turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, Shadow, State, Step, Stroke,
@@ -426,7 +428,11 @@ impl<'a> Brush<'a> {
             self.border(look, &lie, edges, fill, false);
         }
         if let Some(image) = object.image.as_deref() {
-            self.picture(look, image, &lie, edges, dim);
+            if object.kind == Kind::Display {
+                self.display(look, image, &lie, edges);
+            } else {
+                self.picture(look, image, &lie, edges, dim);
+            }
         }
         if let Some((colour, transparency)) = object.view {
             self.view(look, alpha(colour, transparency), &lie, edges);
@@ -525,7 +531,6 @@ impl<'a> Brush<'a> {
         if own.is_none() {
             self.loaded.push(look.id);
         }
-        let whole = size.map(|side| side as f32);
         let mut colour = alpha(style.colour, style.transparency);
         // A button with a picture for it does not darken as well.
         if own.is_none() {
@@ -533,9 +538,38 @@ impl<'a> Brush<'a> {
                 *channel *= dim;
             }
         }
+        let cut = style.rect_size[0] > 0.0 && style.rect_size[1] > 0.0;
+        let name = Rc::clone(name);
+        self.fit(look, style, (&name, size), cut, (lie, edges), colour);
+    }
+
+    /// The video of the player wired to a `VideoDisplay`. Nothing is drawn while there is
+    /// no picture of it, and the layer is painted again once that is another.
+    fn display(&mut self, look: &Look, style: &ImageStyle, lie: &Lie, edges: [f32; 4]) {
+        self.waits = true;
+        let Some((name, size)) = self.images.video_on(look.id) else {
+            return;
+        };
+        let colour = alpha(style.colour, style.transparency);
+        // As in Studio, a part with no height is a line drawn out over the whole.
+        let cut = style.rect_size != [0.0; 2];
+        self.fit(look, style, (&name, size), cut, (lie, edges), colour);
+    }
+
+    /// An image as its `ScaleType` has it lie in its box, whole or the part `style` says.
+    fn fit(
+        &mut self,
+        look: &Look,
+        style: &ImageStyle,
+        (name, size): (&Rc<str>, [u32; 2]),
+        cut: bool,
+        (lie, edges): (&Lie, [f32; 4]),
+        colour: [f32; 4],
+    ) {
+        let whole = size.map(|side| side as f32);
         // The part of the image shown, in its pixels.
         let mut part = [0.0, 0.0, whole[0], whole[1]];
-        if style.rect_size[0] > 0.0 && style.rect_size[1] > 0.0 {
+        if cut {
             let [x, y] = style.rect_offset;
             part = [x, y, x + style.rect_size[0], y + style.rect_size[1]];
         }

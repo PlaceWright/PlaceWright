@@ -1,6 +1,11 @@
-//! How long the sounds of a game are, for its server: that plays none, and its pack
-//! holds none, but what its scripts play is to end there when it does for the players.
+//! How long the sounds and the videos of a game are, for its server: that plays none, and
+//! its pack holds none, but what its scripts play is to end there when it does for the
+//! players.
 
+use std::collections::HashMap;
+
+use placewright_core::value::asset::canonical;
+use placewright_core::video::{self, Facts};
 use placewright_pack::{ids, Loader};
 use placewright_script::Runtime;
 use placewright_sound::read_lengths;
@@ -10,6 +15,8 @@ use placewright_sound::read_lengths;
 pub struct SoundLengths {
     /// Until the list has come.
     loader: Option<Loader>,
+    /// The videos, by content id, once it has.
+    videos: Option<HashMap<String, Facts>>,
 }
 
 impl SoundLengths {
@@ -18,6 +25,7 @@ impl SoundLengths {
         loader.request(ids::SOUND_LENGTHS);
         SoundLengths {
             loader: Some(loader),
+            videos: None,
         }
     }
 
@@ -31,10 +39,30 @@ impl SoundLengths {
         };
         self.loader = None;
         // Without a list, sounds play there and never end.
+        let mut videos = HashMap::new();
         if let Ok(bytes) = loaded.result {
-            for (content, seconds) in read_lengths(&bytes) {
-                runtime.sound_loaded(&content, seconds);
+            for (name, seconds) in read_lengths(&bytes) {
+                let Some((content, size)) = video::from_list(&name) else {
+                    runtime.sound_loaded(&name, seconds);
+                    continue;
+                };
+                let facts = Facts {
+                    seconds,
+                    size,
+                    sounds: false,
+                };
+                videos.insert(canonical(content), facts);
             }
         }
+        self.videos = Some(videos);
+    }
+
+    /// Has the runtime's `VideoPlayer`s go on by so many seconds. One that is not in the
+    /// list cannot be had.
+    pub fn play_videos(&self, runtime: &Runtime, passed: f64) {
+        runtime.play_videos(passed, &mut |content| {
+            let videos = self.videos.as_ref()?;
+            Some(videos.get(content).copied().ok_or(()))
+        });
     }
 }

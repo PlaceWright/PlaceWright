@@ -114,6 +114,7 @@ impl Runtime {
             teleport: Default::default(),
             market: Default::default(),
             sound: crate::playback::sound::SoundState::default(),
+            video: crate::playback::video::VideoState::default(),
             effects: crate::playback::effects::EffectState::default(),
             lighting: crate::lighting::LightingState::default(),
             paths: crate::world::paths::PathState::default(),
@@ -220,6 +221,7 @@ impl Runtime {
         lists.push(crate::world::streaming::METHODS);
         lists.push(crate::interface::reaching::METHODS);
         lists.push(crate::interface::videos::METHODS);
+        lists.push(crate::playback::video::METHODS);
         lists.push(crate::chat::METHODS);
         lists.push(crate::chat::OLDER_METHODS);
         lists.push(crate::instance::refused::METHODS);

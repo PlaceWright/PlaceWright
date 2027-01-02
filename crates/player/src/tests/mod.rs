@@ -71,6 +71,7 @@ mod sound_place;
 mod streaming;
 mod teleports;
 mod terrain;
+mod video_players;
 mod videos;
 mod viewports_place;
 mod walking;

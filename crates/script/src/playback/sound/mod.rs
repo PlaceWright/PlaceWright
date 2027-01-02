@@ -23,12 +23,12 @@ mod effects;
 mod mixing;
 mod obstacles;
 mod passing;
-mod players;
+pub(crate) mod players;
 mod playing;
 mod ranges;
 mod service;
 mod space;
-mod wiring;
+pub(crate) mod wiring;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -105,7 +105,7 @@ pub(crate) struct SoundState {
     default_listener: RefCell<Option<service::DefaultListener>>,
     motion: RefCell<space::Motion>,
     obstacles: RefCell<obstacles::Obstacles>,
-    wiring: RefCell<wiring::Wiring>,
+    pub(crate) wiring: RefCell<wiring::Wiring>,
     waveforms: RefCell<Vec<(u64, Thread)>>,
     last_ticket: Cell<u64>,
     /// The user ids of each `AudioDeviceInput`'s list.
@@ -129,7 +129,7 @@ impl SoundState {
         }
     }
 
-    fn next_cue(&self) -> u64 {
+    pub(crate) fn next_cue(&self) -> u64 {
         self.last_cue.set(self.last_cue.get() + 1);
         self.last_cue.get()
     }

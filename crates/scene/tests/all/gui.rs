@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use placewright_core::input::MouseButton;
 use placewright_core::value::{CFrame, EnumValue, UDim, UDim2};
+use placewright_core::video::Pictures;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::path::{write_points, ControlPoint, POINTS};
 use placewright_gui::{Gui, View};
@@ -703,6 +704,89 @@ fn a_video_fills_its_frame_with_round_corners_and_not_by_its_background() {
     let time = Value::Number(3.0);
     w.model.set(frame, "TimePosition", time).unwrap();
     assert_eq!(before[0].shapes.quads, w.paint()[0].shapes.quads);
+}
+
+/// A `VideoDisplay` of a size, and a `VideoPlayer` with a picture of 40 by 20 pixels that
+/// nothing wires to it yet.
+fn display(w: &mut World, size: (i32, i32)) -> (InstanceId, InstanceId) {
+    let screen = w.screen;
+    let display = w.put(screen, "VideoDisplay", &[("Size", px(size.0, size.1))]);
+    let player = w.put(screen, "VideoPlayer", &[]);
+    Pictures::of(&w.model).put(player, [40, 20], vec![255; 3200]);
+    (display, player)
+}
+
+fn wired(w: &mut World, display: InstanceId, player: InstanceId) {
+    Pictures::of(&w.model).show_on([(display, player)].into());
+    w.images.follow(&w.model);
+}
+
+#[test]
+fn a_display_shows_its_players_picture_while_there_is_one() {
+    let mut w = World::new();
+    let (display, player) = display(&mut w, (160, 90));
+    w.put(display, "UICorner", &[]);
+    w.images.follow(&w.model);
+    let layers = w.paint();
+    assert!(pictures(&layers).is_empty());
+    assert_eq!(layers[0].shapes.quads.len(), 1, "its background alone");
+    wired(&mut w, display, player);
+    let layers = w.paint();
+    let [(quad, uv, tile)] = &pictures(&layers)[..] else {
+        panic!("{layers:?}");
+    };
+    assert_eq!((quad.half, quad.colour), ([80.0, 45.0], [1.0; 4]));
+    assert_eq!((*uv, *tile), ([0.0, 0.0, 1.0, 1.0], [1.0; 2]));
+    assert_eq!(quad.corners, [8.0; 4]);
+    match &quad.paint {
+        GuiPaint::Image { name, .. } => {
+            assert_eq!(**name, *placewright_core::video::name_of(player));
+        }
+        other => panic!("{other:?}"),
+    }
+    // Another picture of the same size has nothing painted anew, and none has it gone.
+    Pictures::of(&w.model).put(player, [40, 20], vec![0; 3200]);
+    assert_eq!(layers[0].shapes.quads, w.paint()[0].shapes.quads);
+    Pictures::of(&w.model).remove(player);
+    assert!(pictures(&w.paint()).is_empty());
+}
+
+#[test]
+fn a_display_lays_its_picture_as_it_is_told() {
+    let mut w = World::new();
+    let (display, player) = display(&mut w, (100, 100));
+    wired(&mut w, display, player);
+    let with = |w: &mut World, set: &[(&str, Value)]| {
+        for (name, value) in set {
+            w.model.set(display, name, value.clone()).unwrap();
+        }
+        pictures(&w.paint()).remove(0)
+    };
+    let scale = |value| [("ScaleType", item("ScaleType", value))];
+    let (fits, uv, _) = with(&mut w, &scale(3));
+    assert_eq!((fits.half, uv), ([50.0, 25.0], [0.0, 0.0, 1.0, 1.0]));
+    let (crops, uv, _) = with(&mut w, &scale(4));
+    assert_eq!((crops.half, uv), ([50.0, 50.0], [0.25, 0.0, 0.75, 1.0]));
+    // As in Studio, neither of these does more than stretch it.
+    for stretched in [1, 2] {
+        let (quad, uv, tile) = with(&mut w, &scale(stretched));
+        assert_eq!((quad.half, uv), ([50.0, 50.0], [0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(tile, [1.0; 2]);
+    }
+    let (quad, uv, _) = with(
+        &mut w,
+        &[
+            ("VideoRectOffset", Value::Vector2([10.0, 0.0])),
+            ("VideoRectSize", Value::Vector2([20.0, 10.0])),
+            ("VideoColor3", Value::Color3([1.0, 0.0, 0.0])),
+            ("VideoTransparency", Value::Number(0.5)),
+            ("ResampleMode", item("ResamplerMode", 1)),
+        ],
+    );
+    assert_eq!(uv, [0.25, 0.0, 0.75, 0.5]);
+    assert_eq!(quad.colour, [1.0, 0.0, 0.0, 0.5]);
+    let pixelated = matches!(quad.paint, GuiPaint::Image { pixelated, .. } if pixelated);
+    assert!(pixelated);
 }
 
 /// Draws every emoji in one colour.

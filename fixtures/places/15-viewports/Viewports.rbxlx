@@ -3423,6 +3423,299 @@ end)
 					</Properties>
 				</Item>
 			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000129">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Wired</string>
+					<UDim2 name="Position"><XS>0</XS><XO>780</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="VideoPlayer" referent="RBX15000000000000000000000000000118">
+					<Properties>
+						<string name="Name">Tape</string>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<bool name="Looping">true</bool>
+						<float name="Volume">0.4</float>
+					</Properties>
+				</Item>
+				<Item class="VideoDisplay" referent="RBX15000000000000000000000000000119">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<string name="Name">Whole</string>
+						<UDim2 name="Position"><XS>0</XS><XO>5</XO><YS>0</YS><YO>5</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>112</XO><YS>0</YS><YO>130</YO></UDim2>
+						<token name="ScaleType">3</token>
+					</Properties>
+				</Item>
+				<Item class="VideoDisplay" referent="RBX15000000000000000000000000000121">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<string name="Name">Round</string>
+						<UDim2 name="Position"><XS>0</XS><XO>121</XO><YS>0</YS><YO>42</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>54</XO><YS>0</YS><YO>54</YO></UDim2>
+						<Color3 name="VideoColor3"><R>1</R><G>0.8</G><B>0.5</B></Color3>
+						<token name="ScaleType">4</token>
+					</Properties>
+					<Item class="UICorner" referent="RBX15000000000000000000000000000120">
+						<Properties>
+							<UDim name="CornerRadius"><S>0.5</S><O>0</O></UDim>
+							<string name="Name">UICorner</string>
+						</Properties>
+					</Item>
+				</Item>
+				<Item class="AudioDeviceOutput" referent="RBX15000000000000000000000000000122">
+					<Properties>
+						<string name="Name">Ears</string>
+					</Properties>
+				</Item>
+				<Item class="Wire" referent="RBX15000000000000000000000000000123">
+					<Properties>
+						<string name="Name">ToWhole</string>
+						<string name="SourceName">Output</string>
+						<Ref name="SourceInstance">RBX15000000000000000000000000000118</Ref>
+						<string name="TargetName">Input</string>
+						<Ref name="TargetInstance">RBX15000000000000000000000000000119</Ref>
+					</Properties>
+				</Item>
+				<Item class="Wire" referent="RBX15000000000000000000000000000124">
+					<Properties>
+						<string name="Name">ToRound</string>
+						<string name="SourceName">Output</string>
+						<Ref name="SourceInstance">RBX15000000000000000000000000000118</Ref>
+						<string name="TargetName">Input</string>
+						<Ref name="TargetInstance">RBX15000000000000000000000000000121</Ref>
+					</Properties>
+				</Item>
+				<Item class="Wire" referent="RBX15000000000000000000000000000125">
+					<Properties>
+						<string name="Name">ToEars</string>
+						<string name="SourceName">Output</string>
+						<Ref name="SourceInstance">RBX15000000000000000000000000000118</Ref>
+						<string name="TargetName">Input</string>
+						<Ref name="TargetInstance">RBX15000000000000000000000000000122</Ref>
+					</Properties>
+				</Item>
+				<Item class="TextButton" referent="RBX15000000000000000000000000000126">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Switch</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text"></string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+				<Item class="LocalScript" referent="RBX15000000000000000000000000000127">
+					<Properties>
+						<bool name="Disabled">false</bool>
+						<string name="Name">Control</string>
+						<ProtectedString name="Source"><![CDATA[-- The player shows its first picture once it has loaded, and a click plays it on both
+-- displays and pauses it. It is heard by its wire to the output.
+local cell = script.Parent
+local tape = cell:WaitForChild("Tape")
+cell:WaitForChild("Switch").Activated:Connect(function()
+	if tape.IsPlaying then
+		tape:Pause()
+	else
+		tape:Play()
+	end
+end)
+tape:LoadAsync()
+]]></ProtectedString>
+					</Properties>
+				</Item>
+				<Item class="TextLabel" referent="RBX15000000000000000000000000000128">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">One player, two displays</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000137">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Switched</string>
+					<UDim2 name="Position"><XS>0</XS><XO>972</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="VideoPlayer" referent="RBX15000000000000000000000000000130">
+					<Properties>
+						<string name="Name">Quick</string>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<bool name="Looping">true</bool>
+					</Properties>
+				</Item>
+				<Item class="VideoPlayer" referent="RBX15000000000000000000000000000131">
+					<Properties>
+						<string name="Name">Slow</string>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<bool name="Looping">true</bool>
+						<float name="PlaybackSpeed">0.25</float>
+					</Properties>
+				</Item>
+				<Item class="VideoDisplay" referent="RBX15000000000000000000000000000132">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<string name="Name">Shown</string>
+						<UDim2 name="Position"><XS>0</XS><XO>5</XO><YS>0</YS><YO>22</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>170</XO><YS>0</YS><YO>96</YO></UDim2>
+					</Properties>
+				</Item>
+				<Item class="Wire" referent="RBX15000000000000000000000000000133">
+					<Properties>
+						<string name="Name">Lead</string>
+						<string name="SourceName">Output</string>
+						<Ref name="SourceInstance">RBX15000000000000000000000000000130</Ref>
+						<string name="TargetName">Input</string>
+						<Ref name="TargetInstance">RBX15000000000000000000000000000132</Ref>
+					</Properties>
+				</Item>
+				<Item class="TextButton" referent="RBX15000000000000000000000000000134">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Switch</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text"></string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+				<Item class="LocalScript" referent="RBX15000000000000000000000000000135">
+					<Properties>
+						<bool name="Disabled">false</bool>
+						<string name="Name">Control</string>
+						<ProtectedString name="Source"><![CDATA[-- Both play from the start, and a click wires the display to the other, and then to none.
+local cell = script.Parent
+local quick, slow = cell:WaitForChild("Quick"), cell:WaitForChild("Slow")
+local lead, caption = cell:WaitForChild("Lead"), cell:WaitForChild("Caption")
+local function tell()
+	local from = lead.SourceInstance
+	caption.Text = if from then "Wired to " .. from.Name else "Wired to none"
+end
+cell:WaitForChild("Switch").Activated:Connect(function()
+	local from = lead.SourceInstance
+	lead.SourceInstance = if from == quick then slow elseif from == slow then nil else quick
+	tell()
+end)
+tell()
+quick:Play()
+slow:Play()
+]]></ProtectedString>
+					</Properties>
+				</Item>
+				<Item class="TextLabel" referent="RBX15000000000000000000000000000136">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">Wired to Quick</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Frame" referent="RBX15000000000000000000000000000144">
+				<Properties>
+					<Color3 name="BackgroundColor3"><R>0.16</R><G>0.19</G><B>0.26</B></Color3>
+					<int name="BorderSizePixel">0</int>
+					<string name="Name">Ended</string>
+					<UDim2 name="Position"><XS>0</XS><XO>1164</XO><YS>0</YS><YO>552</YO></UDim2>
+					<UDim2 name="Size"><XS>0</XS><XO>180</XO><YS>0</YS><YO>168</YO></UDim2>
+				</Properties>
+				<Item class="VideoPlayer" referent="RBX15000000000000000000000000000138">
+					<Properties>
+						<string name="Name">Once</string>
+						<Content name="VideoContent"><uri>rbxassetid://900150000000004</uri></Content>
+						<float name="Volume">0.4</float>
+					</Properties>
+				</Item>
+				<Item class="VideoDisplay" referent="RBX15000000000000000000000000000139">
+					<Properties>
+						<Color3 name="BackgroundColor3"><R>0.05</R><G>0.06</G><B>0.09</B></Color3>
+						<int name="BorderSizePixel">0</int>
+						<string name="Name">Shown</string>
+						<UDim2 name="Position"><XS>0</XS><XO>5</XO><YS>0</YS><YO>22</YO></UDim2>
+						<UDim2 name="Size"><XS>0</XS><XO>170</XO><YS>0</YS><YO>96</YO></UDim2>
+					</Properties>
+				</Item>
+				<Item class="Wire" referent="RBX15000000000000000000000000000140">
+					<Properties>
+						<string name="Name">Lead</string>
+						<string name="SourceName">Output</string>
+						<Ref name="SourceInstance">RBX15000000000000000000000000000138</Ref>
+						<string name="TargetName">Input</string>
+						<Ref name="TargetInstance">RBX15000000000000000000000000000139</Ref>
+					</Properties>
+				</Item>
+				<Item class="TextButton" referent="RBX15000000000000000000000000000141">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Switch</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2>
+						<string name="Text"></string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+				<Item class="LocalScript" referent="RBX15000000000000000000000000000142">
+					<Properties>
+						<bool name="Disabled">false</bool>
+						<string name="Name">Control</string>
+						<ProtectedString name="Source"><![CDATA[-- A click plays it from the start. Its last picture stays when it has ended.
+local cell = script.Parent
+local once, caption = cell:WaitForChild("Once"), cell:WaitForChild("Caption")
+once.DidEnd:Connect(function()
+	caption.Text = string.format("Ended at %.1f s", once.TimePosition)
+end)
+once.PlayFailed:Connect(function(why)
+	caption.Text = why.Name
+end)
+cell:WaitForChild("Switch").Activated:Connect(function()
+	once.TimePosition = 0
+	once:Play()
+	caption.Text = "Plays once"
+end)
+]]></ProtectedString>
+					</Properties>
+				</Item>
+				<Item class="TextLabel" referent="RBX15000000000000000000000000000143">
+					<Properties>
+						<float name="BackgroundTransparency">1.0</float>
+						<int name="BorderSizePixel">0</int>
+						<Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
+						<string name="Name">Caption</string>
+						<UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>140</YO></UDim2>
+						<UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2>
+						<string name="Text">Click: it plays once</string>
+						<Color3 name="TextColor3"><R>0.91</R><G>0.93</G><B>0.96</B></Color3>
+						<float name="TextSize">16.0</float>
+					</Properties>
+				</Item>
+			</Item>
 		</Item>
 	</Item>
 	<Item class="LocalizationService" referent="RBXD708902C11AA4C82A74B1778BFD9DAD1">
