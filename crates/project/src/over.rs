@@ -6,14 +6,14 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use placewright_classdata::script_name;
-use placewright_core::{ClassDb, InstanceId};
-use placewright_place::{load_dom, load_dom_over, read_dom, Skipped};
+use placewright_core::ClassDb;
+use placewright_place::read_dom;
 use rbx_dom_weak::{Instance, WeakDom};
-use rbx_types::Ref;
+use rbx_types::{Ref, Variant};
 
 use crate::source::{Place, Source};
-use crate::{Loaded, Problem, Project};
+use crate::views::{called, set_over};
+use crate::{Problem, Project};
 
 /// How many of the instances that are left out a warning names.
 const NAMED: usize = 3;
@@ -25,82 +25,85 @@ struct Pair {
     theirs: Vec<Ref>,
 }
 
-/// Lays the project over the place in `bytes`, which is the file `world`. Gives what was
-/// left out of the place as well.
+/// Lays the project over the place in `bytes`, which is the file `world`: the project that
+/// is left has all of both, with each of the two's instances under its own number.
+///
+/// It is done before anything is converted, so that the tree that is made of it and the
+/// place file that is are of one place.
 pub(crate) fn lay(
     mut project: Project,
     world: &Path,
     bytes: &[u8],
-    classes: &Rc<ClassDb>,
-) -> Result<(Loaded, Vec<Skipped>), Problem> {
+    classes: &ClassDb,
+) -> Result<Project, Problem> {
     let mut place = read_dom(bytes).map_err(|why| crate::open::not_a_world(world, &why))?;
-    let mut sources = sources_of(&place, world);
+    project.of_world = sources_of(&place, world);
     let pairs = pair(&mut project, &mut place, world);
 
-    // What the project states goes in place of what the file does, whole: an attribute or a
-    // tag that only the file has is gone. A view of another property, as `Position`, leaves
-    // that one, and is set over it below.
-    for pair in &pairs {
-        let stated = pair
-            .ours
-            .iter()
-            .filter_map(|id| project.dom.get_by_ref(*id));
-        let stated: Vec<&str> = stated.flat_map(names_of).collect();
-        for id in &pair.theirs {
-            if let Some(instance) = place.get_by_ref_mut(*id) {
-                let class = instance.class;
-                instance
-                    .properties
-                    .retain(|name, _| !stated.contains(&called(&class, name)));
+    // Of several that are one, the last is where more is added, as it is read last.
+    let same: HashMap<Ref, Ref> = pairs
+        .iter()
+        .filter_map(|pair| Some((pair, *pair.theirs.last()?)))
+        .flat_map(|(pair, theirs)| pair.ours.iter().map(move |id| (*id, theirs)))
+        .collect();
+    let mut left = vec![(project.root, place.root_ref())];
+    while let Some((ours, theirs)) = left.pop() {
+        let instance = project.dom.get_by_ref(ours);
+        let children = instance.map(|instance| instance.children().to_vec());
+        for id in children.unwrap_or_default() {
+            match same.get(&id) {
+                Some(to) => left.push((id, *to)),
+                None => project.dom.transfer(id, &mut place, theirs),
             }
         }
     }
-
-    let failed = |file: &Path, why: placewright_place::Error| {
-        let what = format!("the place's tree could not be made: {why}");
-        Problem::new(file, None, what, "Correct what it names")
-    };
-    let top = place.root().children().to_vec();
-    let base = load_dom(&place, &top, classes).map_err(|why| failed(world, why))?;
-    let made: HashMap<Ref, InstanceId> = base.instances.iter().copied().collect();
-    let mut same = HashMap::new();
-    for pair in &pairs {
-        let theirs = pair.theirs.iter().find_map(|id| made.get(id));
-        if let Some(theirs) = theirs {
-            same.extend(pair.ours.iter().map(|id| (*id, *theirs)));
+    for pair in pairs.iter().filter(|pair| !pair.theirs.is_empty()) {
+        for id in &pair.ours {
+            let Some(ours) = project.dom.get_by_ref_mut(*id) else {
+                continue;
+            };
+            let (name, stated) = (ours.name.clone(), std::mem::take(&mut ours.properties));
+            let to = same[id];
+            if let Some(mut source) = project.sources.remove(id) {
+                let names = stated.keys().map(|name| called(&ours.class, name));
+                source.say_of_model(names);
+                project.of_world.entry(to).or_default().join(source);
+            }
+            for id in &pair.theirs {
+                let Some(theirs) = place.get_by_ref_mut(*id) else {
+                    continue;
+                };
+                theirs.name.clone_from(&name);
+                set_over(theirs, stated.clone(), classes);
+            }
         }
     }
-
-    let mut known: HashMap<InstanceId, Source> = HashMap::new();
-    for (from, id) in &base.instances {
-        if let Some(source) = sources.remove(from) {
-            known.entry(*id).or_default().join(source);
+    let all: Vec<Ref> = place.descendants().map(Instance::referent).collect();
+    for id in &all {
+        let Some(instance) = place.get_by_ref(*id) else {
+            continue;
+        };
+        let refers = instance.properties.iter();
+        let refers = refers.filter_map(|(name, value)| match value {
+            Variant::Ref(to) => {
+                let now = same.get(to).unwrap_or(to);
+                let there = place.get_by_ref(*now).is_some();
+                let now = if there { *now } else { Ref::none() };
+                (now != *to).then_some((*name, now))
+            }
+            _ => None,
+        });
+        let refers: Vec<_> = refers.collect();
+        if let Some(instance) = place.get_by_ref_mut(*id) {
+            for (name, to) in refers {
+                instance.properties.insert(name, Variant::Ref(to));
+            }
         }
     }
-    for id in same.keys() {
-        if let (Some(source), Some(instance)) =
-            (project.sources.get_mut(id), project.dom.get_by_ref(*id))
-        {
-            source.say_of_model(names_of(instance));
-        }
-    }
-    let root = project.dom.get_by_ref(project.root);
-    let top = root
-        .map(|root| root.children().to_vec())
-        .unwrap_or_default();
-    let over = load_dom_over(&project.dom, &top, base.model, &same);
-    let skipped = base.skipped.into_iter().map(|(_, left)| left).collect();
+    project.root = place.root_ref();
+    project.dom = place;
     project.files.insert(world.to_owned());
-    Ok((project.finish(over, known)?, skipped))
-}
-
-fn called<'a>(class: &str, name: &'a str) -> &'a str {
-    script_name(class, name).unwrap_or(name)
-}
-
-fn names_of(instance: &Instance) -> impl Iterator<Item = &str> {
-    let names = instance.properties.keys();
-    names.map(|name| called(&instance.class, name.as_str()))
+    Ok(project)
 }
 
 /// Every instance of a place file, with where it is there.

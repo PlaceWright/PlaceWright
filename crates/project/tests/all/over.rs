@@ -9,6 +9,7 @@ use placewright_testkit::places::{self, classes, find, BASEPLATE};
 use placewright_testkit::process::folder;
 use placewright_testkit::text::{at, differences, get, lines};
 
+use crate::round_trip::{exported, on_every_fixture};
 use crate::samples::fixtures;
 
 /// A world with something of each kind in it.
@@ -131,6 +132,140 @@ fn a_project_of_nothing_leaves_the_place_as_it_is() {
             differences(&left, &right).join("\n")
         );
     }
+}
+
+/// How the place files made of a project over its world differ from the place that is
+/// opened.
+fn as_files(project: &Path, world: &Path) -> Vec<String> {
+    let opened = opened(project, world).unwrap_or_else(|why| panic!("{why}"));
+    let mut found = alone(project);
+    found.world = Some(world.to_owned());
+    exported(found.read(&classes()).unwrap(), &opened.model)
+}
+
+fn is_exported(project: &Path, world: &Path) {
+    let different = as_files(project, world);
+    assert!(different.is_empty(), "{}", different.join("\n"));
+}
+
+#[test]
+fn the_sample_is_exported_with_its_world() {
+    let game = fixtures().join("code-only");
+    is_exported(&game, &places::path(BASEPLATE));
+}
+
+#[test]
+fn every_place_is_exported_as_the_world_of_a_project() {
+    let dir = project(
+        "exported",
+        r#"{ "$className": "DataModel",
+            "Workspace": { "$properties": { "Gravity": 90 } },
+            "ServerStorage": { "Rules": { "$className": "Folder" } } }"#,
+        &[],
+    );
+    on_every_fixture(|file, _| as_files(&dir, &places::path(file)));
+}
+
+/// References of each side to what is only on the other, or on both.
+#[test]
+fn references_across_the_two_are_kept() {
+    let dir = project(
+        "across",
+        r#"{ "$className": "DataModel",
+            "Workspace": {
+                "Floor": { "$className": "Part", "$id": "floor",
+                    "New": { "$className": "Attachment", "$id": "new" } },
+                "ToFloor": { "$className": "ObjectValue" },
+                "ToOld": { "$className": "ObjectValue",
+                    "$attributes": { "Rojo_Target_Value": "new" } },
+                "Mine": { "$className": "ObjectValue",
+                    "$attributes": { "Rojo_Target_Value": "floor" } } } }"#,
+        &[],
+    );
+    let world = dir.join("World.rbxlx");
+    let model = laid(&dir).model;
+    let leads = |from: &str, to: &str| {
+        let to = Value::Instance(Some(at(&model, to)));
+        assert_eq!(get(&model, from, "Value"), to, "{from}");
+    };
+    leads("Workspace.ToFloor", "Workspace.Floor");
+    leads("Workspace.ToOld", "Workspace.Floor.New");
+    leads("Workspace.Mine", "Workspace.Floor");
+    is_exported(&dir, &world);
+}
+
+/// What the project states by one property and the world by another that is the same.
+#[test]
+fn one_value_has_one_property_whichever_side_states_it() {
+    let dir = project(
+        "views",
+        r#"{ "$className": "DataModel", "Workspace": {
+            "Part": { "$className": "Part", "$properties": {
+                "Position": [7, 8, 9], "BrickColor": { "BrickColor": 23 },
+                "AssemblyLinearVelocity": [0, 5, 0] },
+                "Decal": { "$className": "Decal", "$properties": {
+                    "Texture": "rbxassetid://2" } } },
+            "Code": { "$className": "Script", "$properties": { "Enabled": false } },
+            "Corner": { "$className": "UICorner", "$properties": {
+                "CornerRadius": { "UDim": [0, 3] } } } } }"#,
+        &[],
+    );
+    let item = |class: &str, name: &str, states: &str, holds: &str| {
+        format!(
+            r#"<Item class="{class}" referent="{name}"><Properties>
+                <string name="Name">{name}</string>{states}</Properties>{holds}</Item>"#
+        )
+    };
+    let decal = r#"<Content name="TextureContent"><uri>rbxassetid://1</uri></Content>"#;
+    let decal = item("Decal", "Decal", decal, "");
+    let part = r#"<CoordinateFrame name="CFrame"><X>1</X><Y>2</Y><Z>3</Z>
+          <R00>0</R00><R01>0</R01><R02>1</R02><R10>0</R10><R11>1</R11><R12>0</R12>
+          <R20>-1</R20><R21>0</R21><R22>0</R22></CoordinateFrame>
+          <Color3uint8 name="Color3uint8">4278190080</Color3uint8>
+          <Vector3 name="Velocity"><X>1</X><Y>1</Y><Z>1</Z></Vector3>"#;
+    let corner = r#"<UDim name="TopLeftRadius"><S>0</S><O>1</O></UDim>"#;
+    let inside = [
+        item("Part", "Part", part, &decal),
+        item(
+            "Script",
+            "Code",
+            r#"<bool name="Disabled">false</bool>"#,
+            "",
+        ),
+        item("UICorner", "Corner", corner, ""),
+    ]
+    .concat();
+    let world = dir.join("World.rbxlx");
+    let workspace = item("Workspace", "Workspace", "", &inside);
+    fs::write(
+        &world,
+        format!(r#"<roblox version="4">{workspace}</roblox>"#),
+    )
+    .unwrap();
+    let model = laid(&dir).model;
+    let of = |name| get(&model, "Workspace.Part", name);
+    assert_eq!(of("Position"), Value::Vector3([7.0, 8.0, 9.0]));
+    assert_eq!(
+        of("AssemblyLinearVelocity"),
+        Value::Vector3([0.0, 5.0, 0.0])
+    );
+    let Value::CFrame(frame) = of("CFrame") else {
+        panic!()
+    };
+    assert_eq!(frame.rotation[0], [0.0, 0.0, 1.0]);
+    let Value::Color3([_, _, blue]) = of("Color") else {
+        panic!()
+    };
+    assert!(blue > 0.5);
+    let texture = get(&model, "Workspace.Part.Decal", "TextureContent");
+    assert_eq!(texture, Value::Content(Some("rbxassetid://2".into())));
+    assert_eq!(get(&model, "Workspace.Code", "Disabled"), Value::Bool(true));
+    let radius = get(&model, "Workspace.Corner", "TopLeftRadius");
+    let Value::UDim(radius) = radius else {
+        panic!()
+    };
+    assert_eq!(radius.offset, 3);
+    is_exported(&dir, &world);
 }
 
 #[test]

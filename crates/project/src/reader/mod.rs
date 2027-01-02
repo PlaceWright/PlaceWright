@@ -117,6 +117,7 @@ pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
         warnings: reader.warnings,
         files: reader.files,
         place_id: reader.place_id,
+        of_world: HashMap::new(),
     })
 }
 

@@ -75,7 +75,7 @@ fn a_sample_is_the_place_rojo_builds() {
 fn a_sample_is_the_same_place_in_one_file() {
     for (name, within) in SAMPLES {
         let project = fixtures().join(name).join(within);
-        let different = exported(&project, &sample(name).model);
+        let different = exported(read(&project).unwrap(), &sample(name).model);
         assert!(different.is_empty(), "{name}:\n{}", different.join("\n"));
     }
 }

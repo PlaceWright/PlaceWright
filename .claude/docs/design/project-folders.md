@@ -34,7 +34,7 @@ Every program of ours that takes a place opens it by this crate, so a folder wor
 
 ## A world in a place file
 
-With `world` beside `file` in `[[places]]`, the project is laid over that place file, as Rojo syncs a project into a place that is open in Studio. `src/over.rs` does it on the two trees before they are converted, so that a reference to what is removed is none.
+With `world` beside `file` in `[[places]]`, the project is laid over that place file, as Rojo syncs a project into a place that is open in Studio. `src/over.rs` joins the two files' own instances into one project before they are converted. So a reference may lead from either to the other, one to what is removed is none, and `export` writes the same place that is opened.
 
 - **What is one instance.** A service, by its class. Below services, a child of the same name and class under a parent that is itself one; of several alike, the first is the first of theirs, and so on. One of the same name and another class is another instance.
 - **What both have** is the place file's, where it stands among its siblings, with each property the project states set over it. `Attributes` and `Tags` are stated whole, so those the project does not name are gone. `Position` leaves the rotation as it is. What only the project has comes after the place file's.
@@ -206,22 +206,22 @@ Adding, removing and moving instances, and renaming files, are not built.
 ## Writing a project as a place file
 
 ```rust
-let mut project = placewright_project::read(path)?;
+let mut project = placewright_project::alone(path).read(&classes)?;   // over its world; `read(path)` is without
 project.write_place(&classes, file)?;   // .rbxl or .rbxlx, by the file's ending; or place_file for the bytes
 project.warnings;                       // those of reading, and what the file has no room for
 ```
 
 It writes the project's own instances and not our tree, as `import` starts from the place's own. A model is refused. The attributes `Rojo_Id` and `Rojo_Target_...` stay, so a place that is exported and imported again keeps its ids.
 
-`placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>` takes a game's start place unless told another. It writes over what is there. A place with a `world` is refused, since its folder alone is not the place: laying the two together is done to our tree, and not to the files' own, which `export` writes.
+`placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>` takes a game's start place unless told another. It writes over what is there, but not over the place file that the place takes its world from. A place with a `world` is written with it: [the two are laid together](#a-world-in-a-place-file) before the tree is made, so what is written is what is opened.
 
-- **A property that files do not hold** is written as the one it is a view of, with the value the loader gives that: a part's `Position` as its `CFrame`, `Enabled` as `Disabled`. Rojo writes the `Position` as it is in a `.rbxlx`, and loses it in a `.rbxl`.
+- **A property that files do not hold** is written as the one of the same value that they do, with the value the loader gives that: a part's `Position` as its `CFrame`, `Enabled` as `Disabled`, `AssemblyLinearVelocity` as `Velocity`. `src/views.rs` does it, and lays a project over a world by the same rule. Rojo writes the `Position` as it is in a `.rbxlx`, and loses it in a `.rbxl`.
 - **With no such other**, as `CurrentCamera` of a `ViewportFrame`, a `.rbxlx` has it as it is, and a `.rbxl` has not, with a warning. The loader tells a part's `CollisionFidelity` by its shape, so that is warned of only where it cannot.
 - **A number stated as another type** than the property's is made one of the right type.
 - **Any other value of a wrong type** is an error in a `.rbxl`, which has one type for a property, and names the instance. The gate in `12-sound` has such a one, a number for the `NumberRange` `Threshold`, so that place exports as `.rbxlx` alone.
 - **In a `.rbxl` all instances of a class have a property that one has.** One the reflection database does not know is zero or empty in the others, as it is when Rojo builds it.
 
-Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. That it opens in Studio is [to verify](to-verify.md).
+Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. So does a project laid over each of them. That it opens in Studio is [to verify](to-verify.md).
 
 ## The samples
 

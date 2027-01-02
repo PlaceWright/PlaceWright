@@ -208,20 +208,7 @@ pub struct Loaded {
 /// saved as a place in the XML format.
 pub fn load_dom(dom: &WeakDom, top: &[Ref], classes: &Rc<ClassDb>) -> Result<Loaded, Error> {
     let model = DataModel::new(classes.clone());
-    convert_dom(dom, top, classes, model, None, &HashMap::new(), true)
-}
-
-/// Loads instances as [`load_dom`] does, into a place that is loaded already. Those that
-/// `same` has are in it: what they state is set over what is there, and the rest are made
-/// beside what is there.
-pub fn load_dom_over(
-    dom: &WeakDom,
-    top: &[Ref],
-    model: DataModel,
-    same: &HashMap<Ref, InstanceId>,
-) -> Result<Loaded, Error> {
-    let classes = model.class_db().clone();
-    convert_dom(dom, top, &classes, model, None, same, true)
+    convert_dom(dom, top, classes, model, None, true)
 }
 
 /// Loads instances as [`load_dom`] does, as [`load_model`] loads a model file: they need
@@ -229,15 +216,7 @@ pub fn load_dom_over(
 pub fn load_dom_model(dom: &WeakDom, top: &[Ref], classes: &Rc<ClassDb>) -> Result<Loaded, Error> {
     let mut model = DataModel::new(classes.clone());
     let holder = model.create("Folder")?;
-    convert_dom(
-        dom,
-        top,
-        classes,
-        model,
-        Some(holder),
-        &HashMap::new(),
-        true,
-    )
+    convert_dom(dom, top, classes, model, Some(holder), true)
 }
 
 /// Reads a place or model file, binary or XML, into the tree the file's reader makes,
@@ -258,29 +237,26 @@ fn load_into(
     let format = detect(bytes).ok_or(Error::UnknownFormat)?;
     let dom = read(bytes, format).map_err(|message| Error::Malformed { format, message })?;
     let top = dom.root().children();
-    let loaded = convert_dom(&dom, top, classes, model, holder, &HashMap::new(), false)?;
+    let loaded = convert_dom(&dom, top, classes, model, holder, false)?;
     let skipped = loaded.skipped.into_iter().map(|(_, left)| left).collect();
     Ok((loaded.model, Report { format, skipped }))
 }
 
 /// The one conversion, for a file's instances and for any others. `round` is for those
-/// that were not in a file: what a file stores less exactly is made so. `same` has those
-/// that are in the tree already.
+/// that were not in a file: what a file stores less exactly is made so.
 fn convert_dom(
     dom: &WeakDom,
     top: &[Ref],
     classes: &Rc<ClassDb>,
     mut model: DataModel,
     holder: Option<InstanceId>,
-    same: &HashMap<Ref, InstanceId>,
     round: bool,
 ) -> Result<Loaded, Error> {
-    let (instances, skipped) = create_instances(dom, top, classes, &mut model, holder, same)?;
+    let (instances, skipped) = create_instances(dom, top, classes, &mut model, holder)?;
     let ids: HashMap<Ref, InstanceId> = instances.iter().copied().collect();
     for (referent, id) in &instances {
         if let Some(instance) = dom.get_by_ref(*referent) {
-            let over = same.contains_key(referent);
-            set_properties(instance, *id, classes, &ids, &mut model, round, over)?;
+            set_properties(instance, *id, classes, &ids, &mut model, round)?;
         }
     }
     // Nothing is connected yet, but leave no events behind for the first listener.
@@ -428,8 +404,7 @@ fn check_binary_framing(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Creates every instance that is kept, parents before children and in file order,
-/// and returns each reference with the instance made for it, and what was left out. One
-/// that `same` has is there already.
+/// and returns each reference with the instance made for it, and what was left out.
 #[allow(clippy::type_complexity)]
 fn create_instances(
     dom: &WeakDom,
@@ -437,7 +412,6 @@ fn create_instances(
     classes: &ClassDb,
     model: &mut DataModel,
     holder: Option<InstanceId>,
-    same: &HashMap<Ref, InstanceId>,
 ) -> Result<(Vec<(Ref, InstanceId)>, Vec<(Ref, Skipped)>), Error> {
     let mut skipped = Vec::new();
     let mut skip = |instance: &Instance, reason| {
@@ -459,7 +433,6 @@ fn create_instances(
         };
         let class = instance.class.as_str();
         let id = match parent {
-            _ if same.contains_key(&referent) => same[&referent],
             None => {
                 if !classes.class(class).is_some_and(|info| info.tags().service) {
                     skip(instance, SkipReason::NotAService);
@@ -501,8 +474,7 @@ fn is_empty_collection(value: &Value) -> bool {
     }
 }
 
-/// Sets the properties of one instance from the file's, `over` those it has.
-#[allow(clippy::too_many_arguments)]
+/// Sets the properties of one instance from the file's.
 fn set_properties(
     instance: &Instance,
     id: InstanceId,
@@ -510,7 +482,6 @@ fn set_properties(
     ids: &HashMap<Ref, InstanceId>,
     model: &mut DataModel,
     round: bool,
-    over: bool,
 ) -> Result<(), Error> {
     let class = instance.class.as_str();
     let resolve = |referent: Ref| ids.get(&referent).copied();
@@ -551,7 +522,7 @@ fn set_properties(
         }
         model.set_unchecked(id, name, value)?;
     }
-    if let Some(told) = fidelity::told_by_shape(instance, model.read(id), over) {
+    if let Some(told) = fidelity::told_by_shape(instance, model.read(id)) {
         model.set_unchecked(id, fidelity::FIDELITY, told)?;
     }
     Ok(())
