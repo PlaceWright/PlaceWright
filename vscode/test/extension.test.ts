@@ -208,6 +208,6 @@ test("the terminal's files are links, and only in the game's own terminal", asyn
     await started;
     const links = (name: string) =>
         seen.links.provideTerminalLinks({ line: "error: src/sums.test.ts:2: no", terminal: { name } });
-    assert.equal(links("PlaceWright - Play")[0].file, source);
+    assert.equal(links("PlaceWright")[0].file, source);
     assert.equal(links("bash").length, 0);
 });

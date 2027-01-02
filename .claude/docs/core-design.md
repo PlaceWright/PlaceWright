@@ -16,6 +16,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
 | [joining-files.md](design/joining-files.md) | Joining three versions of a file of instances, as after a git merge: which instances are one, what is asked, and how the result is written |
 | [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder |
+| [vscode.md](design/vscode.md) | Working on the VS Code extension in `vscode/`, on the link between a running game and a code editor, or on `placewright-cli sourcemap` |
 | [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |

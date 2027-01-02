@@ -76,7 +76,7 @@ harbour-run/
       src/
       world/
   assets/                     the game's assets, by id
-  .placewright/               the cache, recovery files and checkpoints; ignored by git
+  .placewright/               the cache, recovery files, checkpoints and the link; ignored by git
 ```
 
 - **Rojo knows one place at a time.** A project file of its describes one place or one model. That the places make one game is said only in `placewright.toml`.
@@ -293,7 +293,7 @@ Scripts are written in VS Code, by beginners too. The editor has no script edito
 
 **Completion and type checks** for Luau come from the open-source Luau language server and its extension, which reads what the tree holds from a `sourcemap.json` of the form Rojo writes; `placewright-project` keeps that up to date. roblox-ts projects have VS Code's own TypeScript.
 
-**The link** is a connection on this computer alone, opened with a secret kept in the project's `.placewright/`, which only the person's own programs can read.
+**The link** is a connection on this computer alone, opened with a secret kept in the project's `.placewright/`, which only the person's own programs can read. What is built of it and of the extension is in [the extension's design](design/vscode.md).
 
 **Other code editors.** A person can name another command to open files with. Editors built from VS Code take the same extension, which is put in the Open VSX registry as well as Microsoft's.
 
@@ -430,7 +430,7 @@ An update that asks for more is off until the person agrees again. The [rule tha
 |---|---|---|
 | `placewright-project` | Reading and writing project folders, where each property came from, joining three versions of a file, watching, the cache | place, terrain, classdata, core |
 | `placewright-editor` | The window, its commands, its tools, and its themes | project, plugins, packager, and what the player depends on |
-| `vscode/`, not a crate | The VS Code extension, in TypeScript | Nothing of ours; it talks to the programs |
+| [`vscode/`](design/vscode.md), not a crate | The VS Code extension, in TypeScript | Nothing of ours; it talks to the programs |
 | `placewright-plugins` | Running plugins, their permissions and what they are given; no window | project, script |
 
 - `placewright-place` has a way in for a tree that did not come from a place file's bytes, `load_dom`.
@@ -484,7 +484,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M14: Dev runner (L)
 
-**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. Slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). The study that slice 6 begins with is [done](design/tests-and-stories.md#interface-stories): a React story runs unchanged.
+**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. Slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). Slice 7 is built: [the VS Code extension](design/vscode.md), whose check passes in a VS Code of its own on Windows. The study that slice 6 begins with is [done](design/tests-and-stories.md#interface-stories): a React story runs unchanged.
 
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.

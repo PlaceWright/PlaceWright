@@ -142,18 +142,28 @@ fn is_same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |all, (a, b)| all | (a ^ b)) == 0
 }
 
-fn serve(shared: &Arc<Shared>, stream: TcpStream, events: &Sender<Event>) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(SECRET_WITHIN))?;
+/// The reading end of a connection that says the secret within its time, or nothing. The time
+/// is set on that end and taken off it: on Windows each end has one of its own.
+fn let_in(stream: &TcpStream, secret: &str) -> std::io::Result<Option<BufReader<TcpStream>>> {
     let mut reads = BufReader::new(stream.try_clone()?);
+    reads.get_ref().set_read_timeout(Some(SECRET_WITHIN))?;
     let mut line = String::new();
     reads.by_ref().take(LONGEST_LINE).read_line(&mut line)?;
     // A page in a browser can connect too, and is stopped here: it cannot read the file.
-    if !is_same(line.trim_end().as_bytes(), shared.secret.as_bytes()) {
-        return Ok(());
+    if !is_same(line.trim_end().as_bytes(), secret.as_bytes()) {
+        return Ok(None);
     }
-    stream.set_read_timeout(None)?;
+    reads.get_ref().set_read_timeout(None)?;
+    Ok(Some(reads))
+}
+
+fn serve(shared: &Arc<Shared>, stream: TcpStream, events: &Sender<Event>) -> std::io::Result<()> {
+    let Some(mut reads) = let_in(&stream, &shared.secret)? else {
+        return Ok(());
+    };
     let tells = shared.clone();
     std::thread::spawn(move || tell(&tells, stream));
+    let mut line = String::new();
     loop {
         line.clear();
         if reads.by_ref().take(LONGEST_LINE).read_line(&mut line)? == 0 {
@@ -456,6 +466,16 @@ mod tests {
         }
         assert!(game.happens.try_recv().is_err());
         std::fs::remove_dir_all(&game.folder).unwrap();
+    }
+
+    #[test]
+    fn who_is_let_in_may_be_silent_for_as_long_as_they_like() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client.write_all(b"secret\n").unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let reads = let_in(&stream, "secret").unwrap().unwrap();
+        assert_eq!(reads.get_ref().read_timeout().unwrap(), None);
     }
 
     fn problems(link: &Link) -> Vec<Value> {

@@ -17,6 +17,7 @@ placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>
 | `watch.rs` | `Known`, what the game is made of; `Settle`, when a burst of changes is over; `Watcher`, over [`notify`](https://docs.rs/notify) (CC0-1.0) |
 | `player.rs` | The player's process: found, started, closed, its output handed on |
 | `compiler.rs` | The roblox-ts compiler's process, and asking for trust |
+| `link.rs` | What a code editor is told of the game, and what it asks for: [the link](vscode.md#the-link) |
 | `names.rs`, `typescript.rs` | Which file a script in an error came from, and which TypeScript that was made of |
 
 ## Starting again

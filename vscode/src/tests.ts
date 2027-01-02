@@ -277,7 +277,9 @@ function finish(shown: vscode.TestRun, item: vscode.TestItem, result: Result): v
     const { at } = result;
     const message = new vscode.TestMessage(`${result.message ?? "It failed."}${placeWords(at)}`);
     // The line is of the Luau. In TypeScript it is shown at the test, with the Luau's in words.
-    if (at?.file !== undefined && at.source === undefined) {
+    if (at?.source !== undefined && item.uri && item.range) {
+        message.location = new vscode.Location(item.uri, item.range);
+    } else if (at?.file !== undefined) {
         message.location = new vscode.Location(vscode.Uri.file(at.file), new vscode.Position(at.line - 1, 0));
     } else if (item.uri && item.range) {
         message.location = new vscode.Location(item.uri, item.range);

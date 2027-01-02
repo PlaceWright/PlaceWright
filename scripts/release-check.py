@@ -6,7 +6,8 @@ version under <target>/release/dist) and:
 
 1. reads PlaceWright.exe's headers, without starting it: a window program (the GUI
    subsystem) carrying an icon and version information naming PlaceWright at the
-   workspace's version; and placewright-cli.exe's: a console program;
+   workspace's version; and placewright-cli.exe's: a console program; and opens the
+   VS Code extension, which must be of that version;
 2. runs that folder's placewright-cli: --version, check on the Baseplate, then check
    and build on a project file for the single-player game, with no --runtimes, so
    the runtimes beside it are the ones used;
@@ -237,6 +238,7 @@ def main():
     cli = folder / "placewright-cli.exe"
     for path in [wizard, cli, folder / "runtimes" / "build",
                  folder / "runtimes" / "windows-x86_64" / "placewright-player.exe",
+                 folder / "placewright-vscode.vsix",
                  folder / "LICENSE-MIT", folder / "LICENSE-APACHE",
                  folder / "THIRD-PARTY-NOTICES.txt"]:
         if not path.is_file():
@@ -258,6 +260,13 @@ def main():
     if subsystem != SUBSYSTEM_CONSOLE:
         fail(f"placewright-cli.exe is subsystem {subsystem}, not a console program")
     say("placewright-cli.exe is a console program")
+    with zipfile.ZipFile(folder / "placewright-vscode.vsix") as vsix:
+        if vsix.testzip():
+            fail("the VS Code extension is damaged")
+        theirs = json.loads(vsix.read("extension/package.json"))["version"]
+        if theirs != version:
+            fail(f"the VS Code extension is of version {theirs}, not {version}")
+    say("the VS Code extension is whole and of the same version")
 
     # 2. The command, from the release folder.
     shutil.rmtree(WORK, ignore_errors=True)

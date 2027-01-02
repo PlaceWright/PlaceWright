@@ -128,7 +128,8 @@ export class Player implements vscode.Disposable {
         // With its own terminal, `dev` asks there whether the folder's compiler is trusted.
         const args = [...program.args, "dev", ...this.projects.arguments()];
         const execution = new vscode.ProcessExecution(program.file, args, { cwd: project.folder });
-        const task = new vscode.Task({ type: "placewright" }, project.workspace, "Play", NAME, execution, []);
+        // The terminal is called what the task is, and is known by that for its links.
+        const task = new vscode.Task({ type: "placewright" }, project.workspace, NAME, NAME, execution, []);
         task.presentationOptions = {
             reveal: vscode.TaskRevealKind.Always,
             panel: vscode.TaskPanelKind.Dedicated,

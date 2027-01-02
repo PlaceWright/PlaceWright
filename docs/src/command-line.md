@@ -92,6 +92,8 @@ Run this in the folder of your `placewright.toml`. Your game opens in a window. 
 - If a file cannot be read, such as a `.project.json` with a comma missing, `dev` says where, and the game you have open runs on until you put it right.
 - Each start is a new game. What your scripts saved with `DataStoreService` is kept.
 
+In the game's folder `dev` makes `.placewright/`, which is for this computer alone and which git ignores. Through a file in it, [our VS Code extension](vscode.md) shows the errors of the game and starts it again.
+
 What comes after `--` goes to the player, such as `placewright-cli dev -- --size 800x600`.
 
 ### With roblox-ts
@@ -103,6 +105,14 @@ The compiler is a program from the project's own folder, so the first time, `dev
 An error names your `.ts` file, with the compiled Luau file and its line after it. roblox-ts keeps no record of which line became which, so the line in the `.ts` file is given only where it is clear.
 
 If you start the compiler yourself, add `--no-compile`.
+
+## Write a source map
+
+```sh
+placewright-cli sourcemap --include-non-scripts --output sourcemap.json
+```
+
+This writes which file each script of your game came from, in the form `rojo sourcemap` has, for the Luau language server to complete by. [Our VS Code extension](vscode.md#completion-of-what-is-in-your-game) does it for you. Without `--include-non-scripts` only the scripts and what they are in are written, and without `--output` it is printed. `--place <id>` takes another place than the start place.
 
 ## Keep a place as a folder
 
