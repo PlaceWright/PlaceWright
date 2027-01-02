@@ -5,6 +5,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 import { type Finder, missing } from "./command";
+import type { Game } from "./debug";
 import { Link, type Problem, type State } from "./link";
 import { positions } from "./positions";
 import type { Projects } from "./projects";
@@ -15,13 +16,15 @@ const NAME = "PlaceWright";
 /** How long a game that was asked to stop may take before its terminal is ended. */
 const CLOSES_IN = 8000;
 
-export class Player implements vscode.Disposable {
+export class Player implements vscode.Disposable, Game {
     private link: Link | undefined;
     private state: State | undefined;
     private task: vscode.TaskExecution | undefined;
     private readonly problems = vscode.languages.createDiagnosticCollection("placewright");
     private readonly items: vscode.StatusBarItem[];
     private readonly used: vscode.Disposable[];
+    private readonly ends = new vscode.EventEmitter<void>();
+    readonly onEnd = this.ends.event;
 
     constructor(
         private readonly projects: Projects,
@@ -39,6 +42,7 @@ export class Player implements vscode.Disposable {
         ];
         this.used = [
             this.problems,
+            this.ends,
             ...this.items,
             projects.onChange(() => this.follow()),
             vscode.commands.registerCommand("placewright.play", () => this.play()),
@@ -48,6 +52,7 @@ export class Player implements vscode.Disposable {
                 if (execution === this.task) {
                     this.task = undefined;
                     this.show();
+                    this.ends.fire();
                 }
             }),
             // With no game running nobody looks again, and what is saved may be put right.
@@ -69,6 +74,15 @@ export class Player implements vscode.Disposable {
         vscode.Disposable.from(...this.used).dispose();
     }
 
+    get linked(): string | undefined {
+        const folder = this.projects.current?.folder;
+        return folder === undefined ? undefined : path.join(folder, ".placewright", "link.json");
+    }
+
+    get isFollowed(): boolean {
+        return this.state !== undefined;
+    }
+
     private get isPlaying(): boolean {
         return this.task !== undefined || this.state !== undefined;
     }
@@ -77,11 +91,8 @@ export class Player implements vscode.Disposable {
     private follow(): void {
         this.link?.dispose();
         this.state = undefined;
-        const folder = this.projects.current?.folder;
-        this.link =
-            folder === undefined
-                ? undefined
-                : new Link(path.join(folder, ".placewright", "link.json"), (state) => this.heard(state));
+        const { linked } = this;
+        this.link = linked === undefined ? undefined : new Link(linked, (state) => this.heard(state));
         this.problems.clear();
         this.show();
     }
@@ -108,8 +119,7 @@ export class Player implements vscode.Disposable {
 
     /** Plays the game, or starts the one that runs again. */
     async play(): Promise<void> {
-        const project = this.projects.current;
-        if (project === undefined) {
+        if (this.projects.current === undefined) {
             return;
         }
         await vscode.workspace.saveAll(false);
@@ -117,16 +127,31 @@ export class Player implements vscode.Disposable {
             this.link?.ask("restart");
             return;
         }
+        await this.start([]);
+    }
+
+    async debugged(): Promise<boolean> {
+        await vscode.workspace.saveAll(false);
+        return this.start(["--wait-for-debugger"]);
+    }
+
+    /** Whether the game runs, or is on its way. */
+    private async start(more: string[]): Promise<boolean> {
+        const project = this.projects.current;
+        if (project === undefined) {
+            return false;
+        }
         if (this.task !== undefined) {
             // It is on its way, or asks something in its terminal.
-            return;
+            return true;
         }
         const program = this.program();
         if (program === undefined) {
-            return missing();
+            void missing();
+            return false;
         }
         // With its own terminal, `dev` asks there whether the folder's compiler is trusted.
-        const args = [...program.args, "dev", ...this.projects.arguments()];
+        const args = [...program.args, "dev", ...this.projects.arguments(), ...more];
         const execution = new vscode.ProcessExecution(program.file, args, { cwd: project.folder });
         // The terminal is called what the task is, and is known by that for its links.
         const task = new vscode.Task({ type: "placewright" }, project.workspace, NAME, NAME, execution, []);
@@ -139,6 +164,7 @@ export class Player implements vscode.Disposable {
         };
         this.task = await vscode.tasks.executeTask(task);
         this.show();
+        return true;
     }
 
     async stop(): Promise<void> {

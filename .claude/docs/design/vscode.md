@@ -12,6 +12,7 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 | `projects.ts`, `places.ts` | Which `placewright.toml` and which of its places is worked on |
 | `program.ts`, `command.ts` | Where `placewright-cli` is, and running it |
 | `play.ts`, `link.ts`, `positions.ts` | Play, stop and restart; the link; problems; links in the terminal |
+| `debug.ts` | [Breakpoints](#breakpoints) |
 | `tests.ts`, `plan.ts` | The test view, by [`test --json`](tests-and-stories.md#placewright-cli-test) |
 | `source-map.ts` | When the source map is written again |
 
@@ -45,14 +46,46 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 | `game` | `playing`, or `waiting` until something is saved |
 | `problems` | A list, 200 at most and none twice: `severity`, `file`, `line`, `column`, `message`, and `compiled`, the `file` and `line` of the Luau where `file` is TypeScript |
 
-- **To `dev`:** `{"do":"restart"}` and `{"do":"stop"}`.
+- **To `dev`:** `{"do":"restart"}` and `{"do":"stop"}`, and what is said of [breakpoints](#breakpoints).
 - **Problems** are of three kinds, which go each when it is looked for again: what is wrong in the project's files, the compiler's errors, and the errors of scripts in this run of the game. An error's place is the one in its words, or else the first in its traceback. Where [the line of the TypeScript cannot be told](dev-runner.md#errors-name-the-source), `file` is the Luau.
 - **Of a game with several places,** what is wrong in each place's files is told. One that cannot be opened is an error, though the others are played.
 - **With [several players](dev-runner.md#several-players),** the errors that the servers and any player find are in the one list, with no word of who found them, and go when all start again.
 - **Changes are gathered** for 50 ms, so an error in each frame sends little.
 - **The extension** believes the file only as far as it has a port and 64 hexadecimal digits, since it may have come with somebody's folder.
 
-The editor's own link, and breakpoints, are to go the same way.
+The editor's own link is to go the same way.
+
+## Breakpoints
+
+What the player does is in [the dev runner](dev-runner.md#breakpoints), and with it what can be told of TypeScript. This is how VS Code is joined to it.
+
+- **The adapter** speaks VS Code's [debug adapter protocol](https://microsoft.github.io/debug-adapter-protocol/) and runs inside the extension, so there is no program more and no package of anybody else's.
+- **Run and Debug,** or F5, plays the game with `--wait-for-debugger`, and joins one that is played already. No `launch.json` is needed. In one, `launch` does that, and `attach` only joins.
+- **Each debugging has a connection of its own,** and its end is the end of it. Only one editor can debug a game at a time; another is told so.
+- **A thread, as VS Code has them,** is a side of the game: `Server of <place>` or `Player 1`. Any of them going on has them all go on. At a save the sides go and come anew, and the debugging stays.
+- **Stop** in VS Code's debug bar ends a game that Run and Debug started, and leaves one that it joined.
+- **Under the mouse** only names and paths are looked at, as anything else could run code of the game's. The watch list and the console take any expression.
+- **The extension says what `.luau` files are,** as VS Code lets a breakpoint be set only in a language it knows.
+
+Between the extension, `dev` and the player, over [the link](#the-link):
+
+| To `dev`, from the editor | |
+|---|---|
+| `{"do":"debug"}` | Asks to be the one that debugs. `{"event":"debugging"}` comes back, with a `problem` if it cannot be |
+| `breakpoints` | All that are set: `id`, `file`, `line` and `condition` of each. `dev` gives a player the names of the scripts for the file |
+| `go` | A `side`, and `how`: `on`, `over`, `into` or `out` |
+| `pause` | A `side` |
+| `ask` | A `side`, a `number`, and `what`: a `frame`, what is `inside` a value, or an `expression` |
+
+| From `dev` | |
+|---|---|
+| `side`, `gone` | A side of the game, by number and name |
+| `line` | Where a breakpoint is, or the `problem` with it |
+| `stopped` | The `side`, `why`, and `frames`, each with its `name`, `file` and `line` |
+| `going` | The side goes on |
+| `answer` | To an `ask`, by its `number` |
+
+A player says `{"do":"plays"}` in place of `debug`, and hears and says the same with script names for files and its own numbers for sides.
 
 ## Tests
 

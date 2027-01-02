@@ -14,7 +14,7 @@
   },
   "icon": "icon.png",
   "engines": { "vscode": "^1.90.0" },
-  "categories": ["Testing", "Other"],
+  "categories": ["Debuggers", "Testing", "Other"],
   "main": "./out/src/extension.js",
   "extensionKind": ["workspace"],
   "activationEvents": ["workspaceContains:placewright.toml", "workspaceContains:*/placewright.toml"],
@@ -31,6 +31,7 @@
   "contributes": {
     "commands": [
       { "command": "placewright.play", "category": "PlaceWright", "title": "Play", "icon": "$(play)", "enablement": "placewright.project" },
+      { "command": "placewright.debug", "category": "PlaceWright", "title": "Play and Debug", "icon": "$(debug-alt)", "enablement": "placewright.project" },
       { "command": "placewright.restart", "category": "PlaceWright", "title": "Restart the Game", "icon": "$(debug-restart)", "enablement": "placewright.playing" },
       { "command": "placewright.stop", "category": "PlaceWright", "title": "Stop the Game", "icon": "$(debug-stop)", "enablement": "placewright.playing" },
       { "command": "placewright.choosePlace", "category": "PlaceWright", "title": "Choose the Place to Work On", "enablement": "placewright.project" },
@@ -43,6 +44,37 @@
     },
     "taskDefinitions": [
       { "type": "placewright", "properties": {} }
+    ],
+    "languages": [
+      { "id": "luau", "aliases": ["Luau"], "extensions": [".luau"] }
+    ],
+    "breakpoints": [
+      { "language": "luau", "when": "placewright.project" },
+      { "language": "lua", "when": "placewright.project" },
+      { "language": "typescript", "when": "placewright.project" },
+      { "language": "typescriptreact", "when": "placewright.project" }
+    ],
+    "debuggers": [
+      {
+        "type": "placewright",
+        "label": "PlaceWright",
+        "languages": ["luau", "lua", "typescript", "typescriptreact"],
+        "when": "placewright.project",
+        "configurationAttributes": { "launch": { "properties": {} }, "attach": { "properties": {} } },
+        "initialConfigurations": [{ "type": "placewright", "request": "launch", "name": "Play and Debug" }],
+        "configurationSnippets": [
+          {
+            "label": "PlaceWright: Play and Debug",
+            "description": "Plays the game, with its scripts stopped at breakpoints",
+            "body": { "type": "placewright", "request": "launch", "name": "Play and Debug" }
+          },
+          {
+            "label": "PlaceWright: Debug the Game That Is Played",
+            "description": "Stops the scripts of a game that placewright-cli dev plays already",
+            "body": { "type": "placewright", "request": "attach", "name": "Debug the Played Game" }
+          }
+        ]
+      }
     ],
     "configuration": {
       "title": "PlaceWright",
