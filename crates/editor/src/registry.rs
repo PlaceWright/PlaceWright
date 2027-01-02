@@ -41,6 +41,8 @@ pub struct Action {
     pub can: Tell,
     /// For one that turns something on and off: whether it is on.
     pub on: Option<Tell>,
+    /// The property it switches, whose row in the properties tells of it.
+    pub switches: Option<String>,
 }
 
 impl Action {
@@ -53,6 +55,7 @@ impl Action {
             run: Rc::new(run),
             can: Rc::new(|_| true),
             on: None,
+            switches: None,
         }
     }
 
@@ -80,6 +83,11 @@ impl Action {
 
     pub fn on(mut self, on: impl Fn(&State) -> bool + 'static) -> Action {
         self.on = Some(Rc::new(on));
+        self
+    }
+
+    pub fn switches(mut self, property: &str) -> Action {
+        self.switches = Some(property.to_owned());
         self
     }
 }

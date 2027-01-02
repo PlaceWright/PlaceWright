@@ -7,6 +7,7 @@ use crate::document::Document;
 use crate::icons::Icon;
 use crate::properties::{self, Group, Kind, Property, ATTRIBUTES, TAGS};
 use crate::registry::Registry;
+use crate::screens::bar;
 use crate::screens::parts::{self, ROW};
 use crate::screens::style;
 use crate::selection::Selection;
@@ -305,7 +306,12 @@ fn row(ui: &mut Ui, state: &mut State, registry: &Registry, property: &Property,
         ui.scope_id().with(("name", &property.name)),
         Sense::hover(),
     );
-    if !whole {
+    let switch = registry.actions.iter().find(|action| {
+        property.kind == Kind::Property && action.switches.as_ref() == Some(&property.name)
+    });
+    if let Some(action) = switch {
+        over_name.on_hover_text(bar::help(ui, registry, action));
+    } else if !whole {
         over_name.on_hover_text(&property.name);
     }
     let value = Rect::from_min_max(pos2(split, rect.top()), rect.max - vec2(4.0, 0.0));

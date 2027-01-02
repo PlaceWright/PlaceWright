@@ -8,7 +8,9 @@ use placewright_editor::pick::{self, Surfaces};
 use placewright_editor::{Ask, Editor};
 use placewright_testkit::places;
 
+use crate::building::press;
 use crate::support::{keep, Screen};
+use crate::worlds::{find, get, named, with_blocks};
 
 fn screen() -> Option<Screen> {
     Screen::new(Editor::new(None), [1400, 860], 1.0)
@@ -386,4 +388,100 @@ fn a_mesh_is_hit_where_it_is_drawn_and_the_ground_hides_what_is_behind_it() {
     screen.picture();
     let (_, ground) = passed_by(&screen, 30);
     assert!(ground > 60, "{ground} points are on the ground");
+}
+
+#[test]
+fn preferences_are_set_in_their_window() {
+    let Some(mut screen) = with_blocks() else {
+        return;
+    };
+    press(&mut screen, Key::Comma, Modifiers::COMMAND);
+    screen.rest();
+    keep(&screen.picture(), "preferences-dark.png");
+    let at = screen.at(Role::SpinButton, "Camera speed");
+    screen.click(at, Modifiers::NONE);
+    screen.step(vec![Event::Text("75".to_owned())]);
+    screen.tap(Key::Enter);
+    screen.rest();
+    let prefers = &screen.editor.state.preferences;
+    assert!((prefers.camera_speed - 75.0).abs() < 0.01, "{prefers:?}");
+    let is_by_itself = prefers.auto_save;
+    screen.press(Role::CheckBox, "Save by itself, as things are changed");
+    assert_ne!(screen.editor.state.preferences.auto_save, is_by_itself);
+    screen.tap(Key::Escape);
+    screen.rest();
+    assert!(!screen.editor.state.preferring);
+}
+
+#[test]
+fn the_plus_of_a_row_puts_something_in_it() {
+    let Some(mut screen) = with_blocks() else {
+        return;
+    };
+    // It is there for the row under the pointer, selected or not.
+    assert!(screen.find(Role::Button, "Insert into Two").is_none());
+    let row = screen.at(Role::TreeItem, "Two");
+    screen.step(vec![Event::PointerMoved(row)]);
+    screen.rest();
+    screen.press(Role::Button, "Insert into Two");
+    screen.rest();
+    keep(&screen.picture(), "plus-dark.png");
+    screen.step(vec![Event::Text("pointl".to_owned())]);
+    screen.rest();
+    screen.press(Role::ListBoxOption, "PointLight");
+    screen.rest();
+    let state = &screen.editor.state;
+    let two = named(state, "Two");
+    assert_eq!(get(state, "PointLight", "Parent"), two.into());
+    assert_eq!(names(&screen), ["PointLight"]);
+
+    // A part goes in there too, and a click beside the list puts it away.
+    let row = screen.at(Role::TreeItem, "Two");
+    screen.step(vec![Event::PointerMoved(row)]);
+    screen.rest();
+    screen.press(Role::Button, "Insert into Two");
+    screen.rest();
+    screen.step(vec![Event::Text("wedgepart".to_owned())]);
+    screen.rest();
+    screen.tap(Key::Enter);
+    screen.rest();
+    let state = &screen.editor.state;
+    let wedge = find(state, "WedgePart").or_else(|| find(state, "Wedge"));
+    let model = state.document.as_ref().unwrap().model();
+    assert_eq!(model.parent(wedge.unwrap()), Ok(Some(two)));
+    screen.press(Role::Button, "Insert into WedgePart");
+    screen.rest();
+    assert!(screen.editor.state.inserting.is_some());
+    screen.click(Pos2::new(700.0, 700.0), Modifiers::NONE);
+    screen.rest();
+    assert!(screen.editor.state.inserting.is_none());
+}
+
+#[test]
+fn another_place_of_the_project_is_chosen_over_the_tree() {
+    let Some(mut screen) = screen() else {
+        return;
+    };
+    let project = crate::support::folder("switching");
+    places::copy_of_project("two-places", &project);
+    screen.editor.state.open(project);
+    screen.rest();
+    let title = |screen: &Screen| screen.editor.state.title();
+    assert_eq!(title(&screen), "Two Places: lobby - PlaceWright");
+    screen.editor.state.camera.slide([0.0, 0.0, 30.0]);
+    let camera = screen.editor.state.camera.camera();
+    screen.press(Role::ComboBox, "Place");
+    screen.rest();
+    keep(&screen.picture(), "places-dark.png");
+    screen.press(Role::Button, "arena");
+    screen.rest();
+    assert_eq!(title(&screen), "Two Places: arena - PlaceWright");
+    assert_ne!(screen.editor.state.camera.camera(), camera);
+    // Back where it was left.
+    screen.press(Role::ComboBox, "Place");
+    screen.rest();
+    screen.press(Role::Button, "lobby");
+    screen.rest();
+    assert_eq!(title(&screen), "Two Places: lobby - PlaceWright");
+    assert_eq!(screen.editor.state.camera.camera(), camera);
 }

@@ -29,12 +29,14 @@ Rows are dragged to another row to change their parent. F2 names an instance in 
 `building` has what is done to several things at once, such as `State::insert`, `paste`, `duplicate_selected`, `group_selected` and `turn_selected`, and `Group`, things that are moved as one. `handles` is the arithmetic of a handle: where a ray comes nearest to a line, and how far round an axis it is. The tools **Move**, **Resize** and **Turn** are in `built_in/build.rs`, and the actions in `built_in/arrange.rs`.
 
 - **Handles.** An arrow, a square or a ring for each axis, with the axis's letter, so that none is told by its colour alone. Each is named, as `Move along +X` is, and can be come to with Tab and pulled with the arrow keys.
-- **Steps.** A stud and 15 degrees to begin with, set in the **Build** menu. Steps are of how far a thing is moved from where it was. While something is moved or turned, Shift does without them, or with them where they are off.
+- **Steps.** A stud and 15 degrees to begin with, set in **File > Preferences**. Steps are of how far a thing is moved from where it was. While something is moved or turned, Shift does without them, or with them where they are off.
 - **Axes.** The world's, or with Ctrl+L those of the last thing selected. A part is always resized along its own.
 - **Resizing.** The side is pulled and the other stays. Ctrl pulls both, and Shift keeps the shape. A model and several things grow every way alike.
 - **Dragging** with the select tool rests the thing on the surface under the pointer. What is inserted or pasted lands there too, or in the middle of the view when the pointer is elsewhere.
 - Each picture of a drag is worked out from how things were when it began, by `State::edit_anew`, so that nothing drifts.
 - What is copied is kept in a tree of its own, and a reference between two things that are copied together joins the copies.
+
+A property has no entry in a menu: the menus hold tools, and the properties panel has the rest. `Anchored` and `Locked` are switched so often that they have keys, as in Studio, and their names in the panel tell of them.
 
 | Keys | What they do |
 |---|---|
@@ -43,4 +45,4 @@ Rows are dragged to another row to change their parent. F2 names an instance in 
 | Ctrl+C, X, V, D, Shift+V | Copy, cut, paste, duplicate, paste into what is selected |
 | Ctrl+G, Ctrl+Alt+G, Ctrl+U | Group as a model or a folder, ungroup |
 | Ctrl+R, Ctrl+T | Turn or tilt a quarter of a turn |
-| Alt+A, Alt+L | Anchor, lock |
+| Alt+A, Alt+L | Switch `Anchored`, `Locked` |

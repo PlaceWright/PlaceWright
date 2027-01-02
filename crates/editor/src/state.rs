@@ -2,7 +2,7 @@
 //! [lists](crate::registry) are given, to read and to change.
 
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -85,6 +85,19 @@ struct Opening {
     told: bool,
 }
 
+/// The list of every class, and what one of them is put in.
+#[derive(Clone, Debug, Default)]
+pub struct Inserting {
+    /// What a class is looked for by.
+    pub typed: String,
+    /// What it is put in, if not in what is selected or aimed at.
+    pub into: Option<InstanceId>,
+    /// The corner of the window's that the list hangs from. Without one it is in the middle.
+    pub at: Option<Pos2>,
+    /// Whether it was drawn, so that the click that opened it does not close it.
+    pub(crate) drawn: bool,
+}
+
 /// What is read, and what is done first.
 #[derive(Clone)]
 enum Opens {
@@ -104,6 +117,11 @@ enum Opens {
         place: PathBuf,
         /// What its files could not take the last time, to be put back.
         more: Option<Rc<Unsaved>>,
+    },
+    /// Another place of the project that is open.
+    Other {
+        game: PathBuf,
+        place: PathBuf,
     },
     /// The place that is open, whose files were changed beneath it.
     Again {
@@ -177,8 +195,14 @@ pub struct State {
     pub clipboard: Option<Clipboard>,
     /// The words the computer's clipboard is given: the names of what was copied.
     pub(crate) copied: Option<String>,
-    /// What a class to insert is looked for by, while the list of them is open.
-    pub inserting: Option<String>,
+    /// The list of classes to insert one of, while it is open.
+    pub inserting: Option<Inserting>,
+    /// The places of the project that is open, by name, and the file of each.
+    pub places: Vec<(String, PathBuf)>,
+    /// Where the camera was in each place that was open, for when it is again.
+    cameras: HashMap<PathBuf, (Camera, bool)>,
+    /// Whether the window of preferences is open.
+    pub preferring: bool,
     /// Where in the window something new is put down, if not in the middle of the view.
     pub aimed: Option<Pos2>,
     /// What a tool keeps while the pointer holds something. It is gone when the pointer lets
@@ -259,6 +283,9 @@ impl State {
             clipboard: None,
             copied: None,
             inserting: None,
+            places: Vec::new(),
+            cameras: HashMap::new(),
+            preferring: false,
             aimed: None,
             held: None,
             looking: false,
@@ -488,6 +515,7 @@ impl State {
                     self.put_back(more);
                 }
             }
+            Opens::Other { game, place } => self.recover(game, place),
             Opens::Again { game, place } => self.finish_reading_again(&game, &place),
             Opens::Made(making) => match making.make() {
                 Ok(made) => {
@@ -662,12 +690,25 @@ impl State {
                 if let Some(project) = project {
                     self.preferences.opened(project);
                 }
+                if let Some(last) = &self.document {
+                    let was = (self.camera.camera(), self.flown);
+                    self.cameras.insert(last.path().to_owned(), was);
+                }
                 self.show(document);
+                if let Some((camera, flown)) = self.cameras.get(place).copied() {
+                    self.camera = FlyCamera::from_camera(&camera);
+                    self.camera.set_speed(self.preferences.camera_speed);
+                    self.flown = flown;
+                }
                 true
             }
             Err(error) => {
-                let recent = &mut self.preferences.recent;
-                recent.retain(|other| Some(other.as_path()) != project);
+                // One that is open is still there, whatever one of its places is.
+                let is_open = self.document.as_ref().is_some_and(|it| it.game() == game);
+                if !is_open {
+                    let recent = &mut self.preferences.recent;
+                    recent.retain(|other| Some(other.as_path()) != project);
+                }
                 self.output.say(Level::Error, error);
                 false
             }
@@ -684,6 +725,43 @@ impl State {
         self.forget_place();
         self.explorer.start(&document);
         self.document = Some(document);
+        self.find_places();
+    }
+
+    /// Looks which places the project has, which its file may say anew at any time.
+    pub fn find_places(&mut self) {
+        let game = self.document.as_ref().and_then(Document::game);
+        let Some(game) = game else {
+            return self.places.clear();
+        };
+        // One that cannot be read now has the places it had.
+        if let Ok(game) = placewright_project::game(game) {
+            let places = game.places.into_iter();
+            self.places = places.map(|it| (it.alone.name, it.alone.place)).collect();
+        }
+    }
+
+    /// Opens another place of the project, once the changes to this one are saved.
+    pub fn switch_place(&mut self, place: &Path) {
+        let game = self.document.as_ref().and_then(Document::game);
+        let Some(game) = game.filter(|_| !self.is_place(place)) else {
+            return;
+        };
+        let does = Opens::Other {
+            game: game.to_owned(),
+            place: place.to_owned(),
+        };
+        self.start_opening(name_of(place), does);
+    }
+
+    /// Whether this is the place that is open.
+    pub fn is_place(&self, place: &Path) -> bool {
+        let whole = |path: &Path| {
+            let file = placewright_project::project_file(path);
+            std::path::absolute(&file).unwrap_or(file)
+        };
+        let open = self.document.as_ref();
+        open.is_some_and(|open| whole(open.path()) == whole(place))
     }
 
     /// Wants the place that is open let go of.
@@ -693,6 +771,7 @@ impl State {
 
     fn let_go(&mut self) {
         self.document = None;
+        self.places.clear();
         self.forget_place();
         self.explorer = Explorer::default();
         self.shown = None;
@@ -704,6 +783,7 @@ impl State {
         self.surfaces = Surfaces::default();
         self.typing = None;
         self.picking = None;
+        self.inserting = None;
         self.assets.giving = None;
         self.held = None;
         self.over = None;
@@ -760,10 +840,10 @@ impl State {
         self.typing.is_some()
     }
 
-    /// Calls off what is being done: the list of classes, what the pointer holds, or the
+    /// Calls off what is being done: the list of classes or the preferences, what the pointer holds, or the
     /// property that waits for an instance. Returns whether there was anything.
     pub fn call_off(&mut self) -> bool {
-        if self.inserting.take().is_some() {
+        if self.inserting.take().is_some() || std::mem::take(&mut self.preferring) {
             return true;
         }
         let carried = !std::mem::take(&mut self.explorer.carried).is_empty();

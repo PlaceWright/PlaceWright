@@ -4,12 +4,36 @@ use egui::{Key, Rect, Role, Sense, TextStyle, WidgetInfo};
 
 use super::parts::{self, ROW};
 use super::style::semibold;
+use crate::document::Document;
 use crate::icons::of_class;
 use crate::state::State;
 use crate::theme::Use;
 
 /// How many rows are in sight.
 const ROWS: usize = 12;
+
+/// What is made most, which comes before the rest while nothing is typed.
+const OFTEN: &[&str] = &[
+    "Part",
+    "Model",
+    "Folder",
+    "Script",
+    "LocalScript",
+    "ModuleScript",
+    "SpawnLocation",
+    "MeshPart",
+    "Attachment",
+    "WeldConstraint",
+    "PointLight",
+    "Sound",
+    "ProximityPrompt",
+    "ScreenGui",
+    "Frame",
+    "TextLabel",
+    "TextButton",
+    "ImageLabel",
+    "RemoteEvent",
+];
 
 /// Every class that can be made.
 fn classes(state: &State) -> Vec<String> {
@@ -28,40 +52,61 @@ fn classes(state: &State) -> Vec<String> {
 /// The classes whose names hold what was typed: first those that begin with it.
 fn found(names: Vec<String>, typed: &str) -> Vec<String> {
     let typed = typed.trim().to_lowercase();
+    if typed.is_empty() {
+        let (often, others): (Vec<_>, _) = names
+            .into_iter()
+            .partition(|name| OFTEN.contains(&name.as_str()));
+        let often = OFTEN
+            .iter()
+            .filter(|name| often.iter().any(|it| it == *name));
+        return often
+            .map(|name| (*name).to_owned())
+            .chain::<Vec<_>>(others)
+            .collect();
+    }
     let mut found: Vec<_> = names
         .into_iter()
         .filter_map(|name| Some((name.to_lowercase().find(&typed)?, name)))
         .collect();
-    found.sort_by_key(|(at, name)| (*at > 0, name.len() * usize::from(!typed.is_empty())));
+    found.sort_by_key(|(at, name)| (*at > 0, name.len()));
     found.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Draws the list over the view, while it is open.
 pub fn show(ui: &mut egui::Ui, state: &mut State) {
-    let Some(mut typed) = state.inserting.take() else {
+    let Some(mut list) = state.inserting.take() else {
         return;
     };
     let mut open = state.can_change();
     let mut chosen = None;
     let window = egui::Window::new("Insert an object")
         .title_bar(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO);
-    window.show(ui.ctx(), |ui| {
+        .resizable(false);
+    let window = match list.at {
+        Some(at) => window.fixed_pos(at),
+        None => window.anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO),
+    };
+    let model = state.document.as_ref().map(Document::model);
+    let name = list.into.and_then(|into| model?.name(into).ok());
+    let title = name.map_or("Insert an object".to_owned(), |name| {
+        format!("Insert into {name}")
+    });
+    let typed = &mut list.typed;
+    let shown = window.show(ui.ctx(), |ui| {
         ui.set_width(300.0);
         ui.horizontal(|ui| {
-            let heading = egui::RichText::new("Insert an object").font(semibold(13.0));
+            let heading = egui::RichText::new(title).font(semibold(13.0));
             ui.label(heading.color(state.colour(Use::TextStrong)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 open &= !parts::cross(ui, state, "Close the list").clicked();
             });
         });
-        let search = parts::search(ui, state, &mut typed, "Search classes");
+        let search = parts::search(ui, state, typed, "Search classes");
         let entered = search.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if !search.has_focus() && !entered {
             search.request_focus();
         }
-        let names = found(classes(state), &typed);
+        let names = found(classes(state), typed);
         if entered {
             chosen = names.first().cloned();
         }
@@ -78,9 +123,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut State) {
             }
         });
     });
+    // One that hangs from a button is put away by a click beside it, as a menu is.
+    let beside = shown.is_some_and(|shown| shown.response.clicked_elsewhere());
+    open &= !(beside && list.drawn && list.at.is_some());
+    list.drawn = true;
     match chosen {
-        Some(class) => state.insert(&class, None),
-        None if open => state.inserting = Some(typed),
+        Some(class) => state.insert_into(list.into, &class, None),
+        None if open => state.inserting = Some(list),
         None => {}
     }
 }
