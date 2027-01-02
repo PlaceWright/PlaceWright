@@ -6,6 +6,8 @@
 # Needs cargo-nextest: cargo install cargo-nextest --locked
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Whoever works at the machine goes first.
+. scripts/low.sh
 
 MODE="${1:-}"
 case "$MODE" in
