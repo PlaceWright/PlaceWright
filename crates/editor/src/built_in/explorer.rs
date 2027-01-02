@@ -9,11 +9,12 @@ use placewright_core::InstanceId;
 
 use crate::commands;
 use crate::explorer::Row;
+use crate::icons::Icon;
 use crate::registry::Registry;
 use crate::screens::bar;
 use crate::screens::parts::{self, TypedBox, ROW};
 use crate::selection::Pick;
-use crate::state::State;
+use crate::state::{Inserting, State};
 use crate::theme::Use;
 
 /// How much further in each level of the tree starts, in points.
@@ -26,6 +27,7 @@ const OPENS_AFTER: f64 = 0.6;
 const NEAR_EDGE: f32 = 24.0;
 
 pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
+    places(ui, state);
     let mut search = std::mem::take(&mut state.explorer.search);
     let hint = "Search, or is:Part";
     let typed = parts::search(ui, state, &mut search, hint).changed();
@@ -79,6 +81,61 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         }
         carry(ui, state, &rows, viewport.translate(corner.to_vec2()));
     });
+}
+
+/// The place that is open, and the others of the project to go to.
+fn places(ui: &mut Ui, state: &mut State) {
+    let Some(document) = &state.document else {
+        return;
+    };
+    if state.places.is_empty() {
+        return;
+    }
+    let mut chosen = None;
+    let list = egui::ComboBox::from_id_salt("places")
+        .width(ui.available_width())
+        .truncate()
+        .selected_text(document.name());
+    let drawn = list.show_ui(ui, |ui| {
+        for (name, place) in &state.places {
+            if ui.selectable_label(state.is_place(place), name).clicked() {
+                chosen = Some(place.clone());
+            }
+        }
+    });
+    drawn.response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Place");
+        info.current_text_value = Some(document.name());
+        info
+    });
+    if drawn.response.clicked() {
+        state.find_places();
+    }
+    if let Some(place) = chosen {
+        state.switch_place(&place);
+    }
+    ui.add_space(3.0);
+}
+
+/// The button at the end of a row that puts something new in what the row is of.
+fn plus(ui: &Ui, state: &mut State, row: &Row, rect: Rect, selected: bool) {
+    let button = ui.interact(rect, ui.scope_id().with((row.id, "plus")), Sense::click());
+    let name = format!("Insert into {}", row.name);
+    button.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    let colour = match (selected, button.hovered()) {
+        (true, _) => Use::TextOnSelection,
+        (false, true) => Use::TextStrong,
+        (false, false) => Use::TextFaint,
+    };
+    Icon::Plus.paint(ui.painter(), rect.shrink(3.0), state.colour(colour));
+    if button.clicked() {
+        state.inserting = Some(Inserting {
+            into: Some(row.id),
+            at: Some(rect.left_bottom()),
+            ..Inserting::default()
+        });
+    }
+    button.on_hover_text(name);
 }
 
 /// Puts what is carried into the row it is let go over.
@@ -228,7 +285,17 @@ fn row(
     if state.explorer.naming == Some(row.id) {
         return rename(ui, state, row, name);
     }
+    // On what is under the pointer or selected, as in Studio.
+    let pointed = selected || ui.rect_contains_pointer(rect);
+    let has_plus = pointed && state.can_change() && state.explorer.carried.is_empty();
+    let (name, end) = name.split_left_right_at_x(match has_plus {
+        true => rect.right() - ROW,
+        false => rect.right(),
+    });
     parts::line(ui, name, &row.name, TextStyle::Body, colour, state);
+    if has_plus {
+        plus(ui, state, row, end, selected);
+    }
 
     if response.drag_started_by(egui::PointerButton::Primary) && state.can_change() {
         if !selected {

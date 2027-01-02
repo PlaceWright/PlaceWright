@@ -64,6 +64,10 @@ There is one selection, and the explorer, the view and the properties go by it. 
 
 A mesh and a union are hit where they are drawn, by the triangles the renderer was given (`pick::Surfaces`), and the ground hides what is behind it. Until those have come a mesh is hit as its box. Water is seen through.
 
+Over the tree is the list of the project's places. Choosing another opens it once the changes to this one are saved, and going back finds the camera where it was.
+
+The row that is pointed at or selected has a plus, as in Studio: it lists every class, those used most first, and puts the chosen one in that instance.
+
 The explorer's search takes words, all of which a name must hold, and `is:<class>`. What holds a thing that was found is listed with it. The services that are the engine's own business are left out until asked for.
 
 ## Camera
@@ -75,6 +79,8 @@ The keys are Studio's: the right button looks about, the middle one moves sidewa
 `themes/light.toml` and `themes/dark.toml` name every colour, and `theme::Use` lists them by use. A test reads the source and fails on a colour named anywhere else. What a theme may say is in [editor.md](../editor.md#themes).
 
 Preferences are in `preferences.toml`, and a person's themes in `themes/` beside it: in `%APPDATA%\PlaceWright\editor` on Windows, `~/Library/Application Support/PlaceWright/editor` on macOS and `~/.config/PlaceWright/editor` on Linux. The themes folder is looked at twice a second while the editor is open. A preferences file that cannot be read is named with its line and never written over.
+
+**File > Preferences** (Ctrl+,) has the theme, saving by itself, the camera's speed and the steps of moving and turning. A number that a person sets is there and never in a menu, which is no place to drag or type one: a menu has what is done, and what is switched on and off.
 
 ## Testing it
 

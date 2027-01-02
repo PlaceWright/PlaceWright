@@ -47,6 +47,12 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         .on(|state| state.preferences.auto_save),
     )?;
     to.action(Action::new("close", "Close", State::close).can(|state| state.document.is_some()))?;
+    to.action(
+        Action::new("preferences", "Preferences\u{2026}", |state| {
+            state.preferring = true;
+        })
+        .about("How the editor is for you, in every project"),
+    )?;
     to.action(Action::new("quit", "Quit", State::quit))?;
     to.action(
         Action::new("focus", "Look at the selection", State::look_at_selected)
@@ -142,6 +148,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         ("File", "place", "close", of("close")),
         ("File", "save", "save", of("save")),
         ("File", "save", "auto-save", of("auto-save")),
+        ("File", "preferences", "preferences", of("preferences")),
         ("File", "leave", "quit", of("quit")),
         ("Edit", "history", "undo", of("undo")),
         ("Edit", "history", "redo", of("redo")),
@@ -149,7 +156,6 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         ("Edit", "change", "delete", of("delete")),
         ("Edit", "selection", "select-none", of("select-none")),
         ("View", "camera", "focus", of("focus")),
-        ("View", "camera", "camera-speed", drawn(camera_speed)),
         ("View", "shown", "interfaces", of("interfaces")),
         ("View", "shown", "every-service", of("every-service")),
         ("View", "look", "theme", drawn(theme)),
@@ -166,6 +172,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         (Modifiers::COMMAND, Key::N, "new"),
         (Modifiers::COMMAND, Key::O, "open"),
         (Modifiers::COMMAND, Key::S, "save"),
+        (Modifiers::COMMAND, Key::Comma, "preferences"),
         (Modifiers::COMMAND, Key::Q, "quit"),
         (Modifiers::COMMAND, Key::Z, "undo"),
         (Modifiers::COMMAND, Key::Y, "redo"),
@@ -245,19 +252,6 @@ fn recent(ui: &mut Ui, state: &mut State, _: &Registry) {
                 }
             }
         });
-    });
-}
-
-fn camera_speed(ui: &mut Ui, state: &mut State, _: &Registry) {
-    ui.horizontal(|ui| {
-        // In line with the words of the entries round it.
-        ui.add_space(2.0);
-        let label = ui.label("Camera speed");
-        let speed = egui::DragValue::new(&mut state.preferences.camera_speed)
-            .range(1.0..=1000.0)
-            .speed(1.0)
-            .suffix(" studs a second");
-        ui.add(speed).labelled_by(label.id);
     });
 }
 

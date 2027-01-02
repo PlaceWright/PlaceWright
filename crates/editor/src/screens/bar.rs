@@ -141,7 +141,7 @@ fn keys_of(ui: &Ui, registry: &Registry, action: &Action) -> Option<String> {
 }
 
 /// What is said of an action while the pointer is on its button.
-fn help(ui: &Ui, registry: &Registry, action: &Action) -> String {
+pub(crate) fn help(ui: &Ui, registry: &Registry, action: &Action) -> String {
     let keys = keys_of(ui, registry, action).map_or(String::new(), |keys| format!(" ({keys})"));
     match action.about.is_empty() {
         true => format!("{}{keys}", action.name),

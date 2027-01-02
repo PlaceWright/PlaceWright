@@ -1,15 +1,13 @@
 //! What is inserted, copied, grouped, turned and held fast, in the menus and by the keys. What
 //! each does is in [`building`](crate::building).
 
-use std::rc::Rc;
-
-use egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use egui::{Key, KeyboardShortcut, Modifiers};
 
 use crate::building::is_group;
 use crate::document::Document;
 use crate::icons::Icon;
-use crate::registry::{Action, Adding, Button, MenuEntry, MenuItem, Registry, Shortcut};
-use crate::state::State;
+use crate::registry::{Action, Adding, Button, MenuEntry, MenuItem, Shortcut};
+use crate::state::{Inserting, State};
 
 /// The parts that are inserted by name: the action, what each is called, its class and shape.
 type Part = (
@@ -58,7 +56,7 @@ fn inserting(to: &mut Adding<'_>) -> Result<(), String> {
     }
     to.action(
         Action::new("insert-object", "Object\u{2026}", |state| {
-            state.inserting = Some(String::new());
+            state.inserting = Some(Inserting::default());
         })
         .about("Put any class in what is selected")
         .can(State::can_change),
@@ -137,7 +135,13 @@ fn arranging(to: &mut Adding<'_>) -> Result<(), String> {
         ),
     ] {
         let switch = move |state: &mut State| state.switch_selected(property);
-        to.action(Action::new(id, name, switch).about(about).can(selected))?;
+        // In no menu: they are two properties of many, which have keys as they are set so often.
+        to.action(
+            Action::new(id, name, switch)
+                .about(about)
+                .can(selected)
+                .switches(property),
+        )?;
     }
     to.action(
         Action::new("turn-quarter", "Turn a quarter", |state| {
@@ -211,8 +215,6 @@ fn entries(to: &mut Adding<'_>) -> Result<(), String> {
         ("Insert", "parts", "insert-wedge"),
         ("Insert", "parts", "insert-corner"),
         ("Insert", "any", "insert-object"),
-        ("Build", "parts", "anchor"),
-        ("Build", "parts", "lock"),
         ("Build", "turns", "turn-quarter"),
         ("Build", "turns", "tilt-quarter"),
         ("Build", "handles", "own-axes"),
@@ -225,31 +227,7 @@ fn entries(to: &mut Adding<'_>) -> Result<(), String> {
             item: MenuItem::Action(id.to_owned()),
         })?;
     }
-    to.menu(MenuEntry {
-        id: "steps".to_owned(),
-        menu: "Build".to_owned(),
-        group: "handles".to_owned(),
-        item: MenuItem::Drawn(Rc::new(steps)),
-    })
-}
-
-/// How large the steps are.
-fn steps(ui: &mut Ui, state: &mut State, _: &Registry) {
-    let prefers = &mut state.preferences;
-    egui::Grid::new("steps").num_columns(2).show(ui, |ui| {
-        for (name, value, unit, speed, most) in [
-            ("Move by", &mut prefers.move_step, " studs", 0.05, 1000.0),
-            ("Turn by", &mut prefers.turn_step, "\u{b0}", 1.0, 180.0),
-        ] {
-            let label = ui.label(name);
-            let step = egui::DragValue::new(value)
-                .range(0.01..=most)
-                .speed(speed)
-                .suffix(unit);
-            ui.add(step).labelled_by(label.id);
-            ui.end_row();
-        }
-    });
+    Ok(())
 }
 
 /// The axis of the world that is most to the camera's right.

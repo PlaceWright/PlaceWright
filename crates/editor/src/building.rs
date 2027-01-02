@@ -220,6 +220,11 @@ impl State {
     /// Makes one of a class: what has a place in the world on what is aimed at, and anything
     /// else in what is selected.
     pub fn insert(&mut self, class: &str, shape: Option<&str>) {
+        self.insert_into(None, class, shape);
+    }
+
+    /// The same, in this one if it is said.
+    pub fn insert_into(&mut self, into: Option<InstanceId>, class: &str, shape: Option<&str>) {
         let Some(document) = &self.document else {
             return;
         };
@@ -227,7 +232,7 @@ impl State {
         let in_world = model.class_db().is_a(class, "PVInstance");
         let world = model.service("Workspace");
         let selected = self.selection.last().filter(|_| !in_world);
-        let Some(parent) = selected.or(world) else {
+        let Some(parent) = into.or(selected).or(world) else {
             return;
         };
         if !self.begin(&format!("Insert {class}")) {
