@@ -55,6 +55,7 @@ placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }
 placewright-apk = { path = "crates/apk" }
 placewright-download = { path = "crates/download" }
+placewright-editor = { path = "crates/editor" }
 placewright-wizard = { path = "crates/wizard" }
 placewright-netstore = { path = "crates/netstore" }
 placewright-admin = { path = "crates/admin" }
@@ -202,6 +203,10 @@ rfd = "0.18.0"
 # `wgpu` of its own: the player's renderer draws the triangles. MIT or Apache-2.0; its
 # default fonts are under the Ubuntu Font Licence and the OFL.
 egui = { version = "0.38.1", default-features = false, features = ["default_fonts"] }
+# The editor's window hands `egui` its input and takes the pointer's shape, the clipboard
+# and what is said to a screen reader back. `eframe` brings it already; the editor links it
+# alone, as the engine's renderer draws what `egui` lays out. MIT or Apache-2.0.
+egui-winit = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard"] }
 # Puts a game's icon into the Windows executables the packager writes, in pure Rust.
 # BSD-2-Clause. Without `images`, so it links no image library: the packager hands it
 # an icon file it makes itself.

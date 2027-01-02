@@ -22,6 +22,17 @@ pub fn brick_rgb(value: &Value) -> Option<[f32; 3]> {
     }
 }
 
+/// The name of a value that is a palette colour.
+pub fn brick_name(value: &Value) -> Option<String> {
+    let Value::Other(value) = value else {
+        return None;
+    };
+    match other_variant(value)? {
+        Variant::BrickColor(color) => Some(color.to_string()),
+        _ => None,
+    }
+}
+
 /// The palette colour nearest a colour: the one with the smallest sum of the distances
 /// of the three channels, as the public documentation of `BrickColor.new` states. The
 /// lowest number wins between two as near.
