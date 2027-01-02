@@ -22,7 +22,8 @@ use placewright_roles::{
 };
 use placewright_script::{Here, Leaving, TeleportAsk, TeleportNews, Wish};
 
-use super::server::{warn, GameServer};
+use super::lines::Caused;
+use super::server::GameServer;
 
 /// The coordinator's answers to what a game server asked, as its thread or process hears
 /// them: each with the number it was asked with.
@@ -64,15 +65,21 @@ impl GameServer {
 
     /// Where a player who joins with this ticket came from, and the data it brings if
     /// that is the data it was sent with.
-    pub(super) fn arrival(&self, seat: &Seat, data: &[u8]) -> Option<(Arrival, Option<Argument>)> {
+    pub(super) fn arrival(
+        &mut self,
+        seat: &Seat,
+        data: &[u8],
+    ) -> Option<(Arrival, Option<Argument>)> {
         let arrival = seat.arrival.clone()?;
         let brought = match arrival.data {
             Some(hash) if Hash::of(data).0 == hash => decode_data(data, Some(decode_other)).ok(),
             Some(_) => {
-                warn(&format!(
+                let what = format!(
                     "user {} brought other data than it was teleported with, which is dropped",
                     seat.user
-                ));
+                );
+                let now = (self.clock)();
+                (self.lines).warn(Caused::TeleportData, seat.user, now, &what);
                 None
             }
             None => None,
@@ -93,7 +100,14 @@ impl GameServer {
         };
         let data = match decode_data(&wish.data, Some(decode_other)) {
             Ok(data) => data,
-            Err(error) => return warn(&format!("teleport data was dropped: {error}")),
+            Err(error) => {
+                if let Some(user) = self.clients[index].user {
+                    let what = format!("teleport data of user {user} was dropped: {error}");
+                    let now = (self.clock)();
+                    (self.lines).warn(Caused::TeleportData, user, now, &what);
+                }
+                return;
+            }
         };
         let wish = Wish {
             place: PlaceId(wish.place),

@@ -1191,6 +1191,7 @@ fn answer_until_stopped(
     };
     let mut admin = Answering::new(admin, &places, seen.clone());
     let (ask, asks) = mpsc::channel();
+    let (telling, agents_telling) = (Arc::clone(&relays), agents.clone());
     let mut face = Face::serve(
         listener,
         tls,
@@ -1236,6 +1237,7 @@ fn answer_until_stopped(
     while !stop.asked() && !admin.restarts_now() {
         match asks.recv_timeout(POLL_EVERY) {
             Ok(Asked::Client(request, from, answer)) => {
+                coordinator.set_from(from);
                 // A sign-in is answered on a later turn.
                 let answered = desk.take(&mut identity, coordinator, &request, from, answer);
                 if let Some((answer, bytes)) = answered {
@@ -1254,6 +1256,10 @@ fn answer_until_stopped(
         }
         each_turn(coordinator);
         coordinator.poll();
+        telling.tell();
+        if let Some(agents) = &agents_telling {
+            agents.tell();
+        }
         erasing.turn(Some(coordinator.inner()));
         admin.answer(coordinator, |coordinator, live| {
             add_places(coordinator, &places, live.max_players);
@@ -1331,12 +1337,14 @@ fn watch_routes(
     let left = seen.clone();
     coordinator.on_left(move |_, server, user| left.left(server, user));
     let seen = seen.clone();
-    coordinator.on_joined(move |game, server, user| {
+    coordinator.on_joined(move |game, server, user, is_said| {
         let (route, by) = match relays.carried(game, server, user) {
             true => (Route::WebSocket, "WebSocket"),
             false => (Route::Quic, "QUIC"),
         };
-        eprintln!("placewright-server: user {user} joined game server {server} over {by}");
+        if is_said {
+            eprintln!("placewright-server: user {user} joined game server {server} over {by}");
+        }
         let why = seen.joined(server, &host(server), user, route);
         if let Some(why) = why.filter(|_| !no_quic_warning.get()) {
             eprintln!("warning: {why}");

@@ -325,3 +325,40 @@ fn a_public_certificate_serves_the_requests_and_the_websocket_alike() {
     process.wait_for("user 1 joined game server 1 over WebSocket");
     process.stop();
 }
+
+/// Against the server as it is run: a client that floods it with what cannot be read is let
+/// go, has a few lines of the log, and is no bother to the player beside it.
+#[test]
+fn a_client_that_sends_rubbish_is_let_go_and_does_not_fill_the_log() {
+    let dir = folder("relay", "rubbish");
+    let run = run(&dir, &[]);
+    let (_, mut ada) = play(&run, 1);
+    let answer = run.join(2).unwrap();
+    let (direct, _) = split_relay(&answer.address.0);
+    let mut greedy = QuicConnector::new().connect(direct).unwrap();
+    settled(&mut *greedy).unwrap();
+    enter(&mut *greedy, &answer);
+    for _ in 0..5000 {
+        if greedy.send(Channel::Reliable, &[1, 2, 3]).is_err() {
+            break;
+        }
+    }
+    let started = Instant::now();
+    while !greedy.is_closed() {
+        assert!(started.elapsed() < PATIENCE, "it is still here");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let ConnectionState::Closed(why) = greedy.state() else {
+        unreachable!("it is closed");
+    };
+    assert_eq!(why.code, placewright_transport::close::PROTOCOL);
+    run.process.wait_for("left game server");
+    while ada.recv(Channel::Reliable).is_some() {}
+    assert!(!ada.is_closed());
+    let said = run.process.said();
+    assert_eq!(said.matches("was dropped: ").count(), 5, "{said}");
+    // How many more there were is said when the minute is over, or the server stops.
+    let said = run.process.stop().join("\n");
+    let more = "28 more messages that could not be read, of user ";
+    assert!(said.contains(more), "{said}");
+}

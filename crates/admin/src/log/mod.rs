@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-pub use line::{Level, Line, Writer};
+pub use line::{clean, Level, Line, Writer};
 pub use queue::Queue;
 
 use crate::wall_clock;

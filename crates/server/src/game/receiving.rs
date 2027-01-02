@@ -6,10 +6,13 @@ use placewright_roles::{build, Platform, ServerNotice, UserRecord};
 use placewright_script::{ExitReason, Request, SoundPlayed, TrackMirror, User};
 use placewright_starter::starter;
 use placewright_ticket::Refusal;
-use placewright_transport::{decode, Carried, Channel, ConnectionState, Side};
+use placewright_transport::close::PROTOCOL;
+use placewright_transport::{decode, Carried, Channel, ConnectionState, FrameError, Side};
 
+use super::lines::Caused;
 use super::server::{warn, GameServer, Remote, JOINED_ELSEWHERE_REASON};
 use crate::game::remotes::Calls;
+use crate::quiet;
 use crate::simulation::tracks;
 
 /// The code a connection is closed with for each refusal of a ticket.
@@ -36,6 +39,14 @@ const DRAINING_REASON: &str = "the server takes no more players: join again";
 /// turn up for everyone. An honest client sends a few messages a turn.
 const MESSAGES_A_TURN: usize = 2048;
 const BYTES_A_TURN: usize = 1024 * 1024;
+
+/// How many messages that cannot be read a client may send in a minute before its connection
+/// is closed. A client of this build sends none, and only one of this build is let in; the
+/// few are for a fault of ours that shows in one message and not in the next. **Proposed.**
+const MOST_UNREADABLE: u32 = 32;
+
+/// What such a client is told.
+const UNREADABLE_REASON: &str = "the server could not read what this copy of the game sent";
 
 /// How long, in seconds, a connection may take to be let in: as long as a client waits for
 /// it. Until then it costs memory and holds a place, and nobody has said whose it is.
@@ -65,15 +76,20 @@ impl GameServer {
                 connected: (self.clock)(),
                 came: 0.0,
                 carried: Carried::default(),
+                unreadable: (0, 0.0),
             });
         }
         let mut index = 0;
         while index < self.clients.len() {
             let mut more = false;
-            for channel in [Channel::Reliable, Channel::Unreliable] {
+            'heard: for channel in [Channel::Reliable, Channel::Unreliable] {
                 let (mut messages, mut bytes) = (0, 0);
                 loop {
-                    if messages >= MESSAGES_A_TURN || bytes >= BYTES_A_TURN {
+                    // What a client calls beyond its rate waits with it, in order, as on
+                    // Roblox: nothing more is read of it until there is room.
+                    let client = &self.clients[index];
+                    let held = channel == Channel::Reliable && client.is_held();
+                    if held || messages >= MESSAGES_A_TURN || bytes >= BYTES_A_TURN {
                         more = true;
                         break;
                     }
@@ -95,7 +111,11 @@ impl GameServer {
                             let connection = &mut self.clients[index].connection;
                             connection.close(close::BUILD_MISMATCH, &reason);
                         }
-                        Err(error) => warn(&format!("a message was dropped: {error}")),
+                        Err(error) => {
+                            if self.unreadable(index, &error) {
+                                break 'heard;
+                            }
+                        }
                     }
                 }
             }
@@ -122,6 +142,26 @@ impl GameServer {
                 index += 1;
             }
         }
+    }
+
+    /// A client that has joined sent what cannot be read. The message is dropped, and a
+    /// client that goes on is let go: then true.
+    fn unreadable(&mut self, index: usize, error: &FrameError) -> bool {
+        let now = (self.clock)();
+        let client = &mut self.clients[index];
+        if let Some(user) = client.user {
+            let what = format!("a message of user {user} was dropped: {error}");
+            self.lines.warn(Caused::Unreadable, user, now, &what);
+        }
+        if now - client.unreadable.1 >= quiet::WINDOW {
+            client.unreadable = (0, now);
+        }
+        client.unreadable.0 += 1;
+        let is_over = client.unreadable.0 > MOST_UNREADABLE;
+        if is_over {
+            client.connection.close(PROTOCOL, UNREADABLE_REASON);
+        }
+        is_over
     }
 
     fn handle(&mut self, index: usize, message: ToServer) {
@@ -212,7 +252,10 @@ impl GameServer {
                 match joined {
                     Ok(player) => {
                         self.clients[index].connection.settle();
-                        eprintln!("game server: user {} joined", seat.user);
+                        let now = (self.clock)();
+                        if self.lines.may(Caused::Joined, seat.user, now) {
+                            eprintln!("game server: user {} joined", seat.user);
+                        }
                         (self.door.notices)(&ServerNotice::Joined {
                             game: self.door.gate.game(),
                             server: self.door.gate.server(),

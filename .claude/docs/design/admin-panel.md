@@ -157,7 +157,7 @@ The coordinator looks at every machine and game server once a second, by what [t
 
 ### The log
 
-What the coordinator, its game servers, its agents and the scripts write on standard error is kept in `log` in the save folder, and still goes to standard error unchanged. `placewright_native::stderr` takes the process's standard error for as long as `run` or `coordinator` goes on, and a thread passes each line on and hands it to `placewright_admin::log::Log`.
+What the coordinator, its game servers, its agents and the scripts write on standard error is kept in `log` in the save folder, and still goes to standard error, where a script's further lines are set in and hold nothing a terminal obeys. `placewright_native::stderr` takes the process's standard error for as long as `run` or `coordinator` goes on, and a thread passes each line on and hands it to `placewright_admin::log::Log`.
 
 - **Kept whether or not there is a password**, so that what went wrong before the first one was set can be read. It goes on over a [restart](#a-restart), so why a start failed is in it too. With `admin-panel = false` or `--no-admin-panel` no file is written.
 - **A line** has when, its level, who wrote it, the script if one printed it, and its text. A game server [marks its own](server-executable.md#the-launchers-control-lines), so a script's words are never taken for the server's. An agent sends its lines and its servers' with its [news](http-api.md#agents), and keeps none.

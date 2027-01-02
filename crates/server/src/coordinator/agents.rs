@@ -30,15 +30,22 @@ use placewright_roles::{
     ServerId, ServerNotice, ServerOrder, ServerReply, ServerReport, ServerSpec, ServerState,
     ServerStatus, Started, Unreachable, UserId,
 };
+use placewright_transport::places::network;
 use tokio::sync::Notify;
 
 use crate::coordinator::face::{forwarded_for, Peer};
 use crate::lock;
+use crate::quiet::{Few, LeftOut};
 
 /// How long a challenge may be answered.
 const CHALLENGE_LIFE: Duration = Duration::from_secs(30);
 /// The most challenges outstanding; the oldest is dropped for a new one.
 const MOST_CHALLENGES: usize = 256;
+/// How many agents that were refused have a line in the log in a minute, for each network:
+/// anybody may ask. **Proposed:** an agent asks again every second.
+const REFUSED_LINES: u32 = 5;
+/// How much of the build an agent says it is the log is given.
+const MOST_OF_A_BUILD: usize = 64;
 /// How long the coordinator waits for an agent to say a server it was told to start
 /// has started: the agent waits 60 seconds for the server, and the word takes a
 /// moment to come.
@@ -107,6 +114,9 @@ pub struct Agents {
     wrote: Mutex<Option<Wrote>>,
     /// The users who were deleted, whom each agent erases from the stores of its machine.
     erased: Mutex<Vec<(GameId, UserId)>>,
+    /// The networks agents were refused from, for the log.
+    refused: Mutex<Few<IpAddr>>,
+    began: Instant,
     /// How long an agent may go unheard before it is taken to be gone.
     limit: Duration,
 }
@@ -127,8 +137,29 @@ impl Agents {
             notices: Mutex::new(notices),
             wrote: Mutex::new(None),
             erased: Mutex::default(),
+            refused: Mutex::new(Few::new(REFUSED_LINES)),
+            began: Instant::now(),
             limit,
         })
+    }
+
+    /// Writes that an agent at `from` was refused, unless many were.
+    fn refused(&self, from: IpAddr, why: &str) {
+        let now = self.began.elapsed().as_secs_f64();
+        if lock(&self.refused).may(network(from), now) {
+            eprintln!("placewright-server: an agent at {from} was refused: {why}");
+        }
+    }
+
+    /// Says what was left out of that, every now and then.
+    pub fn tell(&self) {
+        let now = self.began.elapsed().as_secs_f64();
+        for LeftOut { of, lines } in lock(&self.refused).left_out(now) {
+            let from = of.map_or_else(|| "many addresses".to_owned(), |from| from.to_string());
+            eprintln!(
+                "placewright-server: {lines} more refusals of an agent at {from} were left out here"
+            );
+        }
     }
 
     /// Hands `wrote` what the agents and their game servers write, which is dropped
@@ -310,7 +341,8 @@ async fn join(
     hub.challenges.remove(given);
     let proof = agent::from_hex(&join.proof).unwrap_or_default();
     if !agents.secret.proves(&challenge, &proof) {
-        eprintln!("placewright-server: an agent was refused: it does not hold the agents' secret");
+        let from = whereabouts(peer, &headers);
+        agents.refused(from, "it does not hold the agents' secret");
         return words(
             StatusCode::FORBIDDEN,
             "it does not hold this coordinator's agents' secret",
@@ -318,10 +350,9 @@ async fn join(
     }
     let build = placewright_roles::build::id();
     if join.build != build {
-        eprintln!(
-            "placewright-server: an agent of build {} was refused: this is build {build}",
-            join.build
-        );
+        let its: String = join.build.chars().take(MOST_OF_A_BUILD).collect();
+        let why = format!("it is build {its:?}, and this is build {build}");
+        agents.refused(whereabouts(peer, &headers), &why);
         return words(
             StatusCode::CONFLICT,
             &format!(

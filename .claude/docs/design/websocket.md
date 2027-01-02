@@ -17,13 +17,13 @@ The other ways: a WebSocket listener in each game server would need a TCP port f
 - Nothing tells the client an address the host did not give. The QUIC address offered carries [`server-host`](../hosting.md#starting-the-server-by-hand) as ever; the relay looks for a server of `run` on this machine, and for an agent's at its `server-host` and at the address the agent joined from, and says neither to the player. A relay that fails says only that the server cannot be reached; the log has the addresses.
 - The log leaves the pass out.
 
-**Limits.** At most 1,000 relays at once and 4 of one user; a WebSocket message of at most 32 KiB; a client that sends no first message within 10 seconds is closed. A request that is no WebSocket is answered 426, an unknown, used or expired pass 403, too many relays 503, and a server out of reach 502. The game server is reached before the WebSocket opens, so one that opens can be played over.
+**Limits.** At most 1,000 relays at once and 4 of one user. When all are held, one that nobody has joined over gives way, by [the rule of a listener](quic-and-webtransport.md#who-gives-way); the player's address is the connection's, or what a proxy added to `X-Forwarded-For` where the coordinator serves plain HTTP; a WebSocket message of at most 32 KiB; a client that sends no first message within 10 seconds is closed. A request that is no WebSocket is answered 426, an unknown, used or expired pass 403, one more of a user's or one with every relay a player's 503, and a server out of reach 502. The game server is reached before the WebSocket opens, so one that opens can be played over.
 
 **Origins.** A browser says whose page asks. A page of the coordinator's own origin may, by its `Host` or by a proxy's `X-Forwarded-Host`, and one of [`--allow-origin` or `--page-origin`](http-api.md#pages-from-another-origin); any other is answered 403. A request with no `Origin`, as the native client's, is let through: the pass is what admits.
 
 **Stopping.** The coordinator stops its game servers before its relays, so a carried player hears why the server closed.
 
-A game server uses the address a connection comes from for nothing, so that every carried player comes from the coordinator's changes nothing.
+A game server uses the address a connection comes from only to choose [who gives way](quic-and-webtransport.md#who-gives-way) among those not yet joined, where every carried player counts as of one network.
 
 ## The channels on one socket
 

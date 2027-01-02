@@ -327,3 +327,29 @@ fn what_a_server_script_asks_of_an_effect_is_shown_by_each_client_that_has_it() 
     assert_eq!(effect, emitter);
     assert_eq!((class(beam), offset), ("Beam".to_owned(), 0.5));
 }
+
+/// A client that calls far faster than its calls are run has them run later, in order, and
+/// none dropped, as on Roblox; and nobody else waits for them.
+#[test]
+fn calls_beyond_the_rate_are_held_back_and_not_dropped() {
+    let mut pair = pair();
+    pair.server.run_source(
+        "server",
+        r#"
+        local heard = 0
+        game.ReplicatedStorage.RemoteEvent.OnServerEvent:Connect(function(_, n)
+            heard += 1
+            assert(n == heard, "in order")
+            if n % 1000 == 0 then print(n) end
+        end)
+        "#,
+    );
+    pair.client.runtime.run_source(
+        "client",
+        "for n = 1, 12000 do game.ReplicatedStorage.RemoteEvent:FireServer(n) end",
+    );
+    pair.frames(60 * 25);
+    let heard = pair.server_printed();
+    let all: Vec<String> = (1..=12).map(|n| (n * 1000).to_string()).collect();
+    assert_eq!(heard, all);
+}

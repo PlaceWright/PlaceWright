@@ -8,13 +8,14 @@
 //! standard input and output: it says where it listens and what it has for the
 //! coordinator, and stops when asked or when its input ends.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use placewright_admin::log::clean;
 use placewright_native::clock::GameClock;
 use placewright_native::{files, loose, machine, stderr};
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
@@ -39,6 +40,7 @@ use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 use placewright_web::Settings;
 
+use crate::commands::script_errors::ScriptErrors;
 use crate::commands::stop::Stop;
 use crate::commands::{flags, pack};
 use crate::launcher::{control, marked};
@@ -400,18 +402,30 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     let failed = Rc::new(Cell::new(false));
     let marks = options.marked;
+    let errors = Rc::new(RefCell::new(ScriptErrors::default()));
     let sink = {
         let failed = Rc::clone(&failed);
         let output = terminal_output(move || failed.set(true));
+        let errors = Rc::clone(&errors);
         // A launched server's standard output is its launcher's to read, so what
         // scripts print goes to standard error.
-        move |level: OutputLevel, text: &str| match level {
+        let write = move |level: OutputLevel, text: &str| match level {
             level if marks => {
                 // A launcher that is gone reads it no more.
                 let _ = std::io::stderr().write_all(&marked::line(level, text));
             }
-            OutputLevel::Print if launched => eprintln!("{text}"),
+            OutputLevel::Print if launched => eprintln!("{}", text.replace('\n', "\n    ")),
+            level if launched => output(level, &text.replace('\n', "\n    ")),
             level => output(level, text),
+        };
+        move |level: OutputLevel, text: &str| {
+            // It may hold what a player typed, or what their client made up.
+            let text = clean(text);
+            if level != OutputLevel::Error {
+                write(level, &text);
+            } else if let Some(text) = errors.borrow_mut().may(&text) {
+                write(level, text);
+            }
         }
     };
     let began = Instant::now();
@@ -452,6 +466,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     served.most_steps = options.steps;
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
+        errors.borrow_mut().tell();
         // A new certificate is a new address, which new clients must be given.
         if let Some(moved) = moves.as_mut().and_then(|moves| moves()) {
             eprintln!("placewright-server: now serving `{path}` at `{moved}`");

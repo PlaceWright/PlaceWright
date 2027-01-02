@@ -11,6 +11,7 @@ pub(crate) mod panel_seen;
 pub(crate) mod place;
 pub(crate) mod run;
 pub(crate) mod samples;
+mod script_errors;
 pub(crate) mod start;
 pub(crate) mod stop;
 pub(crate) mod subscriptions;

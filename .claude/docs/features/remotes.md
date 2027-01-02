@@ -20,7 +20,7 @@ Every member of the remotes and bindables, as scripts see it. How they work is i
 | `buffer`, enums, enum items and every value type but `TweenInfo` cross | Built |
 | Order against changes to the tree | Built |
 | 500 requests a second for each client and kind | Built |
-| Limits of our own on what a client may send | Built, **Proposed** |
+| Limits of our own on what a client may send, and on the callbacks that run for it | Built, **Proposed** |
 
 ## The classes behind them
 

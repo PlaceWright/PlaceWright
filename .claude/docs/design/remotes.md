@@ -33,7 +33,7 @@ What arrives is checked again as it is decoded: the same limits hold, and an enu
 
 ## Events
 
-- An event nothing listens to waits. At the first `Connect`, `Once` or `Wait`, what waits is delivered at the next resumption point, one event at a time for as long as something listens, so a loop of `Wait` hears each. At most 256 events and about 4 MiB wait on one remote; more are dropped, and the output says so once for each remote, in the words Roblox uses. **Proposed:** the numbers.
+- An event nothing listens to waits. At the first `Connect`, `Once` or `Wait`, what waits is delivered at the next resumption point, one event at a time for as long as something listens, so a loop of `Wait` hears each. At most 256 events and about 4 MiB wait on one remote for each client, and 1024 and 8 MiB on all remotes together; more are dropped, and the output says so once for each remote, in the words Roblox uses. What waits goes with the player who sent it. **Proposed:** the numbers.
 - An unreliable event does not wait: with no listener it is dropped, and said once. It goes as a datagram. One whose arguments take more than 1000 bytes is not sent, and the output says by how much, as Roblox documents.
 - `OnServerEvent` can be used on the server alone and `OnClientEvent` on a client alone; `FireServer`, `FireClient` and `FireAllClients` likewise.
 
@@ -43,6 +43,9 @@ What arrives is checked again as it is decoded: the same limits hold, and an enu
 
 - `InvokeServer` and `InvokeClient` yield until the other side answers, for as long as that takes. An invocation waits for its callback to be set, under the same limits as an event.
 - A callback for the other side runs in a thread of its own and may yield. An error in it is reported where it ran and raised in the script that invoked it, with its message.
+- At most 2048 callbacks, and 8 MiB of arguments, run for one client at a time. One more invocation is answered with the error "too many calls of InvokeServer wait for an answer", and the output says once that a callback may never return. Roblox documents no limit here. An error is better than a queue, since callbacks that never return would never empty one, and a script that waits for good says nothing of why. 2048 is four seconds of the most a client may call, so a slow data store or a shop that waits for a choice stays far below it. They are counted by user, so one who leaves and comes again begins no new count. **Proposed:** the numbers.
+- A callback that runs when its player leaves runs on, since it may be saving what they did; its answer goes nowhere.
+- `InvokeClient` to a client that never answers waits until the player leaves, as Roblox documents. How many of those a server makes is the game's own to choose.
 - A player who leaves ends every `InvokeClient` that waits for that player with an error. A side that lacks the `RemoteFunction` answers with one.
 - `BindableFunction:Invoke` runs the callback in the invoking thread itself, so its error and its waiting are the invoker's own.
 - A callback can be set and not read, as on Roblox.
@@ -56,7 +59,8 @@ A client's word is untrusted. The server decides, for each client:
 | 500 `RemoteEvent` and 500 `RemoteFunction` calls a second, as Roblox documents | Waits its turn, in order |
 | 500 `UnreliableRemoteEvent` events a second, as Roblox documents | Is dropped |
 | 1 MiB of arguments a call. **Proposed** | Is dropped |
-| 4096 calls or 8 MiB waiting their turn. **Proposed** | Is dropped |
+| 4096 calls or 8 MiB waiting their turn. **Proposed** | Waits with the client: nothing more it sends in order is read until there is room. An unreliable event is dropped |
+| 16 MiB of what it was sent and has not read. **Proposed** | Its invocations wait, as their answers would only add to it |
 
 What is dropped for being too much is said once in the server's output with the user's id, and an invocation that is dropped is answered with an error. A client names only instances it was told of. An answer to a call the server did not make to that client is dropped.
 

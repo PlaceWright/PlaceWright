@@ -83,7 +83,7 @@ fn an_agent_with_the_wrong_secret_is_refused() {
     );
     coordinator
         .process
-        .wait_for("an agent was refused: it does not hold the agents' secret");
+        .wait_for("was refused: it does not hold the agents' secret");
     assert!(coordinator
         .join(1)
         .unwrap_err()

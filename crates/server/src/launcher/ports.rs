@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use placewright_roles::{
     LaunchError, Ready, RunningServer, ServerAddress, ServerOrder, ServerReply,
 };
+use placewright_server::quiet;
 
 /// How long a port found held by another program is tried only after every other.
 pub const SET_ASIDE_FOR: Duration = Duration::from_secs(60);
@@ -73,6 +74,9 @@ pub struct PortPool {
     range: PortRange,
     given: BTreeSet<u16>,
     aside: BTreeMap<u16, Instant>,
+    /// When the log last said that no port is free: once a minute at most, since every join
+    /// finds it so.
+    said_full: Option<Instant>,
 }
 
 impl PortPool {
@@ -81,6 +85,7 @@ impl PortPool {
             range,
             given: BTreeSet::new(),
             aside: BTreeMap::new(),
+            said_full: None,
         }
     }
 
@@ -229,7 +234,14 @@ pub fn start_on_a_port<T>(
             }
         }
     }
-    let range = pool.borrow().range;
+    let mut held = pool.borrow_mut();
+    let (now, range) = (now(), held.range);
+    let is_said =
+        (held.said_full).is_some_and(|said| now.duration_since(said).as_secs_f64() < quiet::WINDOW);
+    if is_said {
+        return Err(LaunchError::Full);
+    }
+    held.said_full = Some(now);
     if taken.is_empty() {
         eprintln!("warning: every port of {range} is in use by a game server: a join is refused");
     } else {

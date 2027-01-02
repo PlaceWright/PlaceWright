@@ -21,6 +21,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::game::hosting::{Hosted, Measured};
+use crate::game::lines::Lines;
 use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
 use crate::game::teleports::{Departing, Replies};
@@ -52,12 +53,20 @@ pub(super) struct Remote {
     pub(super) came: f64,
     /// The bytes its connection had carried at the last report.
     pub(super) carried: Carried,
+    /// How many messages that could not be read it sent since when, by the machine's clock.
+    pub(super) unreadable: (u32, f64),
 }
 
 impl Remote {
     /// Its player, while that is in the game.
     pub(super) fn here(&self) -> Option<InstanceId> {
         self.view.player().filter(|_| !self.left)
+    }
+
+    /// Whether nothing more is read of what it sends in order until the scripts have been
+    /// given some of its calls. What one said that has closed is not waited for.
+    pub(super) fn is_held(&self) -> bool {
+        self.calls.are_many() && !self.connection.is_closed()
     }
 }
 
@@ -108,6 +117,8 @@ pub struct GameServer {
     /// What brings the meshes parts collide as, if the host gave it anything.
     meshes: Option<MeshFeed>,
     pub(super) clock: Rc<dyn Fn() -> f64>,
+    /// What clients cause in the log.
+    pub(super) lines: Lines,
     /// What it hears its host's orders on, if it has one, and what it measures for it.
     pub(super) hosted: Option<Hosted>,
     pub(super) measured: Measured,
@@ -244,6 +255,7 @@ impl GameServer {
             owners: Owners::new(world),
             meshes: None,
             clock,
+            lines: Lines::default(),
             hosted: None,
             measured: Measured::default(),
             seated: None,
@@ -360,6 +372,7 @@ impl GameServer {
         self.send();
         self.run_teleports();
         self.run_hosting();
+        self.lines.tell((self.clock)());
     }
 
     /// Gives the server the pack the meshes its parts collide as come from. The host does

@@ -190,7 +190,7 @@ fn cut(text: &str) -> String {
 
 /// Text without what a terminal obeys, which is its sequences and every control character
 /// but a line break and a tab, and without what turns the order of the letters round.
-fn clean(text: &str) -> String {
+pub fn clean(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.chars();
     while let Some(c) = rest.next() {

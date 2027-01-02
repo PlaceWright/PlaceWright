@@ -14,11 +14,11 @@
 //! which may be busy starting a server.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -27,16 +27,21 @@ use hyper::upgrade::OnUpgrade;
 use hyper_util::rt::TokioIo;
 use placewright_http::agent::{hex, random_bytes};
 use placewright_http::cors::Origins;
-use placewright_quic::Dialer;
+use placewright_quic::{Dialer, GAVE_WAY};
 use placewright_roles::{GameId, ServerAddress, ServerId, UserId};
 use placewright_transport::address::{with_relay, PLAY_PATH};
+use placewright_transport::close::UNREACHABLE;
 use placewright_transport::inbox::LARGEST_FROM_CLIENT;
+use placewright_transport::places::{network, Places};
 use placewright_websocket::{carry, socket_config, FIRST_MESSAGE};
+use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::WebSocketStream;
 
+use crate::coordinator::face::{forwarded_for, Peer};
 use crate::lock;
+use crate::quiet::{Few, LeftOut};
 
 /// How long a pass may be used after it was given: a client gives QUIC a second first.
 const PASS_LIFE: Duration = Duration::from_secs(30);
@@ -45,9 +50,15 @@ const PASS_LIFE: Duration = Duration::from_secs(30);
 const MOST_PASSES: usize = 10_000;
 
 /// The most relays at once, and the most of one user, who may have one that is closing
-/// and one that was given up beside the one they play over.
+/// and one that was given up beside the one they play over. When there are so many, a
+/// newcomer is given the place of one over which nobody has joined, by the rule of
+/// [`Places`].
 const MOST_RELAYS: usize = 1_000;
 const MOST_OF_A_USER: usize = 4;
+
+/// How many players who could not be carried to a game server have a line in the log in a
+/// minute, for each server. **Proposed:** the lines are all alike but for the reason.
+const UNREACHED_LINES: u32 = 5;
 
 /// How long it is remembered that a user's join went through a relay, for the word that
 /// the game server has let them in.
@@ -69,13 +80,22 @@ struct Offer {
     given: Instant,
 }
 
+/// The places relays hold, each told by its channel to give way. One comes from a network,
+/// or from nobody knows where: a proxy that does not say.
+struct Held {
+    of_users: HashMap<UserId, usize>,
+    places: Places<Option<IpAddr>, oneshot::Sender<()>>,
+}
+
 /// The relays of one coordinator, shared by its thread, which offers them, and the
 /// API's, which carries them.
 pub struct Relays {
     offers: Mutex<HashMap<String, Offer>>,
-    carried: Mutex<HashMap<Seat, Instant>>,
-    of_users: Mutex<HashMap<UserId, usize>>,
-    open: AtomicUsize,
+    /// When each seat's first message went through, and the number of the relay's place.
+    carried: Mutex<HashMap<Seat, (Instant, u64)>>,
+    places: Mutex<Held>,
+    lines: Mutex<Few<ServerId>>,
+    began: Instant,
     origins: Origins,
     dialer: Arc<Dialer>,
 }
@@ -83,11 +103,19 @@ pub struct Relays {
 impl Relays {
     /// Relays that pages served from `origins` may open, beside the coordinator's own.
     pub fn new(origins: Vec<String>) -> Arc<Relays> {
+        Relays::of_at_most(MOST_RELAYS, origins)
+    }
+
+    fn of_at_most(most: usize, origins: Vec<String>) -> Arc<Relays> {
         Arc::new(Relays {
             offers: Mutex::default(),
             carried: Mutex::default(),
-            of_users: Mutex::default(),
-            open: AtomicUsize::new(0),
+            places: Mutex::new(Held {
+                of_users: HashMap::new(),
+                places: Places::new(most),
+            }),
+            lines: Mutex::new(Few::new(UNREACHED_LINES)),
+            began: Instant::now(),
             origins: Origins::new(origins),
             dialer: Arc::new(Dialer::default()),
         })
@@ -130,16 +158,34 @@ impl Relays {
         ServerAddress(offered)
     }
 
-    /// Whether the join of a user the game server has just let in came through a relay.
+    /// Whether the join of a user the game server has just let in came through a relay,
+    /// which keeps its place from then on.
     pub fn carried(&self, game: GameId, server: ServerId, user: UserId) -> bool {
         let mut carried = lock(&self.carried);
-        carried.retain(|_, at| at.elapsed() < CARRIED_LIFE);
-        carried.remove(&Seat { game, server, user }).is_some()
+        carried.retain(|_, (at, _)| at.elapsed() < CARRIED_LIFE);
+        let relay = carried.remove(&Seat { game, server, user });
+        if let Some((_, number)) = relay {
+            lock(&self.places).places.settle(number);
+        }
+        relay.is_some()
+    }
+
+    /// Says what was left out of the log of players who could not be carried, every now and
+    /// then.
+    pub fn tell(&self) {
+        let now = self.began.elapsed().as_secs_f64();
+        for LeftOut { of, lines } in lock(&self.lines).left_out(now) {
+            let server = of.map_or_else(String::new, |server| format!(" {server}"));
+            eprintln!(
+                "warning: {lines} more players whom game server{server} could not be reached \
+                 for were left out here"
+            );
+        }
     }
 
     /// How many relays are open or opening.
     pub fn open(&self) -> usize {
-        self.open.load(Ordering::SeqCst)
+        lock(&self.places).places.held()
     }
 
     /// Takes the offer a pass is for: once, and while it is fresh.
@@ -148,21 +194,28 @@ impl Relays {
         (offer.given.elapsed() < PASS_LIFE).then_some(offer)
     }
 
-    /// A place among the relays for `user`, if there is one.
-    fn enter(self: &Arc<Self>, user: UserId) -> Option<Place> {
-        let mut of_users = lock(&self.of_users);
-        let of_user = of_users.entry(user).or_default();
-        if *of_user >= MOST_OF_A_USER || self.open() >= MOST_RELAYS {
-            if *of_user == 0 {
-                of_users.remove(&user);
-            }
+    /// A place among the relays for `user`, who is at `from`, if there is one.
+    fn enter(self: &Arc<Self>, user: UserId, from: Option<IpAddr>) -> Option<Place> {
+        let mut held = lock(&self.places);
+        if held
+            .of_users
+            .get(&user)
+            .is_some_and(|of| *of >= MOST_OF_A_USER)
+        {
             return None;
         }
-        *of_user += 1;
-        self.open.fetch_add(1, Ordering::SeqCst);
+        let (give_way, gives_way) = oneshot::channel();
+        let given = held.places.take(from.map(network), give_way)?;
+        *held.of_users.entry(user).or_default() += 1;
+        if let Some(other) = given.gave_way {
+            // An error is one that has just ended.
+            let _ = other.send(());
+        }
         Some(Place {
             relays: self.clone(),
             user,
+            number: given.number,
+            gives_way: Some(gives_way),
         })
     }
 
@@ -178,11 +231,12 @@ impl Relays {
         ours || self.origins.allows(origin)
     }
 
-    /// The relays' path of the API.
-    pub fn routes<S>(self: &Arc<Self>) -> Router<S> {
+    /// The relays' path of the API. `behind_a_proxy` is whether a connection is a proxy's,
+    /// not a client's.
+    pub(super) fn routes<S>(self: &Arc<Self>, behind_a_proxy: bool) -> Router<S> {
         Router::new()
             .route(&format!("{PLAY_PATH}{{pass}}"), get(play))
-            .with_state(Arc::clone(self))
+            .with_state((Arc::clone(self), behind_a_proxy))
     }
 }
 
@@ -190,16 +244,31 @@ impl Relays {
 struct Place {
     relays: Arc<Relays>,
     user: UserId,
+    number: u64,
+    gives_way: Option<oneshot::Receiver<()>>,
+}
+
+impl Place {
+    /// Waits until it has given way to another.
+    async fn gave_way(&mut self) {
+        if let Some(gives_way) = &mut self.gives_way {
+            if gives_way.await.is_ok() {
+                self.gives_way = None;
+                return;
+            }
+        }
+        std::future::pending().await
+    }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.relays.open.fetch_sub(1, Ordering::SeqCst);
-        let mut of_users = lock(&self.relays.of_users);
-        if let Some(of_user) = of_users.get_mut(&self.user) {
+        let mut held = lock(&self.relays.places);
+        held.places.leave(self.number);
+        if let Some(of_user) = held.of_users.get_mut(&self.user) {
             *of_user -= 1;
             if *of_user == 0 {
-                of_users.remove(&self.user);
+                held.of_users.remove(&self.user);
             }
         }
     }
@@ -221,7 +290,8 @@ fn has_word(headers: &HeaderMap, name: header::HeaderName, word: &str) -> bool {
 /// Turns the connection into a WebSocket to the game server its pass is for. The server
 /// is reached first, so a socket that opens is one that can be played over.
 async fn play(
-    State(relays): State<Arc<Relays>>,
+    State((relays, behind_a_proxy)): State<(Arc<Relays>, bool)>,
+    ConnectInfo(Peer(peer)): ConnectInfo<Peer>,
     Path(pass): Path<String>,
     mut request: Request,
 ) -> Response {
@@ -248,6 +318,10 @@ async fn play(
             );
         }
     }
+    let from = match behind_a_proxy {
+        true => forwarded_for(headers),
+        false => Some(peer.ip()),
+    };
     let Some(upgrade) = request.extensions_mut().remove::<OnUpgrade>() else {
         return words(StatusCode::BAD_REQUEST, "the connection cannot be upgraded");
     };
@@ -258,17 +332,24 @@ async fn play(
         );
     };
     let seat = offer.seat;
-    let Some(place) = relays.enter(seat.user) else {
+    let Some(mut place) = relays.enter(seat.user, from) else {
         return words(StatusCode::SERVICE_UNAVAILABLE, "too many are carried here");
     };
-    let server = match relays.dialer.dial(&offer.address, &offer.hosts).await {
+    let reached = tokio::select! {
+        reached = relays.dialer.dial(&offer.address, &offer.hosts) => reached,
+        () = place.gave_way() => return words(StatusCode::SERVICE_UNAVAILABLE, GAVE_WAY),
+    };
+    let server = match reached {
         Ok(server) => server,
         Err(why) => {
             // The addresses are the host's own business: the log has them, not the player.
-            eprintln!(
-                "warning: game server {} cannot be reached for a player's WebSocket: {}",
-                seat.server, why.reason
-            );
+            let now = relays.began.elapsed().as_secs_f64();
+            if lock(&relays.lines).may(seat.server, now) {
+                eprintln!(
+                    "warning: game server {} cannot be reached for a player's WebSocket: {}",
+                    seat.server, why.reason
+                );
+            }
             return words(
                 StatusCode::BAD_GATEWAY,
                 "the game server cannot be reached from here",
@@ -277,16 +358,31 @@ async fn play(
     };
     let accept = derive_accept_key(key.as_bytes());
     tokio::spawn(async move {
-        let Ok(connection) = upgrade.await else {
+        let connection = tokio::select! {
+            connection = upgrade => connection,
+            () = place.gave_way() => return,
+        };
+        let Ok(connection) = connection else {
             return;
         };
         let config = Some(socket_config());
         let io = TokioIo::new(connection);
         let socket = WebSocketStream::from_raw_socket(io, Role::Server, config).await;
-        let joined = || {
-            lock(&place.relays.carried).insert(seat, Instant::now());
+        let (relays, number) = (Arc::clone(&place.relays), place.number);
+        let joined = move || {
+            lock(&relays.carried).insert(seat, (Instant::now(), number));
         };
-        carry(socket, server, FIRST_MESSAGE, LARGEST_FROM_CLIENT, joined).await;
+        let close = server.closer();
+        let carried = carry(socket, server, FIRST_MESSAGE, LARGEST_FROM_CLIENT, joined);
+        tokio::pin!(carried);
+        tokio::select! {
+            () = &mut carried => {}
+            () = place.gave_way() => {
+                // The client is told as it would be by the game server.
+                close(UNREACHABLE, GAVE_WAY);
+                carried.await;
+            }
+        }
         drop(place);
     });
     let accept = HeaderValue::from_str(&accept).expect("base64 is a header's value");
@@ -356,15 +452,50 @@ mod tests {
     fn a_user_has_only_so_many_relays() {
         let relays = Relays::new(Vec::new());
         let mut places: Vec<Place> = (0..MOST_OF_A_USER)
-            .map(|_| relays.enter(UserId(1)).unwrap())
+            .map(|_| relays.enter(UserId(1), None).unwrap())
             .collect();
-        assert!(relays.enter(UserId(1)).is_none());
-        assert!(relays.enter(UserId(2)).is_some());
+        assert!(relays.enter(UserId(1), None).is_none());
+        assert!(relays.enter(UserId(2), None).is_some());
         places.pop();
-        assert!(relays.enter(UserId(1)).is_some());
+        assert!(relays.enter(UserId(1), None).is_some());
         drop(places);
         assert_eq!(relays.open(), 0);
-        assert!(lock(&relays.of_users).is_empty());
+        assert!(lock(&relays.places).of_users.is_empty());
+    }
+
+    #[test]
+    fn whoever_takes_every_relay_keeps_nobody_out() {
+        let relays = Relays::of_at_most(8, Vec::new());
+        let greedy = Some("2001:db8::1".parse().unwrap());
+        // One of the greedy one's has joined, and keeps its place.
+        let player = relays.enter(UserId(1), greedy).unwrap();
+        let seat = |user| Seat {
+            game: GAME,
+            server: SERVER,
+            user,
+        };
+        let sent = (Instant::now(), player.number);
+        lock(&relays.carried).insert(seat(UserId(1)), sent);
+        assert!(relays.carried(GAME, SERVER, UserId(1)));
+        let mut waiting: Vec<Place> = (2..9)
+            .map(|user| relays.enter(UserId(user), greedy).unwrap())
+            .collect();
+        assert_eq!(relays.open(), 8);
+        // Others come, each from an address of their own or all from one.
+        let gone = |place: &mut Place| place.gives_way.as_mut().unwrap().try_recv().is_ok();
+        let mut came: Vec<Place> = (10..13)
+            .map(|user| {
+                let from = Some("192.0.2.7".parse().unwrap());
+                relays.enter(UserId(user), from).unwrap()
+            })
+            .collect();
+        assert_eq!(relays.open(), 8);
+        let gave_way: Vec<bool> = waiting.iter_mut().map(gone).collect();
+        assert_eq!(gave_way, [true, true, true, false, false, false, false]);
+        assert!(!came.iter_mut().any(gone));
+        drop((player, waiting, came));
+        assert_eq!(relays.open(), 0);
+        assert!(lock(&relays.places).of_users.is_empty());
     }
 
     #[test]

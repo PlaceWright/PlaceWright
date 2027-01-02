@@ -26,7 +26,9 @@ A player whose UDP does not get through still joins, over a WebSocket on the TCP
 
 `server-host` is the name or address players reach the machine by. The build fills it in from your address.
 
-A player who sends more than a game server takes is slowed down, and the others play on. A server takes as many connections as its `max-players` and 128 more for those who are joining, and refuses any past that. One over which nobody has joined after 20 seconds is closed, and so is a player's who is minutes behind.
+A player who sends more than a game server takes is slowed down, and the others play on. A server takes as many connections as its `max-players` and 128 more for those who are joining. When all are taken, whoever holds the most connections without joining gives one up, so one machine cannot keep your players out. One over which nobody has joined after 20 seconds is closed, and so is a player's who is minutes behind, or whose game sends what the server cannot read.
+
+What one player can write into the server's log is limited too. Past a few lines of a kind in a minute, the log counts the rest and says how many it left out. An error at one line of a script is written up to 100 times a minute.
 
 ## Keep these safe
 

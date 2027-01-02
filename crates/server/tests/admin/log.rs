@@ -104,14 +104,15 @@ fn a_scripts_error_on_an_agents_machine_is_found_by_its_words() {
         1,
     );
     assert_eq!(own[0]["script"], Value::Null);
-    // Its terminal has all of it as it was written.
+    // Its terminal has all of it, with nothing a terminal obeys, and a second line set in.
     agent.wait_for("attempt to index nil");
     let said = agent.said();
     assert!(said.contains("warning: <img"), "{said}");
     assert!(
-        said.contains("\u{1b}[31mred") && !said.contains('\u{1e}'),
+        said.contains(" red") && !said.contains(['\u{1b}', '\u{1e}']),
         "{said}"
     );
+    assert!(said.contains("a\n    b"), "{said}");
     for wrong in ["level=loud", "writer=nobody", "before=x", "most=x"] {
         assert_eq!(
             hosted

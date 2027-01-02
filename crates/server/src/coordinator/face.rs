@@ -119,7 +119,7 @@ impl Face {
             router = router.merge(agents.routes());
         }
         if let Some(relays) = &relays {
-            router = router.merge(relays.routes());
+            router = router.merge(relays.routes(tls.is_none()));
         }
         let router = router
             .fallback(file)

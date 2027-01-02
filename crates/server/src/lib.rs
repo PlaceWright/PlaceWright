@@ -16,6 +16,7 @@
 
 mod coordinator;
 mod game;
+pub mod quiet;
 
 pub use coordinator::{account, agents, erasing, face, hearing, relays, renewing, routes};
 pub use game::{host, hosting, server, teleports};

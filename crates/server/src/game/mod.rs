@@ -2,6 +2,7 @@
 
 pub mod host;
 pub mod hosting;
+mod lines;
 mod ownership;
 mod receiving;
 mod remotes;

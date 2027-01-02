@@ -557,6 +557,35 @@ fn an_unreadable_message_after_joining_is_only_dropped() {
     );
 }
 
+/// A join as the game's own client sends it, of a user.
+fn join_of(user: &User) -> ToServer {
+    ToServer::Join {
+        build_id: placewright_roles::BUILD_ID.to_owned(),
+        ticket: ticket(user).0,
+        data: Vec::new(),
+        locale: String::new(),
+        platform: 0,
+    }
+}
+
+#[test]
+fn a_client_that_goes_on_sending_what_cannot_be_read_is_let_go() {
+    let (mut server, mut connection) = bare();
+    connection
+        .send_message(Channel::Reliable, &join_of(&user()))
+        .unwrap();
+    for _ in 0..32 {
+        connection.send(Channel::Unreliable, &[1, 2, 3]).unwrap();
+    }
+    server.pump_steps(0);
+    server.pump_steps(0);
+    assert!(!connection.is_closed(), "a few are only dropped");
+    connection.send(Channel::Reliable, &[1, 2, 3]).unwrap();
+    let (code, reason) = closed_by(&mut server, &connection);
+    assert_eq!(code, placewright_transport::close::PROTOCOL);
+    assert!(reason.contains("could not read"), "{reason}");
+}
+
 /// A place comes whole, and one that has no time to take it in at once does so over frames.
 #[test]
 fn a_place_is_taken_in_over_frames() {
@@ -641,9 +670,18 @@ fn a_client_that_floods_has_its_share_of_a_turn_and_the_others_have_theirs() {
     let message = ToServer::LowMemory(true);
     let size = placewright_transport::encode(&message).unwrap().len() as u64;
     *counts.borrow_mut() = (0, 0, 0);
+    // A second join is passed over, whatever it has.
+    let ignored = placewright_transport::encode(&ToServer::Join {
+        build_id: String::new(),
+        ticket: Vec::new(),
+        data: vec![0; 1000],
+        locale: String::new(),
+        platform: 0,
+    })
+    .unwrap();
     for _ in 0..5000 {
         flooding.send_message(Channel::Reliable, &message).unwrap();
-        flooding.send(Channel::Unreliable, &[0; 1000]).unwrap();
+        flooding.send(Channel::Unreliable, &ignored).unwrap();
     }
     // Another is let in in the same turn.
     let (mut client, _) = visitor(Box::new(network.connect("game").unwrap()));

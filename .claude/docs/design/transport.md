@@ -59,7 +59,22 @@ An end that sends faster than the other reads must not fill its memory. Each end
 - **An end that does not read what it is sent** is closed with `TIMED_OUT`, "the connection is too slow for the game", once more than 16 MiB waits for it and the message being sent has waited for 2 minutes. A large place is much at once and a poor path is late, so neither alone counts.
 - **On the loopback** nothing can hold a sender back, as what it kept would be in the same memory. Datagrams are dropped as elsewhere, and a connection closes with `TIMED_OUT` once 1 GiB waits at one end.
 
-A game server also shares its turn out. It takes at most 2048 messages and 1 MiB of each channel of a client in a turn, and the rest in the next, in order, so a client that sends without end costs the others little. A connection nobody has joined over in 20 seconds is closed with `JOIN_FAILED`. How many connections there may be is in [quic-and-webtransport.md](quic-and-webtransport.md#quic).
+A game server also shares its turn out. It takes at most 2048 messages and 1 MiB of each channel of a client in a turn, and the rest in the next, in order, so a client that sends without end costs the others little. What a client calls [beyond its rate](remotes.md#what-a-client-may-do-to-the-server) also waits with the client. A connection nobody has joined over in 20 seconds is closed with `JOIN_FAILED`. How many connections there may be is in [quic-and-webtransport.md](quic-and-webtransport.md#who-gives-way).
+
+**What cannot be read.** A message a joined client sends that does not decode is dropped. After more than 32 in a minute the connection is closed with `PROTOCOL`, "the server could not read what this copy of the game sent". Only a client of this very build is let in, and it sends none. **Proposed:** the number.
+
+**Lines of the log a client causes** are a few a minute for each user and kind, and then counted: when the minute is over the log says how many were left out. So nobody fills the log, or uses up [what a game server may write](admin-panel.md#the-log) and so hides the lines of others. `placewright_server::quiet` holds the rule. **Proposed:** every number.
+
+| Lines | Written in a minute |
+|---|---|
+| A message, remote call or teleport data that cannot be read or is refused; a join | 5 of each for a user |
+| A ticket, a refused join, a player who joined or left, at the coordinator | 5 of each for a user; of tickets and refusals also 300 for a network |
+| A game server out of reach for a player's WebSocket | 5 for a server |
+| An agent that was refused | 5 for a network |
+| No port free for a game server | 1 |
+| An error of a script | 100 for each line of a script, each cut at 16 KB |
+
+What a game's scripts print or warn of is not limited, as it is the game's own to choose.
 
 An honest client meets none of this. It sends a few messages a frame; a server that stands still for seconds, or in a debugger, has what came meanwhile waiting, the last of the datagrams included, and a client that is held back loses nothing.
 

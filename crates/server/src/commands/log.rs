@@ -197,6 +197,8 @@ struct Current {
     begun: bool,
     mark: Option<Mark>,
     unmark: Unmark,
+    /// Whether the next byte of a script's words begins another line of them.
+    is_next: bool,
     kept: Vec<u8>,
 }
 
@@ -223,7 +225,18 @@ impl Current {
         };
         let room = KEPT.saturating_sub(self.kept.len()).min(text.len());
         self.kept.extend(&text[..room]);
-        shown.extend(text);
+        match self.mark {
+            // Its further lines are set in, so that none is taken for one of the server's.
+            Some(_) => {
+                for byte in text {
+                    if std::mem::replace(&mut self.is_next, byte == b'\n') {
+                        shown.extend(b"    ");
+                    }
+                    shown.push(byte);
+                }
+            }
+            None => shown.extend(text),
+        }
         shown
     }
 
@@ -409,7 +422,8 @@ mod tests {
         assert_eq!(
             shown,
             "placewright-server: serving\n\nwarning: slow\nwarning: is what I print\n\
-             warning: low\nstock\nerror: Workspace.My Shop:12: no stock\nstack traceback:\n\tx\n\
+             warning: low\n    stock\nerror: Workspace.My Shop:12: no stock\n    \
+             stack traceback:\n    \tx\n\
              error: odd\nthread 'main' (4) panicked at src/x.rs:1:2:\nthe reason\nnote: more"
         );
         let lines: Vec<_> = lines
@@ -455,7 +469,8 @@ mod tests {
         let long = "\\\n".repeat(200_000);
         let written = marked::line(OutputLevel::Print, &long);
         let (shown, lines) = taken(Writer::Server(1), &written);
-        assert!(shown == format!("{long}\n"));
+        let set_in = long.replace('\n', "\n    ");
+        assert!(shown == format!("{set_in}\n"));
         assert_eq!(lines.len(), 1);
         assert!(lines[0].text.len() < 2 * KEPT);
     }

@@ -14,6 +14,7 @@ use placewright_replication::{
 };
 use placewright_script::OutputLevel;
 
+use super::lines::Caused;
 use super::server::GameServer;
 
 /// How many requests a second each kind of remote takes from one client, as Roblox
@@ -21,10 +22,17 @@ use super::server::GameServer;
 /// dropped.
 const A_SECOND: f64 = 500.0;
 
-/// How many calls of one client may wait their turn, and how many bytes of them; one
-/// more is dropped. **Proposed:** the limits are our own.
+/// How many calls of one client may wait their turn, and how many bytes of them. With so
+/// many, no more is read of what it sends in order; an unreliable event, which cannot be
+/// held back, is dropped. **Proposed:** the limits are our own.
 const MOST_WAITING: usize = 4096;
 const MOST_WAITING_BYTES: usize = 8 * 1024 * 1024;
+
+/// How many bytes may wait to be sent to a client before no more of what it invokes is run:
+/// its answers wait behind them, and one that reads none of them would have the server keep
+/// as many as it asks for. **Proposed:** what a connection may be behind by before it is one
+/// too slow for the game.
+const MOST_UNREAD: usize = placewright_quic::MOST_UNSENT;
 
 /// What a kind of remote may still take from a client: it fills at [`A_SECOND`], up to
 /// one second's worth.
@@ -100,12 +108,18 @@ impl Calls {
         Arrival::Kept
     }
 
+    /// Whether so many wait that the next may not fit.
+    pub(super) fn are_many(&self) -> bool {
+        self.waiting.len() >= MOST_WAITING || self.bytes + MOST_FROM_CLIENT > MOST_WAITING_BYTES
+    }
+
     /// The next call, if its kind may be taken now. They are taken in the order they
-    /// came, so one that must wait holds back those behind it.
-    fn next(&mut self, now: f64) -> Option<WireRemote> {
+    /// came, so one that must wait holds back those behind it. `reads` is whether the
+    /// client takes what it is sent, as the answer to a call will be.
+    fn next(&mut self, now: f64, reads: bool) -> Option<WireRemote> {
         let may = match self.waiting.front()? {
             WireRemote::Event { reliable: true, .. } => self.events.take(now),
-            WireRemote::Invoke { .. } => self.functions.take(now),
+            WireRemote::Invoke { .. } => reads && self.functions.take(now),
             // Counted as it arrived, or an answer to a call of the server's own.
             WireRemote::Event { .. } | WireRemote::Return { .. } => true,
         };
@@ -160,7 +174,9 @@ impl GameServer {
         let now = self.runtime.time();
         // The player may leave at the hand of a script that heard a call.
         while let Some(player) = self.clients[index].here() {
-            let Some(call) = self.clients[index].calls.next(now) else {
+            let client = &mut self.clients[index];
+            let reads = client.connection.unsent() <= MOST_UNREAD;
+            let Some(call) = client.calls.next(now, reads) else {
                 return;
             };
             let asked = match &call {
@@ -184,7 +200,11 @@ impl GameServer {
                     }
                 }
                 Err(error) => {
-                    super::server::warn(&format!("a remote call was dropped: {error}"));
+                    if let Some(user) = self.clients[index].user {
+                        let what = format!("a remote call of user {user} was dropped: {error}");
+                        let now = (self.clock)();
+                        (self.lines).warn(Caused::RemoteCall, user, now, &what);
+                    }
                     if let Some(call) = asked {
                         self.answer(index, call, "the arguments could not be read");
                     }
@@ -274,7 +294,7 @@ mod tests {
     }
 
     fn taken(calls: &mut Calls, now: f64) -> usize {
-        std::iter::from_fn(|| calls.next(now)).count()
+        std::iter::from_fn(|| calls.next(now, true)).count()
     }
 
     #[test]
@@ -313,5 +333,34 @@ mod tests {
             assert_eq!(calls.arrived(event(true, 0), 0.0), Arrival::Kept);
         }
         assert!(refused(calls.arrived(event(true, 0), 0.0)));
+    }
+
+    #[test]
+    fn a_client_is_held_before_its_calls_are_dropped_and_one_that_reads_nothing_invokes_no_more() {
+        let mut calls = Calls::default();
+        for _ in 0..MOST_WAITING {
+            assert!(!calls.are_many());
+            calls.arrived(event(true, 0), 0.0);
+        }
+        assert!(calls.are_many());
+        let mut calls = Calls::default();
+        while !calls.are_many() {
+            let arrived = calls.arrived(event(true, MOST_FROM_CLIENT), 0.0);
+            assert_eq!(arrived, Arrival::Kept);
+        }
+
+        let mut calls = Calls::default();
+        let args = Vec::new();
+        calls.arrived(event(true, 0), 0.0);
+        let remote = NetId(1);
+        let invoked = WireRemote::Invoke {
+            remote,
+            call: 1,
+            args,
+        };
+        calls.arrived(invoked, 0.0);
+        assert!(calls.next(0.0, false).is_some());
+        assert!(calls.next(0.0, false).is_none());
+        assert!(calls.next(0.0, true).is_some());
     }
 }
