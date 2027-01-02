@@ -4287,6 +4287,7 @@ dependencies = [
  "placewright-script",
  "placewright-sound",
  "placewright-starter",
+ "placewright-text",
  "placewright-transport",
  "placewright-view",
  "wasm-bindgen",
