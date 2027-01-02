@@ -986,6 +986,7 @@ fn monthly(google: &Google, teller: &mut dyn Teller) -> (SubscriptionId, Subscri
         next_ms: None,
         lasts_ms: None,
         heard_ms: 0,
+        seen_ms: 0,
         payments: Vec::new(),
     };
     record.hand_in(google.handed_monthly(&token));

@@ -249,10 +249,13 @@ placewright-cli upload <placewright.toml> [--key <file>] [--out <folder>] [--run
                        [--notes <text>] [--public [--part <percent>]] [--anew]
 placewright-cli store-page <placewright.toml> [--runtimes <folder>]
                        [--send [--key <file>] [--replace] [--anew]]
+placewright-cli cancel-subscriptions <placewright.toml> [--yes]
 placewright-cli build-id
 ```
 
 `check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; for an output for Android its app id, the build number, and the signing key's folder with its fingerprints once it is made, and what Google Cloud needs for Google Login; the compression, the icon, the translations, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. It then says [which id each place has](#which-id-each-place-has), beside the project's own. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+
+`cancel-subscriptions` [cancels every subscription](design/subscriptions.md#in-a-game-played-alone) of the single-player game, before it is closed.
 
 ### Uploading to Google Play
 

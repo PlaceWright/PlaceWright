@@ -19,13 +19,13 @@ use serde_json::{json, Value};
 use super::{is_good, text, wrong, AtWork, MOST_NAME, SANDBOX};
 use crate::asks::{is_plain, Asks, Reply};
 
-const PRODUCTS: &str = "/v1/catalogs/products";
-const PLANS: &str = "/v1/billing/plans";
-const SUBSCRIPTIONS: &str = "/v1/billing/subscriptions";
+pub(super) const PRODUCTS: &str = "/v1/catalogs/products";
+pub(super) const PLANS: &str = "/v1/billing/plans";
+pub(super) const SUBSCRIPTIONS: &str = "/v1/billing/subscriptions";
 
 /// How many products or plans are listed at once, which is PayPal's most, and how many pages of
 /// them are gone through.
-const PAGE: usize = 20;
+pub(super) const PAGE: usize = 20;
 const MOST_PAGES: usize = 200;
 
 /// How far back payments are asked for: money may be given back for 180 days.
@@ -39,7 +39,7 @@ const TRIED: &str = "sandbox ";
 /// wants one.
 const NO_PAGE: &str = "https://www.paypal.com/";
 
-fn said(reply: &Reply) -> Value {
+pub(super) fn said(reply: &Reply) -> Value {
     serde_json::from_str(&reply.body).unwrap_or_default()
 }
 
@@ -314,6 +314,7 @@ impl<A: Asks> AtWork<A> {
             failed,
             is_test: is_tried,
             payments,
+            proof: None,
         }))
     }
 
@@ -459,6 +460,7 @@ mod tests {
             next_ms: None,
             lasts_ms: None,
             heard_ms: 0,
+            seen_ms: 0,
             payments: Vec::new(),
         }
     }

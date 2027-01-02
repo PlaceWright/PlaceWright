@@ -549,8 +549,8 @@ impl Wizard {
                 format!("{} Deploy the relay again, {OR}", fault.why)
             }
             (_, Standing::OutOfDate) => format!(
-                "The relay is out of date: what you sell or a setting has changed since. Deploy it \
-                 again, {OR}"
+                "The relay is out of date: what you sell, a setting or PlaceWright has changed \
+                 since. Deploy it again, {OR}"
             ),
             _ => format!("Deploy the relay, {OR}"),
         })

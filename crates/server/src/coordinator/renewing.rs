@@ -2,30 +2,31 @@
 //! servers run on this machine, whether the players who pay for them are here or not.
 //!
 //! Every machine that runs game servers does it: whoever is first has a record, and the
-//! others leave it alone. The design is in `.claude/docs/design/purchases.md`.
+//! others leave it alone. A game played alone whose players log in does it too, for those whose
+//! account was deleted. The design is in `.claude/docs/design/subscriptions.md`.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use placewright_native::worker::ask_and_wait;
-use placewright_payments::{Internet, Renewals, Till};
+use placewright_payments::{Renewals, Tellers};
 use placewright_roles::{DataStore, GameId};
-use placewright_server::erasing::Opens;
 use placewright_ticket::unix_ms;
 
-/// How often it is looked what is due. The provider is asked only about what is.
-const EVERY: Duration = Duration::from_secs(60);
+use super::erasing::Opens;
 
 /// The thread, which ends after what it is on once this is dropped.
 pub struct Renewing(#[expect(dead_code, reason = "dropping it ends the thread")] mpsc::Sender<()>);
 
-/// Starts the thread; nothing where none of the providers sells subscriptions.
+/// Starts the thread; nothing where `open` gives nobody to ask, as where none of the providers
+/// sells subscriptions. It is looked each `every` what is due, and the provider is asked only
+/// about that.
 pub fn start(
-    till: Till,
+    open: impl Fn() -> Tellers + Send + 'static,
+    every: Duration,
     game: GameId,
     data: Opens<dyn DataStore>,
 ) -> Result<Option<Renewing>, String> {
-    let open = move || till.renewers(|_| Box::<Internet>::default());
     if open().is_empty() {
         return Ok(None);
     }
@@ -36,11 +37,11 @@ pub fn start(
             let mut renewals = Renewals::new(game, open());
             let mut store = None;
             let mut warned = false;
-            while ended.recv_timeout(EVERY) == Err(RecvTimeoutError::Timeout) {
+            while ended.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
                 match turn(&mut renewals, &data, &mut store) {
                     Ok(lines) => {
                         for line in lines {
-                            eprintln!("placewright-server: {line}");
+                            eprintln!("{line}");
                         }
                         warned = false;
                     }

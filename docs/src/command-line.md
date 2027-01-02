@@ -82,6 +82,14 @@ placewright-cli store-page placewright.toml --send --key key.json
 | `--replace` | Lets it take the place of what you put there by hand in Play Console |
 | `--anew` | As for `upload` |
 
+## Cancel the single-player game's subscriptions
+
+```sh
+placewright-cli cancel-subscriptions placewright.toml
+```
+
+Before you [close the game or take its relay down](purchases.md#closing-your-game): says how many subscriptions begun in the single-player game may still be charged for, and with `--yes` cancels them all at PayPal. Give your app's secret in the environment variable `PLACEWRIGHT_PAYPAL_SECRET`. A hosted game's are cancelled by its server, below.
+
 ## The server's commands
 
 The server you build is a program of its own, `placewright-server.exe` or `placewright-server-linux`. Started with nothing after its name, it does what `server.toml` beside it says. You rarely need more than these:

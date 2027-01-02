@@ -30,6 +30,14 @@ const DAY_MS: u64 = 24 * HOUR_MS;
 /// renewal failed has not taken it yet: 3 days.
 pub const GRACE_MS: u64 = 3 * DAY_MS;
 
+/// What a subscription says it is paid through that a game played alone sells: the developer's
+/// relay, which signs a receipt for it. Nobody else is there to ask, so what such a game believes
+/// is that receipt, and its month is over when it ends.
+pub const RELAY: &str = "relay";
+
+/// How long the relay's word that a payment is still to come counts.
+const FRESH_MS: u64 = HOUR_MS;
+
 /// How much later than a month after a payment the next may be due and still be the next.
 const SLACK_MS: u64 = 3 * DAY_MS;
 
@@ -203,6 +211,16 @@ pub struct Told {
     pub is_test: bool,
     /// The payments of it, of half a year at the least.
     pub payments: Vec<Taken>,
+    /// From one that signs what it says, for a game that has nobody to ask later.
+    pub proof: Option<Proof>,
+}
+
+/// What a provider said of a subscription, signed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proof {
+    pub receipt: String,
+    /// When it was said, by the clock of who signed it.
+    pub said_ms: u64,
 }
 
 /// How a subscription stands at its provider.
@@ -293,7 +311,7 @@ pub struct Subscription {
     /// The provider's name for it, and for the terms it was begun on.
     pub begun: Option<String>,
     pub terms: Option<String>,
-    /// What the player's device handed in for it.
+    /// What the player's device handed in for it, or the last receipt of a [`RELAY`].
     pub token: Option<String>,
     pub standing: Standing,
     /// Whether the provider is to be told to stop, until it has been.
@@ -309,6 +327,9 @@ pub struct Subscription {
     pub lasts_ms: Option<u64>,
     /// When the provider last answered.
     pub heard_ms: u64,
+    /// For one that is paid through a [`RELAY`], the latest time that is known to have been: the
+    /// clock of the player's machine may be set back. Nothing for others.
+    pub seen_ms: u64,
     /// The oldest first. Those of when the user subscribed before are kept too.
     pub payments: Vec<Payment>,
 }
@@ -321,6 +342,10 @@ impl Subscription {
         self.heard_ms = now_ms;
         self.failed = told.failed;
         self.lasts_ms = told.until_ms;
+        if let Some(proof) = &told.proof {
+            self.token = Some(proof.receipt.clone());
+            self.seen_ms = proof.said_ms;
+        }
         self.next_ms = told.next_ms.filter(|_| told.stands == Stands::Active);
         self.standing = match (told.stands, self.standing) {
             (Stands::Waiting, Standing::Made) => Standing::Pending,
@@ -402,6 +427,66 @@ impl Subscription {
         self.standing = Standing::Over;
     }
 
+    // ----- In a game played alone -----
+
+    /// Whether it is paid through a [`RELAY`], in a game played alone.
+    pub fn is_by_relay(&self) -> bool {
+        self.through == RELAY
+    }
+
+    /// The time it goes by: never earlier than one that is known to have been.
+    fn time(&self, now_ms: u64) -> u64 {
+        now_ms.max(self.seen_ms)
+    }
+
+    /// Takes in until when its receipt says it is paid, before what was kept is gone by:
+    /// nothing lasts longer. With none that is good, nothing of it is believed and its
+    /// provider is asked anew.
+    pub fn believe(&mut self, until_ms: Option<u64>) {
+        let least = self.made_ms;
+        match until_ms {
+            Some(until) => {
+                let paid = self
+                    .payments
+                    .iter_mut()
+                    .filter(|one| one.went == Went::Paid);
+                let long = paid.filter(|one| one.until_ms > until.max(least));
+                long.for_each(|one| one.until_ms = until.max(least));
+            }
+            None => {
+                let before = self.payments.len();
+                self.payments.retain(|one| one.until_ms <= least);
+                if self.payments.len() < before {
+                    self.heard_ms = 0;
+                }
+            }
+        }
+    }
+
+    /// Notes that what is paid is over, so that it stays over when the clock is set back.
+    /// Gives whether that is new, and so is to be written.
+    pub fn note_end(&mut self, now_ms: u64) -> bool {
+        let is_over = |until: u64| now_ms >= until && self.seen_ms < until;
+        let is_new = self.is_by_relay() && self.paid_until_ms().is_some_and(is_over);
+        if is_new {
+            self.seen_ms = now_ms;
+        }
+        is_new
+    }
+
+    /// Whether the month is over and the relay has not said that the next is paid, nor that it
+    /// is not.
+    pub fn is_unheard(&self, now_ms: u64) -> bool {
+        let goes_on = self.standing == Standing::Active && !self.failed && self.was_paid;
+        let is_paid = self.last_went() == Some(Went::Paid);
+        self.is_by_relay() && goes_on && is_paid && !self.is_subscribed(now_ms)
+    }
+
+    /// Whether the clock here was far ahead of the relay's when that last answered.
+    pub fn is_clock_ahead(&self) -> bool {
+        self.is_by_relay() && self.seen_ms > 0 && self.heard_ms > self.seen_ms + DAY_MS
+    }
+
     // ----- What it comes to -----
 
     /// Until when it is paid: nothing, for one that never was or whose money was given back.
@@ -468,6 +553,8 @@ impl Subscription {
         let Some(until) = self.paid_until_ms() else {
             return false;
         };
+        let clock_ms = now_ms;
+        let now_ms = self.time(now_ms);
         if now_ms < until {
             return true;
         }
@@ -476,6 +563,12 @@ impl Subscription {
             && !self.to_cancel
             && self.was_paid
             && self.last_went() == Some(Went::Paid);
+        if self.is_by_relay() {
+            // Nobody but the relay can say that the next payment is only late.
+            let is_late = self.heard_ms >= until && now_ms < until + GRACE_MS;
+            let fresh = self.heard_ms..self.heard_ms + FRESH_MS;
+            return goes_on && is_late && fresh.contains(&clock_ms);
+        }
         // A provider that was not reached since may well have been paid: nobody loses what they
         // pay for over that.
         goes_on && (self.heard_ms < until || now_ms < until + GRACE_MS)
@@ -485,7 +578,8 @@ impl Subscription {
         let Some(last) = self.last_went() else {
             return Renewal::Never;
         };
-        let is_paid = self.paid_until_ms().is_some_and(|until| now_ms < until);
+        let time = self.time(now_ms);
+        let is_paid = self.paid_until_ms().is_some_and(|until| time < until);
         match (self.is_subscribed(now_ms), self.is_renewing(now_ms)) {
             // One that failed is tried again, and the provider lets it last meanwhile.
             (true, true) if is_paid && !self.failed => Renewal::WillRenew,
@@ -541,6 +635,7 @@ impl Subscription {
     /// Whether the month that is paid is over, and the provider has not been asked since.
     pub fn is_due(&self, now_ms: u64) -> bool {
         let until = self.paid_until_ms();
+        let now_ms = self.time(now_ms);
         let is_over = until.is_some_and(|until| now_ms >= until && self.heard_ms < until);
         // Where the store of the player's device says how long it lasts, it also lets the player
         // take back that they cancelled.
@@ -698,6 +793,7 @@ impl Subscription {
             self.next_ms.unwrap_or(0).to_string(),
             self.heard_ms.to_string(),
             self.lasts_ms.map_or_else(String::new, |ms| ms.to_string()),
+            self.seen_ms.to_string(),
         ];
         let mut text = fields.join("\t");
         for payment in &self.payments {
@@ -753,6 +849,7 @@ impl Subscription {
             next_ms: Some(next()?.parse().ok()?).filter(|next| *next > 0),
             heard_ms: next()?.parse().ok()?,
             lasts_ms: next().and_then(|lasts| lasts.parse().ok()),
+            seen_ms: next().and_then(|seen| seen.parse().ok()).unwrap_or(0),
             payments: lines
                 .map(|line| {
                     let mut parts = line.split('\t');
@@ -851,6 +948,7 @@ mod tests {
             next_ms: None,
             lasts_ms: None,
             heard_ms: 0,
+            seen_ms: 0,
             payments: Vec::new(),
         }
     }
@@ -872,6 +970,7 @@ mod tests {
             failed: false,
             is_test: false,
             payments,
+            proof: None,
         }
     }
 
@@ -1111,5 +1210,63 @@ mod tests {
         assert!(one.ask_ms(until - DAY_MS).is_some());
         assert_eq!(one.ask_ms(until), None);
         assert_eq!(record().ask_ms(now), Some(record().made_ms + UNPAID_MS));
+    }
+
+    /// The same through a relay, which said so at the same time.
+    fn relayed() -> Subscription {
+        let mut record = paid();
+        record.through = RELAY.to_owned();
+        record.token = Some("receipt".to_owned());
+        record.seen_ms = record.heard_ms;
+        record
+    }
+
+    #[test]
+    fn through_a_relay_nothing_lasts_longer_than_it_is_paid() {
+        let (hosted, mut alone) = (paid(), relayed());
+        let end = at("2027-02-28T10:00");
+        assert!(alone.is_subscribed(end - 1) && !alone.is_subscribed(end));
+        assert!(hosted.is_subscribed(end), "a server waits for what is late");
+        assert!(alone.is_unheard(end) && alone.is_due(end));
+        assert_eq!(alone.renewal(end), Renewal::Expired(Expiry::Lapsed));
+        // The relay says after the end that it goes on and the payment is not there yet.
+        alone.heard_ms = end + HOUR_MS / 2;
+        alone.seen_ms = alone.heard_ms;
+        assert!(alone.is_subscribed(alone.heard_ms));
+        assert_eq!(alone.renewal(alone.heard_ms), Renewal::Pending);
+        assert!(
+            !alone.is_subscribed(alone.heard_ms + FRESH_MS),
+            "an old word is none"
+        );
+        alone.heard_ms = end + GRACE_MS;
+        alone.seen_ms = alone.heard_ms;
+        assert!(!alone.is_subscribed(alone.heard_ms), "late for too long");
+    }
+
+    #[test]
+    fn a_month_that_was_seen_to_end_stays_over_when_the_clock_is_set_back() {
+        let mut alone = relayed();
+        let (end, before) = (at("2027-02-28T10:00"), at("2027-02-10T10:00"));
+        assert!(!alone.note_end(before));
+        assert!(alone.is_subscribed(before));
+        assert!(alone.note_end(end + 5) && !alone.note_end(end + 6));
+        assert!(!alone.is_subscribed(before));
+        let read = Subscription::read(&alone.write()).unwrap();
+        assert!(!read.is_subscribed(before), "it is kept");
+        assert!(!paid().note_end(end + 5), "a server has a clock of its own");
+    }
+
+    #[test]
+    fn what_no_receipt_bears_out_is_asked_for_anew() {
+        let mut alone = relayed();
+        let now = at("2027-02-01T10:00");
+        alone.believe(Some(at("2027-02-28T10:00")));
+        assert_eq!(alone, relayed());
+        alone.believe(Some(at("2027-02-15T10:00")));
+        assert_eq!(alone.paid_until_ms(), Some(at("2027-02-15T10:00")));
+        alone.believe(None);
+        assert!(!alone.is_subscribed(now));
+        assert_eq!(alone.heard_ms, 0);
+        assert!(alone.may_charge(), "it can still be cancelled");
     }
 }

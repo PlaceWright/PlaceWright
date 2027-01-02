@@ -21,6 +21,9 @@ const MINUTE_MS: u64 = 60 * 1000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
 const DAY_MS: u64 = 24 * HOUR_MS;
 
+/// Who is asked about subscriptions, each by the name that their records have.
+pub type Tellers = Vec<(&'static str, Box<dyn Teller>)>;
+
 /// How long a record that was claimed is left alone by the others.
 const CLAIMED_MS: u64 = 15 * MINUTE_MS;
 
@@ -31,7 +34,7 @@ const MOST: usize = 2000;
 /// The providers a game's subscriptions are paid through, and who asks them.
 pub struct Renewals {
     game: GameId,
-    tellers: Vec<(&'static str, Box<dyn Teller>)>,
+    tellers: Tellers,
 }
 
 /// What a turn has to say in the log.
@@ -46,7 +49,7 @@ struct Log {
 }
 
 impl Renewals {
-    pub fn new(game: GameId, tellers: Vec<(&'static str, Box<dyn Teller>)>) -> Renewals {
+    pub fn new(game: GameId, tellers: Tellers) -> Renewals {
         Renewals { game, tellers }
     }
 
@@ -294,6 +297,7 @@ mod tests {
                 next_ms: None,
                 lasts_ms: None,
                 heard_ms: 0,
+                seen_ms: 0,
                 payments: Vec::new(),
             };
             self.ask(record.request_at(&id, None, self.now.get(), 0))

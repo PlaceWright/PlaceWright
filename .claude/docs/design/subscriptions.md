@@ -1,12 +1,12 @@
 # Subscriptions
 
-Part of the [headless core design](../core-design.md), beside [purchases](purchases.md): what a player pays for each month, in a hosted game through PayPal or Google Play. **Proposed:** everything in this doc but these, which are decided:
+Part of the [headless core design](../core-design.md), beside [purchases](purchases.md): what a player pays for each month, in a hosted game through PayPal or Google Play and in a single-player one through PayPal. **Proposed:** everything in this doc but these, which are decided:
 
 - A subscription renews by itself each month until it is cancelled, by PayPal's Subscriptions service or by Google Play. PlaceWright makes what either needs for each; the developer makes nothing by hand.
-- Three kinds of game are to sell them: hosted with PayPal, hosted with Google Play, and single-player. The first two are built, and [the last](#to-come) is not.
+- Three kinds of game are to sell them: hosted with PayPal, hosted with Google Play, and [single-player](#in-a-game-played-alone).
 - In a hosted game a guest cannot subscribe: the prompt tells them to log in with an account first. Guests buy everything else as before.
 - The developer may name one subscription that counts as Roblox Premium. Its subscribers read as Premium members, and the game's Premium prompts offer it. With none named nobody is a member, and the prompt says that it is not for sale.
-- In the single-player game anyone is to subscribe, with no login and nothing restored after a lost save, and what they pay for is to last offline to the end of the paid month.
+- In the single-player game anyone may subscribe, with no login and nothing restored after a lost save. What they pay for lasts offline to the end of the paid month. The prompt says before they pay that PayPal goes on charging them if they lose the save.
 
 What holds of [every purchase](purchases.md) holds here: nothing is given on the client's word, prices are real money, and every call goes out from the game's own servers.
 
@@ -32,10 +32,11 @@ script: PromptSubscriptionPurchase
 | PayPal's side | `crates/payments/src/paypal/subscriptions.rs` |
 | Google's side | `crates/payments/src/google_play/subscriptions.rs`; sending them there, `catalog.rs` |
 | The app's store | `crates/player/src/machine/store.rs`, `Billing.java` |
-| Renewals of players who are away | `crates/payments/src/renewals.rs`, `crates/server/src/commands/renewing.rs` |
+| Renewals of players who are away | `crates/payments/src/renewals.rs`, `crates/server/src/coordinator/renewing.rs` |
 | The scripts' side and the prompts | `crates/script/src/market/subscriptions.rs` |
 | The list in the game's menu | `crates/script/src/market/listing.rs`, `crates/client/src/subscribed.rs` |
 | Cancelling every one of a game | `crates/payments/src/renewals/all.rs`, `crates/server/src/commands/subscriptions.rs` |
+| Played alone | `crates/payments/src/relay/monthly.rs`, `crates/payments/relay/` |
 
 Through Google Play the player pays in the app's own store, and the server hears of it from the phone. [That is below](#in-google-play).
 
@@ -150,7 +151,7 @@ Of the API: [`purchases.subscriptionsv2`](https://developers.google.com/android-
 
 It says the price each month, that it is taken by itself until cancelled, and how to cancel: open the same prompt again, or use the provider. A player who has it sees until when it is paid and **Cancel subscription**. `PromptCancelSubscription` opens the same question at once. One that the game no longer lists can be cancelled too, as long as a script opens its prompt; its id is enough.
 
-On Android the price is Google's own, asked for by the app. In the single-player game, and where no provider serves the player's platform, it says that it cannot be bought there. A place played from its file charges nobody: it says so, and its month is over after a month by the clock.
+On Android the price is Google's own, asked for by the app. In the single-player game on Android, and where no provider serves the player's platform, it says that it cannot be bought there. In the single-player game on a computer it says too [what a lost save costs](#in-a-game-played-alone). A place played from its file charges nobody: it says so, and its month is over after a month by the clock.
 
 **If payments are turned off or a provider's settings are removed**, nobody asks after the subscriptions there are, and the provider goes on charging for them. The developer is told to [cancel them all](#cancelling-every-one) first. The menu and the prompt tell a player to cancel where they pay for it.
 
@@ -197,14 +198,42 @@ The records are read in the order of their keys, which no renewal changes, so no
 
 [Erasing](account-deletion.md) a user marks each subscription that may still be charged to be cancelled, and the record stays. `placewright-renewing` has the provider cancel it, and only then removes the record. One that fails is tried again each 10 minutes, and each time the server's log names it and says that it may still be charged for, so that the developer can cancel it there. The store counts it among the keys that are left.
 
-## To come
+## In a game played alone
 
-**The single-player game.** The relay's `/subscriptions` beside its orders (`relay/paypal.mjs`, which has the calls of an order alone), its package's list (`relay/package.rs`), and a receipt it signs with the day to which a month is paid. The `Checkout` there says `wants_account` false, and the record is in the save. What is left offline is the grace time: there it is to be none, as benefits end with the paid month.
+Through PayPal by the [relay](purchase-relay.md#subscriptions), which answers each question with a receipt it signs. The record is in the save, and the scripts' side, the prompts and the menu are the same code as in a hosted game.
 
-The wizard and the packager ask `Provider::subscribes`, and say where nobody can subscribe yet.
+**The record is believed as far as its last receipt says.** Each time it is read, offline too, the receipt is checked with the key in the game's build: its signature, and that it names this game, user, order, item and payment (`relay/monthly.rs`). What is paid is cut to the day in it. With no good receipt nothing that was paid counts, and the relay is asked anew. It is still known to be charged for, so that it can be cancelled.
+
+| When | The player |
+|---|---|
+| Offline, in a paid month | Has it |
+| Offline, the month over | Does not have it. The prompt says until when they did, that it renews by itself and that it comes back once the game is online; the menu says to go online. The relay is tried each minute |
+| Online, the month over, and the relay says that it is active with no payment yet | Has it for 3 days at most, and never longer than an hour after the relay last said so |
+| Cancelled | Has it to the end of the month |
+| Cancelled with no network | Is told that PayPal does not know yet, that the game tries again whenever they play, and how to cancel there |
+| Refunded, or a renewal failed | Does not have it, once the relay has said so |
+
+**The clock.** A receipt says when it was signed, and no time before that is believed. A month that was seen to end is noted in the save, so it stays over when the clock is set back. A clock that is far ahead is told to the player.
+
+**What is not prevented**, as with [what is bought once there](purchase-relay.md#what-it-may-do), or because nobody can be asked offline:
+
+- A changed game gives itself anything.
+- One who stays offline and sets the clock back before the month is seen to end has it for longer.
+- A whole save copied to another machine has it there too, to the end of the month offline, and for as long as it is paid online: it is the same player to everyone. A receipt alone, in another save, is for another order and is refused.
+- A save from before a refund or a cancel lasts offline to the end of that month. Online it is put right.
+
+**Losing the save** is told before the player pays, with how to cancel at PayPal. Nothing in the game erases a save but **Delete account** in a game with logins. That marks the subscription to be cancelled, as [in a hosted game](#deleted-accounts), and `placewright-renewing` runs beside such a game to do it; the player is told that it happens once the game is online.
+
+**While it [takes in friends](roles.md#taking-in-friends)** the game sells nothing and asks after nothing.
+
+**An older relay** answers 404 to `/subscriptions`. The player is told that subscriptions cannot be bought now, the log says that the relay has to be deployed again, and the packager and the wizard call it out of date.
+
+**Cancelling every one:** `placewright-cli cancel-subscriptions <placewright.toml> [--yes]` (`crates/payments/src/paypal/closing.rs`, `crates/cli/src/subscriptions.rs`), with the developer's own PayPal secret. The records are with the players, so it goes by PayPal's [list of subscriptions](https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_list) for the plans of the products the relay made, and reads each before it cancels it. Without `--yes` it only counts. The relay offers nothing of this.
+
+**On Android it is not sold.** What Google signs for the app has no day on which it ends, and is as good after a refund or the end as before; only the phone's own unsigned list says that one is active, and the app cannot cancel. It would take a relay that asks Google with a service account.
 
 ## Tests
 
-None reaches PayPal or Google. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, a game played alone, and the menu's list. `renewals.rs` has those of players who are away, and `renewals/tests/all.rs` cancelling all: 130 of them, PayPal away midway, a run that is stopped, servers that change a record meanwhile, and one that begins as it runs. `crates/server/tests/run.rs` gives the command beside a running server.
+None reaches PayPal or Google. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, and the menu's list. `purchases_monthly_alone.rs` has those of a game played alone, with the relay's stand-in before PayPal's and a clock of the player's own: offline past the end of a month, the clock set back, cancelled with no network, a save that stops at each step, an old relay, and receipts that are another's, changed or old. `crates/payments/relay/tests/subscriptions.test.mjs` runs the relay's own half. `renewals.rs` has those of players who are away, and `renewals/tests/all.rs` cancelling all: 130 of them, PayPal away midway, a run that is stopped, servers that change a record meanwhile, and one that begins as it runs. `crates/server/tests/run.rs` gives the command beside a running server.
 
 `google_play/stand_in/monthly.rs` stands in for Google's subscriptions with a clock too: it renews, tries again, holds, pauses, expires and gives back what nobody acknowledged. `crates/player/src/tests/purchases_monthly_google.rs` plays the place on a phone through it: a server that stops at each step, each lost answer, an app that closes, each state above, a refund, cancelling from each place, tokens made up, of another and used before, two users of one Google account, two servers, a guest, Google away, and a player who pays through one provider and plays where the other serves. `google_play/tests.rs` has what is sent to Google Play.

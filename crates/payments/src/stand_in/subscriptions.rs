@@ -119,8 +119,10 @@ impl Shelf {
         if let Some(known) = known {
             return known.body.clone();
         }
-        let id = format!("{before}{}", list.len() + 1);
         let mut body = body;
+        // A product may be given an id by who makes it.
+        let given = body["id"].as_str().map(str::to_owned);
+        let id = given.unwrap_or_else(|| format!("{before}{}", list.len() + 1));
         body["id"] = json!(id);
         list.push(Plan {
             id,
@@ -149,6 +151,22 @@ impl Shelf {
         let mut said = json!({});
         said[name] = json!(each);
         reply(200, &said)
+    }
+
+    /// The list of subscriptions, which says less of each than asking for one does.
+    fn listed(&self, query: &str) -> Result<Reply, String> {
+        let asked = |key: &str| {
+            let (_, rest) = query.split_once(&format!("{key}=")).unwrap_or_default();
+            let all = rest.split('&').next().unwrap_or_default().split(',');
+            all.map(str::to_owned).collect::<Vec<_>>()
+        };
+        let (plans, statuses) = (asked("plan_ids"), asked("statuses"));
+        let each = self.each.iter();
+        let each = each.filter(|one| {
+            plans.contains(&one.plan) && statuses.iter().any(|status| status == one.status)
+        });
+        let each = each.map(|one| json!({ "id": one.id, "status": one.status }));
+        Shelf::page(query, "subscriptions", each.collect())
     }
 
     fn of_subscription(
@@ -260,6 +278,13 @@ impl Shelf {
                     let made = Shelf::make(&mut self.products, "PROD-", request_id, body());
                     reply(201, &made)
                 }
+                false if rest.starts_with('/') => {
+                    let mut all = self.products.iter();
+                    match all.find(|one| one.id == rest[1..]) {
+                        Some(product) => reply(200, &product.body),
+                        None => error(404, "RESOURCE_NOT_FOUND", "INVALID_RESOURCE_ID"),
+                    }
+                }
                 false => Shelf::page(rest, "products", bodies(&self.products)),
             }
         } else if let Some(rest) = path.strip_prefix("/v1/billing/plans") {
@@ -291,6 +316,9 @@ impl Shelf {
             }
         } else {
             let rest = path.strip_prefix("/v1/billing/subscriptions")?;
+            if rest.starts_with('?') {
+                return Some(self.listed(rest));
+            }
             self.of_subscription(rest.trim_start_matches('/'), request, request_id)
         };
         let is_lost = |end: &String| is_post && path.ends_with(end.as_str());
@@ -326,6 +354,11 @@ impl StandIn {
             shelf.charge(at);
         }
         shelf.now_ms = now_ms;
+    }
+
+    /// What PayPal's clock says.
+    pub fn now_ms(&self) -> u64 {
+        self.state().shelf.now_ms
     }
 
     /// Whether the subscribers' payments are refused from now on.

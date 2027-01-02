@@ -188,12 +188,14 @@ pub fn unsubscribed(project: &Project, found: &Evidence) -> Vec<String> {
                 if by.is_none_or(|by| by.subscribes(how)) {
                     continue;
                 }
-                let on = match how {
-                    Use::Hosted => platform.words(),
-                    Use::Alone => "in the single-player game",
+                let alone = match how {
+                    Use::Hosted => "",
+                    Use::Alone => "in the single-player game ",
                 };
-                let why =
-                    format!("nobody can subscribe {on} yet: players who are asked to are told so");
+                let on = platform.words();
+                let why = format!(
+                    "nobody can subscribe {alone}{on}: players who are asked to are told so"
+                );
                 if !missing.contains(&why) {
                     missing.push(why);
                 }
@@ -277,8 +279,8 @@ pub fn missing(project: &Project, found: &Evidence) -> Vec<String> {
                     .to_owned(),
             ),
             Standing::OutOfDate => Some(
-                "the single-player game's relay has older items or prices than this project: \
-                 deploy it again, in the wizard's Purchases step"
+                "the single-player game's relay has older items or prices than this project, or is \
+                 of an older PlaceWright: one from before subscriptions sells none. Deploy it again, in the wizard's Purchases step"
                     .to_owned(),
             ),
             Standing::Current => None,

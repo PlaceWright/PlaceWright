@@ -14,7 +14,7 @@ Played from its file, its names and prices are those of the project file beside 
 
 **To subscribe on a phone:** add `google-play` with an app of yours to the project, send the list to Google Play, and install the hosted game's app from a test track as a licence tester. A month is then 5 minutes.
 
-**To pay in the single-player game:** open `placewright.toml` in the wizard with that output chosen, and go through the stages of its Purchases step: PayPal, the relay's host, Deploy. Then build and buy, in the sandbox as above.
+**To pay in the single-player game:** open `placewright.toml` in the wizard with that output chosen, and go through the stages of its Purchases step: PayPal, the relay's host, Deploy. Then build and buy, or subscribe, in the sandbox as above.
 
 | Button | Sells | What it should do |
 |---|---|---|
@@ -33,4 +33,4 @@ The labels `Coins`, `Chest`, `Passes`, `Club` and `Member` show what the player 
 
 No id is written where it is used: the products are in a table of the module `ReplicatedStorage.Shop`, Gold's in a variable there, and VIP's in the module's attribute `Vip`. The scripts are `StarterPlayerScripts.Panel`, which prompts, and `ServerScriptService.Receipts`, which gives.
 
-`crates/player/src/tests/purchases_place.rs` presses the buttons with a stand-in for PayPal's servers and one for the relay, `purchases_subscriptions.rs` and `purchases_monthly_google.rs` beside it do so with the subscriptions, and `crates/packager/tests/all/purchases.rs` finds all seven ids. [The design](design/purchases.md) says how purchases work.
+`crates/player/src/tests/purchases_place.rs` presses the buttons with a stand-in for PayPal's servers and one for the relay, `purchases_subscriptions.rs`, `purchases_monthly_google.rs` and `purchases_monthly_alone.rs` beside it do so with the subscriptions, and `crates/packager/tests/all/purchases.rs` finds all seven ids. [The design](design/purchases.md) says how purchases work.
