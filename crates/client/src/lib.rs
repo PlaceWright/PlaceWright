@@ -204,6 +204,7 @@ impl Client {
         own_camera(&mut runtime.model().borrow_mut()).map_err(|error| error.to_string())?;
         let mut mirror = Mirror::new();
         mirror.set_other_coder(placewright_classdata::wire::decode_other);
+        mirror.set_put_own(starter::put_animate);
         let clock: Rc<dyn Fn() -> f64> = Rc::new(clock);
         {
             let clock = Rc::clone(&clock);

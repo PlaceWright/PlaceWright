@@ -49,12 +49,17 @@ pub enum Applied {
     Heard,
 }
 
+/// Puts what the client has from its own build under an instance, if that is its to have and
+/// was not put there before, and gives it. The host gives one.
+pub type PutOwn = fn(&mut DataModel, InstanceId, &str) -> Option<InstanceId>;
+
 /// Which instance of the client's tree stands for each instance of the server's.
 #[derive(Debug, Default)]
 pub struct Mirror {
     instances: HashMap<NetId, InstanceId>,
     names: HashMap<InstanceId, NetId>,
     decode_other: Option<DecodeOther>,
+    put_own: Option<PutOwn>,
     /// Those that streamed out and are kept aside.
     out: HashSet<InstanceId>,
     /// Those of them that are coming back, until they are in the tree: the properties
@@ -72,6 +77,11 @@ impl Mirror {
     /// that arrives holding such a value is not set.
     pub fn set_other_coder(&mut self, decode: DecodeOther) {
         self.decode_other = Some(decode);
+    }
+
+    /// Gives what puts the client's own copies where [`Change::Own`] speaks of them.
+    pub fn set_put_own(&mut self, put: PutOwn) {
+        self.put_own = Some(put);
     }
 
     /// The client's instance for a wire name.
@@ -239,6 +249,35 @@ impl Mirror {
                 // Already destroyed if something above it went first.
                 model.destroy(instance).map_err(tree)?;
                 Ok(Applied::Removed(instance))
+            }
+            Change::Own {
+                id,
+                parent,
+                class,
+                name,
+            } => {
+                if let Some(kept) = self.instances.get(&id).copied() {
+                    // It streamed out with what it is under, and is back.
+                    if self.out.remove(&kept) {
+                        return Ok(Applied::Created(kept));
+                    }
+                    self.forget(kept);
+                }
+                let parent = self.known(parent)?;
+                let children = model.children(parent).unwrap_or_default();
+                let found = children.into_iter().find(|child| {
+                    !self.names.contains_key(child)
+                        && model.name(*child).is_ok_and(|own| *own == *name)
+                        && model.class_name(*child).is_ok_and(|own| *own == *class)
+                });
+                let found = found.or_else(|| (self.put_own?)(model, parent, &name));
+                let instance = match found {
+                    Some(found) => found,
+                    // A script here did away with it. What is said of it changes nothing.
+                    None => model.create_unchecked(&class).map_err(tree)?,
+                };
+                self.remember(model, id, instance);
+                Ok(Applied::Created(instance))
             }
             Change::StreamOut { id } => {
                 let instance = self.known(id)?;

@@ -35,7 +35,7 @@ pub use messages::teleport::{ServerFacts, TeleportWish, TeleportWord, MOST_TELEP
 pub use messages::{close, message, snapshot, teleport, terrain, wire};
 pub use server_end::{ownership, remote, server};
 
-pub use client_end::client::{Applied, ApplyError, Mirror};
+pub use client_end::client::{Applied, ApplyError, Mirror, PutOwn};
 pub use client_end::interpolate::Interpolator;
 pub use messages::message::{
     Area, Change, EffectWord, Movement, PartReport, RemoteMovement, ToClient, ToServer,

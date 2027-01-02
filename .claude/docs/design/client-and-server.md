@@ -69,6 +69,7 @@ A change is one of:
 | `Parent` | Two wire names | Puts the first under the second |
 | `Remove` | A wire name | Destroys the instance and everything under it |
 | `StreamOut` | A wire name | Takes the instance out of its tree and [keeps it aside](streaming.md#going-out-and-coming-back) |
+| `Own` | Two wire names, a class and a name | Takes the first to be [its own copy](client-scripts.md#what-a-server-script-changes-in-it), the child of the second of that class and name, which it puts there if it has yet to |
 
 - An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. It crosses as a `varint`, one to three bytes for most. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
 - A **property** is one byte for each of those told most often, its place in `OFTEN` (`message.rs`), whose order is part of the format; any other is a zero and its name.
@@ -90,7 +91,7 @@ A change is one of:
 - **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
 - **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
 - **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so it is kept from them as the other two are.
-- **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](client-scripts.md#the-default-scripts) crosses.
+- **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](client-scripts.md#the-default-scripts) crosses, but for [what a script of the server changed](client-scripts.md#what-a-server-script-changes-in-it) in the animation script of the client's own character.
 - **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](characters-over-the-wire.md#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
 - **Not told to its owner:** the `CFrame` and velocities of a [loose part](characters-over-the-wire.md#loose-parts) the client simulates, but for what the server itself did to them.
 - **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
@@ -103,7 +104,7 @@ An instance that comes into what a client is told of is made there with all it h
 
 The changes of one call are in this order:
 
-1. Every new instance is made.
+1. Every new instance is made, and every one the client has of its own is named.
 2. The new instances get their properties.
 3. New instances go under their new parents, so a new subtree is whole before it is attached, in whatever order the server built it.
 4. New subtrees go under parents the client already has, and instances that moved are moved. One that moved gets its changed properties just before it goes, so it arrives as it is there.

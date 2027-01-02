@@ -194,7 +194,8 @@ pub const ALL: [DefaultScript; 12] = [
 /// own script is never one, whatever it is called.
 ///
 /// A game server and each client put the default scripts into their own trees from
-/// their own builds, so a server never tells a client of one.
+/// their own builds, so a server tells a client of one only when a script of the place
+/// changed it: the [animation script](ANIMATE) in the client's own player's character.
 pub fn is_default(model: &DataModel, id: InstanceId) -> bool {
     let (Ok(class), Ok(name)) = (model.class_name(id), model.name(id)) else {
         return false;
@@ -317,18 +318,24 @@ fn add_animations(model: &mut DataModel, script: InstanceId) -> Result<(), Error
     Ok(())
 }
 
-fn add(
-    model: &mut DataModel,
-    parent: InstanceId,
-    script: DefaultScript,
-    installed: &mut Installed,
-) -> Result<(), Error> {
+/// Makes a default script, with no parent yet.
+pub(crate) fn make(model: &mut DataModel, script: DefaultScript) -> Result<InstanceId, Error> {
     let instance = model.create_unchecked(class_of(&script))?;
     model.set(instance, "Name", Value::string(script.name))?;
     model.set_unchecked(instance, "Source", Value::string(script.source))?;
     if script.name == ANIMATE.name {
         add_animations(model, instance)?;
     }
+    Ok(instance)
+}
+
+fn add(
+    model: &mut DataModel,
+    parent: InstanceId,
+    script: DefaultScript,
+    installed: &mut Installed,
+) -> Result<(), Error> {
+    let instance = make(model, script)?;
     model.set_parent(instance, Some(parent))?;
     installed.scripts.push(script.name);
     Ok(())

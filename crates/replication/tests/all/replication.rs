@@ -1306,3 +1306,101 @@ fn what_the_engine_says_crosses_both_ways_and_to_its_player_alone() {
         assert_eq!(decode::<ToServer>(&bytes).unwrap(), ask);
     }
 }
+
+/// A game with a script every client has of its own in a character, and how many times that
+/// was asked for of the client.
+fn with_own_script() -> (DataModel, InstanceId, InstanceId, Link) {
+    fn is_own(model: &DataModel, id: InstanceId) -> bool {
+        model
+            .class_name(id)
+            .is_ok_and(|class| &*class == "LocalScript")
+    }
+    let mut server = model();
+    let players = server.create_service("Players").unwrap();
+    let player = named(&mut server, "Player", "Ada", players);
+    let workspace = server.create_service("Workspace").unwrap();
+    let character = named(&mut server, "Model", "Ada", workspace);
+    let value = Value::Instance(Some(character));
+    server.set_unchecked(player, "Character", value).unwrap();
+    let original = own_script(&mut server);
+
+    let mut link = Link::new(&mut server);
+    link.replicator.set_skip(is_own);
+    link.replicator.share(&server, original);
+    link.mirror.set_put_own(|model, parent, _| {
+        let own = own_script(model);
+        model.set_parent(own, Some(parent)).ok()?;
+        Some(own)
+    });
+    link.view.set_player(player);
+    (server, character, original, link)
+}
+
+fn own_script(model: &mut DataModel) -> InstanceId {
+    let own = model.create_unchecked("LocalScript").unwrap();
+    model.set(own, "Name", Value::string("Animate")).unwrap();
+    let source = Value::string("a long source");
+    model.set_unchecked(own, "Source", source).unwrap();
+    for state in ["run", "walk"] {
+        let holder = named(model, "StringValue", state, own);
+        let animation = named(model, "Animation", "Anim", holder);
+        let id = Value::string("placewright://animations/walk");
+        model.set(animation, "AnimationId", id).unwrap();
+    }
+    own
+}
+
+#[test]
+fn a_script_each_client_has_is_told_of_only_once_the_server_changes_it() {
+    let (mut server, character, original, mut link) = with_own_script();
+    link.sync(&mut server);
+    let copy = server.clone_tree(original).unwrap();
+    server.set_parent(copy, Some(character)).unwrap();
+    let mut tell = |server: &mut DataModel| told(&mut link.replicator, &mut link.view, server);
+    assert_eq!(tell(&mut server), [], "as it came");
+    let run = server.find_first_child(copy, "run").unwrap().unwrap();
+    let anim = server.find_first_child(run, "Anim").unwrap().unwrap();
+    let walk = Value::string("placewright://animations/walk");
+    server.set(anim, "AnimationId", walk).unwrap();
+    assert_eq!(tell(&mut server), [], "set to what it was");
+
+    server
+        .set(anim, "AnimationId", Value::string("rbxassetid://1"))
+        .unwrap();
+    let changes = tell(&mut server);
+    let own = changes.iter().filter(|c| matches!(c, Change::Own { .. }));
+    assert_eq!(own.count(), 5);
+    let sets: Vec<_> = (changes.iter())
+        .filter(|change| !matches!(change, Change::Own { .. }))
+        .collect();
+    let [Change::Set { property, .. }] = sets[..] else {
+        panic!("{sets:?}");
+    };
+    assert_eq!(property, "AnimationContent");
+    let bytes: usize = ToClient::batches(changes)
+        .into_iter()
+        .map(|message| encode(&message).unwrap().len())
+        .sum();
+    assert!(bytes < 200, "{bytes}");
+}
+
+#[test]
+fn what_the_server_changes_before_the_client_has_its_own_script_is_in_it_all_the_same() {
+    let (mut server, character, original, mut link) = with_own_script();
+    let copy = server.clone_tree(original).unwrap();
+    server.set_parent(copy, Some(character)).unwrap();
+    let run = server.find_first_child(copy, "run").unwrap().unwrap();
+    server.destroy(run).unwrap();
+    let walk = server.find_first_child(copy, "walk").unwrap().unwrap();
+    named(&mut server, "Animation", "More", walk);
+    link.sync(&mut server);
+    let theirs = link.copy(copy).expect("it is told of");
+    let (mut ours, mut told) = (String::new(), String::new());
+    describe(&server, copy, 0, &mut ours);
+    describe(&link.client, theirs, 0, &mut told);
+    assert_eq!(ours, told);
+    // And is taken out again like any other.
+    server.destroy(copy).unwrap();
+    link.sync(&mut server);
+    assert!(link.client.is_destroyed(theirs) != Ok(false));
+}

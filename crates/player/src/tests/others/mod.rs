@@ -10,6 +10,7 @@ use placewright_testkit::links::{CountReceived, Vanishing};
 
 use super::*;
 
+mod animate_script;
 mod animated;
 mod between;
 mod chatting;

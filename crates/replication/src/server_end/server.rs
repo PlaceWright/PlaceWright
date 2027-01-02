@@ -18,6 +18,7 @@ use crate::messages::wire::{EncodeOther, NetId};
 use crate::server_end::bodies::Bodies;
 use crate::server_end::distant::Distant;
 use crate::server_end::remote::Streams;
+use crate::server_end::shared::Shared;
 use crate::server_end::units::Units;
 
 pub use crate::server_end::movement::{MovementLimits, Verdict};
@@ -53,6 +54,8 @@ pub struct Replicator {
     instances: HashMap<NetId, InstanceId>,
     given: u64,
     skip: Option<Skip>,
+    /// The script of those skipped that is told of once it is changed.
+    pub(super) shared: Shared,
     pub(super) encode_other: Option<EncodeOther>,
     /// The players' characters, which are streamed rather than told as changes.
     pub(crate) streams: Streams,
@@ -89,6 +92,7 @@ impl Replicator {
             instances: HashMap::new(),
             given: 0,
             skip: None,
+            shared: Shared::default(),
             encode_other: None,
             streams: Streams::default(),
             units: None,
@@ -142,6 +146,14 @@ impl Replicator {
         self.skip = Some(skip);
     }
 
+    /// Says that a script the [skip test](Self::set_skip) names is, as it is now, what
+    /// every client puts into its player's character from its own build. Once the server's
+    /// scripts change a copy in a character, its player's client is told of it all the same:
+    /// [which of its own instances](crate::Change::Own) those are, and what is another in them.
+    pub fn share(&mut self, model: &DataModel, script: InstanceId) {
+        self.shared.share(model, script);
+    }
+
     /// Gives the coder for values the core does not decode. Without one, a property
     /// holding such a value is not told.
     pub fn set_other_coder(&mut self, encode: EncodeOther) {
@@ -158,6 +170,12 @@ impl Replicator {
         self.names.insert(id, name);
         self.instances.insert(name, id);
         name
+    }
+
+    /// A wire name for what the client has and the server no longer does.
+    pub(super) fn name_of_gone(&mut self) -> NetId {
+        self.given += 1;
+        NetId(self.given)
     }
 
     /// The instance a wire name stands for, if it was given out and the instance
@@ -186,7 +204,7 @@ impl Replicator {
         {
             return true;
         }
-        self.skip.is_some_and(|skip| skip(model, id))
+        self.skip.is_some_and(|skip| skip(model, id)) && self.shared.told(model, view, id).is_none()
     }
 
     /// Whether this client is told of the instance: it is under a service clients
@@ -250,6 +268,7 @@ impl Replicator {
         }
         let mut views: Vec<&mut ClientView> =
             views.into_iter().filter(|view| view.joined).collect();
+        (self.shared).gather(model, self.skip, &journal, &mut views);
         for change in journal {
             match change {
                 TreeChange::Parent { id, .. } => {
