@@ -50,6 +50,17 @@ pub fn no_graphics(required: Option<OsString>, why: &str) {
     println!("SKIPPED: no window or graphics adapter here: {why}");
 }
 
+/// Whether a player says that it can have no window or graphics adapter.
+pub fn says_no_graphics(said: &str) -> bool {
+    let words = [
+        "no graphics adapter",
+        "cannot open a window",
+        "cannot start",
+        "cannot draw to the window",
+    ];
+    words.iter().any(|words| said.contains(words))
+}
+
 /// Runs a player to its end, with the graphics [`SOFTWARE_VARIABLE`] asks for. `None`,
 /// [noted](no_graphics), where it can have no window or graphics adapter. `variable` reads
 /// one of the environment's: a test passes `std::env::var_os`.
@@ -63,13 +74,7 @@ pub fn drawn(
         .output()
         .unwrap_or_else(|error| panic!("cannot start {player:?}: {error}"));
     let said = String::from_utf8_lossy(&output.stderr);
-    let without = [
-        "no graphics adapter",
-        "cannot open a window",
-        "cannot start",
-        "cannot draw to the window",
-    ];
-    if without.iter().any(|words| said.contains(words)) {
+    if says_no_graphics(&said) {
         no_graphics(variable(REQUIRE_VARIABLE), &said);
         return None;
     }

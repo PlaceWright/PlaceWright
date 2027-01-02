@@ -45,7 +45,7 @@ fn key(path: &Path) -> String {
 }
 
 /// What a game is made of.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Known {
     /// Every file and folder that was read, and what was looked for and not there.
     paths: Vec<PathBuf>,
@@ -80,6 +80,21 @@ impl Known {
             whole,
             lost: false,
         }
+    }
+
+    /// Of a game of these places.
+    pub fn of_all<'a>(places: impl Iterator<Item = &'a Known>) -> Known {
+        let mut all = Known::default();
+        for place in places {
+            all.paths.extend(place.paths.iter().cloned());
+            all.keys.extend(place.keys.iter().cloned());
+            all.above.extend(place.above.iter().cloned());
+            let whole = place.whole.iter().filter(|it| !all.whole.contains(it));
+            let whole: Vec<PathBuf> = whole.cloned().collect();
+            all.whole.extend(whole);
+            all.lost |= place.lost;
+        }
+        all
     }
 
     /// Takes any change for one of the game's, until it is opened again.

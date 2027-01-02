@@ -57,6 +57,8 @@ placewright-view = { path = "crates/view" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }
+placewright-player = { path = "crates/player" }
+placewright-inspect = { path = "crates/inspect" }
 placewright-apk = { path = "crates/apk" }
 placewright-download = { path = "crates/download" }
 placewright-editor = { path = "crates/editor" }

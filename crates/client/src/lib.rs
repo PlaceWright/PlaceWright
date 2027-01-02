@@ -375,6 +375,16 @@ impl Client {
         }
     }
 
+    /// The name on the wire of an instance the server told of.
+    pub fn net_name(&self, id: InstanceId) -> Option<NetId> {
+        self.mirror.name(id)
+    }
+
+    /// The instance that has this name on the wire.
+    pub fn named(&self, name: NetId) -> Option<InstanceId> {
+        self.mirror.instance(name)
+    }
+
     /// How many instances the server has told of.
     pub fn replicated(&self) -> usize {
         self.mirror.len()

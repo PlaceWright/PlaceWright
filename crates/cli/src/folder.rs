@@ -134,12 +134,14 @@ pub(crate) fn has_ending(path: &Path, ending: &str) -> bool {
 
 /// A game's place of this id, or its start place.
 pub(crate) fn place_of(game: &Path, id: Option<u64>) -> Result<Alone, CliError> {
+    places_of(game, id).map(|(mut places, this)| places.swap_remove(this))
+}
+
+/// All of a game's places, and which of them is the one of this id, or the start place.
+pub(crate) fn places_of(game: &Path, id: Option<u64>) -> Result<(Vec<Alone>, usize), CliError> {
     let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
-    let entry = game
-        .places
-        .iter()
-        .find(|place| id.map_or(place.start, |id| place.id == id));
-    let entry = entry.ok_or_else(|| {
+    let is = |place: &project::PlaceEntry| id.map_or(place.start, |id| place.id == id);
+    let this = game.places.iter().position(is).ok_or_else(|| {
         let ids: Vec<String> = game.places.iter().map(|it| it.id.to_string()).collect();
         let ids = ids.join(", ");
         CliError::failed(match id {
@@ -147,8 +149,11 @@ pub(crate) fn place_of(game: &Path, id: Option<u64>) -> Result<Alone, CliError> 
             None => format!("the game has no start place. Give --place one of {ids}"),
         })
     })?;
-    let mut alone = placewright_project::alone(&game.place_path(entry));
-    // Another place of the game may be of the same folder.
-    alone.world = game.world_path(entry);
-    Ok(alone)
+    let places = game.places.iter().map(|entry| {
+        let mut alone = placewright_project::alone(&game.place_path(entry));
+        // Another place of the game may be of the same folder.
+        alone.world = game.world_path(entry);
+        alone
+    });
+    Ok((places.collect(), this))
 }

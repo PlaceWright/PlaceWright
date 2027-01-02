@@ -9,3 +9,4 @@ mod packaged;
 mod recorded;
 mod restoring;
 mod started;
+mod uninspected;

@@ -603,6 +603,7 @@ The runtimes are prebuilt per platform and the same for every game, so a develop
 runtimes/build                              the build id they are: one line
 runtimes/windows-x86_64/placewright-player.exe, placewright-server.exe
 runtimes/linux-x86_64/placewright-player, placewright-server    (renamed with -linux in the outputs)
+runtimes/<the platform built on>/placewright-dev-player         what `placewright-cli dev` plays with; in no game
 runtimes/android/placewright-player.zip     the template of the Android player
 runtimes/web/                               what scripts/build-web.sh writes
 runtimes/THIRD-PARTY-NOTICES.txt            the licences of what they are made with

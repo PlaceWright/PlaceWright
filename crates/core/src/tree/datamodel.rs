@@ -75,6 +75,16 @@ impl InstanceId {
     pub fn number(self) -> f64 {
         f64::from(self.generation) * 4_294_967_296.0 + f64::from(self.index) + 1.0
     }
+
+    /// The id that has this [number](Self::number), which may be of no instance there is.
+    pub fn of_number(number: f64) -> Option<InstanceId> {
+        let is_one = number >= 1.0 && number < 2f64.powi(64) && number.fract() == 0.0;
+        let all = is_one.then_some(number as u64 - 1)?;
+        Some(InstanceId {
+            index: all as u32,
+            generation: (all >> 32) as u32,
+        })
+    }
 }
 
 /// The properties a simulation writes at every step.

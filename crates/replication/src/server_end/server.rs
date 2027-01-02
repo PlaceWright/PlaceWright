@@ -172,6 +172,11 @@ impl Replicator {
         name
     }
 
+    /// The wire name an instance was given, if it was given one.
+    pub fn known_name(&self, id: InstanceId) -> Option<NetId> {
+        self.names.get(&id).copied()
+    }
+
     /// A wire name for what the client has and the server no longer does.
     pub(super) fn name_of_gone(&mut self) -> NetId {
         self.given += 1;

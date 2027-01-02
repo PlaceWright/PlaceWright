@@ -350,7 +350,8 @@ def main():
 
     # 2. What each Windows runtime loads.
     for exe in [runtimes / "windows-x86_64" / "placewright-player.exe",
-                runtimes / "windows-x86_64" / "placewright-server.exe"]:
+                runtimes / "windows-x86_64" / "placewright-server.exe",
+                runtimes / "windows-x86_64" / "placewright-dev-player.exe"]:
         names = imports(exe)
         say(f"{exe.name} loads: {', '.join(sorted(names))}")
         foreign = [n for n in names if n.split(" ")[0] not in WINDOWS_DLLS

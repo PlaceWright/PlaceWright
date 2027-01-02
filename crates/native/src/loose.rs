@@ -148,9 +148,24 @@ pub fn add_place(
     around: &Around,
     unions: &Unions,
 ) -> Result<(), String> {
+    add_place_of(builder, around, &by_itself(around), unions)
+}
+
+/// The same for a place of a game that has `places`, each named and with its id.
+pub fn add_place_of(
+    builder: &mut PackBuilder,
+    around: &Around,
+    places: &[(String, u64)],
+    unions: &Unions,
+) -> Result<(), String> {
     add_unions(builder, unions);
     add(builder, &around.assets, |_| true)?;
-    details(around).add(builder, &around.assets)
+    details(around, places).add(builder, &around.assets)
+}
+
+/// The places there are where one is played by itself.
+fn by_itself(around: &Around) -> Vec<(String, u64)> {
+    vec![(around.name.clone(), PlaceId::default().0)]
 }
 
 /// What the game's project file says is sold, if there is one: names and prices are nowhere
@@ -167,9 +182,9 @@ fn sales(game: Option<&Path>) -> Sales {
 }
 
 /// What is said of a place played with no pack, but for what its assets folder says.
-fn details(around: &Around) -> Details {
+fn details(around: &Around, places: &[(String, u64)]) -> Details {
     Details {
-        places: vec![(around.name.clone(), PlaceId::default().0)],
+        places: places.to_vec(),
         sales: sales(around.game.as_deref()),
         ..Details::default()
     }
@@ -186,6 +201,16 @@ pub struct Beside {
 
 /// Reads a place's assets folder and the meshes of its unions, for a host that draws nothing.
 pub fn beside(around: &Around, unions: &Unions, build: &str) -> Result<Beside, String> {
+    beside_of(around, &by_itself(around), unions, build)
+}
+
+/// The same for a place of a game that has `places`, each named and with its id.
+pub fn beside_of(
+    around: &Around,
+    places: &[(String, u64)],
+    unions: &Unions,
+    build: &str,
+) -> Result<Beside, String> {
     let mut builder = PackBuilder::new();
     builder.store_plain();
     add_unions(&mut builder, unions);
@@ -195,7 +220,7 @@ pub fn beside(around: &Around, unions: &Unions, build: &str) -> Result<Beside, S
             Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound | Kind::Video
         )
     })?;
-    details(around).add(&mut builder, &around.assets)?;
+    details(around, places).add(&mut builder, &around.assets)?;
     sounds::list(&mut builder);
     let pack = builder
         .build(build, Side::Server.into())

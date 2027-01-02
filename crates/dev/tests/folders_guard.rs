@@ -7,7 +7,9 @@ use std::path::Path;
 const CRATE: &str = "placewright-project";
 
 /// The programs, and what the command and the wizard do their work with.
-const MAY: [&str; 6] = ["cli", "editor", "packager", "player", "server", "wizard"];
+const MAY: [&str; 7] = [
+    "cli", "editor", "inspect", "packager", "player", "server", "wizard",
+];
 
 #[test]
 fn only_what_takes_a_place_reads_project_folders() {

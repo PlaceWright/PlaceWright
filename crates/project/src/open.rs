@@ -15,7 +15,7 @@ use crate::source::Source;
 use crate::{over, read, Problem, Project};
 
 /// The file that says what a whole game is.
-const GAME_FILE: &str = "placewright.toml";
+pub(crate) const GAME_FILE: &str = "placewright.toml";
 
 /// Where a game's assets are when its file does not say, from that file's folder.
 const ASSETS: &str = "assets";
@@ -288,11 +288,14 @@ pub fn alone(place: &Path) -> Alone {
     found
 }
 
+/// Which line of a text a stretch of it begins on.
+pub(crate) fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> Option<usize> {
+    let before = text.as_bytes().iter().take(span?.start);
+    Some(before.filter(|byte| **byte == b'\n').count() + 1)
+}
+
 fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
-    let line = why.span().map(|span| {
-        let before = text.as_bytes().iter().take(span.start);
-        before.filter(|byte| **byte == b'\n').count() + 1
-    });
+    let line = line_of(text, why.span());
     let what = format!(
         "it is not TOML, so nothing it says is used: {}",
         why.message()

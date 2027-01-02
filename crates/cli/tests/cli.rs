@@ -1074,10 +1074,9 @@ fn dev_runs_no_program_of_a_folder_that_is_not_trusted() {
     assert!(stderr(&output).contains(words), "{}", stderr(&output));
 }
 
-/// The player is told a place's folder alone, so `dev` plays no place whose folder another
-/// place of the game has with a world of its own.
+/// What `dev` tells the player names one of two places that are made of the same folder.
 #[test]
-fn dev_does_not_play_a_folder_with_the_wrong_world() {
+fn dev_plays_each_of_two_places_of_one_folder_with_its_own_world() {
     let folder = no_folder("one-folder-two-worlds");
     std::fs::create_dir_all(format!("{folder}/code")).unwrap();
     let project = "{ \"name\": \"Code\", \"tree\": { \"$className\": \"DataModel\" } }";
@@ -1093,13 +1092,16 @@ fn dev_does_not_play_a_folder_with_the_wrong_world() {
          [[places]]\nid = 12\nfile = \"code\"\nworld = \"two.rbxlx\"\n",
     )
     .unwrap();
-    // A program that is there and is no player: nothing is to get as far as starting it.
+    // This program is no player, and says what it was told.
     let player = env!("CARGO_BIN_EXE_placewright-cli");
-    let refused = run(&["dev", &game, "--place", "12", "--player", player]);
-    assert!(!refused.status.success(), "{}", stdout(&refused));
-    assert!(
-        stderr(&refused).contains("two places with different worlds"),
-        "{}",
-        stderr(&refused)
-    );
+    let told = |more: &[&str]| {
+        let all = [&["dev", &game, "--player", player], more].concat();
+        stderr(&run(&all))
+    };
+    assert!(told(&["--place", "12"]).contains(&game), "{}", told(&[]));
+    let unknown = told(&["--place", "13"]);
+    assert!(unknown.contains("no place 13"), "{unknown}");
+    // That takes the player with the inspector.
+    let refused = told(&["--clients", "2"]);
+    assert!(refused.contains("need placewright-dev-player"), "{refused}");
 }

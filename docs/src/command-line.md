@@ -93,6 +93,30 @@ Run this in the folder of your `placewright.toml`. Your game opens in a window. 
 
 What comes after `--` goes to the player, such as `placewright-cli dev -- --size 800x600`.
 
+### Look inside the running game
+
+Press **F8** in the game's window to open the inspector.
+
+- **Tree** shows every instance on the server and on your client. What is on one side only, or differs, is marked. Type in the box to search.
+- **Choose an instance** to see its properties and attributes as the server has them and as the client has them, and the file it came from.
+- **Remotes** lists the remote events and functions as they pass, with their arguments.
+- **Pause** stops the game on both sides. **Step** moves it on by one simulation step.
+
+The inspector is only there when you play with `dev`. The games you build do not have it, so your players cannot open it.
+
+### Play as several players
+
+```sh
+placewright-cli dev --clients 2 --lag 80
+```
+
+This opens a window for each player, up to 8, with a real server between them. `--lag` adds that many milliseconds to the way to the server and back, and also works for one player.
+
+- Teleports go to the other places of your `placewright.toml`. Each place needs its `id`.
+- Closing a window is that player leaving. Closing the last one ends the command.
+- Saving a file starts all of them again.
+- Each line of output says which player or server it is from.
+
 ### With roblox-ts
 
 If your project has a `tsconfig.json` and its `package.json` lists `roblox-ts`, `dev` runs its compiler too, so one command takes you from a saved `.ts` file to the running game. You need [Node.js](https://nodejs.org), and to have run `npm install`.
