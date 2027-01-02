@@ -380,7 +380,7 @@ fn file(ui: &mut Ui, state: &mut State, item: &Item, line: &Line) {
 }
 
 fn export(ui: &mut Ui, state: &mut State) {
-    let document = state.document.as_ref();
+    let document = state.edited();
     let Some(document) = document.filter(|it| it.game().is_some() && !it.can_be_brought_in())
     else {
         return;

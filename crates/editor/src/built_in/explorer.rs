@@ -7,7 +7,9 @@ use egui::{
 
 use placewright_core::InstanceId;
 
+use super::owner;
 use crate::commands;
+use crate::document::Document;
 use crate::explorer::Row;
 use crate::icons::Icon;
 use crate::registry::Registry;
@@ -85,7 +87,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
 
 /// The place that is open, and the others of the project to go to.
 fn places(ui: &mut Ui, state: &mut State) {
-    let Some(document) = &state.document else {
+    let Some(name) = state.edited().map(Document::name) else {
         return;
     };
     if state.places.is_empty() {
@@ -95,7 +97,7 @@ fn places(ui: &mut Ui, state: &mut State) {
     let list = egui::ComboBox::from_id_salt("places")
         .width(ui.available_width())
         .truncate()
-        .selected_text(document.name());
+        .selected_text(&name);
     let drawn = list.show_ui(ui, |ui| {
         for (name, place) in &state.places {
             if ui.selectable_label(state.is_place(place), name).clicked() {
@@ -105,7 +107,7 @@ fn places(ui: &mut Ui, state: &mut State) {
     });
     drawn.response.widget_info(|| {
         let mut info = WidgetInfo::labeled(Role::ComboBox, true, "Place");
-        info.current_text_value = Some(document.name());
+        info.current_text_value = Some(name.clone());
         info
     });
     if drawn.response.clicked() {
@@ -276,7 +278,17 @@ fn row(
         false => row.icon.colour(),
     };
     row.icon.paint(ui.painter(), icon, state.colour(colour));
-    let name = Rect::from_min_max(pos2(icon.right() + 5.0, rect.top()), rect.max);
+    let mut name = Rect::from_min_max(pos2(icon.right() + 5.0, rect.top()), rect.max);
+    let mark = owner::mark(state, row.id);
+    if let Some((mark, _)) = mark {
+        name.max.x -= 18.0;
+        let at = Rect::from_min_size(pos2(name.right() + 2.0, rect.top() + 4.0), vec2(12.0, 12.0));
+        let colour = match selected {
+            true => Use::TextOnSelection,
+            false => Use::TextFaint,
+        };
+        mark.paint(ui.painter(), at, state.colour(colour));
+    }
     let colour = match (selected, row.found) {
         (true, _) => Use::TextOnSelection,
         (false, true) => Use::Text,
@@ -289,8 +301,8 @@ fn row(
     let pointed = selected || ui.rect_contains_pointer(rect);
     let has_plus = pointed && state.can_change() && state.explorer.carried.is_empty();
     let (name, end) = name.split_left_right_at_x(match has_plus {
-        true => rect.right() - ROW,
-        false => rect.right(),
+        true => name.right() - ROW,
+        false => name.right(),
     });
     parts::line(ui, name, &row.name, TextStyle::Body, colour, state);
     if has_plus {
@@ -334,7 +346,8 @@ fn row(
         // The arrow keys go on from here.
         ui.memory_mut(|memory| memory.request_focus(list));
     }
-    response.on_hover_text(format!("{} ({})", row.name, row.class));
+    let about = mark.map_or_else(String::new, |(_, words)| format!("\n{words}"));
+    response.on_hover_text(format!("{} ({}){about}", row.name, row.class));
 }
 
 /// The box an instance is given another name in, where its name was.

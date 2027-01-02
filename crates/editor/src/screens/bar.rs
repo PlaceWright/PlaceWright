@@ -45,14 +45,26 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
             }
         }
         let mut brings = false;
-        if let Some(document) = &state.document {
+        if let Some(document) = state.edited() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let name = egui::RichText::new(document.title())
                     .font(super::style::semibold(13.0))
                     .color(state.colour(Use::TextStrong));
                 ui.label(name)
                     .on_hover_text(document.path().display().to_string());
-                if document.can_be_brought_in() {
+                if state.is_playing() {
+                    let (words, about) = match state.shows_game() {
+                        true => (
+                            "playing",
+                            "What you change now is changed in the running game alone",
+                        ),
+                        false => ("starting the game", "The game is not there yet"),
+                    };
+                    let words = egui::RichText::new(words);
+                    ui.label(words.color(state.colour(Use::Link)))
+                        .on_hover_text(about);
+                }
+                if document.can_be_brought_in() && !state.is_playing() {
                     let button = Button::new("Bring into the project").frame(true);
                     brings = ui.add(button.fill(state.colour(Use::Button))).clicked();
                 }

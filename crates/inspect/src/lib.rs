@@ -15,6 +15,7 @@
 //! The design is in `.claude/docs/design/dev-runner.md`, under "The inspector".
 
 pub mod debug;
+mod editor;
 mod hub;
 mod look;
 mod panel;
@@ -26,5 +27,6 @@ mod style;
 mod tests;
 pub mod wire;
 
+pub use editor::with_editor;
 pub use hub::{Hub, Link};
 pub use panel::{Inspector, Options};

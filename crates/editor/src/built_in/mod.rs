@@ -8,6 +8,8 @@ mod build;
 mod explorer;
 mod fields;
 mod output;
+mod owner;
+mod play;
 mod preferences;
 mod properties;
 mod select;
@@ -25,6 +27,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     actions::tools(to)?;
     fields::add(to)?;
     preferences::add(to)?;
+    play::add(to)?;
     to.panel(Panel {
         id: "explorer".to_owned(),
         name: "Explorer".to_owned(),

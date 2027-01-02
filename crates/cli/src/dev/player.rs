@@ -78,6 +78,8 @@ pub(super) struct Plays {
     pub from: PathBuf,
     /// Which place of a game is played first.
     pub place: Option<u64>,
+    /// The copy of a place that is played in its stead.
+    pub tree: Option<PathBuf>,
     pub clients: u32,
     /// What is added to the way to the server and back, in milliseconds.
     pub lag: u64,
@@ -113,7 +115,7 @@ impl Launch {
         let folder = std::env::temp_dir().join(folder);
         // One of an earlier process of this number.
         let _ = std::fs::remove_dir_all(&folder);
-        own_folder(&folder)
+        placewright_native::files::private_folder(&folder)
             .map_err(|why| format!("`{}` cannot be made: {why}", folder.display()))?;
         Ok(Launch {
             program,
@@ -229,6 +231,7 @@ impl Launch {
             .envs(self.variable.clone())
             .arg(&self.plays.from)
             .args(place)
+            .args((self.plays.tree.iter()).flat_map(|tree| [OsStr::new("--tree"), tree.as_ref()]))
             .arg("--until-input-ends")
             .args(more)
             .args(
@@ -276,17 +279,6 @@ impl Drop for Launch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.folder);
     }
-}
-
-/// Makes a folder that this user alone may look into, which was not there.
-fn own_folder(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().mode(0o700).create(path)
-    }
-    #[cfg(not(unix))]
-    std::fs::create_dir(path)
 }
 
 /// The game that runs: a program for each player's window, and of several players one with

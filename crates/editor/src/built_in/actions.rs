@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
-use crate::commands::{may_leave, History};
+use crate::commands::may_leave;
 use crate::document::Document;
 use crate::icons::Icon;
 use crate::making::folder_name;
@@ -26,7 +26,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         .about("Make a project of a .rbxl or .rbxlx file, which stays as it is"),
     )?;
     let can_bring = |state: &State| {
-        let document = state.document.as_ref();
+        let document = state.document.as_ref().filter(|_| !state.is_playing());
         document.is_some_and(Document::can_be_brought_in)
     };
     to.action(
@@ -37,7 +37,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     to.action(
         Action::new("save", "Save", State::save_now)
             .about("Write what was changed to the project's files")
-            .can(|state| state.document.as_ref().is_some_and(|it| !it.is_saved())),
+            .can(|state| state.edited().is_some_and(|it| !it.is_saved())),
     )?;
     to.action(
         Action::new("auto-save", "Save by itself", |state| {
@@ -70,13 +70,13 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     )?;
     to.action(
         Action::new("undo", "Undo", State::undo)
-            .named(|state| Some(format!("Undo {}", lower(history(state)?.undo_name()?))))
-            .can(|state| history(state).is_some_and(|all| all.undo_name().is_some())),
+            .named(|state| Some(format!("Undo {}", lower(state.next_step(false)?))))
+            .can(|state| state.next_step(false).is_some()),
     )?;
     to.action(
         Action::new("redo", "Redo", State::redo)
-            .named(|state| Some(format!("Redo {}", lower(history(state)?.redo_name()?))))
-            .can(|state| history(state).is_some_and(|all| all.redo_name().is_some())),
+            .named(|state| Some(format!("Redo {}", lower(state.next_step(true)?))))
+            .can(|state| state.next_step(true).is_some()),
     )?;
     to.action(
         Action::new("rename", "Rename", |state| {
@@ -189,10 +189,6 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         })?;
     }
     Ok(())
-}
-
-fn history(state: &State) -> Option<&History> {
-    state.document.as_ref().map(Document::history)
 }
 
 /// What a step is called within a line of a menu.

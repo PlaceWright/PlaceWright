@@ -58,6 +58,8 @@ The first build compiles everything and takes a while; later ones compile only w
 
 `cargo run -p placewright-editor` opens the editor, which works on projects: folders with a `placewright.toml`. Give it a `.rbxl` or `.rbxlx` file or a Rojo project and it asks where the project is to be, and makes one; the place file itself is never changed. It saves what is changed by itself, in the project's own text files; **File > Save by itself** turns that off. Images and sounds that you drop on it are added to the project, as in [its assets panel](assets.md#in-the-editor).
 
+F5 plays the place as it stands in the editor, saved or not, and Shift+F5 stops. It needs two more programs beside the editor: `cargo build -p placewright-cli -p placewright-inspect`. While the game runs, the explorer and the view show the running game, and what you change there goes with it, unless you press **Keep in project**. Scripts are changed in VS Code: select one and press **Open in VS Code**.
+
 ### 3. Run the checks
 
 On Windows, in Git Bash:

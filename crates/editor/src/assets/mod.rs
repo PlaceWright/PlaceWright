@@ -19,8 +19,10 @@ use helper::{Exported, Helper, News, Wish};
 pub use pictures::{Pictures, SIDE};
 use uploading::Uploading;
 
+use crate::document::Document;
 use crate::making::folder_name;
 use crate::output::Level;
+use crate::playing::Playing;
 use crate::properties::{Kind, Property};
 use crate::state::State;
 use crate::values;
@@ -287,7 +289,8 @@ impl Assets {
 impl State {
     /// Hears what came of the assets since the last time.
     pub(crate) fn tick_assets(&mut self) {
-        let game = self.document.as_ref().and_then(|document| document.game());
+        let edited = self.playing.as_ref().and_then(Playing::edited);
+        let game = edited.or(self.document.as_ref()).and_then(Document::game);
         if let Err(why) = self.assets.turn_to(game) {
             self.output.say(Level::Error, why);
         }

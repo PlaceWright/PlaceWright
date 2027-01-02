@@ -78,6 +78,9 @@ pub fn make_unions(model: &mut DataModel, asset: &dyn Fn(&str) -> Option<Vec<u8>
             continue;
         }
         let of = model.read(id);
+        if is_made(of) {
+            continue;
+        }
         let mesh = maker.parts_of(of).and_then(|parts| {
             let kind = kind_of(of);
             // The same parts, crossed and not joined, are another solid.
@@ -119,6 +122,18 @@ pub fn make_unions(model: &mut DataModel, asset: &dyn Fn(&str) -> Option<Vec<u8>
     }
     model.take_pending();
     unions
+}
+
+/// Whether a union is a mesh already, as in a tree that is a copy of one whose unions were
+/// made, and has nothing left to be made from.
+fn is_made(of: Reader<'_>) -> bool {
+    let parts = PARTS.iter().filter_map(|name| of.stored(name));
+    let keeps_parts = parts.into_iter().any(|parts| match parts {
+        Value::Bytes(bytes) => !bytes.is_empty(),
+        _ => true,
+    });
+    let mesh = of.content(union::MESH);
+    !keeps_parts && mesh.is_some_and(|mesh| ids::is_union(&mesh))
 }
 
 /// The assets that unions need beside the file they are in.

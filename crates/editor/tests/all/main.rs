@@ -17,6 +17,7 @@ mod keeping;
 mod making;
 mod places;
 mod player;
+mod playing;
 mod program;
 mod saving;
 mod support;

@@ -4537,6 +4537,7 @@ dependencies = [
  "placewright-project",
  "placewright-render",
  "placewright-roles",
+ "placewright-running",
  "placewright-scene",
  "placewright-script",
  "placewright-server",
@@ -4629,6 +4630,7 @@ dependencies = [
  "placewright-project",
  "placewright-replication",
  "placewright-roles",
+ "placewright-running",
  "placewright-script",
  "placewright-server",
  "placewright-simulation",
@@ -4926,8 +4928,10 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-place",
+ "placewright-replication",
  "placewright-terrain",
  "placewright-testkit",
+ "placewright-transport",
  "placewright-unify",
  "rbx_binary",
  "rbx_dom_weak",
@@ -4999,6 +5003,22 @@ version = "0.2.0"
 dependencies = [
  "placewright-unify",
  "sha2",
+]
+
+[[package]]
+name = "placewright-running"
+version = "0.2.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-native",
+ "placewright-replication",
+ "placewright-testkit",
+ "placewright-transport",
+ "placewright-unify",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -75,10 +75,7 @@ impl State {
             1 => "1 file that names it is changed with it.".to_owned(),
             count => format!("{count} files that name it are changed with it."),
         };
-        let has_undo = self
-            .document
-            .as_ref()
-            .is_some_and(|it| !it.history().is_empty());
+        let has_undo = self.edited().is_some_and(|it| !it.history().is_empty());
         if count > 0 && has_undo {
             words.push_str(
                 " The place is then read again, and what was done before cannot be undone.",

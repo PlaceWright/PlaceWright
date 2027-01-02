@@ -3,6 +3,7 @@
 pub(crate) mod attributes;
 pub(crate) mod collections;
 pub(crate) mod instance_methods;
+pub(crate) mod makers;
 pub(crate) mod refused;
 mod selector;
 pub(crate) mod tree_methods;
@@ -808,6 +809,7 @@ pub(crate) fn register(
             }
             id
         };
+        makers::note(lua, &s, id);
         flush_if_immediate(&s);
         s.give(lua, id)
     })?;

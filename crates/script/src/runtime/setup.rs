@@ -105,6 +105,7 @@ impl Runtime {
             settings: settings::SettingsState::default(),
             finish: OnceCell::new(),
             has_finalizers: Cell::new(false),
+            notes_makers: Cell::new(false),
             service_methods: Default::default(),
             loose: Default::default(),
             unbuilt: Default::default(),

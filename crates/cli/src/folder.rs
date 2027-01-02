@@ -149,6 +149,18 @@ pub(crate) fn place_of(game: &Path, id: Option<u64>) -> Result<Alone, CliError> 
     places_of(game, id).map(|(mut places, this)| places.swap_remove(this))
 }
 
+/// All of a game's places, and which of them is the one in this file or folder.
+pub(crate) fn places_with(game: &Path, place: &Path) -> Result<(Vec<Alone>, usize), CliError> {
+    let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
+    let places = alone_of(&game);
+    let is = |it: &Alone| placewright_project::is_same(&it.place, place);
+    let this = places.iter().position(is);
+    let this = this.ok_or_else(|| {
+        CliError::failed(format!("`{}` is no place of the game", place.display()))
+    })?;
+    Ok((places, this))
+}
+
 /// All of a game's places, and which of them is the one of this id, or the start place.
 pub(crate) fn places_of(game: &Path, id: Option<u64>) -> Result<(Vec<Alone>, usize), CliError> {
     let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
@@ -161,11 +173,15 @@ pub(crate) fn places_of(game: &Path, id: Option<u64>) -> Result<(Vec<Alone>, usi
             None => format!("the game has no start place. Give --place one of {ids}"),
         })
     })?;
+    Ok((alone_of(&game), this))
+}
+
+fn alone_of(game: &project::Project) -> Vec<Alone> {
     let places = game.places.iter().map(|entry| {
         let mut alone = placewright_project::alone(&game.place_path(entry));
         // Another place of the game may be of the same folder.
         alone.world = game.world_path(entry);
         alone
     });
-    Ok((places.collect(), this))
+    places.collect()
 }

@@ -142,3 +142,33 @@ fn a_method_of_one_class_is_not_a_member_of_another() {
         "TweenPosition is not a valid member of Workspace \"Workspace\"",
     )]);
 }
+
+#[test]
+fn what_a_script_makes_remembers_the_script_and_the_line_once_that_is_asked_for() {
+    let world = World::real();
+    let workspace = world.service("Workspace");
+    let find = |name: &str| {
+        let model = world.runtime.model().borrow();
+        model.find_first_child(workspace, name).unwrap().unwrap()
+    };
+    let makes = |name: &str| {
+        world.run(&format!(
+            "local door = Instance.new('Model')\ndoor.Name = '{name}'\n\
+             Instance.new('Part', door)\nlocal copy = door:Clone()\n\
+             copy.Name = '{name} copy'\ndoor.Parent, copy.Parent = workspace, workspace"
+        ));
+    };
+    makes("Early");
+    world.runtime.note_makers();
+    makes("Late");
+    let line = |name: &str| world.runtime.maker_of(find(name)).map(|(_, line)| line);
+    assert_eq!((line("Early"), line("Late")), (None, Some(1)));
+    assert_eq!(line("Late copy"), Some(4));
+    let model = world.runtime.model().borrow();
+    let within = |name: &str| model.children(find(name)).unwrap()[0];
+    let (made, copied) = (within("Late"), within("Late copy"));
+    drop(model);
+    assert_eq!(world.runtime.maker_of(made), Some(("test".to_owned(), 3)));
+    // What is in a copy came with it.
+    assert_eq!(world.runtime.maker_of(copied), Some(("test".to_owned(), 4)));
+}

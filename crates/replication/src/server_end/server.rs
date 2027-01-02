@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use placewright_core::datamodel::Follower;
 use placewright_core::humanoid;
 use placewright_core::{DataModel, InstanceId, TreeChange};
 
@@ -48,7 +49,7 @@ pub type Skip = fn(&DataModel, InstanceId) -> bool;
 
 /// The wire names of the server's instances. One for the whole server, so every
 /// client knows an instance by the same name.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Replicator {
     names: HashMap<InstanceId, NetId>,
     instances: HashMap<NetId, InstanceId>,
@@ -69,6 +70,10 @@ pub struct Replicator {
     pub(super) unwritten: Unwritten,
     /// Which parts move as one.
     pub(super) bodies: Bodies,
+    /// The journal it reads, where that is one of its own.
+    follower: Option<Follower>,
+    /// Whether it fell so far behind that journal that some of it is lost.
+    lost: bool,
 }
 
 /// Whether a child of the root is a service clients are told of.
@@ -87,20 +92,30 @@ impl Replicator {
     /// The replicator must be the only one to take that journal.
     pub fn attach(model: &mut DataModel) -> Self {
         model.record_changes();
+        Replicator::default()
+    }
+
+    /// A replicator beside the host's own, for a tool that tells of the tree as it changes. It
+    /// has a journal of its own, so nobody else is kept from theirs, and its names are its own
+    /// too.
+    pub fn beside(model: &DataModel) -> Self {
         Replicator {
-            names: HashMap::new(),
-            instances: HashMap::new(),
-            given: 0,
-            skip: None,
-            shared: Shared::default(),
-            encode_other: None,
-            streams: Streams::default(),
-            units: None,
-            distant: Distant::default(),
-            terrain: TerrainSends::default(),
-            unwritten: Unwritten::default(),
-            bodies: Bodies::default(),
+            follower: Some(model.follow()),
+            ..Replicator::default()
         }
+    }
+
+    /// Ends the journal of one that is [beside](Self::beside) the host's.
+    pub fn leave(&mut self, model: &DataModel) {
+        if let Some(follower) = self.follower.take() {
+            model.unfollow(follower);
+        }
+    }
+
+    /// Whether changes were lost, as [`gather`](Self::gather) was not called for too long. A
+    /// view is then right only if it begins anew.
+    pub fn is_lost(&self) -> bool {
+        self.lost
     }
 
     /// Reads which chunks of the terrain's grid changed since the last turn; see
@@ -227,6 +242,10 @@ impl Replicator {
         anywhere: bool,
     ) -> bool {
         let root = model.root();
+        if view.whole {
+            return model.is_destroyed(id) == Ok(false)
+                && model.is_descendant_of(id, root) == Ok(true);
+        }
         let mut at = id;
         loop {
             if model.is_destroyed(at) != Ok(false)
@@ -252,7 +271,13 @@ impl Replicator {
         model: &mut DataModel,
         views: impl IntoIterator<Item = &'a mut ClientView>,
     ) {
-        let journal = model.take_changes();
+        let journal = match self.follower {
+            None => model.take_changes(),
+            Some(follower) => model.changes_for(follower).unwrap_or_else(|| {
+                self.lost = true;
+                Vec::new()
+            }),
+        };
         self.streams.refresh(model);
         if Streaming::of(model).is_none() {
             self.units = None;
@@ -293,10 +318,10 @@ impl Replicator {
                     // otherwise; see `remote`.
                     let streamed =
                         SIMULATED.contains(&&*property) && self.streams.parts.contains(&id);
-                    if streamed || &*property == POSE {
+                    if &*property == POSE {
                         continue;
                     }
-                    for view in &mut views {
+                    for view in views.iter_mut().filter(|view| view.whole || !streamed) {
                         view.note_set(id, &property);
                     }
                 }

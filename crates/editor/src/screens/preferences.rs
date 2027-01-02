@@ -62,12 +62,13 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                 .min_scrolled_height(HEIGHT)
                 .auto_shrink(false);
             list.show(ui, |ui| {
+                ui.set_width(GROUP - 20.0);
                 ui.spacing_mut().item_spacing.y = 10.0;
                 ui.spacing_mut().slider_width = SLIDER;
                 // Round what can be ticked, which is else told from the ground by very little.
                 let edge = egui::Stroke::new(1.0, state.colour(Use::TextFaint));
                 ui.visuals_mut().widgets.inactive.bg_stroke = edge;
-                (open.draw)(ui, state, registry);
+                ui.vertical(|ui| (open.draw)(ui, state, registry));
             });
         });
     });

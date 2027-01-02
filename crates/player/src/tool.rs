@@ -26,6 +26,9 @@ pub struct Started<'a> {
     pub file: Option<(&'a Path, HashSet<InstanceId>)>,
     /// Where each of its instances came from. Empty for a place file.
     pub sources: HashMap<InstanceId, Source>,
+    /// The number each had where the place was [copied](placewright_project::Copying), if it
+    /// is played from a copy.
+    pub numbers: HashMap<InstanceId, u64>,
     /// The clock it runs by.
     pub clock: &'a GameClock,
 }

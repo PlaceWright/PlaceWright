@@ -95,6 +95,16 @@ impl Explorer {
         self.reveal = Some(id);
     }
 
+    /// The explorer of another tree, with the same open where that has it, and the same
+    /// searched for.
+    pub(crate) fn of_other(&self, same: impl Fn(InstanceId) -> Option<InstanceId>) -> Explorer {
+        Explorer {
+            search: self.search.clone(),
+            open: self.open.iter().copied().filter_map(same).collect(),
+            ..Explorer::default()
+        }
+    }
+
     /// What was to be scrolled to, told once.
     pub fn take_reveal(&mut self) -> Option<InstanceId> {
         self.reveal.take()
@@ -104,7 +114,7 @@ impl Explorer {
         let from = Made {
             place: document.serial(),
             moves: document.model().moves(),
-            names: document.history().names(),
+            names: document.names(),
             folded: self.folded,
             search: self.search.trim().to_owned(),
             every_service,

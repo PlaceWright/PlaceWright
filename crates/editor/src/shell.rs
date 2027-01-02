@@ -2,6 +2,7 @@
 //! happened. It rests otherwise, with the world still, so that an editor left open costs
 //! nothing.
 
+use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,7 +22,6 @@ use winit::window::{CursorGrabMode, Icon, Window, WindowId};
 use crate::canvas::Canvas;
 use crate::output::Level;
 use crate::state::Ask;
-use crate::themes::LOOK_EVERY;
 use crate::Editor;
 
 /// The mark, which the wizard's window has too.
@@ -50,6 +50,7 @@ pub struct Options {
 
 /// Opens the window and runs the editor in it until it is closed.
 pub fn run(mut editor: Editor, options: Options) -> Result<(), String> {
+    editor.state.plays.hidden = options.hidden || options.picture.is_some();
     match &options.place {
         // With nobody to answer, nothing is asked.
         Some(place) if options.hidden || options.picture.is_some() => editor.state.look(place),
@@ -313,6 +314,13 @@ impl Shell {
                     self.editor.state.output.say(Level::Error, words);
                 }
             }
+            Ask::ShowCode(..) if self.options.hidden => {}
+            Ask::ShowCode(file, line) => {
+                if let Err(error) = show(code_address(&file, line)) {
+                    let words = format!("cannot open {}: {error}", file.display());
+                    self.editor.state.output.say(Level::Error, words);
+                }
+            }
             // A dialog nobody sees would wait for ever, and one at a time is enough.
             Ask::ChooseProject
             | Ask::ChoosePlace
@@ -466,6 +474,28 @@ pub fn save(picture: &placewright_render::Image, path: &Path) -> Result<(), Stri
 /// Shows a folder in the system's file manager, making it first if it is not there.
 fn show_folder(folder: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
+    show(folder.as_os_str())
+}
+
+/// The address by which VS Code opens a file, at a line of it if one is given.
+fn code_address(file: &Path, line: Option<usize>) -> OsString {
+    let path = file.to_string_lossy().replace('\\', "/");
+    let mut address = "vscode://file/".to_owned();
+    for byte in path.trim_start_matches('/').bytes() {
+        match byte {
+            b'/' | b':' | b'-' | b'_' | b'.' | b'~' => address.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => address.push(byte.into()),
+            _ => address.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    if let Some(line) = line {
+        address.push_str(&format!(":{line}"));
+    }
+    address.into()
+}
+
+/// Has the system show a folder, or what an address leads to.
+fn show(what: impl AsRef<OsStr>) -> std::io::Result<()> {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -473,7 +503,7 @@ fn show_folder(folder: &Path) -> std::io::Result<()> {
     } else {
         "xdg-open"
     };
-    Command::new(program).arg(folder).spawn().map(drop)
+    Command::new(program).arg(what).spawn().map(drop)
 }
 
 impl ApplicationHandler<accesskit_winit::Event> for Shell {
@@ -574,7 +604,7 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         if due || self.editor.tick(self.started.elapsed().as_secs_f64()) {
             self.draw(events);
         }
-        let look = Instant::now() + Duration::from_secs_f64(LOOK_EVERY);
+        let look = Instant::now() + Duration::from_secs_f64(self.editor.rests());
         let until = self.next.map_or(look, |next| next.min(look));
         events.set_control_flow(ControlFlow::WaitUntil(until));
     }

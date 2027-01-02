@@ -146,6 +146,12 @@ impl First {
         all.filter(|(id, stored, before)| now(model, *id, stored) != **before)
     }
 
+    /// What a property was at first, if it was ever changed: `Some(None)` is not set at all.
+    pub fn property(&self, id: InstanceId, stored: &Rc<str>) -> Option<Option<&Value>> {
+        let before = self.properties.get(&(id, stored.clone()))?;
+        Some(before.as_ref())
+    }
+
     /// Every instance that has another parent than at first, and the one it had.
     pub fn parents<'a>(
         &'a self,
@@ -167,7 +173,7 @@ impl First {
 }
 
 /// What is stored of an instance now.
-fn now(model: &DataModel, id: InstanceId, stored: &str) -> Option<Value> {
+pub(crate) fn now(model: &DataModel, id: InstanceId, stored: &str) -> Option<Value> {
     match stored {
         "Name" => model.name(id).ok().map(Value::String),
         _ => model.set_value(id, stored).ok().flatten().cloned(),
@@ -390,6 +396,14 @@ impl Edit<'_> {
     /// The place as it is now, with what was changed so far.
     pub fn model(&self) -> &DataModel {
         self.model
+    }
+
+    /// The properties that were changed so far, each by the name it is stored under.
+    pub(crate) fn changed_properties(&self) -> impl Iterator<Item = (InstanceId, &str)> + '_ {
+        self.changes.all.iter().filter_map(|change| match change {
+            Change::Property { id, stored, .. } => Some((*id, &**stored)),
+            Change::Place { .. } => None,
+        })
     }
 
     /// Sets a property, by its name for scripts.

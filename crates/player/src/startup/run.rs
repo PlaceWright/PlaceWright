@@ -76,7 +76,7 @@ pub fn run(options: &Options, program: &Program, tools: Tools) -> Result<(), Fai
     };
     let graphics = graphics::Coming::start(device)?;
     let source = (options.place.as_ref())
-        .map(|place| Source::read(place.as_ref(), options.place_id))
+        .map(|place| Source::read(place.as_ref(), options.place_id, options.copy()))
         .transpose()?;
     let tools = tools.for_source(source.is_some());
     let one_more;

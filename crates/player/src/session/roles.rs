@@ -942,6 +942,7 @@ fn start_server(
     // parts collide as, the game's own animations, and how long its sounds are.
     let mut sources = HashMap::new();
     let mut there = HashSet::new();
+    let mut numbers = HashMap::new();
     let (model, loader): (_, Loaders) = match &setup.place {
         PlaceFrom::Source(source, _) => {
             let alone = &source.place(spec.place)?.alone;
@@ -950,11 +951,13 @@ fn start_server(
                 eprintln!("placewright-player: warning: {warning}");
             }
             sources = opened.sources;
+            numbers = opened.numbers;
             let mut model = opened.model;
             if matches!(setup.place, PlaceFrom::Source(_, Some(_))) {
                 there = model.instances().collect();
             }
-            let unions = loose::mesh_unions(&mut model, &alone.assets);
+            let mut unions = loose::mesh_unions(&mut model, &alone.assets);
+            unions.meshes.extend(opened.unions.meshes);
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }
@@ -1045,6 +1048,7 @@ fn start_server(
             alone,
             file: is_file.then_some((alone.place.as_path(), there)),
             sources,
+            numbers,
             clock,
         }));
     }
