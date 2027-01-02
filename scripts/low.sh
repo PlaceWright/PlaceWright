@@ -3,10 +3,12 @@
 #
 #   . scripts/low.sh
 #
-# On a machine with nothing else to do it changes nothing.
+# On a machine with nothing else to do it changes nothing. The compile cache's server is
+# lowered too, as it starts the compilers itself.
 if [ -r "/proc/$$/winpid" ]; then
+    sccache --start-server >/dev/null 2>&1 </dev/null || true
     powershell.exe -NoProfile -NonInteractive -Command \
-        "(Get-Process -Id $(cat "/proc/$$/winpid")).PriorityClass = 'BelowNormal'" \
+        "@(Get-Process -Id $(cat "/proc/$$/winpid")) + @(Get-Process sccache -ErrorAction SilentlyContinue) | ForEach-Object { \$_.PriorityClass = 'BelowNormal' }" \
         >/dev/null 2>&1 </dev/null || true
 else
     renice -n 10 -p "$$" >/dev/null 2>&1 || true
