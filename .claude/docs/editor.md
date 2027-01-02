@@ -2,7 +2,9 @@
 
 A design for building a game on PlaceWright from source: a project that is a folder of text files, a command that runs it while it is written, and an editor for its worlds.
 
-**Proposed:** everything in this doc. None of it is built. In these docs "Studio" is Roblox Studio; ours is "the editor".
+**Decided:** a project is a whole game of one or more places, each of which may be a Rojo-format folder that PlaceWright reads and writes with no Rojo installed; the dev runner; an editor of our own, in this repo; saving by itself unless a person prefers not; the everyday part of git, with changes and clashes shown in the world and terrain joined; themes, with light and dark following the system; plugins; scripts written in VS Code alone, installed as a step of our installer; and the order of the milestones.
+
+**Proposed:** how each of these is done, in the rest of this doc. In these docs "Studio" is Roblox Studio; ours is "the editor".
 
 ## Section map
 
@@ -358,7 +360,7 @@ An update that asks for more is off until the person agrees again. The [rule tha
 
 ## Roadmap
 
-Four milestones in order, each divided as the [roadmap](roadmap.md) divides the others. Sizes are relative. None starts until the owner asks.
+Four milestones in order, each divided as the [roadmap](roadmap.md) divides the others. Sizes are relative. A slice whose crates no other slice is changing may be built beside it.
 
 | Milestone | Result | Size | Depends on |
 |---|---|---|---|
@@ -442,8 +444,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 ## Open questions
 
-1. Is the editor part of the product at all? The [overview](project-overview.md#version-1-scope) says place files only, with a Rojo project built to one first. M13 changes that, and the overview changes with it if this is accepted.
-2. What is it called? "Studio" alone invites confusion with Roblox's.
-3. Does the editor replace the wizard's window, or open it? This plan opens it.
-4. Is copying a prefab out in full right for a world with thousands of copies? M13's measurements will help to tell.
-5. Is the editor free and open, as the runtime and the packager are? This plan takes it that it is.
+1. What is it called? "Studio" alone invites confusion with Roblox's.
+2. Does the editor replace the wizard's window, or open it? This plan opens it.
+3. Is copying a prefab out in full right for a world with thousands of copies? M13's measurements will help to tell.
+4. Is the editor free and open, as the runtime and the packager are? This plan takes it that it is.

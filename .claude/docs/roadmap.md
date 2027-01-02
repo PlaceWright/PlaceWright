@@ -240,7 +240,7 @@ Slices. Slices 4 to 7 need only 1 to 3, and can be built in any order.
 
 ### M13 to M16: Project folders, dev runner, editor and plugins
 
-A game kept as a folder of text files, run from its source while it is written, with an editor for its worlds that others can add to. They are not part of version 1. The design, the slices and the exit tests are in [the editor and project folders](editor.md#roadmap).
+A game kept as a folder of text files, run from its source while it is written, with an editor for its worlds that others can add to. They are not part of version 1, and are under way. The design, the slices and the exit tests are in [the editor and project folders](editor.md#roadmap).
 
 ## Tracks that run alongside
 
