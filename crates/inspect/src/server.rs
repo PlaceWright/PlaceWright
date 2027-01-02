@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use placewright_core::InstanceId;
 use placewright_player::tool::Started;
-use placewright_project::{Origin, Place, Source};
+use placewright_project::{whole, Origin, Place, Source};
 use placewright_script::Runtime;
 use placewright_server::host::Beside;
 use placewright_server::server::GameServer;
@@ -45,6 +45,7 @@ struct Files {
     sources: HashMap<InstanceId, Source>,
     /// The file the whole place is in, and all that was in it.
     whole: Option<(PathBuf, HashSet<InstanceId>)>,
+    /// As the paths of `sources` are: by its one true path, whatever it was opened by.
     folder: PathBuf,
 }
 
@@ -59,8 +60,8 @@ impl ServerLook {
             asked,
             files: Files {
                 sources: started.sources,
-                whole: (started.file).map(|(file, all)| (file.to_owned(), all)),
-                folder: started.alone.folder.clone(),
+                whole: (started.file).map(|(file, all)| (whole(file), all)),
+                folder: whole(&started.alone.folder),
             },
             scripts,
             remotes: None,
