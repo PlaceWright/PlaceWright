@@ -1,15 +1,17 @@
 //! The world of the place that is open, as a picture: read from its tree with no client and
 //! no scripts, in the way a client's is, and drawn by the same renderer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use placewright_client::FontFeed;
 use placewright_core::adorn::Wires;
 use placewright_core::DataModel;
 use placewright_gui::{Gui, View};
+use placewright_native::loose;
 use placewright_native::work::runner;
-use placewright_pack::{MemoryFetch, Side};
+use placewright_pack::{MemoryFetch, PackBuilder, Side};
+use placewright_place::Unions;
 use placewright_render::{Camera, Frame, Left, Renderer, TerrainChunk};
 use placewright_roles::BUILD_ID;
 use placewright_scene::gui::GuiPainter;
@@ -86,11 +88,10 @@ impl Stage {
     fn read_files(&mut self, place: PathBuf) {
         let (send, coming) = mpsc::channel();
         let read = move || {
-            let classes = std::rc::Rc::new(placewright_classdata::class_db());
             // A tree that was made and not opened has no file, and nothing beside it.
             let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
-                match place.is_file() {
-                    true => placewright_native::loose::add_place(builder, &place, &classes),
+                match place.exists() {
+                    true => add_place(builder, &place),
                     false => Ok(()),
                 }
             });
@@ -293,4 +294,23 @@ fn moves(model: &DataModel, frame: &Frame) -> bool {
     });
     let lively = |class: &&str| model.instances_of(class).next().is_some();
     waves || frame.post.clouds.is_some() || LIVELY.iter().any(lively)
+}
+
+/// Adds what a place shows beside the engine's own content.
+fn add_place(builder: &mut PackBuilder, place: &Path) -> Result<(), String> {
+    let alone = placewright_project::alone(place);
+    let said = |problem: placewright_project::Problem| problem.to_string();
+    let mut unions = Unions::default();
+    // The place is opened again only for its unions, of which most places have none.
+    if alone.may_hold_unions().map_err(said)? {
+        let classes = std::rc::Rc::new(placewright_classdata::class_db());
+        let mut model = alone.open(&classes).map_err(said)?.model;
+        unions = loose::mesh_unions(&mut model, &alone.assets);
+    }
+    let around = loose::Around {
+        name: alone.name,
+        assets: alone.assets,
+        game: alone.game,
+    };
+    loose::add_place(builder, &around, &unions)
 }

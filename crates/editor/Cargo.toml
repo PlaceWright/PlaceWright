@@ -16,6 +16,7 @@ placewright-gui.workspace = true
 placewright-native.workspace = true
 placewright-pack.workspace = true
 placewright-place.workspace = true
+placewright-project.workspace = true
 placewright-render.workspace = true
 placewright-roles.workspace = true
 placewright-scene.workspace = true

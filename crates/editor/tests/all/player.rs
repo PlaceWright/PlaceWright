@@ -52,7 +52,14 @@ fn at_rest(mut model: DataModel) -> DataModel {
 fn of_player(file: &str, shot: Shot, size: [u32; 2]) -> Image {
     let classes = places::classes();
     let path = places::path(file);
-    let (place, _, _) = loose::open(&path, &classes).unwrap();
+    let alone = placewright_project::alone(&path);
+    let mut place = alone.open(&classes).unwrap().model;
+    let unions = loose::mesh_unions(&mut place, &alone.assets);
+    let around = loose::Around {
+        name: alone.name,
+        assets: alone.assets,
+        game: alone.game,
+    };
     let mut signer = TicketSigner::from_seed([5; 32], Box::new(|| NOW));
     let door = Door {
         max_players: None,
@@ -98,7 +105,7 @@ fn of_player(file: &str, shot: Shot, size: [u32; 2]) -> Image {
     assert!(client.local_player().is_some(), "{file}: nobody was let in");
 
     let files: MemoryFetch = placewright_assets::built_in_files(BUILD_ID, Side::Client, |to| {
-        loose::add_place(to, &path, &classes)
+        loose::add_place(to, &around, &unions)
     })
     .unwrap();
     let loader = || placewright_assets::built_in_over(BUILD_ID, Side::Client, files.clone());
