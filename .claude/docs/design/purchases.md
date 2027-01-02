@@ -1,6 +1,6 @@
 # Purchases
 
-What a game sells for Robux on Roblox it sells for real money here, through `MarketplaceService` and the payment providers of the developer's choice, each for the platforms it serves. They are PayPal, for Windows, Linux and browsers, and [Google Play](google-play.md), for Android.
+What a game sells for Robux on Roblox it sells for real money here, through `MarketplaceService` and the payment providers of the developer's choice, each for the platforms it serves. They are PayPal, for Windows, Linux and browsers, and [Google Play](google-play.md), for Android. What is paid each month is in [subscriptions](subscriptions.md), which goes by what is here.
 
 **Proposed:** everything in this doc but these, which are decided:
 
@@ -12,6 +12,7 @@ What a game sells for Robux on Roblox it sells for real money here, through `Mar
 - In a hosted game a purchase is never given on the client's word.
 - A hosted game reaches PayPal by its REST Orders API, with a client id and a secret. Every call goes out from the game's own servers: nothing outside has to reach them.
 - The single-player game sells through PayPal too, by a serverless [relay](purchase-relay.md) that the wizard deploys, on Cloudflare or one other host.
+- [Subscriptions](subscriptions.md) renew by themselves, need a login in a hosted game, and one of them may count as Roblox Premium.
 - The wizard asks for what the chosen outputs need, for a server, the single-player game or both, and leads the developer through setting up PayPal, the relay's host and the keys.
 
 ## Who does what
@@ -49,6 +50,7 @@ Through a [store of the player's device](#a-store-of-the-device) there is no pag
 | The relay, its hosts and what deploys it | `crates/payments/relay`, `src/relay`, `src/hosts` |
 | [Google Play](google-play.md) | `crates/payments/src/google_play` |
 | `MarketplaceService`, both sides, and what becomes of an order | `crates/script/src/market/` |
+| [Subscriptions](subscriptions.md) | `subscriptions.rs` in `crates/roles/src/purchases`, `crates/payments/src/paypal` and `crates/script/src/market`; `crates/payments/src/renewals.rs` |
 | The default prompt | `crates/client/src/shop.rs` |
 | Finding ids | `crates/packager/src/purchases.rs` |
 | Looking them up | `crates/download/src/sold.rs`, `open_cloud.rs` |
@@ -79,9 +81,10 @@ Servers on many machines must share the data store, so each host needs the same 
 
 ## The history of sales
 
-Each order that is given or declined leaves one line, a `Sale`, in a store of the game's data store that no script can reach: who, whether a product or a pass, its id and name, the price in Robux and the money, the provider and its name for the payment, the receipt, the place, when it was ordered, and when and how it ended. Lines are kept for 2 years, of a player who [deleted their account](account-deletion.md) too. They hold the player's number and no name.
+Each order that is given or declined leaves one line, a `Sale`, in a store of the game's data store that no script can reach: who, whether a product, a pass or a month of a subscription, its id and name, the price in Robux and the money, the provider and its name for the payment, the receipt, the place, when it was ordered, and when and how it ended. Lines are kept for 2 years, of a player who [deleted their account](account-deletion.md) too. They hold the player's number and no name.
 
 - **One line, whenever a server stops.** The line is written before the order is removed, under a key made from the order's own, and only if it is not there. A server that stops between the two leaves the order paid and given; the next writes no second line and removes it. If the line cannot be written, the order stays until it can.
+- **Each payment of a subscription is a line**, whoever saw it first. One refunded turns its line into a declined one, with that reason.
 - **Declined** is what the provider refused, called off or took too little for, with the reason. An order nobody paid in time, a payment that never began and a device's store closed with nothing bought leave no line, and nor does a test purchase.
 - `ListSales` reads them, the newest first, of everyone or of one player, between two times, in pages. `SalesTotals` adds up those it is given, the money by currency.
 - `ListOrders` reads the orders that are kept. `Order::stage` tells one only `Made` from one `Begun` with the provider and one `Paid` and not given yet.
@@ -124,12 +127,13 @@ The client's half is `placewright_roles::DeviceStore`, which a host gives its cl
 | `relay` | Its module of the [relay](purchase-relay.md#the-code), for the single-player game |
 | `serves(use)` | Whether players can pay in a game played so, and if not why, as a sentence for the developer |
 | `takes(currency)` | Whether it takes a currency |
+| `subscribes(use)` | Whether it renews [subscriptions](subscriptions.md) in a game played so; no, unless it says so |
 | `open(settings, asks)` | A `Teller` at work. `asks` is how it reaches its servers: `Internet`, or a test's stand-in |
 | `open_alone(settings)` | For one that sells in a game played alone with no relay: a `Teller` that asks nobody. Its fields for `Alone` go into that game's pack, so none is a secret |
 
 A `Use` is `Hosted` or `Alone`: on the developer's servers, or on the player's machine, with a relay or by the store of the device. The outputs of a project say which it has. The project file, the wizard, the packager and the server ask only these functions, and know no provider's fields.
 
-A `Teller` has `begin(bill)`, which gives the page the player pays on and the provider's name for the payment, or what the store of the device is to sell; and `look(id, order)`, which says how it stands and takes the money if the player has agreed. Each teller works on a thread of its own, so a slow provider holds up no other.
+A `Teller` has `begin(bill)`, which gives the page the player pays on and the provider's name for the payment, or what the store of the device is to sell; and `look(id, order)`, which says how it stands and takes the money if the player has agreed. `tend(id, record, what)` is for a subscription: how it stands, to begin it, or to cancel it. Each teller works on a thread of its own, so a slow provider holds up no other.
 
 **To add a provider:** write a module in `crates/payments/src` that implements `Provider`, and add it to the list in `providers()`. One that lacks a part is in `planned()` until it has it, and a project that names it is told so. The wizard shows those of both lists, and lets a game choose those of the first. One whose secret is a file says how it is read (`key_file`), one that goes by the app's ids which field has them (`app_ids`), and one in whose store the list has to be what sends it (`sends`). One that serves `Alone` also gives its module of the relay, or `open_alone`. `fake.rs` is another with a page and `fake_store.rs` one with a store of the device, both for tests, which no project can name.
 
@@ -145,13 +149,13 @@ It is reached by the [Orders API, version 2](https://developer.paypal.com/api/or
 - Once done, PayPal sends the browser to a page that says to go back to the game: the native client listens for it on a port of its own machine, and the browser client has `back.html`. Nothing is believed of it, and without it the purchase goes the same.
 - PayPal recommends webhooks over asking again and again, and [says that it limits rates](https://developer.paypal.com/api/rate-limiting) without giving a number. A webhook would need a public address.
 - **It has not been tried with PayPal**, live or in the sandbox: the tests stand in for its servers with the answers its documentation gives. Not verified: that it takes a return address of `http://127.0.0.1`, and what a player sees with no return address.
-- A refund or a dispute takes nothing back from the player.
+- A refund or a dispute takes nothing back from the player, but for [a subscription's](subscriptions.md#the-record).
 
 ## What is sold
 
-`[purchases]` in the [project file](../packager.md#the-project-file) holds the list: each product and pass with its id, name, description, price in Robux and icon. It goes to both packs beside [what is known of assets](../packager.md#what-is-known-of-an-asset), and `GetProductInfo`, the prompt and the price all read it. The provider's settings go to the server's `payments.toml` alone. What has no price is not for sale.
+`[purchases]` in the [project file](../packager.md#the-project-file) holds the list: each product, pass and subscription with its id, name, description, price in Robux and icon. A subscription may have a `price` in the game's currency in place of one in Robux, as on Roblox. It goes to both packs beside [what is known of assets](../packager.md#what-is-known-of-an-asset), and `GetProductInfo`, the prompt and the price all read it. The provider's settings go to the server's `payments.toml` alone. What has no price is not for sale.
 
-**Finding the ids.** The place's scripts are read by the same `Follower` that finds the ids of places, so an id is found through variables, tables, module constants, parameters and attributes. Products and passes are told apart by what takes them: the methods that prompt, `UserOwnsGamePassAsync`, `GetProductInfo` with its `InfoType`, and what `receipt.ProductId` is compared with or looks up in a table. After those, a number of a million or more that nothing uses in a way that can be followed counts if its names say it is one, as `Products = { Coins = ... }` or an attribute `VipPassId`. This looks only at places that use a purchase call at all, which is also what makes the wizard show its Purchases step. A use whose id cannot be told is listed for the developer to add by hand.
+**Finding the ids.** The place's scripts are read by the same `Follower` that finds the ids of places, so an id is found through variables, tables, module constants, parameters and attributes. Products and passes are told apart by what takes them: the methods that prompt, `UserOwnsGamePassAsync`, `GetProductInfo` with its `InfoType`, and what `receipt.ProductId` is compared with or looks up in a table. After those, a number of a million or more that nothing uses in a way that can be followed counts if its names say it is one, as `Products = { Coins = ... }` or an attribute `VipPassId`. The id of a subscription is text, `EXP-` and a number, which nothing else is, so each one in a script, an attribute or a value object counts. This looks only at places that use a purchase call at all, which is also what makes the wizard show its Purchases step. A use whose id cannot be told is listed for the developer to add by hand.
 
 **Looking them up.** On the developer's click, with the keys and manners of [the asset step](../packager.md#downloading-assets), from Roblox's documented Open Cloud:
 
@@ -159,8 +163,9 @@ It is reached by the [Orders API, version 2](https://developer.paypal.com/api/or
 |---|---|---|
 | A product | `GET https://apis.roblox.com/developer-products/v2/universes/<experience>/developer-products/<id>/creator` | `developer-product:read` |
 | A pass | `GET https://apis.roblox.com/game-passes/v1/universes/<experience>/game-passes/<id>/creator` | `game-pass:read` |
+| A subscription | `GET https://apis.roblox.com/experience-subscriptions/v1/experiences/<experience>/experience-subscriptions/EXP-<id>` | `universe.subscription-product:read` |
 
-Both need the experience's id, which no place file holds and the developer types. An answer fills an entry nobody has touched, and marks it `fetched`; one changed by hand loses the mark and is not written over by a later scan or fetch, but for that row's own Fetch. One that fails says why and is left to fill in; it stops neither the wizard nor a build. These requests have been made only to a stand-in on the same machine, never with a real key.
+All need the experience's id, which no place file holds and the developer types. An answer fills an entry nobody has touched, and marks it `fetched`; one changed by hand loses the mark and is not written over by a later scan or fetch, but for that row's own Fetch. One that fails says why and is left to fill in; it stops neither the wizard nor a build. [Roblox's reference](https://create.roblox.com/docs/cloud/reference/features/universes) marks the one for subscriptions experimental and for its own apps, so a key may be refused. Its answer has no price for one sold in local currency, which the developer types. These requests have been made only to a stand-in on the same machine, never with a real key.
 
 ## `MarketplaceService`
 
@@ -171,6 +176,7 @@ Both need the experience's id, which no place file holds and the developer types
 | `ProcessReceipt` | With `PlayerId`, `PlaceIdWherePurchased`, `PurchaseId`, `ProductId`, `CurrencySpent` in Robux, `CurrencyType` and `ProductPurchaseChannel` |
 | `UserOwnsGamePassAsync` | From either side, and not cached |
 | `GetProductInfo`, `GetProductInfoAsync` of a product or a pass | From the list. `PriceInRobux` is the number in Robux, since scripts reckon with it |
+| The members for subscriptions, Premium and `PromptBulkPurchase` | See [subscriptions](subscriptions.md#scripts) |
 | `PromptPurchase`, `PromptBundlePurchase`, `PlayerOwnsAsset`, `PlayerOwnsBundle` | Roblox's own goods: the prompt says it is not for sale, and nothing is owned |
 
 The prompt is the panel `CoreGui.Purchase.Panel`, drawn by us: the item, its price in real money, Buy and Cancel. The client opens only an `https://` page, and only after its player pressed Buy; in a browser a page that is blocked opens from the panel's button.
@@ -184,8 +190,9 @@ A guest is a key on one computer, so what a guest bought is gone when the key is
 ## Not built
 
 - [Restoring](purchase-relay.md#restoring-what-was-bought) what was bought in the single-player game on another machine or after a lost save.
-- Subscriptions, Premium, bulk purchases and `BindReceiptHandler`, `GetDeveloperProductsAsync`, `GetPassOwnershipAsync`.
-- Taking back what was refunded.
+- [Subscriptions](subscriptions.md#to-come) through Google Play and in the single-player game.
+- `BindReceiptHandler`, `GetDeveloperProductsAsync`, `GetPassOwnershipAsync`.
+- Taking back a product or pass that was refunded.
 - The item's icon in the prompt. A game's own text that says `R$` is left as it is.
 
 ## Tests

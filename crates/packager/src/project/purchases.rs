@@ -7,22 +7,22 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use placewright_payments::{
-    env_var, planned, provider, providers, serving, Field, Item as Sale, Provider,
+    amount, env_var, planned, provider, providers, serving, Field, Item as Sale, Provider,
     Relay as Reached, Sales, Settings, Use, DEFAULT_PROVIDER,
 };
-use placewright_roles::{Goods, Money, Platform};
+use placewright_roles::{subscription_number, Goods, Money, Platform};
 use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike};
 
 use super::relay::{self, Relay};
 use super::{put, put_ids, put_text, Checker, Note, Outputs, ProjectError, LARGEST_ID};
 
-/// The most Robux a product or a pass may cost, as on Roblox.
+/// The most Robux one thing may cost, as on Roblox.
 pub const MOST_ROBUX: u64 = 1_000_000_000;
 
 /// The longest name of what is sold, in characters.
 pub const MOST_SALE_NAME: usize = 100;
 
-const FIELDS: [(&str, bool); 11] = [
+const FIELDS: [(&str, bool); 14] = [
     ("provider", true),
     ("providers", true),
     ("currency", true),
@@ -31,8 +31,11 @@ const FIELDS: [(&str, bool); 11] = [
     ("standalone", true),
     ("skipped-products", true),
     ("skipped-passes", true),
+    ("skipped-subscriptions", true),
+    ("premium", true),
     ("products", true),
     ("passes", true),
+    ("subscriptions", true),
     ("relay", true),
 ];
 const SALE_FIELDS: [(&str, bool); 6] = [
@@ -43,6 +46,29 @@ const SALE_FIELDS: [(&str, bool); 6] = [
     ("icon", true),
     ("fetched", true),
 ];
+
+/// What a subscription has beside those.
+const PRICE: (&str, bool) = ("price", true);
+
+/// Where the file lists what is sold of one kind.
+pub fn list_of(goods: Goods) -> &'static str {
+    match goods {
+        Goods::Product => "products",
+        Goods::Pass => "passes",
+        Goods::Subscription => "subscriptions",
+    }
+}
+
+/// The id of what is sold as the file and the scripts have it.
+pub fn id_text(goods: Goods, id: u64) -> String {
+    goods.id_text(i64::try_from(id).unwrap_or(0))
+}
+
+/// Reads the id of a subscription, as `EXP-11111111`.
+pub fn subscription_id(text: &str) -> Option<u64> {
+    let number = subscription_number(text.trim())?;
+    u64::try_from(number).ok()
+}
 
 /// How a game's players buy what it sells.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +82,7 @@ pub struct Purchases {
     /// The products and the passes the scripts name that the developer took off the list.
     pub skipped_products: Vec<u64>,
     pub skipped_passes: Vec<u64>,
+    pub skipped_subscriptions: Vec<u64>,
     /// Whether a game played on the player's own machine sells anything. One that does not
     /// needs no relay.
     pub sells_alone: bool,
@@ -155,6 +182,7 @@ impl Default for Purchases {
             experience: None,
             skipped_products: Vec::new(),
             skipped_passes: Vec::new(),
+            skipped_subscriptions: Vec::new(),
             sells_alone: true,
             relay: Relay::default(),
         }
@@ -253,19 +281,13 @@ impl Purchases {
         self.relay.told = std::mem::take(&mut from.relay.told);
     }
 
-    /// The products, or the passes, on the list.
+    /// What is on the list of one kind.
     pub fn items(&self, goods: Goods) -> &Vec<Sale> {
-        match goods {
-            Goods::Product => &self.sales.products,
-            Goods::Pass => &self.sales.passes,
-        }
+        self.sales.items(goods)
     }
 
     pub fn items_mut(&mut self, goods: Goods) -> &mut Vec<Sale> {
-        match goods {
-            Goods::Product => &mut self.sales.products,
-            Goods::Pass => &mut self.sales.passes,
-        }
+        self.sales.items_mut(goods)
     }
 
     /// The ids taken off the list.
@@ -273,6 +295,7 @@ impl Purchases {
         match goods {
             Goods::Product => &mut self.skipped_products,
             Goods::Pass => &mut self.skipped_passes,
+            Goods::Subscription => &mut self.skipped_subscriptions,
         }
     }
 
@@ -280,6 +303,7 @@ impl Purchases {
         match goods {
             Goods::Product => &self.skipped_products,
             Goods::Pass => &self.skipped_passes,
+            Goods::Subscription => &self.skipped_subscriptions,
         }
     }
 
@@ -358,11 +382,24 @@ impl Checker<'_> {
             check_worth(worth).map_err(|why| self.error(self.value_line(table, "robux"), why))?;
             sales.robux = worth;
         }
-        sales.products = self.sales(table, "products", notes)?;
-        sales.passes = self.sales(table, "passes", notes)?;
+        for goods in Goods::ALL {
+            let (from, currency) = (list_of(goods), sales.currency.clone());
+            *sales.items_mut(goods) = self.sales(table, from, goods, &currency, notes)?;
+        }
+        let how = "the id of one of [[purchases.subscriptions]], as premium = \"EXP-11111111\"";
+        if let Some(premium) = self.string(table, within, "premium", how)? {
+            let id = subscription_id(&premium);
+            let id = id.filter(|id| sales.subscriptions.iter().any(|one| one.id == *id));
+            if id.is_none() {
+                let why = format!("{within}.premium must be {how}");
+                return Err(self.error(self.value_line(table, "premium"), &why));
+            }
+            sales.premium = id;
+        }
         purchases.experience = self.integer(table, within, "experience", 1, LARGEST_ID)?;
         purchases.skipped_products = self.ids(table, within, "skipped-products")?;
         purchases.skipped_passes = self.ids(table, within, "skipped-passes")?;
+        purchases.skipped_subscriptions = self.skipped(table, within)?;
         purchases.sells_alone = self.boolean(table, within, "standalone")?.unwrap_or(true);
         purchases.relay = self.relay(table, notes)?;
         Ok(purchases)
@@ -456,11 +493,77 @@ impl Checker<'_> {
         Ok(())
     }
 
-    /// The `[[purchases.products]]` or `[[purchases.passes]]` entries.
+    /// The subscriptions taken off the list.
+    fn skipped(&self, table: &dyn TableLike, within: &str) -> Result<Vec<u64>, ProjectError> {
+        let field = "skipped-subscriptions";
+        let Some(item) = table.get(field) else {
+            return Ok(Vec::new());
+        };
+        let ids = item.as_array().and_then(|list| {
+            let ids = list.iter().map(|id| subscription_id(id.as_str()?));
+            ids.collect::<Option<Vec<_>>>()
+        });
+        ids.ok_or_else(|| {
+            let why = format!("{within}.{field} must be a list, as {field} = [\"EXP-11111111\"]");
+            self.error(self.value_line(table, field), &why)
+        })
+    }
+
+    /// The id of an entry, as its list has ids.
+    fn sale_id(
+        &self,
+        one: &Table,
+        within: &str,
+        goods: Goods,
+    ) -> Result<Option<u64>, ProjectError> {
+        if goods != Goods::Subscription {
+            return self.integer(one, within, "id", 1, LARGEST_ID);
+        }
+        let how = "what the scripts call it, as id = \"EXP-11111111\"";
+        let Some(text) = self.string(one, within, "id", how)? else {
+            return Ok(None);
+        };
+        let id = subscription_id(&text).ok_or_else(|| {
+            let why = format!("{within}.id must be {how}");
+            self.error(self.value_line(one, "id"), &why)
+        })?;
+        Ok(Some(id))
+    }
+
+    /// The price of a subscription in real money.
+    fn money(
+        &self,
+        one: &Table,
+        within: &str,
+        currency: &str,
+    ) -> Result<Option<String>, ProjectError> {
+        let Some(item) = one.get(PRICE.0) else {
+            return Ok(None);
+        };
+        let wrong = |why: String| self.error(self.value_line(one, PRICE.0), &why);
+        if one.contains_key("robux") {
+            return Err(wrong(format!(
+                "{within} has both robux and price. Keep the one it is sold for"
+            )));
+        }
+        let given = amount(item);
+        given
+            .filter(|text| is_price(text, currency))
+            .map(Some)
+            .ok_or_else(|| {
+                wrong(format!(
+                "{within}.price must be what it costs each month in {currency}, as price = \"4.99\""
+            ))
+            })
+    }
+
+    /// The entries of one kind, such as those of `[[purchases.products]]`.
     fn sales(
         &self,
         table: &dyn TableLike,
         list: &str,
+        goods: Goods,
+        currency: &str,
         notes: &mut Vec<Note>,
     ) -> Result<Vec<Sale>, ProjectError> {
         let within = format!("purchases.{list}");
@@ -475,14 +578,23 @@ impl Checker<'_> {
         };
         let mut sales: Vec<Sale> = Vec::new();
         for one in array {
-            self.note_fields(one, &format!("{within}."), &SALE_FIELDS, notes);
-            let id = self.integer(one, &within, "id", 1, LARGEST_ID)?;
-            let id = id.ok_or_else(|| {
-                let why = "this has no id. Give it the one the game's scripts sell it by, as \
-                           id = 123456";
-                self.error(self.line(one.span()), why)
+            let is_monthly = goods == Goods::Subscription;
+            let mut known = SALE_FIELDS.to_vec();
+            known.extend(is_monthly.then_some(PRICE));
+            self.note_fields(one, &format!("{within}."), &known, notes);
+            let id = self.sale_id(one, &within, goods)?.ok_or_else(|| {
+                let as_in = match is_monthly {
+                    true => "\"EXP-11111111\"",
+                    false => "123456",
+                };
+                let why = format!(
+                    "this has no id. Give it the one the game's scripts sell it by, as \
+                     id = {as_in}"
+                );
+                self.error(self.line(one.span()), &why)
             })?;
             if sales.iter().any(|sale| sale.id == id) {
+                let id = id_text(goods, id);
                 let why = format!("two of [[{within}]] have the id {id}. Keep one of them");
                 return Err(self.error(self.value_line(one, "id"), &why));
             }
@@ -501,6 +613,10 @@ impl Checker<'_> {
                 name,
                 description: text("description")?,
                 robux: self.integer(one, &within, "robux", 1, MOST_ROBUX)?,
+                money: match is_monthly {
+                    true => self.money(one, &within, currency)?,
+                    false => None,
+                },
                 icon: self.integer(one, &within, "icon", 1, LARGEST_ID)?,
                 fetched: self.boolean(one, &within, "fetched")?.unwrap_or_default(),
             });
@@ -546,6 +662,13 @@ pub(super) fn write(root: &mut Table, purchases: &Purchases) {
     }
     put_ids(table, "skipped-products", &purchases.skipped_products);
     put_ids(table, "skipped-passes", &purchases.skipped_passes);
+    let skipped = purchases.skipped_subscriptions.iter();
+    let skipped: Vec<_> = skipped
+        .map(|id| id_text(Goods::Subscription, *id))
+        .collect();
+    put_texts(table, "skipped-subscriptions", &skipped);
+    let premium = sales.premium.map(|id| id_text(Goods::Subscription, id));
+    put_text(table, "premium", premium.as_deref());
     for paid in &purchases.through {
         let name = paid.provider().name();
         let fields = || paid.provider().fields().iter().filter(|f| !f.secret);
@@ -561,8 +684,24 @@ pub(super) fn write(root: &mut Table, purchases: &Purchases) {
         }
     }
     relay::write(table, &purchases.relay);
-    write_sales(table, "products", &sales.products);
-    write_sales(table, "passes", &sales.passes);
+    for goods in Goods::ALL {
+        write_sales(table, goods, sales.items(goods), &sales.currency);
+    }
+}
+
+/// Writes a list of texts, which is left as it is laid out if it says the same.
+fn put_texts(table: &mut dyn TableLike, field: &str, texts: &[String]) {
+    let old = table.get(field).and_then(Item::as_array);
+    let is_so = old.is_some_and(|old| {
+        let old = old.iter().map(|text| text.as_str().unwrap_or_default());
+        old.eq(texts.iter().map(String::as_str))
+    });
+    if texts.is_empty() {
+        table.remove(field);
+    } else if !is_so {
+        let list: Array = texts.iter().map(String::as_str).collect();
+        put(table, field, false, list.into());
+    }
 }
 
 /// Names the providers as the file did: one alone as `provider`, unless it has a list.
@@ -584,7 +723,13 @@ fn write_chosen(table: &mut dyn TableLike, through: &[Paid]) {
     }
 }
 
-fn write_sales(table: &mut dyn TableLike, list: &str, sales: &[Sale]) {
+/// Whether the text is an amount above nothing in the currency.
+fn is_price(text: &str, currency: &str) -> bool {
+    Money::parse(text, currency).is_some_and(|money| money.parts > 0)
+}
+
+fn write_sales(table: &mut dyn TableLike, goods: Goods, sales: &[Sale], currency: &str) {
+    let list = list_of(goods);
     if sales.is_empty() {
         table.remove(list);
         return;
@@ -596,8 +741,11 @@ fn write_sales(table: &mut dyn TableLike, list: &str, sales: &[Sale]) {
         return;
     };
     let id_of = |one: &Table| {
-        let id = one.get("id").and_then(Item::as_integer);
-        id.and_then(|id| u64::try_from(id).ok())
+        let id = one.get("id")?;
+        match goods {
+            Goods::Subscription => subscription_id(id.as_str()?),
+            _ => u64::try_from(id.as_integer()?).ok(),
+        }
     };
     // One still sold keeps the comments in it.
     array.retain(|one| sales.iter().any(|sale| id_of(one) == Some(sale.id)));
@@ -610,13 +758,22 @@ fn write_sales(table: &mut dyn TableLike, list: &str, sales: &[Sale]) {
         let Some(one) = array.get_mut(at) else {
             continue;
         };
-        put(one, "id", false, (sale.id as i64).into());
+        let id = match goods {
+            Goods::Subscription => id_text(goods, sale.id).into(),
+            _ => (sale.id as i64).into(),
+        };
+        put(one, "id", false, id);
         let some = |text: &'_ str| (!text.is_empty()).then(|| text.to_owned());
         put_text(one, "name", some(&sale.name).as_deref());
         put_text(one, "description", some(&sale.description).as_deref());
         match sale.robux {
             Some(robux) => put(one, "robux", false, (robux as i64).into()),
             None => drop(one.remove("robux")),
+        }
+        // A price that says the same is left as it is written.
+        let money = sale.money.as_ref().filter(|text| is_price(text, currency));
+        if one.get(PRICE.0).and_then(amount).as_ref() != money {
+            put_text(one, PRICE.0, money.map(String::as_str));
         }
         match sale.icon {
             Some(icon) => put(one, "icon", false, (icon as i64).into()),

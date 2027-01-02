@@ -9,6 +9,7 @@ pub(crate) mod panel;
 pub(crate) mod panel_data;
 pub(crate) mod panel_seen;
 pub(crate) mod place;
+pub(crate) mod renewing;
 pub(crate) mod run;
 pub(crate) mod samples;
 pub(crate) mod start;

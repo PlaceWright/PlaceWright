@@ -211,6 +211,12 @@ const RULES: &[Rule] = &[
                   tiers really differ here, the difference is a method of a role trait",
         allow: &[
             Allow {
+                path: "crates/script/src/assets/details.rs",
+                item: Some("fn subscription_info"),
+                why: "gives `PriceTier`, a field scripts read of a subscription to compare \
+                      prices by",
+            },
+            Allow {
                 path: "crates/packager/src/shipping/outputs.rs",
                 item: Some("const STANDALONE_FOLDER"),
                 why: "names the folder on disk the packager puts the single-player game in, \

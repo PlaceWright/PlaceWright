@@ -8,7 +8,8 @@ use placewright_download::{look_up, Answer, Details, Failure, Fetching, Lookup};
 use placewright_packager::assets::Status;
 use placewright_packager::place_ids::check_id;
 use placewright_packager::project::{
-    check_currency, check_worth, Paid, Purchases, Standing, MOST_SALE_NAME,
+    check_currency, check_worth, id_text, subscription_id, Paid, Purchases, Standing,
+    MOST_SALE_NAME,
 };
 use placewright_packager::purchases::{self, Evidence};
 use placewright_payments::{Fault, Field, Item, Provider, Settings, Use};
@@ -152,6 +153,11 @@ impl Wizard {
         self.set_purchases(|purchases| purchases.items_mut(goods)[at] = item);
     }
 
+    /// The subscription whose subscribers count as members of Roblox Premium, if one is to.
+    pub fn set_premium(&mut self, id: Option<u64>) {
+        self.set_purchases(|purchases| purchases.sales.premium = id);
+    }
+
     /// The id being typed to add, and what it is of.
     pub fn typed_sold(&mut self) -> &mut (Goods, String) {
         self.shop
@@ -162,11 +168,16 @@ impl Wizard {
     /// Adds the id typed to the list.
     pub fn add_sold(&mut self) -> Result<(), String> {
         let (goods, text) = self.typed_sold().clone();
-        let id = match check_id(text.trim()) {
+        let id = match goods {
+            Goods::Subscription => subscription_id(text.trim())
+                .ok_or_else(|| "a subscription\'s is as EXP-11111111".to_owned()),
+            _ => check_id(text.trim()),
+        };
+        let id = match id {
             Ok(id) => id,
             Err(why) => return self.refuse(format!("That is no id: {why}.")),
         };
-        let what = name_of(goods);
+        let (what, shown) = (name_of(goods), id_text(goods, id));
         if self
             .project
             .purchases
@@ -174,7 +185,7 @@ impl Wizard {
             .iter()
             .any(|one| one.id == id)
         {
-            return self.refuse(format!("The {what} {id} is on the list already."));
+            return self.refuse(format!("The {what} {shown} is on the list already."));
         }
         self.set_purchases(|purchases| {
             purchases
@@ -186,7 +197,7 @@ impl Wizard {
             });
         });
         self.typed_sold().1.clear();
-        self.done(format!("Added the {what} {id}."));
+        self.done(format!("Added the {what} {shown}."));
         Ok(())
     }
 
@@ -197,6 +208,9 @@ impl Wizard {
         self.shop.stands.remove(&(goods, id));
         self.set_purchases(|purchases| {
             purchases.items_mut(goods).retain(|item| item.id != id);
+            if goods == Goods::Subscription && purchases.sales.premium == Some(id) {
+                purchases.sales.premium = None;
+            }
             if is_found && !purchases.skipped(goods).contains(&id) {
                 purchases.skipped_mut(goods).push(id);
             }
@@ -209,6 +223,7 @@ impl Wizard {
         self.set_purchases(|purchases| {
             purchases.skipped_products.clear();
             purchases.skipped_passes.clear();
+            purchases.skipped_subscriptions.clear();
             purchases::list(purchases, &found);
         });
     }
@@ -217,8 +232,8 @@ impl Wizard {
     /// that were fetched too. One the developer wrote is never among them.
     pub fn sold_to_look_up(&self, again: bool) -> Vec<Sold> {
         let purchases = &self.project.purchases;
-        let kinds = [Goods::Product, Goods::Pass].into_iter();
-        kinds
+        Goods::ALL
+            .into_iter()
             .flat_map(|goods| purchases.items(goods).iter().map(move |one| (goods, one)))
             .filter(|(_, item)| is_bare(item) || (again && item.fetched))
             .map(|(goods, item)| (goods, item.id))
@@ -330,8 +345,7 @@ impl Wizard {
     /// those too that could not be.
     pub fn icons_to_download(&self, retry: bool) -> Vec<u64> {
         let sales = &self.project.purchases.sales;
-        let items = sales.products.iter().chain(&sales.passes);
-        let icons: BTreeSet<u64> = items.filter_map(|item| item.icon).collect();
+        let icons: BTreeSet<u64> = sales.all().filter_map(|item| item.icon).collect();
         let mut wanted = self.assets.wanted(retry);
         wanted.retain(|id| icons.contains(id));
         wanted
@@ -415,6 +429,8 @@ impl Wizard {
                     name: details.name.chars().take(MOST_SALE_NAME).collect(),
                     description: details.description.clone(),
                     robux: details.robux,
+                    // Roblox does not say what one in real money costs.
+                    money: item.money.take().filter(|_| details.robux.is_none()),
                     icon: details.icon,
                     fetched: true,
                 };
@@ -553,5 +569,6 @@ pub(crate) fn name_of(goods: Goods) -> &'static str {
     match goods {
         Goods::Product => "developer product",
         Goods::Pass => "game pass",
+        Goods::Subscription => "subscription",
     }
 }

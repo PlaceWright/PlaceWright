@@ -9,19 +9,22 @@ use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_gui::build::palette::{LIGHT, PANEL, PART, QUIET};
 use placewright_gui::build::{colour, dress, face, place, put, round};
 use placewright_gui::INSET;
-use placewright_script::{ShopPrompt, ShopState};
+use placewright_script::{ShopKind, ShopPrompt, ShopState};
 
 use crate::Client;
 
 /// The size of the panel, and the space at its edge, in pixels.
 const WIDE: f32 = 420.0;
 const HIGH: f32 = 236.0;
+/// How much higher it is where there is more to know before the player agrees.
+const NOTED: f32 = 70.0;
 const EDGE: f32 = 20.0;
 const BUTTON: f32 = 44.0;
 
 #[derive(Clone, Copy, Debug)]
 enum Press {
     Buy,
+    Cancel,
     OpenAgain,
     Close,
 }
@@ -37,6 +40,18 @@ pub(crate) struct Panel {
 /// The buttons a prompt has: the first stands out.
 fn buttons(prompt: &ShopPrompt) -> &'static [(Press, &'static str, &'static str)] {
     match &prompt.state {
+        ShopState::Offered if prompt.asks == ShopKind::Subscribe => &[
+            (Press::Buy, "Buy", "Subscribe"),
+            (Press::Close, "Close", "Not now"),
+        ],
+        ShopState::Offered if prompt.asks == ShopKind::Cancel => &[
+            (Press::Buy, "Buy", "Cancel subscription"),
+            (Press::Close, "Close", "Keep it"),
+        ],
+        ShopState::Told(_) if prompt.can_cancel => &[
+            (Press::Close, "Close", "OK"),
+            (Press::Cancel, "CancelSubscription", "Cancel subscription"),
+        ],
         ShopState::Offered => &[
             (Press::Buy, "Buy", "Buy"),
             (Press::Close, "Close", "Cancel"),
@@ -54,7 +69,24 @@ fn buttons(prompt: &ShopPrompt) -> &'static [(Press, &'static str, &'static str)
 }
 
 fn message(prompt: &ShopPrompt) -> String {
+    let pays = match &prompt.state {
+        ShopState::Offered if prompt.asks == ShopKind::Cancel => "",
+        ShopState::Offered if prompt.is_test => "This is a test. You will not be charged.",
+        ShopState::Offered if prompt.in_store => "You pay in the store of this device.",
+        _ => "You agree to it on a page that opens in your browser.",
+    };
     match &prompt.state {
+        ShopState::Offered if !prompt.note.is_empty() => {
+            format!("{} {pays}", prompt.note).trim_end().to_owned()
+        }
+        ShopState::Bought if prompt.asks == ShopKind::Subscribe => {
+            "You have it now, for as long as you subscribe.".to_owned()
+        }
+        ShopState::Paying if prompt.asks == ShopKind::Subscribe && !prompt.in_store => {
+            "Agree on the page that has opened in your browser. The game can take a minute to \
+             notice. If you close this, what you agree to there still begins."
+                .to_owned()
+        }
         ShopState::Offered if prompt.is_test => {
             "This is a test purchase. You will not be charged.".to_owned()
         }
@@ -92,6 +124,7 @@ impl Panel {
     fn open(model: &mut DataModel, prompt: ShopPrompt) -> Option<Panel> {
         let core = model.create_service("CoreGui").ok()?;
         let item = Value::enum_item;
+        let more = if prompt.note.is_empty() { 0.0 } else { NOTED };
         let layer = [
             ("ResetOnSpawn", Value::Bool(false)),
             ("DisplayOrder", Value::Int(30)),
@@ -101,7 +134,7 @@ impl Panel {
         let ground = [
             ("AnchorPoint", Value::Vector2([0.5; 2])),
             ("Position", place([0.5; 2], [0.0; 2])),
-            ("Size", place([0.0; 2], [WIDE, HIGH])),
+            ("Size", place([0.0; 2], [WIDE, HIGH + more])),
             ("BackgroundColor3", colour(PANEL)),
             ("BorderSizePixel", Value::Int(0)),
             ("Active", Value::Bool(true)),
@@ -109,16 +142,26 @@ impl Panel {
         let ground = put(model, Some(top), "Frame", "Panel", &ground)?;
         round(model, ground, 10.0);
         let scale = put(model, Some(ground), "UIScale", "Fits", &[])?;
-        let title = match prompt.state {
-            ShopState::Bought => "Thank you",
-            _ => "Buy item",
+        let title = match (prompt.asks, &prompt.state) {
+            (ShopKind::Cancel, _) => "Cancel subscription",
+            (_, ShopState::Bought) => "Thank you",
+            (ShopKind::Subscribe, _) => "Subscription",
+            (ShopKind::Buy, _) => "Buy item",
         };
         let left = item("TextXAlignment", 0);
         for (name, text, size, weight, tint, from, high) in [
             ("Title", title, 20.0, 700, LIGHT, EDGE, 24.0),
             ("Item", &prompt.name, 18.0, 500, LIGHT, 58.0, 24.0),
             ("Price", &prompt.price, 24.0, 700, LIGHT, 84.0, 30.0),
-            ("Message", &message(&prompt), 14.0, 400, QUIET, 116.0, 50.0),
+            (
+                "Message",
+                &message(&prompt),
+                14.0,
+                400,
+                QUIET,
+                116.0,
+                50.0 + more,
+            ),
         ] {
             let mut line = words(text, size, weight, tint);
             line.extend([
@@ -177,6 +220,7 @@ impl Client {
         for press in pressed.unwrap_or_default() {
             match press {
                 Press::Buy => self.runtime.shop_buy(),
+                Press::Cancel => self.runtime.shop_cancel(),
                 Press::OpenAgain => self.runtime.shop_open_again(),
                 Press::Close => self.runtime.shop_close(),
             }
@@ -202,7 +246,8 @@ impl Client {
         };
         // Made smaller where the screen has no room for it under the top bar.
         let screen = size.unwrap_or([1280.0, 720.0]);
-        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - INSET - 16.0) / HIGH);
+        let high = HIGH + NOTED;
+        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - INSET - 16.0) / high);
         let scale = Value::Number(f64::from(room.clamp(0.3, 1.0)));
         dress(&mut model, panel.scale, &[("Scale", scale)]);
     }

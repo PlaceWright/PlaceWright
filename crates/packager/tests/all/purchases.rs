@@ -830,4 +830,110 @@ fn the_fixture_places_ids_are_found_in_its_tables_and_attributes() {
     let of = |ids: &purchases::Ids| ids.keys().copied().collect::<Vec<_>>();
     assert_eq!(of(&found.products), [3754210372, 3754210613, 3754210925]);
     assert_eq!(of(&found.passes), [2134157908, 2134460523]);
+    assert_eq!(of(&found.subscriptions), [2718281828, 3141592653]);
+    assert!(found.offers_premium());
+}
+
+const MONTHLY: &str = r#"
+[purchases]
+provider = "paypal"
+currency = "USD"
+robux = 0.01
+skipped-subscriptions = ["EXP-93"]
+premium = "EXP-92"
+
+[[purchases.subscriptions]]
+id = "EXP-91"
+name = "The club"
+price = "4.99" # as on Roblox
+
+[[purchases.subscriptions]]
+id = "EXP-92"
+name = "Patron"
+robux = 999
+"#;
+
+#[test]
+fn subscriptions_are_read_and_written_back() {
+    let mut project = parse(MONTHLY).unwrap();
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), format!("{PLACE}{MONTHLY}"));
+    let sales = &mut project.purchases.sales;
+    let prices = sales.subscriptions.iter();
+    let prices = prices.map(|one| one.price(sales).unwrap().to_string());
+    assert_eq!(prices.collect::<Vec<_>>(), ["$4.99", "$9.99"]);
+    assert_eq!(sales.premium, Some(92));
+    assert_eq!(project.purchases.skipped_subscriptions, [93]);
+
+    let sales = &mut project.purchases.sales;
+    sales.subscriptions[0].money = None;
+    sales.subscriptions[0].robux = Some(500);
+    sales.subscriptions[1].robux = None;
+    sales.subscriptions[1].money = Some("12.50".to_owned());
+    sales.premium = Some(91);
+    let again = project::parse(&project.path, &project.to_toml()).unwrap();
+    assert_eq!(again.purchases, project.purchases);
+
+    for (from, to, says) in [
+        ("id = \"EXP-91\"", "id = 91", "id = \"EXP-11111111\""),
+        ("id = \"EXP-91\"", "id = \"91\"", "id = \"EXP-11111111\""),
+        ("id = \"EXP-91\"", "id = \"EXP-92\"", "have the id EXP-92"),
+        ("\"4.99\"", "\"4.999\"", "what it costs each month in USD"),
+        ("\"4.99\"", "\"0\"", "what it costs each month in USD"),
+        (
+            "robux = 999",
+            "robux = 999\nprice = \"1\"",
+            "both robux and price",
+        ),
+        (
+            "premium = \"EXP-92\"",
+            "premium = \"EXP-94\"",
+            "the id of one of",
+        ),
+    ] {
+        let why = parse(&MONTHLY.replace(from, to)).unwrap_err();
+        assert!(why.contains(says), "{why}");
+    }
+}
+
+#[test]
+fn the_ids_of_subscriptions_are_found_and_what_they_need_is_said() {
+    let source = "local Club = 'EXP-91'\n\
+        Market:PromptSubscriptionPurchase(player, Club)\n\
+        Market:GetUserSubscriptionStatusAsync(player, 'EXP-92')\n\
+        Market:PromptPremiumPurchase(player)";
+    let evidence = found("monthly", source);
+    let ids: Vec<_> = evidence.subscriptions.keys().copied().collect();
+    assert_eq!(ids, [91, 92]);
+    assert!(evidence.products.is_empty() && evidence.passes.is_empty());
+    assert!(evidence.sells() && evidence.offers_premium());
+
+    let folder = common::folder("purchases", "monthly-needs");
+    let said = |outputs: &str, more: &str| {
+        let project = selling(&folder, outputs, more);
+        purchases::unsubscribed(&project, &evidence).join("\n")
+    };
+    let hosted = "standalone = false\nserver = true";
+    // PayPal renews them for a hosted game, and nothing does yet for one played alone.
+    assert_eq!(said(hosted, MONTHLY), "");
+    let alone = said("standalone = true\nserver = true", MONTHLY);
+    assert!(
+        alone.contains("nobody can subscribe in the single-player game yet"),
+        "{alone}"
+    );
+    assert_eq!(alone.lines().count(), 1, "{alone}");
+    let none = said(hosted, &MONTHLY.replace("premium = \"EXP-92\"\n", ""));
+    assert!(
+        none.contains("one of the game's subscriptions stands for it"),
+        "{none}"
+    );
+
+    // One whose price Roblox did not give is asked for, though it was fetched.
+    let fetched = MONTHLY.replace("price = \"4.99\" # as on Roblox", "fetched = true");
+    let missing = purchases::missing(&selling(&folder, hosted, &fetched), &evidence).join("\n");
+    assert!(
+        missing.contains("the subscription EXP-91 has no price"),
+        "{missing}"
+    );
+    assert!(!missing.contains("EXP-92"), "{missing}");
 }

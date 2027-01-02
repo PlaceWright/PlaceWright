@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Ui};
 use placewright_download::why_not;
-use placewright_packager::project::{Paid, MOST_ROBUX, MOST_SALE_NAME};
+use placewright_packager::project::{id_text, Paid, MOST_ROBUX, MOST_SALE_NAME};
 use placewright_payments::Use;
 use placewright_roles::{Goods, Money};
 
@@ -21,12 +21,19 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
     style::space_group(ui);
     let sales = &wizard.project().purchases.sales;
     let (products, passes) = (sales.products.len(), sales.passes.len());
-    let all = sales.products.iter().chain(&sales.passes);
-    let priced = all.filter(|item| item.robux.is_some()).count();
-    let unpriced = products + passes - priced;
+    let monthly = sales.subscriptions.len();
+    let priced = sales
+        .all()
+        .filter(|item| item.price(sales).is_some())
+        .count();
+    let unpriced = sales.all().count() - priced;
     ui.horizontal(|ui| {
         style::stat(ui, products, plural(products, "product", "products"), None);
         style::stat(ui, passes, plural(passes, "pass", "passes"), None);
+        if monthly > 0 {
+            let name = plural(monthly, "subscription", "subscriptions");
+            style::stat(ui, monthly, name, None);
+        }
         style::stat(ui, priced, "priced", (priced > 0).then_some(true));
         let bad = (unpriced > 0).then_some(false);
         style::stat(ui, unpriced, "without a price", bad);
@@ -67,6 +74,7 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
     for (goods, title) in [
         (Goods::Product, "Developer products"),
         (Goods::Pass, "Game passes"),
+        (Goods::Subscription, "Subscriptions, paid each month"),
     ] {
         list(ui, wizard, goods, title);
     }
@@ -136,12 +144,13 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, goods: Goods, mut item: placewright_pay
         match goods {
             Goods::Product => "Product",
             Goods::Pass => "Pass",
+            Goods::Subscription => "Subscription",
         },
         wizard.look_up_of((goods, id)).cloned(),
     );
     let mut gone = false;
     ui.horizontal(|ui| {
-        let label = ui.label(format!("{what} {id}"));
+        let label = ui.label(format!("{what} {}", id_text(goods, id)));
         let name = egui::TextEdit::singleline(&mut item.name)
             .hint_text("Name")
             .char_limit(MOST_SALE_NAME)
@@ -153,7 +162,13 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, goods: Goods, mut item: placewright_pay
             .suffix(" Robux");
         let help = "The price in Robux, as the game's scripts know it. At 0 it is not for sale.";
         ui.add(price).labelled_by(label.id).on_hover_text(help);
-        item.robux = (robux > 0).then_some(robux);
+        if (robux > 0).then_some(robux) != item.robux {
+            item.robux = (robux > 0).then_some(robux);
+            item.money = None;
+        }
+        if goods == Goods::Subscription {
+            in_money(ui, &mut item, &wizard.project().purchases.sales.currency);
+        }
         match item.price(&wizard.project().purchases.sales) {
             Some(price) => ui.strong(price.to_string()),
             None => style::warning_text(ui, "Not for sale"),
@@ -192,6 +207,9 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, goods: Goods, mut item: placewright_pay
             used.on_hover_text(places.join("\n"));
         }
     });
+    if goods == Goods::Subscription {
+        premium(ui, wizard, id);
+    }
     match looked {
         Some(LookUp::Asking) => drop(style::muted(ui, "Fetching...")),
         Some(LookUp::Failed(why)) => {
@@ -214,6 +232,39 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, goods: Goods, mut item: placewright_pay
     }
 }
 
+/// The price of a subscription in real money, in place of one in Robux.
+fn in_money(ui: &mut Ui, item: &mut placewright_payments::Item, currency: &str) {
+    let label = ui.label("or");
+    let mut text = item.money.clone().unwrap_or_default();
+    let field = egui::TextEdit::singleline(&mut text)
+        .hint_text("4.99")
+        .char_limit(12)
+        .desired_width(60.0);
+    let help = "The price each month in real money, for a subscription sold in the local \
+                currency on Roblox.";
+    let field = ui.add(field).labelled_by(label.id).on_hover_text(help);
+    ui.label(currency);
+    if field.changed() {
+        let text = text.trim();
+        item.money = (!text.is_empty()).then(|| text.to_owned());
+        if item.money.is_some() {
+            item.robux = None;
+        }
+    }
+}
+
+/// Whether the subscribers of one count as members of Roblox Premium.
+fn premium(ui: &mut Ui, wizard: &mut Wizard, id: u64) {
+    let now = wizard.project().purchases.sales.premium;
+    let mut is = now == Some(id);
+    let help = "Its subscribers have what the game gives to members of Roblox Premium, and the \
+                game offers it where it offers Premium. One subscription can stand for it.";
+    let asks = ui.checkbox(&mut is, "Counts as Roblox Premium");
+    if asks.on_hover_text(help).changed() {
+        wizard.set_premium(is.then_some(id));
+    }
+}
+
 /// Adding one by its id, and the lines whose ids cannot be told.
 fn add(ui: &mut Ui, wizard: &mut Wizard) {
     let untold = wizard.sold_found().untold.clone();
@@ -232,18 +283,24 @@ fn add(ui: &mut Ui, wizard: &mut Wizard) {
     ui.horizontal(|ui| {
         let label = ui.label("Add an id");
         let typed = wizard.typed_sold();
+        let hint = match typed.0 {
+            Goods::Subscription => "EXP-11111111",
+            _ => "123456",
+        };
         let field = egui::TextEdit::singleline(&mut typed.1)
-            .hint_text("123456")
+            .hint_text(hint)
             .desired_width(140.0);
         ui.add(field).labelled_by(label.id);
         ui.radio_value(&mut typed.0, Goods::Product, "Product");
         ui.radio_value(&mut typed.0, Goods::Pass, "Pass");
+        ui.radio_value(&mut typed.0, Goods::Subscription, "Subscription");
         if style::secondary_button(ui, "Add", true).clicked() {
             // A refusal is shown by the notice it sets.
             let _ = wizard.add_sold();
         }
         let purchases = &wizard.project().purchases;
-        let skipped = purchases.skipped_products.len() + purchases.skipped_passes.len();
+        let skipped = Goods::ALL.map(|goods| purchases.skipped(goods).len());
+        let skipped: usize = skipped.iter().sum();
         if skipped > 0 {
             let text = format!("Put back {skipped} removed");
             if style::ghost_button(ui, &text).clicked() {

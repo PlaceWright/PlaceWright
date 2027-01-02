@@ -59,6 +59,7 @@ mod pointer;
 mod purchases_google_play;
 mod purchases_place;
 mod purchases_stores;
+mod purchases_subscriptions;
 mod reaching;
 mod remotes;
 mod replicated;
@@ -282,6 +283,11 @@ impl Pair {
 
     fn join(&mut self) -> InstanceId {
         let_in(&mut self.server, &mut self.client, &user())
+    }
+
+    /// Joins as this user.
+    fn join_as(&mut self, user: &User) -> InstanceId {
+        let_in(&mut self.server, &mut self.client, user)
     }
 
     /// Joins, and starts the player's scripts.

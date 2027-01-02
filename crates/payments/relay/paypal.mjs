@@ -1,4 +1,4 @@
-// PayPal for the relay, by its Orders API, version 2: what crates/payments/src/paypal.rs
+// PayPal for the relay, by its Orders API, version 2: what crates/payments/src/paypal/mod.rs
 // does for a game server, done where a game has none.
 
 const HOSTS = {

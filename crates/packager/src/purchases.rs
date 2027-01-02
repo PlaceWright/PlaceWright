@@ -1,6 +1,6 @@
 //! What a place's scripts do with purchases: whether the game sells anything, and the ids
-//! of the developer products and game passes it names. The scripts are read once, for this
-//! and for the assets, and values are followed by the same [`Follower`].
+//! of the developer products, game passes and subscriptions it names. The scripts are read
+//! once, for this and for the assets, and values are followed by the same [`Follower`].
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -10,7 +10,7 @@ use placewright_roles::Goods;
 
 use crate::asset_refs::ids;
 use crate::place_ids::check_id;
-use crate::project::{Project, Purchases, Standing};
+use crate::project::{id_text, list_of, subscription_id, Project, Purchases, Standing};
 use crate::report::PlaceReport;
 use crate::scripts::follow::{At, Follower, Origin, Seen, Val, Why};
 use crate::scripts::luau::{Node, Source, Tree};
@@ -20,7 +20,7 @@ const SERVICE: &str = "MarketplaceService";
 
 /// The methods that sell, or ask what was sold, each with the place of the id it takes and
 /// what that is of, for those a game can sell here. No other class has one of these names.
-const CALLS: [(&str, Option<(usize, Goods)>); 14] = [
+const CALLS: [(&str, Option<(usize, Goods)>); 20] = [
     ("PromptProductPurchase", Some((1, Goods::Product))),
     ("PromptGamePassPurchase", Some((1, Goods::Pass))),
     ("UserOwnsGamePassAsync", Some((1, Goods::Pass))),
@@ -31,21 +31,46 @@ const CALLS: [(&str, Option<(usize, Goods)>); 14] = [
     ("PromptBundlePurchase", None),
     ("PromptBulkPurchase", None),
     ("PromptPremiumPurchase", None),
-    ("PromptSubscriptionPurchase", None),
+    ("PromptRobloxSubscriptionPurchase", None),
+    ("GetRobloxSubscriptionDetailsAsync", None),
+    ("PromptSubscriptionPurchase", Some((1, Goods::Subscription))),
+    ("PromptCancelSubscription", Some((1, Goods::Subscription))),
+    (
+        "GetUserSubscriptionStatusAsync",
+        Some((1, Goods::Subscription)),
+    ),
+    (
+        "GetUserSubscriptionDetailsAsync",
+        Some((1, Goods::Subscription)),
+    ),
+    (
+        "GetUserSubscriptionPaymentHistoryAsync",
+        Some((1, Goods::Subscription)),
+    ),
+    (
+        "GetSubscriptionProductInfoAsync",
+        Some((0, Goods::Subscription)),
+    ),
     ("GetDeveloperProductsAsync", None),
-    ("GetUserSubscriptionStatusAsync", None),
     ("BindReceiptHandler", None),
 ];
+
+/// Those that offer Roblox Premium, for which a game may name a subscription of its own.
+const PREMIUM: [&str; 2] = ["PromptPremiumPurchase", "PromptRobloxSubscriptionPurchase"];
 
 /// A method that sells too, but whose name a game's own code may well use.
 const COMMON: &str = "PromptPurchase";
 
 /// What a script sets or listens to that sells.
-const MEMBERS: [&str; 4] = [
+const MEMBERS: [&str; 8] = [
     "ProcessReceipt",
     "PromptProductPurchaseFinished",
     "PromptGamePassPurchaseFinished",
     "PromptPurchaseFinished",
+    "PromptSubscriptionPurchaseFinished",
+    "PromptPremiumPurchaseFinished",
+    "PromptRobloxSubscriptionPurchaseFinished",
+    "UserSubscriptionStatusChanged",
 ];
 
 const DETAILS: [&str; 2] = ["GetProductInfo", "GetProductInfoAsync"];
@@ -66,6 +91,7 @@ pub struct Evidence {
     pub uses: Vec<String>,
     pub products: Ids,
     pub passes: Ids,
+    pub subscriptions: Ids,
     /// The uses whose id, or some of whose ids, cannot be told from the source.
     pub untold: Vec<String>,
 }
@@ -76,10 +102,17 @@ impl Evidence {
         !self.uses.is_empty()
     }
 
+    /// Whether it offers Roblox Premium.
+    pub fn offers_premium(&self) -> bool {
+        let mut uses = self.uses.iter();
+        uses.any(|used| PREMIUM.iter().any(|name| used.ends_with(name)))
+    }
+
     pub fn ids(&self, goods: Goods) -> &Ids {
         match goods {
             Goods::Product => &self.products,
             Goods::Pass => &self.passes,
+            Goods::Subscription => &self.subscriptions,
         }
     }
 
@@ -87,6 +120,7 @@ impl Evidence {
         match goods {
             Goods::Product => &mut self.products,
             Goods::Pass => &mut self.passes,
+            Goods::Subscription => &mut self.subscriptions,
         }
     }
 
@@ -105,7 +139,7 @@ pub fn of_project(reports: &[PlaceReport]) -> Evidence {
         let one = &report.purchases;
         all.uses.extend(one.uses.iter().cloned());
         all.untold.extend(one.untold.iter().cloned());
-        for goods in [Goods::Product, Goods::Pass] {
+        for goods in Goods::ALL {
             for (id, places) in one.ids(goods) {
                 for at in places {
                     all.note(goods, *id, at.clone());
@@ -121,7 +155,7 @@ pub fn of_project(reports: &[PlaceReport]) -> Evidence {
 /// list changed.
 pub fn list(purchases: &mut Purchases, found: &Evidence) -> bool {
     let mut changed = false;
-    for goods in [Goods::Product, Goods::Pass] {
+    for goods in Goods::ALL {
         let ids = found.ids(goods);
         for &id in ids.keys() {
             let known = purchases.items(goods).iter().any(|item| item.id == id);
@@ -137,6 +171,43 @@ pub fn list(purchases: &mut Purchases, found: &Evidence) -> bool {
         }
     }
     changed
+}
+
+/// Where nobody can subscribe to what the scripts offer, and a Roblox Premium that nothing
+/// stands for.
+pub fn unsubscribed(project: &Project, found: &Evidence) -> Vec<String> {
+    let purchases = &project.purchases;
+    let mut selling = project.outputs;
+    selling.standalone &= purchases.sells_alone;
+    let mut missing = Vec::new();
+    if !found.subscriptions.is_empty() || purchases.sales.premium.is_some() {
+        for how in selling.uses() {
+            let platforms = selling.platforms().into_iter();
+            for platform in platforms.filter(|on| selling.uses_on(&[*on]).contains(&how)) {
+                let by = purchases.serving(platform);
+                if by.is_none_or(|by| by.subscribes(how)) {
+                    continue;
+                }
+                let on = match how {
+                    Use::Hosted => platform.words(),
+                    Use::Alone => "in the single-player game",
+                };
+                let why =
+                    format!("nobody can subscribe {on} yet: players who are asked to are told so");
+                if !missing.contains(&why) {
+                    missing.push(why);
+                }
+            }
+        }
+    }
+    if found.offers_premium() && purchases.sales.premium.is_none() {
+        missing.push(
+            "the scripts offer Roblox Premium, which nobody can have here until one of the \
+             game's subscriptions stands for it: premium = \"EXP-11111111\" in [purchases]"
+                .to_owned(),
+        );
+    }
+    missing
 }
 
 /// What a game that sells still needs before its players can buy, each as a sentence:
@@ -213,18 +284,24 @@ pub fn missing(project: &Project, found: &Evidence) -> Vec<String> {
             Standing::Current => None,
         });
     }
-    let sales = &purchases.sales;
-    for (goods, items, what, list) in [
-        (Goods::Product, &sales.products, "product", "products"),
-        (Goods::Pass, &sales.passes, "game pass", "passes"),
+    missing.extend(unsubscribed(project, found));
+    for (goods, what) in [
+        (Goods::Product, "product"),
+        (Goods::Pass, "game pass"),
+        (Goods::Subscription, "subscription"),
     ] {
+        let (items, list) = (purchases.items(goods), list_of(goods));
         for id in found.ids(goods).keys() {
             if purchases.skipped(goods).contains(id) {
                 continue;
             }
             let item = items.iter().find(|item| item.id == *id);
-            // One fetched with no price is not for sale on Roblox either.
-            if item.is_none_or(|item| item.robux.is_none() && !item.fetched) {
+            // One fetched with no price is not for sale on Roblox either, but for a subscription
+            // in real money, whose price Roblox does not give.
+            let is_told =
+                |item: &placewright_payments::Item| item.fetched && goods != Goods::Subscription;
+            if item.is_none_or(|item| item.price(&purchases.sales).is_none() && !is_told(item)) {
+                let id = id_text(goods, *id);
                 missing.push(format!(
                     "the {what} {id} has no price, so it is not for sale: give it one in \
                      [[purchases.{list}]]"
@@ -335,11 +412,15 @@ impl Scanner<'_, '_> {
     fn take(&mut self, goods: Goods, seen: &Seen, line: &str) -> bool {
         let mut any = false;
         for val in &seen.vals {
-            let Val::Number { origin, text, .. } = val else {
-                continue;
+            let (origin, id) = match val {
+                Val::Number { origin, text, .. } => (Some(origin.clone()), check_id(text).ok()),
+                Val::Text(text, at) => (at.map(Origin::Script), subscription_id(text)),
+                _ => continue,
             };
-            if let Ok(id) = check_id(text) {
-                self.used.insert(origin.clone());
+            // A number is never a subscription's, and nothing else has its form.
+            let fits = matches!(val, Val::Text(..)) == (goods == Goods::Subscription);
+            if let Some(id) = id.filter(|_| fits) {
+                self.used.extend(origin);
                 self.found.note(goods, id, line.to_owned());
                 any = true;
             }
@@ -377,7 +458,8 @@ impl Scanner<'_, '_> {
         }
     }
 
-    /// The long numbers in scripts, attributes and value objects whose names say they are
+    /// The ids of subscriptions in scripts, attributes and value objects, which nothing else
+    /// looks like, and the long numbers in scripts, attributes and value objects whose names say they are
     /// a product's or a pass's id, and that nothing found so far uses: one a client sends
     /// to the server, say, cannot be followed.
     fn named(&mut self, all: &[InstanceId]) {
@@ -424,6 +506,12 @@ impl Scanner<'_, '_> {
 
     /// Notes a number if its names, the nearest first, say it is an id.
     fn name(&mut self, origin: Origin, names: &[String], text: &str, at: String) {
+        if let Some(id) = subscription_id(text) {
+            if !self.used.contains(&origin) {
+                self.found.note(Goods::Subscription, id, at);
+            }
+            return;
+        }
         let Some(id) = check_id(text).ok().filter(|&id| id >= LEAST_NAMED) else {
             return;
         };

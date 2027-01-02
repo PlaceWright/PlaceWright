@@ -2,6 +2,8 @@
 //! PayPal's public documentation says they are answered, and a test plays the player who
 //! agrees or does not. Clones share their orders, as servers that ask one PayPal do.
 
+mod subscriptions;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -39,6 +41,7 @@ struct State {
     capture_says: String,
     loses: bool,
     broken: bool,
+    shelf: subscriptions::Shelf,
 }
 
 #[derive(Clone, Default)]
@@ -186,6 +189,10 @@ impl Asks for StandIn {
         if token == 0 || token < state.oldest {
             return error(401, "AUTHENTICATION_FAILURE", "");
         }
+        let request_id = header("PayPal-Request-Id").to_owned();
+        if let Some(said) = state.shelf.answer(path, request, &request_id) {
+            return said;
+        }
         let Some(rest) = path.strip_prefix("/v2/checkout/orders") else {
             return error(404, "RESOURCE_NOT_FOUND", "");
         };
@@ -199,7 +206,6 @@ impl Asks for StandIn {
         if let Some(id) = rest.strip_suffix("/capture") {
             return StandIn::capture(&mut state, id);
         }
-        let request_id = header("PayPal-Request-Id").to_owned();
         let known = state.orders.iter();
         let mut known = known.filter(|(_, kept)| kept.request_id == request_id);
         if let Some((id, kept)) = known.next() {

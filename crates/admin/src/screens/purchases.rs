@@ -250,8 +250,11 @@ fn item_name(panel: &Shared, goods: Goods, item: i64, name: Option<&String>) -> 
     };
     match name.or_else(listed) {
         Some(name) => name.clone(),
-        None if goods == Goods::Pass => format!("Pass {item}"),
-        None => format!("Product {item}"),
+        None => match goods {
+            Goods::Product => format!("Product {item}"),
+            Goods::Pass => format!("Pass {item}"),
+            Goods::Subscription => format!("Subscription {}", goods.id_text(item)),
+        },
     }
 }
 

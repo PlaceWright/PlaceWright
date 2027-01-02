@@ -56,6 +56,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [identity.md](design/identity.md) | Working on the identity role: guest keys, accounts, sessions, user records or the login wire |
 | [account-deletion.md](design/account-deletion.md) | Working on how a player's account is deleted, or on anything the game keeps about a player: what becomes of each thing, what is kept and why, saved data, bans, the page for it |
 | [login-screen.md](design/login-screen.md) | Working on the ways to log in, the login screen, Steam's and Google's pages, the kept login or Logoff, or setting them up for a game |
+| [subscriptions.md](design/subscriptions.md) | Working on what is paid each month, Roblox Premium, `PromptBulkPurchase`, or the thread that looks after renewals |
 | [purchase-relay.md](design/purchase-relay.md) | Working on purchases in the single-player game: the relay, its protocol, the hosts it runs on, or adding a host |
 | [google-play.md](design/google-play.md) | Working on purchases on Android: Google Play's billing on the server and in the single-player game, the app's store and its stand-in on a phone, the products in Play Console, or uploading a game there |
 | [purchases.md](design/purchases.md) | Working on `MarketplaceService`, orders, prices, the prompt, PayPal, or adding a payment provider |

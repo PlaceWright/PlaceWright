@@ -10,6 +10,7 @@ use std::rc::Rc;
 use mlua::{Lua, MultiValue, Table, Thread, Value as LuaValue};
 use placewright_core::InstanceId;
 
+use crate::assets::details;
 use crate::characters::players::with_id;
 use crate::remote::decides;
 use crate::remote::session::local_player;
@@ -67,12 +68,11 @@ type Waiting = mlua::Result<()>;
 
 /// What `GetPolicyInfoForPlayerAsync` says: what a player does is not held back, and what
 /// needs Roblox, its ads, its shop and its avatar maker, is not there for them.
-const RULES: [(&str, bool); 10] = [
+const RULES: [(&str, bool); 9] = [
     ("AreAdsAllowed", false),
     ("ArePaidRandomItemsRestricted", false),
     ("IsContentSharingAllowed", true),
     ("IsEligibleToPurchaseCommerceProduct", false),
-    ("IsEligibleToPurchaseSubscription", false),
     ("IsEndlessContentAutoplayAllowed", true),
     ("IsEndlessContentLoadAllowed", true),
     ("IsPaidItemTradingAllowed", true),
@@ -212,12 +212,20 @@ fn policy(lua: &Lua, shared: &Rc<Shared>, _: InstanceId, args: &Args, thread: Th
     if !decides(shared) && local_player(shared) != Some(player) {
         return fail("This method cannot be called on the client for a non-local player");
     }
-    let told = lua.create_table()?;
-    for (name, is) in RULES {
-        told.raw_set(name, is)?;
-    }
-    told.raw_set("AllowedExternalLinkReferences", lua.create_table()?)?;
-    answer(lua, shared, thread, LuaValue::Table(told))
+    details::when_known(shared, lua, move |shared, lua| {
+        let told = (|| {
+            let told = lua.create_table()?;
+            for (name, is) in RULES {
+                told.raw_set(name, is)?;
+            }
+            let offers = details::offers_subscriptions(shared, lua);
+            told.raw_set("IsEligibleToPurchaseSubscription", offers)?;
+            told.raw_set("AllowedExternalLinkReferences", lua.create_table()?)?;
+            Ok(vec![LuaValue::Table(told)])
+        })();
+        settle(shared, lua, thread, told);
+    });
+    Ok(())
 }
 
 /// There is no brand project to be seen.

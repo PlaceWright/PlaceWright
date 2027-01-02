@@ -8,6 +8,8 @@ file = "Purchases.rbxlx"
 provider = "paypal"
 currency = "USD"
 robux = 0.01
+# The subscription whose subscribers count as members of Roblox Premium.
+premium = "EXP-3141592653"
 
 [purchases.paypal]
 mode = "sandbox"
@@ -43,3 +45,16 @@ robux = 499
 id = 2134460523
 name = "VIP"
 robux = 1250
+
+# A price in real money, as Roblox has for subscriptions in the local currency.
+[[purchases.subscriptions]]
+id = "EXP-2718281828"
+name = "The club"
+description = "A hat, and a room of its own."
+price = "4.99"
+
+[[purchases.subscriptions]]
+id = "EXP-3141592653"
+name = "Patron"
+description = "What members of Roblox Premium have."
+robux = 999

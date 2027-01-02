@@ -501,9 +501,11 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool, guides: bool) {
                 ));
                 if wizard.sells() {
                     ui.label(format!(
-                        "4. For what your game sells, give it {} and {} for the experience too.",
+                        "4. For what your game sells, give it {}, {} and, for \
+                         subscriptions, {} for the experience too.",
                         placewright_download::PRODUCT_SCOPE,
-                        placewright_download::PASS_SCOPE
+                        placewright_download::PASS_SCOPE,
+                        placewright_download::SUBSCRIPTION_SCOPE
                     ));
                 }
             });

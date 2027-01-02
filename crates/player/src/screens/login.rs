@@ -265,7 +265,8 @@ pub fn draw(
                 let lost = format!(
                     "This deletes your account in {name} for good: your name, how you log in, \
                      and what the game saved of you, such as your progress and what you \
-                     bought. No money is given back, and it cannot be undone."
+                     bought. A subscription is cancelled. No money is given back, and it cannot \
+                     be undone."
                 );
                 rows.push(Row::Text(text("Delete your account?", 20.0, TEXT)));
                 rows.push(Row::Gap(12.0));

@@ -127,6 +127,14 @@ impl Credential {
     }
 }
 
+/// Whether the name is the one a guest is given, by
+/// [`new_user_names`](Credential::new_user_names): a user has one way to log in, and a guest
+/// is not asked for a name.
+pub fn is_guest_name(user: UserId, name: &str) -> bool {
+    name.strip_prefix("Guest")
+        .is_some_and(|number| *number == user.to_string())
+}
+
 /// Why a login was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

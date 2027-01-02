@@ -152,6 +152,7 @@ fn no_policy_holds_a_player_back() {
         local Policy = game:GetService("PolicyService")
         local told = Policy:GetPolicyInfoForPlayerAsync(_G.Players.Ada)
         print(told.ArePaidRandomItemsRestricted, told.AreAdsAllowed, told.IsContentSharingAllowed)
+        assert(told.IsEligibleToPurchaseSubscription == false, "the game sells none")
         assert(#told.AllowedExternalLinkReferences == 0)
         assert(Policy:CanViewBrandProjectAsync(_G.Players.Ada, "x") == false)
         shared.fails("Instance was not a player", Policy.GetPolicyInfoForPlayerAsync, Policy, workspace)

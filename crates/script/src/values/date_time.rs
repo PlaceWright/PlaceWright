@@ -105,6 +105,11 @@ fn of(moment: i64) -> Value {
     Record::DateTime(moment).into()
 }
 
+/// A moment the engine counts from 1970.
+pub(crate) fn of_ms(ms: u64) -> Value {
+    of(i64::try_from(ms).unwrap_or(0))
+}
+
 /// How far local time is ahead of UTC at a moment, in milliseconds.
 fn ahead(shared: &Shared, moment: i64) -> i64 {
     (shared.clock.local_offset(moment as f64 / 1000.0) * 1000.0).round() as i64

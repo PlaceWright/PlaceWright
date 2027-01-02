@@ -10,6 +10,7 @@
 use std::fmt;
 
 use super::money::Money;
+use super::subscriptions::subscription_text;
 use crate::{DataKey, GameId};
 
 /// The store they are kept in. Its name is longer than a script may give one, so no script
@@ -91,22 +92,34 @@ pub enum Goods {
     Product,
     /// A game pass, which is owned from then on.
     Pass,
+    /// A subscription, which is paid each month. It has a
+    /// [record](super::subscriptions::Subscription) and no order.
+    Subscription,
 }
 
 impl Goods {
+    pub const ALL: [Goods; 3] = [Goods::Product, Goods::Pass, Goods::Subscription];
+
     /// Its name, as orders and receipts have it.
     pub fn name(self) -> &'static str {
         match self {
             Goods::Product => "product",
             Goods::Pass => "pass",
+            Goods::Subscription => "subscription",
+        }
+    }
+
+    /// The id of one, as scripts and the developer write it.
+    pub fn id_text(self, item: i64) -> String {
+        match self {
+            Goods::Subscription => subscription_text(item),
+            _ => item.to_string(),
         }
     }
 
     /// What goes by that name.
     pub(crate) fn named(name: &str) -> Option<Goods> {
-        [Goods::Product, Goods::Pass]
-            .into_iter()
-            .find(|goods| goods.name() == name)
+        Goods::ALL.into_iter().find(|goods| goods.name() == name)
     }
 }
 

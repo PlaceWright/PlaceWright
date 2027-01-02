@@ -71,6 +71,8 @@ Build the game again and replace the server after a change.
 
 Your privacy policy says all this. Your own backups are yours to delete: an old `save` folder put back brings deleted players back.
 
+A subscription is cancelled at PayPal, and its record is then erased. If PayPal cannot be reached the server tries again every 10 minutes, and its log names the subscription, which you can also cancel at PayPal yourself.
+
 If an order was paid and not given when its player deleted the account, **Purchases** lists it as declined, so that you can give the money back at the payment provider.
 
 ## On several machines

@@ -22,6 +22,12 @@
 //! <https://create.roblox.com/docs/cloud/reference/features/developer-products> and
 //! <https://create.roblox.com/docs/cloud/reference/features/game-passes>.
 //!
+//! A subscription is asked of `GET
+//! /experience-subscriptions/v1/experiences/{experienceId}/experience-subscriptions/{subscriptionProductId}`
+//! with `universe.subscription-product:read`, which its documentation calls experimental. It
+//! gives a price in Robux, and of one in real money only the name of a price level. See
+//! <https://create.roblox.com/docs/cloud/reference/features/universes>.
+//!
 //! See <https://create.roblox.com/docs/cloud/reference/features/assets>.
 
 use std::io::Read;
@@ -195,6 +201,14 @@ impl Downloader for OpenCloud {
     }
 }
 
+/// What the answer calls what is sold.
+fn name_in(json: &serde_json::Value) -> Result<String, Failure> {
+    match json["name"].as_str() {
+        Some(name) => Ok(name.trim().to_owned()),
+        None => Err(Failure::Refused("the answer gives no name".to_owned())),
+    }
+}
+
 impl Catalog for OpenCloud {
     fn details(
         &self,
@@ -204,6 +218,19 @@ impl Catalog for OpenCloud {
         key: &ApiKey,
     ) -> Result<Details, Failure> {
         let (path, icon) = match goods {
+            Goods::Subscription => {
+                let id = goods.id_text(i64::try_from(id).unwrap_or(0));
+                let path = format!(
+                    "/experience-subscriptions/v1/experiences/{experience}/experience-subscriptions/{id}"
+                );
+                let json = self.ask(&path, key)?;
+                return Ok(Details {
+                    name: name_in(&json)?,
+                    description: json["description"].as_str().unwrap_or_default().to_owned(),
+                    robux: id_in(&json["priceInRobux"]),
+                    icon: id_in(&json["imageAssetId"]),
+                });
+            }
             Goods::Product => (
                 format!("/developer-products/v2/universes/{experience}/developer-products/{id}"),
                 "iconImageAssetId",
@@ -214,13 +241,11 @@ impl Catalog for OpenCloud {
             ),
         };
         let json = self.ask(&format!("{path}/creator"), key)?;
-        let Some(name) = json["name"].as_str() else {
-            return Err(Failure::Refused("the answer gives no name".to_owned()));
-        };
+        let name = name_in(&json)?;
         let price = &json["priceInformation"]["defaultPriceInRobux"];
         let for_sale = json["isForSale"].as_bool() != Some(false);
         Ok(Details {
-            name: name.trim().to_owned(),
+            name,
             description: json["description"].as_str().unwrap_or_default().to_owned(),
             robux: id_in(price).filter(|_| for_sale),
             icon: id_in(&json[icon]),

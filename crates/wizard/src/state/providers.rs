@@ -6,12 +6,13 @@ use std::path::Path;
 use placewright_download::NamedKey;
 use placewright_pack::Hash;
 use placewright_packager::project::Paid;
+use placewright_packager::purchases::unsubscribed;
 use placewright_payments::{
     planned, provider, providers, Field, FromFile, Provider, Settings, Store, Use,
 };
 use placewright_roles::Platform;
 
-use super::{Notice, Wizard};
+use super::{capitalise, Notice, Wizard};
 
 /// The store that a phone with Android has its games from.
 pub(super) const PLAY: &str = "google-play";
@@ -565,6 +566,8 @@ impl Wizard {
                 ));
             }
         }
+        let gaps = unsubscribed(&self.project, self.sold_found());
+        warnings.extend(gaps.iter().map(|gap| format!("{}.", capitalise(gap))));
         warnings
     }
 }

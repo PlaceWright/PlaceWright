@@ -82,6 +82,7 @@ fn items_of(folder: &Path) -> Vec<(Goods, i64, String)> {
     [
         list("Products", Goods::Product),
         list("Passes", Goods::Pass),
+        list("Subscriptions", Goods::Subscription),
     ]
     .concat()
 }

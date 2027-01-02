@@ -612,6 +612,7 @@ fn item(id: u64, name: &str, robux: Option<u64>) -> Item {
         name: name.to_owned(),
         description: String::new(),
         robux,
+        money: None,
         icon: None,
         fetched: false,
     }

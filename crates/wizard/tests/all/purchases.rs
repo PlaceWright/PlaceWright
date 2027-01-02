@@ -146,6 +146,60 @@ fn what_is_edited_while_it_is_fetched_stays_the_developers() {
     assert_eq!(said(&wizard, Goods::Product, 71), "Mine -");
 }
 
+#[test]
+fn a_subscription_is_listed_priced_in_money_and_may_stand_for_premium() {
+    let folder = common::folder("purchases-monthly");
+    let source = "local Market = game:GetService('MarketplaceService')\n\
+        Market:PromptSubscriptionPurchase(player, 'EXP-91')\n\
+        Market:PromptPremiumPurchase(player)";
+    let (mut wizard, fake) = wizard_on(&folder, source);
+    assert!(wizard.sells());
+    assert_eq!(wizard.sold_to_look_up(false), [(Goods::Subscription, 91)]);
+    *wizard.typed_sold() = (Goods::Subscription, "92".to_owned());
+    assert!(wizard.add_sold().is_err(), "it is no id of a subscription");
+    *wizard.typed_sold() = (Goods::Subscription, "EXP-92".to_owned());
+    wizard.add_sold().unwrap();
+
+    let of = |wizard: &Wizard, id| {
+        let items = wizard.project().purchases.items(Goods::Subscription);
+        items.iter().find(|item| item.id == id).unwrap().clone()
+    };
+    let mut item = of(&wizard, 91);
+    item.money = Some("4.99".to_owned());
+    wizard.set_sold(Goods::Subscription, item);
+    wizard.set_premium(Some(92));
+    give_key(&mut wizard);
+    fake.sell(Goods::Subscription, 92, "Patron", 999);
+    wizard
+        .look_up_sold(vec![(Goods::Subscription, 92)])
+        .unwrap();
+    wait(&mut wizard);
+    assert_eq!(of(&wizard, 92).robux, Some(999));
+
+    let file = folder.join(project::FILE_NAME);
+    wizard.save_as(&file).unwrap();
+    wizard.open(&file).unwrap();
+    assert!(!wizard.changed());
+    assert_eq!(of(&wizard, 91).money.as_deref(), Some("4.99"));
+    assert_eq!(wizard.project().purchases.sales.premium, Some(92));
+    // What is taken off the list stands for nothing.
+    wizard.remove_sold(Goods::Subscription, 92);
+    assert_eq!(wizard.project().purchases.sales.premium, None);
+    wizard.remove_sold(Goods::Subscription, 91);
+    wizard.restore_sold();
+    assert_eq!(said(&wizard, Goods::Subscription, 91), " -");
+
+    let mut harness = at_purchases(wizard);
+    harness.set_size([1000.0, 1500.0].into());
+    harness.run();
+    harness.get_by_label("Counts as Roblox Premium").click();
+    harness.run();
+    assert_eq!(
+        harness.state().0.project().purchases.sales.premium,
+        Some(91)
+    );
+}
+
 fn at_purchases(wizard: Wizard) -> egui_kittest::Harness<'static, State> {
     let mut wizard = wizard;
     wizard.go(Step::Purchases);
@@ -202,7 +256,7 @@ fn the_step_shows_what_is_sold_in_real_money_and_warns_of_guests() {
     let mut wizard = fixture();
     wizard.set_provider_field("paypal", "secret", "a-made-up-secret");
     let mut harness = at_purchases(wizard);
-    for (count, what) in [("3", "products"), ("4", "priced"), ("1", "without a price")] {
+    for (count, what) in [("3", "products"), ("6", "priced"), ("1", "without a price")] {
         harness.get_by_label(count);
         harness.get_by_label(what);
     }
@@ -216,6 +270,8 @@ fn the_step_shows_what_is_sold_in_real_money_and_warns_of_guests() {
     picture(&mut harness, "6-purchases-all");
     harness.get_by_label("Developer products: 3");
     harness.get_by_label("Game passes: 2");
+    harness.get_by_label("Subscriptions, paid each month: 2");
+    harness.get_by_label("$9.99");
     harness.get_by_label("$3.00");
     harness.get_by_label("$12.50");
 

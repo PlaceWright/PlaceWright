@@ -5,6 +5,7 @@
 use super::ledger::{Goods, Order, OrderId};
 use super::money::Money;
 use super::platform::Platform;
+use super::subscriptions::{Subscription, SubscriptionId, Tend, Tended};
 
 /// How a player can pay for something.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,8 +28,8 @@ pub struct Bill {
     pub item: i64,
     /// What is bought, in the words of the game.
     pub name: String,
-    /// What it comes to by the game's own list. A store of the player's device asks its own
-    /// price.
+    /// What it comes to by the game's own list, or each month for a subscription. A store of
+    /// the player's device asks its own price.
     pub amount: Money,
     /// The address the player's browser goes to once they are done on the provider's page,
     /// if there is one.
@@ -43,6 +44,16 @@ pub enum Begun {
         address: String,
         /// The provider's own name for the payment, to ask after it by.
         payment: String,
+    },
+    /// The player agrees on a page to pay each month. Nothing is taken until
+    /// [`Tend::Begin`].
+    Terms {
+        /// Where the player agrees.
+        address: String,
+        /// The provider's own name for the subscription, and for the terms of it: what is
+        /// paid, and how often.
+        payment: String,
+        terms: String,
     },
     /// The player pays in the store of their device, which is asked for the product. What
     /// the device then hands in is [`Order::token`].
@@ -91,6 +102,8 @@ pub enum Looked {
 pub enum Heard {
     Begun(OrderId, Result<Begun, String>),
     Looked(OrderId, Looked),
+    /// Of the subscription whose record has this [`unique`](Subscription::unique).
+    Tended(SubscriptionId, String, Tended),
 }
 
 /// Has the providers the game chose begin payments, and take them once players agree. Each
@@ -107,9 +120,31 @@ pub trait Checkout {
     /// one payment.
     fn begin(&mut self, bill: &Bill);
 
+    /// How a player on this platform can subscribe to something: why not, in the words the
+    /// player reads, where they cannot. Once it is offered, [`begin`](Self::begin) begins it.
+    fn offer_subscription(&self, platform: Platform, item: i64) -> Result<Offer, String> {
+        let _ = item;
+        Err(format!("Nobody can subscribe {} yet.", platform.words()))
+    }
+
+    /// Whether only players who logged in with an account may subscribe. A guest is a key on
+    /// one computer: once it is lost, they would be charged and have nothing.
+    fn wants_account(&self) -> bool {
+        true
+    }
+
+    /// Asks a subscription's provider for something. Each may be asked again, by any server:
+    /// it is then done once. Answered with [`Heard::Tended`].
+    fn tend(&mut self, id: &SubscriptionId, record: &Subscription, what: Tend, now_ms: u64);
+
     /// Asks how the payment of an order that has begun stands, and takes the money if the
     /// player has agreed. It is taken once, however often this is asked.
     fn look(&mut self, id: &OrderId, order: &Order);
+
+    /// What players call a provider: `PayPal`.
+    fn title(&self, through: &str) -> String {
+        through.to_owned()
+    }
 
     /// The answers that have come.
     fn poll(&mut self) -> Vec<Heard>;

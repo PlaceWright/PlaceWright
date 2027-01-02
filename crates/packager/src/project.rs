@@ -23,7 +23,8 @@ pub use placewright_pack::{GameOptions, Logins, Saves};
 use placewright_payments::{Provider, Use};
 use placewright_roles::Platform;
 pub use purchases::{
-    check_currency, check_worth, Paid, Purchases, Told, MOST_ROBUX, MOST_SALE_NAME,
+    check_currency, check_worth, id_text, list_of, subscription_id, Paid, Purchases, Told,
+    MOST_ROBUX, MOST_SALE_NAME,
 };
 pub use relay::{Deployed, Deployment, Relay, Standing};
 pub use store_page::{shortened, StorePage};

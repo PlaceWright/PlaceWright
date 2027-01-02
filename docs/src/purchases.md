@@ -1,6 +1,6 @@
 # Selling things
 
-What your game sells for Robux on Roblox, it can sell for real money here. Your scripts stay the same: `MarketplaceService`'s prompts, `ProcessReceipt`, `UserOwnsGamePassAsync` and `GetProductInfo` work for developer products and game passes. Players pay through PayPal on a computer and in a browser, and through Google Play in a game on [Android](android.md). The money goes to your account with them.
+What your game sells for Robux on Roblox, it can sell for real money here. Your scripts stay the same: `MarketplaceService`'s prompts, `ProcessReceipt`, `UserOwnsGamePassAsync` and `GetProductInfo` work for developer products and game passes, and [subscriptions](#subscriptions) are paid each month. Players pay through PayPal on a computer and in a browser, and through Google Play in a game on [Android](android.md). The money goes to your account with them.
 
 > [!NOTE]
 > **Test your shop before you open it.** Buy each kind of item in PayPal's sandbox, or as a [Google Play licence tester](#try-it), then make one real payment of your own. See [Before you release](what-works.md#before-you-release).
@@ -20,7 +20,7 @@ What a player of a hosted game buys on one is theirs on the others.
 If your scripts sell something, the wizard has a **Purchases** step. It lists the products and passes it found, and leads you through each service:
 
 1. **PayPal.** Make an app at [developer.paypal.com](https://developer.paypal.com), and paste its client id and secret.
-2. **Names and prices from Roblox.** Fetch them with an API key that has `developer-product:read` and `game-pass:read`, or type them.
+2. **Names and prices from Roblox.** Fetch them with an API key that has `developer-product:read` and `game-pass:read`, and `universe.subscription-product:read` if you sell subscriptions, or type them.
 3. **A relay, for the single-player game only.** With no server of yours to hold the secret, a small program on Cloudflare or Deno Deploy takes the payments. The wizard deploys it to your own account there.
 4. **Google Play, if you choose it.** See below.
 
@@ -53,15 +53,33 @@ Add your Google account under **License testing** in the Play Console: choose **
 
 Make no promo codes for the products and do not feature them in the store. Such a purchase belongs to no player the game knows, so it gives nothing, and Google pays it back.
 
+## Subscriptions
+
+A hosted game sells monthly subscriptions through PayPal. They renew by themselves until the player cancels. `PromptSubscriptionPurchase`, `GetUserSubscriptionStatusAsync` and the rest work as on Roblox, and you make nothing at PayPal: your server makes the product and plan the first time somebody subscribes.
+
+1. Use a PayPal **business** account. PayPal asks for one.
+2. Let players [log in](login.md) with more than a guest key. Guests are told to log in before they can subscribe.
+3. In the wizard's **Purchases** step, give each subscription its price: in Robux, or in your currency for one you sell for local currency on Roblox. Roblox may refuse to give these to an API key, so be ready to type them.
+4. If your game gives perks to Roblox Premium members, tick **Counts as Roblox Premium** on one subscription. Its subscribers are your Premium members, and the game's Premium prompts offer it.
+
+Test one in the sandbox before you open, and cancel it there.
+
+- **Players cancel** in the same prompt they subscribed in, or at PayPal. Give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
+- **A new price is for new subscribers.** Those you have go on paying what they agreed to.
+- **A payment that fails** ends the benefits until one goes through. PayPal tries again for some days. A refund ends them at once.
+- **A player who deletes their account** has their subscription cancelled. If PayPal cannot be reached, your server tries again every 10 minutes, and its log names the subscription until it is done.
+- **Before you close your game or take PayPal out of it,** cancel every subscription at PayPal. PayPal goes on charging your players whether your server runs or not.
+- **Not yet:** subscriptions on Android and in the single-player game. The prompt says so there.
+
 ## Good to know
 
 - A hosted game's server gives what was bought only after PayPal or Google says that it was paid, never on the client's word.
 - What was bought in the **single-player game** is in the player's save alone. A lost save loses it.
 - A **guest** who loses their key loses what they bought. Offer another [way to log in](login.md) in a game that sells.
 - A payment that takes time, as one in cash through Google Play, is given when it is paid, also if the player is away meanwhile.
-- A refund takes nothing back in the game.
+- A refund takes nothing back in the game, but for a subscription.
 - A hosted game's [admin panel](admin-panel.md) lists what was sold, and what was paid for and not yet given.
-- Subscriptions, Premium and Roblox's own catalogue items are not sold.
+- Roblox's own catalogue items are not sold, also not by `PromptBulkPurchase`.
 - On [several machines](hosting.md#several-machines), payments need a shared database, `data-url`.
 - You are the seller. Tax, refunds and consumer law are yours to see to.
 

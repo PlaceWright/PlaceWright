@@ -151,6 +151,16 @@ See [Selling things](purchases.md). Let the wizard write this part: it also depl
 | `currency` | `"USD"` | What players pay in |
 | `robux` | `0.01` | What one Robux is worth in it |
 | `standalone` | `true` | Whether the single-player game sells anything |
+| `premium` | None | The id of the [subscription](purchases.md#subscriptions) that counts as Roblox Premium, as `"EXP-11111111"` |
+
+What you sell is in lists, `[[purchases.products]]`, `[[purchases.passes]]` and `[[purchases.subscriptions]]`. A subscription's price is in Robux, or each month in your currency:
+
+```toml
+[[purchases.subscriptions]]
+id = "EXP-11111111"
+name = "The club"
+price = "4.99"                 # or robux = 499
+```
 
 Each provider has a table of its own. For Google Play it is:
 

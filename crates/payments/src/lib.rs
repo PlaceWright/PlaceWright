@@ -15,6 +15,7 @@
 //! - [`Sales`] is what a game sells and what a Robux is worth in it.
 //! - [`Till`] is the providers a game chose with their settings, as a hosted game has them, and
 //!   [`Cashier`] is all of them at work.
+//! - [`Renewals`] looks after the subscriptions of players who are away.
 //! - [`Alone`] is how a game played on the player's own machine sells: by a [`relay`], for which
 //!   [`hosts`] are the services it can run on, or by the store of the device.
 //! - [`google_play`] is Google Play's billing, and what puts a game's list there.
@@ -31,6 +32,7 @@ pub mod hosts;
 mod paypal;
 mod provider;
 pub mod relay;
+mod renewals;
 mod sales;
 pub mod stand_in;
 mod till;
@@ -44,5 +46,6 @@ pub use provider::{
     Teller, Use, DEFAULT_PROVIDER, PAGES,
 };
 pub use relay::Relay;
-pub use sales::{Item, Sales};
+pub use renewals::Renewals;
+pub use sales::{amount, Item, Sales};
 pub use till::{Alone, Cashier, Practice, Till};

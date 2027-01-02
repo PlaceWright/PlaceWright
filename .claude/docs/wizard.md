@@ -134,11 +134,12 @@ As in [Purchases](#what-stops-the-step), Next says what to do and opens the stag
 
 A step of its own, for a game whose scripts [sell something](design/purchases.md#what-is-sold), laid out as the Assets step is. It holds only what is acted on: steps to do, fields and buttons. What explains is hover text, and a warning is in the page only where the developer has something to decide by it. It holds:
 
-- How many products and passes there are, how many have a price and how many have none, as numbers.
+- How many products, passes and subscriptions there are, how many have a price and how many have none, as numbers.
 - With a hosted game while Guest Key is on, a warning that what guests buy can be lost.
 - Who [cannot buy](#who-cannot-buy), as the warning it is.
 - Payment: who the game is paid through, one or more, with one that is [not available yet](design/purchases.md#a-provider) greyed out and saying so; what one Robux is worth, 0.01, and in what currency, USD, with what 300 Robux then costs; with the single-player game, whether it sells what is listed or nothing; and the stages of setting up, below.
 - Each developer product and each game pass: its id, name, description and price in Robux, all of them to change, the price in real money beside it, where the scripts use it, and Remove. Fetch on a row takes what Roblox says in place of what is there. One whose icon could not be downloaded says why, and that it still sells.
+- Each subscription, the same, with a price in Robux or in the game's currency, and **Counts as Roblox Premium** for one of them.
 - Add an id, for one the scan missed, with the lines whose id cannot be told; and Put back, for those removed.
 
 ### Setting up
@@ -177,6 +178,8 @@ For a game that sells something, by what is made and who is paid together (`Wiza
 | Google Play, with no output for Android | `Google Play is used by builds for Android alone, and none that sells is being made. Tick one in the Outputs step, or leave Google Play out.` |
 | Google Play, with an output for Android | `Google Play sells only in copies installed from Google Play. In an APK you hand out yourself nobody can buy but the testers you name there.` |
 | PayPal, with outputs for Android alone | As the third row, of `Windows, Linux and browsers` |
+
+Where a [subscription](design/subscriptions.md) is sold, or Premium offered, it also says where nobody can subscribe yet, and that nothing stands for Premium.
 
 A server made with no client serves clients made elsewhere, so it counts as for every platform. A provider no output uses has no stages, and a build leaves it out.
 

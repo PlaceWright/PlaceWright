@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use placewright_roles::{
-    hex, Begun, Bill, Checkout, Goods, Heard, Looked, Offer, Order, OrderId, Platform,
+    hex, month_after, Begun, Bill, Checkout, Goods, Heard, Looked, Offer, Order, OrderId, Platform,
+    Standing, Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went,
 };
 use toml_edit::{DocumentMut, Item};
 
@@ -98,11 +99,22 @@ impl Till {
         text
     }
 
+    /// The providers that players subscribe through, each with who asks it, by its name.
+    pub fn renewers(
+        &self,
+        asks: impl Fn(&dyn Provider) -> Box<dyn Asks>,
+    ) -> Vec<(&'static str, Box<dyn Teller>)> {
+        let each = self.0.iter();
+        let each = each.filter(|(provider, _)| provider.subscribes(Use::Hosted));
+        each.map(|(provider, settings)| (provider.name(), provider.open(settings, asks(*provider))))
+            .collect()
+    }
+
     /// Goes to work. `asks` is how each provider reaches its servers.
     pub fn open(&self, asks: impl Fn(&dyn Provider) -> Box<dyn Asks>) -> Result<Cashier, String> {
         let counters = self.0.iter().map(|(provider, settings)| {
             let teller = provider.open(settings, asks(*provider));
-            counter(*provider, teller)
+            counter(*provider, teller, Use::Hosted)
         });
         Cashier::start(counters.collect())
     }
@@ -132,18 +144,19 @@ impl Alone {
         for (provider, settings) in &self.stores {
             let teller = provider.open_alone(settings);
             let no = || format!("{} needs a relay", provider.title());
-            counters.push(counter(*provider, teller.ok_or_else(no)??));
+            counters.push(counter(*provider, teller.ok_or_else(no)??, Use::Alone));
         }
         Cashier::start(counters)
     }
 }
 
 /// A provider about to go to work.
-fn counter(provider: &'static dyn Provider, teller: Box<dyn Teller>) -> Counter {
+fn counter(provider: &'static dyn Provider, teller: Box<dyn Teller>, how: Use) -> Counter {
     Counter {
         name: provider.name(),
         platforms: provider.platforms(),
         product: Box::new(move |goods, item| provider.product(goods, item)),
+        subscribes: provider.subscribes(how),
         teller,
     }
 }
@@ -187,6 +200,8 @@ pub(crate) struct Counter {
     pub platforms: &'static [Platform],
     /// See [`Provider::product`].
     pub product: Box<dyn Fn(Goods, i64) -> Option<String>>,
+    /// See [`Provider::subscribes`].
+    pub subscribes: bool,
     pub teller: Box<dyn Teller>,
 }
 
@@ -195,6 +210,7 @@ struct Served {
     name: &'static str,
     platforms: &'static [Platform],
     product: Box<dyn Fn(Goods, i64) -> Option<String>>,
+    subscribes: bool,
     asked: Sender<Work>,
 }
 
@@ -218,6 +234,10 @@ impl Cashier {
                             let looked = teller.look(&id, &order);
                             Heard::Looked(id, looked)
                         }
+                        Work::Tend(id, record, what, now_ms) => {
+                            let tended = teller.tend(&id, &record, what, now_ms);
+                            Heard::Tended(id, record.unique, tended)
+                        }
                     };
                     if said.send(answer).is_err() {
                         return;
@@ -232,6 +252,7 @@ impl Cashier {
                 name: counter.name,
                 platforms: counter.platforms,
                 product: counter.product,
+                subscribes: counter.subscribes,
                 asked,
             });
         }
@@ -255,6 +276,7 @@ impl Cashier {
 enum Work {
     Begin(Bill),
     Look(OrderId, Order),
+    Tend(SubscriptionId, Subscription, Tend, u64),
 }
 
 /// The payment providers a game chose, or the relay to one, at work for a game server.
@@ -284,6 +306,40 @@ impl Checkout for Cashier {
             through: by.name.to_owned(),
             product: (by.product)(goods, item),
         })
+    }
+
+    fn title(&self, through: &str) -> String {
+        let by = crate::provider(through).map(|by| by.title());
+        by.unwrap_or(through).to_owned()
+    }
+
+    fn offer_subscription(&self, platform: Platform, item: i64) -> Result<Offer, String> {
+        let mut served = self.served.iter();
+        let by = served.find(|one| one.platforms.contains(&platform));
+        match by.filter(|by| by.subscribes) {
+            Some(by) => Ok(Offer {
+                through: by.name.to_owned(),
+                product: (by.product)(Goods::Subscription, item),
+            }),
+            None => Err(format!(
+                "Subscriptions cannot be bought in this game {}.",
+                platform.words()
+            )),
+        }
+    }
+
+    fn tend(&mut self, id: &SubscriptionId, record: &Subscription, what: Tend, now_ms: u64) {
+        let _ = match self.by(&record.through) {
+            Some(by) => {
+                let work = Work::Tend(id.clone(), record.clone(), what, now_ms);
+                by.asked.send(work).is_ok()
+            }
+            None => {
+                let said = Tended::Unknown(nobody(&record.through));
+                let said = Heard::Tended(id.clone(), record.unique.clone(), said);
+                self.said.send(said).is_ok()
+            }
+        };
     }
 
     fn begin(&mut self, bill: &Bill) {
@@ -340,6 +396,51 @@ impl Checkout for Practice {
     fn begin(&mut self, bill: &Bill) {
         let begun = Heard::Begun(bill.order.clone(), Ok(Begun::Paid));
         self.0.push_back(begun);
+    }
+
+    fn offer_subscription(&self, platform: Platform, item: i64) -> Result<Offer, String> {
+        let offer = self.offer(platform, Goods::Subscription, item);
+        offer.ok_or_else(String::new)
+    }
+
+    fn wants_account(&self) -> bool {
+        false
+    }
+
+    /// A test subscription is paid each month from when it was begun, by nobody.
+    fn tend(&mut self, id: &SubscriptionId, record: &Subscription, what: Tend, now_ms: u64) {
+        let said = match &*record.through {
+            "test" => {
+                let is_over = what == Tend::Cancel || record.standing == Standing::Cancelled;
+                let mut payments = Vec::new();
+                let mut at_ms = record.made_ms;
+                while at_ms <= now_ms && payments.len() < 1000 {
+                    payments.push(Taken {
+                        receipt: format!("test-{}-{}", record.unique, payments.len() + 1),
+                        at_ms,
+                        amount: record.amount,
+                        went: Went::Paid,
+                    });
+                    at_ms = month_after(at_ms);
+                }
+                if record.standing == Standing::Cancelled {
+                    payments.clear();
+                }
+                Tended::Told(Told {
+                    stands: if is_over {
+                        Stands::Cancelled
+                    } else {
+                        Stands::Active
+                    },
+                    next_ms: Some(at_ms),
+                    failed: false,
+                    payments,
+                })
+            }
+            other => Tended::Unknown(nobody(other)),
+        };
+        let said = Heard::Tended(id.clone(), record.unique.clone(), said);
+        self.0.push_back(said);
     }
 
     fn look(&mut self, id: &OrderId, _: &Order) {

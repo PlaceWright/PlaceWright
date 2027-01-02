@@ -30,12 +30,12 @@ use placewright_native::files::{make_folder, read_text};
 use placewright_native::machine;
 use placewright_netstore::PostgresUserRecords;
 use placewright_roles::{
-    Coordinator, GameId, HostSettings, InProcessCoordinator, InProcessLauncher, Logins, PlaceId,
-    ServerAddress, ServerId, ServerNotice, UserRecords, WhenEmpty,
+    Coordinator, DataStore, GameId, HostSettings, InProcessCoordinator, InProcessLauncher, Logins,
+    PlaceId, ServerAddress, ServerId, ServerNotice, UserRecords, WhenEmpty,
 };
 use placewright_server::account::{AccountPage, DELETE_ACCOUNT};
 use placewright_server::agents::{Agents, Machine};
-use placewright_server::erasing::{Elsewhere, Erasing, HostEraser, Stores};
+use placewright_server::erasing::{Elsewhere, Erasing, HostEraser, Opens, Stores};
 use placewright_server::hearing::Hearing;
 use placewright_server::relays::Relays;
 use placewright_server::routes::Host;
@@ -52,6 +52,7 @@ use crate::commands::panel::Answering;
 use crate::commands::panel_data::{self, Sources};
 use crate::commands::panel_seen::Seen;
 use crate::commands::place::{from_env, read_till, DATA_URL_VAR, PAYMENTS_VAR, REDIS_URL_VAR};
+use crate::commands::renewing::{self, Renewing};
 use crate::commands::start::{self, AdminPanel, Serving};
 use crate::commands::stop::Stop;
 use crate::commands::version::version;
@@ -1289,6 +1290,18 @@ fn child_setup(
     })
 }
 
+/// Looks after the game's subscriptions while this runs, if players can pay for any.
+fn renewing(
+    setup: &ChildSetup,
+    game: GameId,
+    data: Opens<dyn DataStore>,
+) -> Result<Option<Renewing>, String> {
+    match &setup.payments {
+        Some(file) => renewing::start(read_till(file)?, game, data),
+        None => Ok(None),
+    }
+}
+
 /// A launcher whose servers are child processes, each given a port of the range if
 /// there is one, and whose word for the coordinator goes on `tell`.
 fn child_launcher(
@@ -1349,7 +1362,9 @@ fn run(options: &Options, before: &mut Before) -> Result<End, String> {
     let places = side.places.clone();
     let stop = Stop::listen(false)?;
     let (tell, notices) = mpsc::channel();
+    let data = panel_data::data(options.data_url.clone(), &save);
     let setup = child_setup(options, place, save, log.as_deref())?;
+    let _renewing = renewing(&setup, places.game, data)?;
     coordinator.add_launcher(Box::new(child_launcher(options, setup, tell)));
     let relays = Arc::clone(&side.relays);
     let here = local_host(options.server_bind);
@@ -1482,7 +1497,7 @@ fn agent(options: &Options) -> Result<(), String> {
         None => None,
     };
     let pack = options.place.as_deref().map(Path::new);
-    let keys = pack::places(pack, None, None)?.player_keys;
+    let packed = pack::places(pack, options.game, options.place_id)?;
     let client = AgentClient::new(match options.locked_down {
         true => HttpsClient::pinned(url, key.map(KeyPin::Key))?,
         false => HttpsClient::new(url, key)?,
@@ -1497,7 +1512,9 @@ fn agent(options: &Options) -> Result<(), String> {
     let secret = AgentSecret::read(Path::new(secret))?;
     let stop = Stop::listen(false)?;
     let (tell, notices) = mpsc::channel();
+    let data = panel_data::data(options.data_url.clone(), &save);
     let setup = child_setup(options, place, save.clone(), log.as_ref())?;
+    let _renewing = renewing(&setup, packed.game, Arc::clone(&data))?;
     let launcher = child_launcher(options, setup, tell);
     let ports = options
         .server_ports
@@ -1506,7 +1523,7 @@ fn agent(options: &Options) -> Result<(), String> {
         max_servers: options.max_servers.or(ports).unwrap_or(MAX_SERVERS),
         ports: options.server_ports.map(|range| range.to_string()),
         host: options.server_host.clone(),
-        eraser: HostEraser::start(panel_data::data(options.data_url.clone(), &save), keys)?,
+        eraser: HostEraser::start(data, packed.player_keys)?,
         save,
     };
     let written = log.as_ref().and_then(Capture::news);

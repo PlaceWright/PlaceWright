@@ -43,6 +43,8 @@ pub struct Uses {
     /// and what it is called. Nobody, for a game that sells nothing.
     pub paid_alone: Vec<Seller>,
     pub paid_online: Vec<Seller>,
+    /// Whether any of what is paid on a server is paid each month.
+    pub paid_monthly: bool,
     /// Whether the scripts send requests over the web, to which hosts as far as is known, and
     /// what, as the developer says.
     pub asks: bool,
@@ -82,6 +84,21 @@ impl Uses {
             })
             .collect()
         };
+        let online_by = project
+            .purchases
+            .through()
+            .iter()
+            .map(|paid| paid.provider());
+        let paid_monthly = sells
+            && !project.purchases.sales.subscriptions.is_empty()
+            && online_by
+                .filter(|one| {
+                    project
+                        .purchases
+                        .uses_of(*one, outputs)
+                        .contains(&Use::Hosted)
+                })
+                .any(|one| one.subscribes(Use::Hosted));
         let keeps = Keeps::of_all(reports.iter().map(|report| &report.keeps));
         let (player_keys, untold_keys) = crate::player_keys::of_project(project, reports);
         let page = &project.store_page;
@@ -106,6 +123,7 @@ impl Uses {
             untold_keys,
             paid_alone: sellers(Use::Alone),
             paid_online: sellers(Use::Hosted),
+            paid_monthly,
             asks: !keeps.asks.is_empty(),
             hosts: keeps.hosts,
             sends: page.sends.as_ref().map(|text| text.trim().to_owned()),

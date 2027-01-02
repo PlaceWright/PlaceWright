@@ -1362,7 +1362,7 @@ gui.ResetOnSpawn = false
 local list = Instance.new("Frame")
 list.Name = "List"
 list.Position = UDim2.fromOffset(12, 8)
-list.Size = UDim2.fromOffset(240, 300)
+list.Size = UDim2.fromOffset(240, 400)
 list.BackgroundTransparency = 1
 list.Parent = gui
 
@@ -1406,6 +1406,8 @@ local chest = label("Chest", 48, 34)
 local passes = label("Passes", 88, 34)
 local info = label("Info", 128, 110)
 info.Text = "Press What they cost."
+local club = label("Club", 244, 34)
+local member = label("Member", 284, 34)
 
 local function show()
 	coins.Text = `Coins: {player:GetAttribute("Coins") or 0}`
@@ -1415,7 +1417,10 @@ local function show()
 		table.insert(owned, `{name}: {if player:GetAttribute(name) then "owned" else "not owned"}`)
 	end
 	passes.Text = table.concat(owned, ", ")
+	club.Text = `Club: {player:GetAttribute("Club") or "one moment"}`
+	member.Text = `Roblox Premium: {player.MembershipType.Name}`
 end
+player:GetPropertyChangedSignal("MembershipType"):Connect(show)
 player.AttributeChanged:Connect(show)
 show()
 
@@ -1452,11 +1457,48 @@ button("Cost", "What they cost", function()
 	info.Text = table.concat(lines, "\n")
 end)
 
+-- Studio and Roblox know nothing of subscriptions whose ids are made up, and say so.
+local function try(what: string, does: () -> ())
+	local ok, why = pcall(does)
+	if not ok then
+		info.Text = `{what}: {why}`
+	end
+end
+
+button("JoinClub", "Subscribe to the club", function()
+	try("JoinClub", function()
+		MarketplaceService:PromptSubscriptionPurchase(player, Shop.Subscriptions.Club)
+	end)
+end)
+button("LeaveClub", "Cancel the club", function()
+	try("LeaveClub", function()
+		MarketplaceService:PromptCancelSubscription(player, Shop.Subscriptions.Club)
+	end)
+end)
+button("AboutClub", "What the club is", function()
+	try("AboutClub", function()
+		local about = MarketplaceService:GetSubscriptionProductInfoAsync(Shop.Subscriptions.Club)
+		local price = `{about.DisplayPrice}{about.DisplaySubscriptionPeriod}`
+		info.Text = `{about.Name}: {price}. {about.Description}\n{player:GetAttribute("ClubDetails") or ""}`
+	end)
+end)
+button("GetPremium", "Get Roblox Premium", function()
+	try("GetPremium", function()
+		MarketplaceService:PromptPremiumPurchase(player)
+	end)
+end)
+
 MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, id, bought)
 	print(`client: PromptProductPurchaseFinished {userId} {id} {bought}`)
 end)
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(who, id, bought)
 	print(`client: PromptGamePassPurchaseFinished {who.Name} {id} {bought}`)
+end)
+MarketplaceService.PromptSubscriptionPurchaseFinished:Connect(function(who, id, tried)
+	print(`client: PromptSubscriptionPurchaseFinished {who.Name} {id} {tried}`)
+end)
+MarketplaceService.PromptPremiumPurchaseFinished:Connect(function()
+	print("client: PromptPremiumPurchaseFinished")
 end)
 
 gui.Parent = player:WaitForChild("PlayerGui")
@@ -2090,6 +2132,12 @@ Shop.Passes = {
 	Vip = script:GetAttribute("Vip"),
 }
 
+-- Paid each month. The second counts as Roblox Premium where the project file says so.
+Shop.Subscriptions = {
+	Club = "EXP-2718281828",
+	Patron = "EXP-3141592653",
+}
+
 function Shop.find(name: string)
 	for _, product in Shop.Products do
 		if product.Name == name then
@@ -2190,12 +2238,43 @@ MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, id, bo
 	print(`server: PromptProductPurchaseFinished {userId} {id} {bought}`)
 end)
 
+-- What a player has of the club. Roblox keeps the details for the server.
+local function showClub(player: Player)
+	local id = Shop.Subscriptions.Club
+	local ok, status = pcall(MarketplaceService.GetUserSubscriptionStatusAsync, MarketplaceService, player, id)
+	local words = "not joined"
+	if not ok then
+		words = "cannot be told here"
+	elseif status.IsSubscribed then
+		words = if status.IsRenewing then "joined, and renews" else "joined, until the month is over"
+	end
+	player:SetAttribute("Club", words)
+	local known, details = pcall(MarketplaceService.GetUserSubscriptionDetailsAsync, MarketplaceService, player, id)
+	if known then
+		local at = details.NextRenewTime or details.ExpireTime
+		local on = if at then `, {at:FormatUniversalTime("YYYY-MM-DD", "en-us")}` else ""
+		player:SetAttribute("ClubDetails", `{details.SubscriptionState.Name}{on}`)
+	end
+end
+
+Players.UserSubscriptionStatusChanged:Connect(function(player, id)
+	print(`server: UserSubscriptionStatusChanged {player.Name} {id}`)
+	showClub(player)
+end)
+Players.PlayerMembershipChanged:Connect(function(player)
+	print(`server: PlayerMembershipChanged {player.Name} {player.MembershipType.Name}`)
+end)
+MarketplaceService.PromptSubscriptionPurchaseFinished:Connect(function(player, id, tried)
+	print(`server: PromptSubscriptionPurchaseFinished {player.Name} {id} {tried}`)
+end)
+
 local function joined(player: Player)
 	local ok, had = pcall(store.GetAsync, store, `player-{player.UserId}`)
 	if player:GetAttribute("Coins") == nil then
 		player:SetAttribute("Coins", if ok and had then had else 0)
 	end
 	showPasses(player)
+	showClub(player)
 end
 
 Players.PlayerAdded:Connect(joined)

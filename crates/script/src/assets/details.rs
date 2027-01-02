@@ -8,9 +8,10 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Thread, Value as LuaValue};
 use placewright_core::value::asset::asset_id;
 use placewright_core::{InstanceId, Value};
-use placewright_roles::{Goods, Money};
+use placewright_roles::{subscription_number, Goods, Money};
 
 use super::insert::asset_arg;
+use crate::remote::{has_a_player, needs};
 use crate::runtime::call::{cannot_cast, fail, Args};
 use crate::runtime::services::{settle, Does, ServiceMethod};
 use crate::runtime::{Runtime, Shared};
@@ -19,6 +20,7 @@ use crate::values::{from_lua, json};
 
 pub(super) const ASSETS: &str = "AssetService";
 const MARKET: &str = "MarketplaceService";
+const SUBSCRIPTION_INFO: &str = "GetSubscriptionProductInfoAsync";
 
 pub(super) const METHODS: &[ServiceMethod] = &[
     (MARKET, "GetProductInfo", Does::Waits(product_info)),
@@ -28,6 +30,7 @@ pub(super) const METHODS: &[ServiceMethod] = &[
         "GetDeveloperProductsAsync",
         Does::Waits(developer_products),
     ),
+    (MARKET, SUBSCRIPTION_INFO, Does::Waits(subscription_info)),
     (ASSETS, "GetBundleDetailsAsync", Does::Waits(bundle)),
     (ASSETS, "GetAssetIdsForPackage", Does::Waits(package)),
     (ASSETS, "GetAssetIdsForPackageAsync", Does::Waits(package)),
@@ -206,7 +209,9 @@ fn product_info(
         INFO_BUNDLE => bundle_of(shared, lua, id),
         INFO_PRODUCT => sold_info(shared, lua, Goods::Product, id),
         INFO_PASS => sold_info(shared, lua, Goods::Pass, id),
-        _ => fail("this game has no subscriptions"),
+        _ => fail(format!(
+            "{SUBSCRIPTION_INFO} is what tells of a subscription"
+        )),
     });
     Ok(())
 }
@@ -216,6 +221,7 @@ fn goods_part(goods: Goods) -> &'static str {
     match goods {
         Goods::Product => "Products",
         Goods::Pass => "Passes",
+        Goods::Subscription => "Subscriptions",
     }
 }
 
@@ -226,7 +232,9 @@ fn sold_info(shared: &Shared, lua: &Lua, goods: Goods, id: i64) -> mlua::Result<
             let (what, list) = match goods {
                 Goods::Product => ("developer product", "products"),
                 Goods::Pass => ("game pass", "passes"),
+                Goods::Subscription => ("subscription", "subscriptions"),
             };
+            let id = goods.id_text(id);
             fail(format!(
                 "the game's project says nothing of the {what} {id}: it is to be in \
                  [[purchases.{list}]]"
@@ -235,28 +243,102 @@ fn sold_info(shared: &Shared, lua: &Lua, goods: Goods, id: i64) -> mlua::Result<
     }
 }
 
-/// What a product or a pass is called and costs.
+/// What a product, a pass or a subscription is called and costs.
 pub(crate) struct Sold {
     pub(crate) name: String,
-    /// Its price as scripts know it, and in real money; `None` for one not for sale.
+    /// Its price as scripts know it, and in real money; `None` for one not for sale. The first
+    /// is 0 for a subscription whose price is in real money.
     pub(crate) price: Option<(u64, Money)>,
 }
 
-/// What the list says of a product or a pass, if it knows it.
+/// What the list says of something the game sells, if it knows it.
 pub(crate) fn sold(shared: &Shared, lua: &Lua, goods: Goods, id: i64) -> Option<Sold> {
     let found = entry(shared, lua, goods_part(goods), id)?;
     let robux: Option<f64> = found.raw_get("PriceInRobux").ok()?;
     let worth = part(shared, lua, "Purchases")?;
     let currency: String = worth.raw_get("Currency").ok()?;
     let each: f64 = worth.raw_get("Robux").ok()?;
-    let price = robux.map(|robux| robux as u64).and_then(|robux| {
+    let amount: Option<String> = found.raw_get("Price").ok()?;
+    let amount = amount.and_then(|amount| Money::parse(&amount, &currency));
+    let in_money = amount.map(|amount| (0, amount));
+    let in_robux = robux.map(|robux| robux as u64).and_then(|robux| {
         let money = Money::of_robux(robux, each, &currency)?;
         Some((robux, money))
     });
     Some(Sold {
         name: found.raw_get("Name").ok()?,
-        price,
+        price: in_money.or(in_robux),
     })
+}
+
+/// Whether the game has any subscription for sale.
+pub(crate) fn offers_subscriptions(shared: &Shared, lua: &Lua) -> bool {
+    let all = part(shared, lua, goods_part(Goods::Subscription));
+    let ids = all.iter().flat_map(Table::pairs::<String, LuaValue>);
+    let mut ids = ids.filter_map(|pair| pair.ok()?.0.parse().ok());
+    ids.any(|id| {
+        sold(shared, lua, Goods::Subscription, id).is_some_and(|sold| sold.price.is_some())
+    })
+}
+
+/// The number of the subscription whose subscribers count as members of Roblox Premium.
+pub(crate) fn premium(shared: &Shared, lua: &Lua) -> Option<i64> {
+    let text: String = part(shared, lua, "Purchases")?.raw_get("Premium").ok()?;
+    text.parse().ok()
+}
+
+/// The id of a subscription, as `EXP-11111111`.
+pub(crate) fn subscription_arg(args: &Args, at: usize) -> mlua::Result<i64> {
+    let given = args.get(at);
+    let LuaValue::String(text) = given else {
+        return cannot_cast(given, "string");
+    };
+    let text = text.to_string_lossy();
+    match subscription_number(&text) {
+        Some(number) => Ok(number),
+        None => fail(format!(
+            "{text} is not the id of a subscription, which is as EXP-11111111"
+        )),
+    }
+}
+
+fn subscription_info(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    _: InstanceId,
+    args: &Args,
+    thread: Thread,
+) -> mlua::Result<()> {
+    needs(has_a_player(shared), SUBSCRIPTION_INFO, "client")?;
+    let id = subscription_arg(args, 1)?;
+    answer(shared, lua, thread, move |shared, lua| {
+        let LuaValue::Table(found) = sold_info(shared, lua, Goods::Subscription, id)? else {
+            return Ok(LuaValue::Nil);
+        };
+        let price = sold(shared, lua, Goods::Subscription, id).and_then(|sold| sold.price);
+        let amount = price.map(|(_, amount)| amount);
+        let game = {
+            let model = shared.model.borrow();
+            let name = model.read(model.root()).text("Name");
+            name.unwrap_or_default().to_string()
+        };
+        let month = Value::enum_item("SubscriptionPeriod", 0);
+        let told = lua.create_table()?;
+        for name in ["Name", "Description", "IconImageAssetId"] {
+            told.raw_set(name, found.raw_get::<LuaValue>(name)?)?;
+        }
+        told.raw_set("SubscriptionPeriod", shared.to_lua(lua, &month)?)?;
+        let shown = amount.map_or_else(String::new, |amount| amount.to_string());
+        told.raw_set("DisplayPrice", shown)?;
+        told.raw_set("DisplaySubscriptionPeriod", "/month")?;
+        told.raw_set("SubscriptionProviderName", game)?;
+        told.raw_set("IsForSale", amount.is_some())?;
+        // To compare one price with another by, in the smallest coin there is.
+        told.raw_set("PriceTier", amount.map_or(0, |amount| amount.parts) as f64)?;
+        told.raw_set("PriceInRobux", price.map_or(0, |(robux, _)| robux) as f64)?;
+        Ok(LuaValue::Table(told))
+    });
+    Ok(())
 }
 
 fn developer_products(

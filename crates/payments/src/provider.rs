@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use placewright_roles::{Begun, Bill, Goods, Looked, Order, OrderId, Platform};
+use placewright_roles::{
+    Begun, Bill, Goods, Looked, Order, OrderId, Platform, Subscription, SubscriptionId, Tend,
+    Tended,
+};
 
 use crate::asks::Asks;
 use crate::fault::Fault;
@@ -171,6 +174,12 @@ pub trait Provider: Send + Sync {
     /// they cannot.
     fn serves(&self, how: Use) -> Result<(), &'static str>;
 
+    /// Whether players can subscribe through it in a game played so, to be charged each month.
+    /// Its [`Teller`] then begins a [`Goods::Subscription`] and does what [`Teller::tend`] says.
+    fn subscribes(&self, _: Use) -> bool {
+        false
+    }
+
     /// Whether it takes a currency, by its code.
     fn takes(&self, currency: &str) -> bool;
 
@@ -201,6 +210,17 @@ pub trait Teller: Send {
     /// account and the order the device was told to have kept with it. One that is not is
     /// [`Looked::NotIts`]. Finishing the purchase with the store is part of taking the money.
     fn look(&mut self, id: &OrderId, order: &Order) -> Looked;
+
+    /// Does what is asked with a subscription that was begun, and says how it stands. Each
+    /// may be asked again, by whichever server, and is done once.
+    ///
+    /// It must be found that the subscription is the one the record was begun with: of its
+    /// user, its order and its terms. What is not is [`Tended::Gone`], as long as nobody can be
+    /// charged for it; where that is not sure it is [`Tended::Unknown`]. Nothing may be taken
+    /// before [`Tend::Begin`].
+    fn tend(&mut self, _: &SubscriptionId, _: &Subscription, _: Tend, _now_ms: u64) -> Tended {
+        Tended::Unknown("its provider sells no subscriptions".to_owned())
+    }
 }
 
 /// The providers a game may choose.

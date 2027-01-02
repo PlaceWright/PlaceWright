@@ -366,6 +366,17 @@ fn payments(page: &mut Page, uses: &Uses) {
             }
         });
     }
+    if uses.paid_monthly {
+        let titles = uses.paid_online.iter().filter(|one| !one.is_google());
+        let titles: Vec<_> = titles.map(|one| escaped(one.title)).collect();
+        let title = titles.join(" or ");
+        page.text(&format!(
+            "If you subscribe to something, we have {title} take the price each month until you \
+             cancel, and give {title} your player number with the order. We ask {title} now and \
+             then whether the subscription goes on, and keep that and your payments with what \
+             you bought. You cancel it in the game or with {title}."
+        ));
+    }
     let online =
         "Our servers keep a record of what you bought, what you paid, when, through whom, \
                   and the payment's number there.";
@@ -496,6 +507,11 @@ fn delete_online(page: &mut Page, uses: &Uses, game: &str, link: &str) {
             "Your name, your logins and what you own in the game are deleted at once{saved}. It \
              cannot be undone, and gives no money back."
         ));
+        if uses.paid_monthly {
+            page.text(
+                "A subscription you have is cancelled. We keep its record until that is done.",
+            );
+        }
         page.text(&format!("If neither works for you, write to {link}."));
     }
     page.text(

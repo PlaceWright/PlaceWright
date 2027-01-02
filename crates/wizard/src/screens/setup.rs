@@ -26,7 +26,8 @@ const CATALOG: &[Step] = &[
     Step::on(
         "Create an API key on your own account, not on a group, or edit the one you have. Add \
          your experience to it with the permissions `developer-product:read` and \
-         `game-pass:read`, and give it `legacy-asset:manage` for the icons.",
+         `game-pass:read`, and `universe.subscription-product:read` if it has subscriptions, and \
+         give it `legacy-asset:manage` for the icons.",
         "Open your API keys",
         "https://create.roblox.com/dashboard/credentials",
     ),

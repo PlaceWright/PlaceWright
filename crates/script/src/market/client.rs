@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use mlua::{Lua, Thread, Value as LuaValue};
 use placewright_core::word::Word;
+use placewright_core::InstanceId;
 use placewright_roles::{DeviceStore, StoreSaid, StoreSale};
 
-use super::{finished, say, word, words, Kind};
+use super::{finished, member_table, say, word, words, End, Kind};
 use crate::remote::session::local_player;
 use crate::runtime::call::fail;
 use crate::runtime::services::settle;
@@ -33,14 +34,30 @@ pub enum ShopState {
     Ended(String),
 }
 
+/// What a player is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShopKind {
+    /// To buy something once.
+    Buy,
+    /// To pay for something each month.
+    Subscribe,
+    /// To have a subscription not renewed.
+    Cancel,
+}
+
 /// What a player is asked to buy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShopPrompt {
     /// Tells one prompt from the next.
     pub number: u64,
+    pub asks: ShopKind,
     pub name: String,
     /// The price in real money, as `$3.00`; empty for what is not for sale.
     pub price: String,
+    /// What the player is to know before they agree to a subscription, or to its end.
+    pub note: String,
+    /// Whether they have what is told of, and may cancel it.
+    pub can_cancel: bool,
     /// Whether nobody is charged.
     pub is_test: bool,
     /// Whether the player pays in the store of their device, and not on a page.
@@ -57,6 +74,28 @@ struct Shown {
     order: Option<String>,
     kind: Kind,
     id: i64,
+    /// Whether the player asked for it.
+    tried: bool,
+    /// The items of a bulk purchase.
+    items: String,
+}
+
+impl Shown {
+    fn end(&self, bought: bool) -> End<'_> {
+        End {
+            kind: self.kind,
+            id: self.id,
+            bought,
+            tried: self.tried,
+            items: &self.items,
+        }
+    }
+}
+
+/// A script that waits for the server's word.
+enum Asker {
+    Owns(Thread),
+    Member(Thread),
 }
 
 #[derive(Default)]
@@ -65,7 +104,7 @@ pub(super) struct ClientState {
     /// Whether the host is to open the page.
     opens: Cell<bool>,
     last_call: Cell<u64>,
-    asking: RefCell<HashMap<u64, Thread>>,
+    asking: RefCell<HashMap<u64, Asker>>,
     /// Where the player's browser goes once they are done on the provider's page.
     back: RefCell<Option<String>>,
     /// The store of the device, if it has one.
@@ -83,15 +122,35 @@ const STORE_FAILED: &str =
 
 /// Asks the server whether a user owns a pass.
 pub(super) fn ask_owns(shared: &Shared, user: i64, pass: i64, thread: Thread) -> mlua::Result<()> {
+    let (player, call) = asks(shared, Asker::Owns(thread))?;
+    let texts = [call, user as u64, pass as u64].map(|n| (n as i64).to_string());
+    say(shared, player, word(words::OWNS, texts, Vec::new()));
+    Ok(())
+}
+
+/// Keeps who asks the server something: the player who asks, and the number of the call.
+fn asks(shared: &Shared, asker: Asker) -> mlua::Result<(InstanceId, u64)> {
     let Some(player) = local_player(shared) else {
         return fail("there is no player here to ask for");
     };
     let state = &shared.market.client;
     let call = state.last_call.get() + 1;
     state.last_call.set(call);
-    state.asking.borrow_mut().insert(call, thread);
-    let texts = [call, user as u64, pass as u64].map(|n| (n as i64).to_string());
-    say(shared, player, word(words::OWNS, texts, Vec::new()));
+    state.asking.borrow_mut().insert(call, asker);
+    Ok((player, call))
+}
+
+/// Asks the server whether the player has the subscription that stands for Roblox Premium.
+pub(super) fn ask_member(shared: &Shared, player: InstanceId, thread: Thread) -> mlua::Result<()> {
+    if local_player(shared) != Some(player) {
+        return fail("a client may ask this of its own player alone");
+    }
+    let (player, call) = asks(shared, Asker::Member(thread))?;
+    say(
+        shared,
+        player,
+        word(words::MEMBER, [call.to_string()], Vec::new()),
+    );
     Ok(())
 }
 
@@ -121,9 +180,21 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
                 }
                 (message, ..) => ShopState::Told(message.to_owned()),
             };
+            let note = text(7).to_owned();
+            let (note, items) = match kind {
+                Kind::Bulk => (String::new(), note),
+                _ => (note, String::new()),
+            };
             *shown = Some(Shown {
                 prompt: ShopPrompt {
                     number: first,
+                    asks: match kind {
+                        Kind::Subscription | Kind::Premium => ShopKind::Subscribe,
+                        Kind::Cancel => ShopKind::Cancel,
+                        _ => ShopKind::Buy,
+                    },
+                    note,
+                    can_cancel: number(1) == 1.0,
                     name: text(3).to_owned(),
                     price: text(4).to_owned(),
                     is_test: number(0) == 1.0,
@@ -135,6 +206,8 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
                 order: None,
                 kind,
                 id,
+                tried: false,
+                items,
             });
         }
         words::PAY => {
@@ -182,22 +255,36 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
             };
             let bought = number(0) == 1.0;
             if let Some(shown) = ours {
-                shown.prompt.state = match bought {
+                // That one is cancelled, or not yet, is told in words.
+                shown.prompt.state = match bought && text(3).is_empty() {
                     true => ShopState::Bought,
                     false => ShopState::Ended(text(3).to_owned()),
                 };
             }
             drop(shown);
-            finished(shared, player, kind, id, bought);
+            let end = End {
+                kind,
+                id,
+                bought,
+                tried: number(1) == 1.0,
+                items: text(4),
+            };
+            finished(shared, player, end);
         }
         words::OWNED => {
             drop(shown);
-            let Some(thread) = state.asking.borrow_mut().remove(&first) else {
+            let Some(asker) = state.asking.borrow_mut().remove(&first) else {
                 return;
             };
-            let answer = match text(1) {
-                "" => Ok(vec![LuaValue::Boolean(number(0) == 1.0)]),
-                why => fail(why),
+            let is = number(0) == 1.0;
+            let (thread, answer) = match (asker, text(1)) {
+                (Asker::Owns(thread), "") => (thread, Ok(vec![LuaValue::Boolean(is)])),
+                (Asker::Member(thread), "") => {
+                    let since = text(2).parse().ok().filter(|_| is);
+                    let told = member_table(shared, lua, since);
+                    (thread, told.map(|told| vec![told]))
+                }
+                (Asker::Owns(thread) | Asker::Member(thread), why) => (thread, fail(why)),
             };
             settle(shared, lua, thread, answer);
         }
@@ -293,7 +380,7 @@ fn close(shared: &Shared) {
         if !matches!(shown.prompt.state, ShopState::Bought | ShopState::Ended(_)) {
             let texts = [shown.prompt.number.to_string()];
             say(shared, player, word(words::CLOSE, texts, Vec::new()));
-            finished(shared, player, shown.kind, shown.id, false);
+            finished(shared, player, shown.end(false));
         }
     }
 }
@@ -321,9 +408,29 @@ impl Runtime {
             .filter(|shown| shown.prompt.state == ShopState::Offered);
         if let (Some(shown), Some(player)) = (offered, local_player(&self.shared)) {
             shown.prompt.state = ShopState::Asked;
+            shown.tried = true;
             let back = self.shared.market.client.back.borrow().clone();
             let texts = [shown.prompt.number.to_string(), back.unwrap_or_default()];
             say(&self.shared, player, word(words::BUY, texts, Vec::new()));
+        }
+    }
+
+    /// The local player would cancel the subscription they are told they have: the server asks
+    /// them whether they are sure.
+    pub fn shop_cancel(&self) {
+        let state = &self.shared.market.client;
+        let can = |shown: &mut Shown| {
+            let is_told = matches!(shown.prompt.state, ShopState::Told(_));
+            shown.prompt.can_cancel && is_told
+        };
+        let shown = {
+            let mut shown = state.shown.borrow_mut();
+            shown.take_if(can)
+        };
+        if let (Some(shown), Some(player)) = (shown, local_player(&self.shared)) {
+            let texts = [shown.prompt.number.to_string()];
+            say(&self.shared, player, word(words::CANCEL, texts, Vec::new()));
+            finished(&self.shared, player, shown.end(false));
         }
     }
 

@@ -7,7 +7,8 @@
 use crate::purchases::ledger::{orders_of, passes_of};
 use crate::{
     Ban, DataError, DataKey, DataReply, DataRequest, DataResult, Forget, GameId, ListKeys,
-    ListKeysOf, ListOrders, Network, Outcome, Sale, UserId, LEDGER,
+    ListKeysOf, ListOrders, ListSubscriptions, Network, Outcome, Sale, Subscription, UserId,
+    LEDGER,
 };
 
 /// How long a deleted user's number is kept after they were deleted, with how far each game's
@@ -213,9 +214,11 @@ pub const NOT_GIVEN: &str =
 /// Erases one game's data store of a user who was deleted: what they ordered and own, the
 /// `keys` that are about them, and every key whose user ids are theirs alone. What was sold
 /// to them stays in the [history of sales](Sale), and an order that was paid and not given
-/// comes into it. Gives how many keys are left that may be about them, for the developer to
-/// look at. `ask` asks the store and waits. What was erased when it fails stays so, and it may
-/// be done again.
+/// comes into it. A subscription that may still be charged for is marked to be cancelled, and
+/// its record goes once it is: see `placewright_payments::Renewals`. Gives how many keys are
+/// left that may be about them, for the developer to look at, with those records among them.
+/// `ask` asks the store and waits. What was erased when it fails stays so, and it may be done
+/// again.
 pub fn erase_user(
     mut ask: impl FnMut(DataRequest) -> DataResult,
     game: GameId,
@@ -269,6 +272,7 @@ pub fn erase_user(
             }
         }
     }
+    let subscribed = end_subscriptions(&mut ask, game, user, now_ms)?;
     for request in keys.iter().flat_map(|keys| keys.requests(game, user)) {
         ask(request)?;
     }
@@ -280,12 +284,47 @@ pub fn erase_user(
         limit: AT_ONCE,
         now_ms,
     };
-    let mut left = 0;
+    let mut left = subscribed;
     while let DataReply::Found(found) = ask(DataRequest::ListKeysOf(list.clone()))? {
         left += found.len() as u64;
         list.after = found.into_iter().next_back().map(|found| found.key);
         if list.after.is_none() || left >= MOST_LEFT {
             break;
+        }
+    }
+    Ok(left)
+}
+
+/// Removes the records of a user's subscriptions, and has those that may still be charged for
+/// cancelled. Gives how many those are.
+fn end_subscriptions(
+    ask: &mut impl FnMut(DataRequest) -> DataResult,
+    game: GameId,
+    user: UserId,
+    now_ms: u64,
+) -> Result<u64, DataError> {
+    let list = ListSubscriptions {
+        game,
+        user: Some(user.0),
+        due_ms: None,
+        limit: MOST_LEFT as u32,
+    };
+    let mut left = 0;
+    for (id, record, version) in list.read(ask(list.request())?) {
+        // What may have been paid and is not in the history yet comes into it first.
+        let goes_on =
+            |one: &Subscription| !one.is_test() && (one.may_charge() || !one.sales(&id).is_empty());
+        match record.filter(goes_on) {
+            Some(mut record) => {
+                record.to_cancel = true;
+                record.is_orphan = true;
+                // Changed meanwhile, this fails, and all of it is done again.
+                ask(record.request_at(&id, Some(version), now_ms, now_ms))?;
+                left += 1;
+            }
+            None => {
+                ask(Subscription::forget(&id))?;
+            }
         }
     }
     Ok(left)

@@ -14,8 +14,8 @@ use placewright_roles::{
     Write, LEDGER, UNPAID_MS,
 };
 
-use super::{finished, receipts, say, word, words, Kind};
-use crate::assets::details::{sold, when_known, Sold};
+use super::{finished, receipts, say, subscriptions, word, words, End, Kind};
+use crate::assets::details::{premium, sold, when_known, Sold};
 use crate::remote::session::is_here;
 use crate::runtime::{OutputLevel, Shared};
 use crate::stores::{ask_data, has_data};
@@ -23,14 +23,14 @@ use crate::stores::{ask_data, has_data};
 /// Seconds between questions about an order that a player waits for, and about any other:
 /// a twentieth of how long it has been watched, within these. The provider is not asked
 /// more often than that, and never twice at once.
-const WAITED: [f64; 2] = [3.0, 15.0];
-const UNWAITED: [f64; 2] = [15.0, 600.0];
+pub(super) const WAITED: [f64; 2] = [3.0, 15.0];
+pub(super) const UNWAITED: [f64; 2] = [15.0, 600.0];
 
 /// Seconds until something is tried again that the data store could not do.
-const AGAIN: f64 = 20.0;
+pub(super) const AGAIN: f64 = 20.0;
 
 /// Seconds a prompt waits for its player to pay.
-const PATIENCE: f64 = 20.0 * 60.0;
+pub(super) const PATIENCE: f64 = 20.0 * 60.0;
 
 /// The longest address a client may name for its player to come back to.
 const LONGEST_BACK: usize = 300;
@@ -56,14 +56,21 @@ const MOST_TRIES: u32 = 4;
 const MOST_REFUSED: u32 = 10;
 
 /// A prompt a player has before it.
-struct Prompt {
-    number: u64,
-    kind: Kind,
+pub(super) struct Prompt {
+    pub(super) number: u64,
+    pub(super) kind: Kind,
     id: i64,
+    /// The items of a bulk purchase.
+    items: String,
+    /// Whether the player asked for what it offers.
+    pub(super) tried: bool,
+    /// For a subscription: what it is, and whether there is something to ask for.
+    pub(super) wanted: Option<subscriptions::Wanted>,
+    pub(super) offered: bool,
     /// What is sold, for one that can be bought.
-    sold: Option<Sold>,
+    pub(super) sold: Option<Sold>,
     /// How its player can pay for it.
-    offer: Option<Offer>,
+    pub(super) offer: Option<Offer>,
     /// The order made for it, once the player wants it.
     order: Option<OrderId>,
 }
@@ -114,15 +121,15 @@ struct Beginning {
 
 #[derive(Default)]
 pub(super) struct ServerState {
-    checkout: RefCell<Option<Box<dyn Checkout>>>,
-    prompts: RefCell<HashMap<InstanceId, Prompt>>,
+    pub(super) checkout: RefCell<Option<Box<dyn Checkout>>>,
+    pub(super) prompts: RefCell<HashMap<InstanceId, Prompt>>,
     pub(super) orders: RefCell<Vec<Open>>,
     beginning: RefCell<HashMap<OrderId, Beginning>>,
     /// When each player's orders of before are to be asked for: never again, once they are.
     known: RefCell<HashMap<InstanceId, f64>>,
     asked: RefCell<HashMap<InstanceId, usize>>,
     /// What each player's client runs on, by its own word.
-    platforms: RefCell<HashMap<InstanceId, Platform>>,
+    pub(super) platforms: RefCell<HashMap<InstanceId, Platform>>,
     handed: RefCell<Vec<Handed>>,
     refused: RefCell<HashMap<InstanceId, u32>>,
     last: Cell<u64>,
@@ -153,11 +160,11 @@ pub(super) fn now(shared: &Shared) -> f64 {
     shared.scheduler.borrow().time()
 }
 
-fn user_of(shared: &Shared, player: InstanceId) -> i64 {
+pub(super) fn user_of(shared: &Shared, player: InstanceId) -> i64 {
     shared.model.borrow().read(player).whole("UserId", 0)
 }
 
-fn warn(shared: &Shared, what: &str, why: impl std::fmt::Display) {
+pub(super) fn warn(shared: &Shared, what: &str, why: impl std::fmt::Display) {
     shared.emit(OutputLevel::Warn, &format!("{what}: {why}"));
 }
 
@@ -207,37 +214,80 @@ fn answer_owns(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Word) 
     let [Some(user), Some(pass)] = ids else {
         return;
     };
-    let state = &shared.market.server;
-    let count = state.asked.borrow().get(&player).copied().unwrap_or(0);
-    if count >= MOST_ASKED {
+    if !may_ask(shared, player) {
         let why = "too many calls of UserOwnsGamePassAsync at once";
         return reply(shared, call, Err(why.to_owned()));
     }
-    state.asked.borrow_mut().insert(player, count + 1);
     owns(shared, lua, user, pass, move |shared, _, owns| {
-        if let Some(count) = shared.market.server.asked.borrow_mut().get_mut(&player) {
-            *count = count.saturating_sub(1);
-        }
+        answered(shared, player);
         reply(shared, call, owns);
+    });
+}
+
+/// Counts a question of a client's, if it has not too many that wait.
+fn may_ask(shared: &Shared, player: InstanceId) -> bool {
+    let mut asked = shared.market.server.asked.borrow_mut();
+    let count = asked.entry(player).or_default();
+    let may = *count < MOST_ASKED;
+    *count += usize::from(may);
+    may
+}
+
+fn answered(shared: &Shared, player: InstanceId) {
+    if let Some(count) = shared.market.server.asked.borrow_mut().get_mut(&player) {
+        *count = count.saturating_sub(1);
+    }
+}
+
+/// Answers a client that asks whether its player has the subscription that stands for Roblox
+/// Premium.
+fn answer_member(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Word) {
+    let call = said.details.text(0).to_owned();
+    if !may_ask(shared, player) {
+        let why = "too many calls of GetRobloxSubscriptionDetailsAsync at once".to_owned();
+        let texts = [call, why, String::new()];
+        return say(shared, player, word(words::OWNED, texts, vec![0.0]));
+    }
+    subscriptions::member(shared, lua, player, move |shared, _, since| {
+        answered(shared, player);
+        let (since, why) = match since {
+            Ok(since) => (since, String::new()),
+            Err(error) => (None, crate::runtime::call::error_message(&error)),
+        };
+        let number = f32::from(u8::from(since.is_some()));
+        let since = since.unwrap_or(0).to_string();
+        let texts = [call, why, since];
+        say(shared, player, word(words::OWNED, texts, vec![number]));
     });
 }
 
 // ----- Prompts -----
 
 /// Prompts a player to buy something.
-pub(super) fn prompt(shared: &Rc<Shared>, player: InstanceId, kind: Kind, id: i64) {
+pub(super) fn prompt(shared: &Rc<Shared>, player: InstanceId, kind: Kind, id: i64, items: &str) {
     let state = &shared.market.server;
     let number = state.last.get() + 1;
     state.last.set(number);
     // One at a time, as on Roblox. In a runtime with no client there is nobody to ask.
     let alone = crate::remote::session::local_player(shared).is_some();
     if alone || state.prompts.borrow().contains_key(&player) {
-        return end(shared, player, kind, id, false);
+        let end = End {
+            kind,
+            id,
+            bought: false,
+            tried: false,
+            items,
+        };
+        return end_as(shared, player, 0, end, "");
     }
     let prompt = Prompt {
         number,
         kind,
         id,
+        items: items.to_owned(),
+        tried: false,
+        wanted: None,
+        offered: false,
         sold: None,
         offer: None,
         order: None,
@@ -247,6 +297,13 @@ pub(super) fn prompt(shared: &Rc<Shared>, player: InstanceId, kind: Kind, id: i6
         return;
     };
     when_known(shared, &lua, move |shared, lua| {
+        if let Kind::Subscription | Kind::Cancel | Kind::Premium = kind {
+            let item = match kind {
+                Kind::Premium => premium(shared, lua).unwrap_or(0),
+                _ => id,
+            };
+            return subscriptions::prompted(shared, lua, player, number, kind, item);
+        }
         let Some(goods) = kind.goods() else {
             return show(shared, player, number, None, Err(NOT_SOLD));
         };
@@ -272,11 +329,13 @@ pub(super) fn prompt(shared: &Rc<Shared>, player: InstanceId, kind: Kind, id: i6
     });
 }
 
-const NOT_SOLD: &str = "This item is not for sale.";
-const SORRY: &str = "Something went wrong. You have not been charged.";
-const NOT_PAID: &str = "The payment did not go through. You have not been charged.";
+pub(super) const NOT_SOLD: &str = "This item is not for sale.";
+pub(super) const SORRY: &str = "Something went wrong. You have not been charged.";
+pub(super) const NOT_PAID: &str = "The payment did not go through. You have not been charged.";
 const TOO_LATE: &str = "You have not paid yet. If you still do, what you pay for is yours.";
-const COMING: &str = "Your payment is on its way. What you bought is given to you when it arrives.";
+pub(super) const NO_SALES: &str = "Nothing can be bought in this game.";
+pub(super) const COMING: &str =
+    "Your payment is on its way. What you bought is given to you when it arrives.";
 
 /// Offers what is sold, if it can be bought where the player is.
 fn offer(shared: &Shared, player: InstanceId, number: u64, found: Option<Sold>) {
@@ -297,7 +356,7 @@ fn offer(shared: &Shared, player: InstanceId, number: u64, found: Option<Sold>) 
     let here = format!("Nothing can be bought in this game {}.", platform.words());
     let offer = match checkout {
         _ if !has_price => Err(NOT_SOLD),
-        None => Err("Nothing can be bought in this game."),
+        None => Err(NO_SALES),
         Some(checkout) => checkout.offer(platform, goods, id).ok_or(&*here),
     };
     show(shared, player, number, found, offer);
@@ -311,11 +370,6 @@ fn show(
     found: Option<Sold>,
     offer: Result<Offer, &str>,
 ) {
-    let mut prompts = shared.market.server.prompts.borrow_mut();
-    let prompt = prompts.get_mut(&player).filter(|one| one.number == number);
-    let Some(prompt) = prompt else {
-        return;
-    };
     let name = found.as_ref().map_or("", |found| &found.name);
     let price = found.as_ref().and_then(|found| found.price);
     let mut price = price.map_or_else(String::new, |(_, money)| money.to_string());
@@ -330,40 +384,112 @@ fn show(
     }
     let checkout = shared.market.server.checkout.borrow();
     let is_test = checkout.as_ref().is_some_and(|one| one.is_test());
-    let texts = [
-        number.to_string(),
-        prompt.kind.text().to_owned(),
-        prompt.id.to_string(),
-        name.to_owned(),
-        price,
-        message.to_owned(),
-        product.unwrap_or_default(),
-    ];
-    // With no message it can be bought.
-    prompt.sold = found.filter(|_| message.is_empty());
-    prompt.offer = offer;
-    drop(prompts);
-    let numbers = vec![f32::from(u8::from(is_test))];
-    say(shared, player, word(words::SHOW, texts, numbers));
+    drop(checkout);
+    let shows = Shows {
+        name,
+        price: &price,
+        message,
+        product: product.as_deref().unwrap_or_default(),
+        is_test,
+        ..Shows::default()
+    };
+    show_words(shared, player, number, shows);
+    let mut prompts = shared.market.server.prompts.borrow_mut();
+    if let Some(prompt) = prompts.get_mut(&player).filter(|one| one.number == number) {
+        // With no message it can be bought.
+        prompt.sold = found.filter(|_| offer.is_some());
+        prompt.offer = offer;
+    }
 }
 
-/// Tells the scripts of both sides how a prompt ended.
-fn end(shared: &Shared, player: InstanceId, kind: Kind, id: i64, bought: bool) {
-    end_as(shared, player, (0, kind, id), bought, "");
+/// What a player is shown of a prompt.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shows<'a> {
+    pub(super) name: &'a str,
+    pub(super) price: &'a str,
+    /// Why it cannot be bought, or there is nothing to do; empty for what can.
+    pub(super) message: &'a str,
+    /// What the store of the player's device calls it.
+    pub(super) product: &'a str,
+    /// What the player is to know before they agree.
+    pub(super) note: &'a str,
+    pub(super) is_test: bool,
+    /// Whether what the message tells of can be cancelled.
+    pub(super) can_cancel: bool,
 }
 
-/// The same, with what its player is told of a prompt that did not end well.
-fn end_as(shared: &Shared, player: InstanceId, of: (u64, Kind, i64), bought: bool, why: &str) {
-    let (number, kind, id) = of;
+pub(super) fn show_words(shared: &Shared, player: InstanceId, number: u64, shows: Shows) {
+    let of = {
+        let prompts = shared.market.server.prompts.borrow();
+        let prompt = prompts.get(&player).filter(|one| one.number == number);
+        prompt.map(|one| (one.kind, one.id, one.items.clone()))
+    };
+    let Some((kind, id, items)) = of else {
+        return;
+    };
+    let note = match kind {
+        Kind::Bulk => &items,
+        _ => shows.note,
+    };
     let texts = [
         number.to_string(),
         kind.text().to_owned(),
         id.to_string(),
-        why.to_owned(),
+        shows.name.to_owned(),
+        shows.price.to_owned(),
+        shows.message.to_owned(),
+        shows.product.to_owned(),
+        note.to_owned(),
     ];
-    let numbers = vec![f32::from(u8::from(bought))];
-    say(shared, player, word(words::DONE, texts, numbers));
-    finished(shared, player, kind, id, bought);
+    let flags = [shows.is_test, shows.can_cancel].map(|is| f32::from(u8::from(is)));
+    say(shared, player, word(words::SHOW, texts, flags.to_vec()));
+}
+
+/// Tells the scripts of both sides how a prompt ended, and its player why one did not end
+/// well.
+fn end_as(shared: &Shared, player: InstanceId, number: u64, end: End, why: &str) {
+    let texts = [
+        number.to_string(),
+        end.kind.text().to_owned(),
+        end.id.to_string(),
+        why.to_owned(),
+        end.items.to_owned(),
+    ];
+    let flags = [end.bought, end.tried].map(|is| f32::from(u8::from(is)));
+    say(shared, player, word(words::DONE, texts, flags.to_vec()));
+    finished(shared, player, end);
+}
+
+impl Prompt {
+    fn end(&self, bought: bool) -> End<'_> {
+        End {
+            kind: self.kind,
+            id: self.id,
+            bought,
+            tried: self.tried,
+            items: &self.items,
+        }
+    }
+}
+
+/// Ends a prompt, if it is still open.
+pub(super) fn end_prompt(
+    shared: &Shared,
+    player: InstanceId,
+    number: u64,
+    bought: bool,
+    why: &str,
+) {
+    let prompt = {
+        let mut prompts = shared.market.server.prompts.borrow_mut();
+        match prompts.get(&player) {
+            Some(prompt) if prompt.number == number => prompts.remove(&player),
+            _ => None,
+        }
+    };
+    if let Some(prompt) = prompt {
+        end_as(shared, player, number, prompt.end(bought), why);
+    }
 }
 
 /// Ends the prompt an order was made for, if it is still open.
@@ -376,8 +502,7 @@ fn end_of(shared: &Shared, player: InstanceId, id: &OrderId, bought: bool, why: 
         }
     };
     if let Some(prompt) = prompt {
-        let of = (prompt.number, prompt.kind, prompt.id);
-        end_as(shared, player, of, bought, why);
+        end_as(shared, player, prompt.number, prompt.end(bought), why);
     }
 }
 
@@ -396,16 +521,30 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Wo
         words::PROMPT => {
             let id = said.details.text(1).parse();
             if let (Some(kind), Ok(id)) = (Kind::read(said.details.text(0)), id) {
-                prompt(shared, player, kind, id);
+                // One server scripts alone may ask for.
+                if kind != Kind::Bulk {
+                    prompt(shared, player, kind, id, "");
+                }
             }
         }
         words::BUY if is_open() => buy(shared, lua, player, number, said.details.text(1)),
         words::CLOSE if is_open() => {
             // An order that was made stays, and is given if it is paid after all.
-            if let Some(closed) = state.prompts.borrow_mut().remove(&player) {
-                finished(shared, player, closed.kind, closed.id, false);
+            let closed = state.prompts.borrow_mut().remove(&player);
+            if let Some(closed) = closed {
+                finished(shared, player, closed.end(false));
             }
         }
+        words::CANCEL if is_open() => {
+            let closed = state.prompts.borrow_mut().remove(&player);
+            if let Some(closed) = closed {
+                finished(shared, player, closed.end(false));
+                if let Some(item) = closed.wanted.map(|wanted| wanted.item()) {
+                    prompt(shared, player, Kind::Cancel, item, "");
+                }
+            }
+        }
+        words::MEMBER => answer_member(shared, lua, player, said),
         words::OWNS => answer_owns(shared, lua, player, said),
         words::HANDS => hand_in(shared, player, said.details.text(0), said.details.text(1)),
         words::LEFT => left_store(shared, player, said.details.text(0)),
@@ -417,7 +556,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Wo
 // ----- Orders -----
 
 /// Tells a player that what it wanted could not be begun.
-fn refuse(shared: &Shared, player: InstanceId, number: u64, why: &str) {
+pub(super) fn refuse(shared: &Shared, player: InstanceId, number: u64, why: &str) {
     let texts = [number.to_string(), why.to_owned()];
     say(shared, player, word(words::FAILED, texts, Vec::new()));
 }
@@ -431,6 +570,13 @@ fn buy(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, number: u64, back: &s
     let ours = back.starts_with("https://") || back.starts_with("http://127.0.0.1:");
     let plain = back.len() <= LONGEST_BACK && back.bytes().all(|byte| byte.is_ascii_graphic());
     let back = (ours && plain).then(|| back.to_owned());
+    let is_subscription = {
+        let prompts = state.prompts.borrow();
+        prompts.get(&player).is_some_and(|one| one.wanted.is_some())
+    };
+    if is_subscription {
+        return subscriptions::wants(shared, lua, player, number, back);
+    }
     let unpaid = {
         let orders = state.orders.borrow();
         let own = orders.iter().filter(|open| open.player == player);
@@ -460,6 +606,7 @@ fn buy(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, number: u64, back: &s
             unique: checkout.unique(),
         };
         prompt.order = Some(id.clone());
+        prompt.tried = true;
         let place = {
             let model = shared.model.borrow();
             model.read(model.root()).whole("PlaceId", 0)
@@ -517,6 +664,9 @@ fn buy(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, number: u64, back: &s
 /// before the player is shown where to pay, so a payment that can be made is always found
 /// again.
 fn begun(shared: &Rc<Shared>, lua: &Lua, id: OrderId, said: Result<Begun, String>) {
+    let Some(said) = subscriptions::begun(shared, lua, &id, said) else {
+        return;
+    };
     let state = &shared.market.server;
     let Some(begins) = state.beginning.borrow_mut().remove(&id) else {
         return;
@@ -575,7 +725,7 @@ fn begun(shared: &Rc<Shared>, lua: &Lua, id: OrderId, said: Result<Begun, String
     });
 }
 
-fn failure(reply: DataResult) -> String {
+pub(super) fn failure(reply: DataResult) -> String {
     match reply {
         Err(error) => error.to_string(),
         Ok(_) => "the data store gave another answer".to_owned(),
@@ -754,6 +904,8 @@ fn paid(shared: &Rc<Shared>, lua: &Lua, id: &OrderId) {
                 },
             );
         }
+        // A subscription is no order: see `subscriptions`.
+        Goods::Subscription => {}
     }
 }
 
@@ -764,6 +916,10 @@ pub(super) fn step(shared: &Rc<Shared>, lua: &Lua) {
     if state.checkout.borrow().is_none() || !has_data(shared) {
         // The prompts of players who left are forgotten all the same.
         state.forget(|player| is_here(shared, *player));
+        if has_data(shared) {
+            let players = shared.players.borrow().players().to_vec();
+            subscriptions::step(shared, lua, &players);
+        }
         return;
     }
     let players = shared.players.borrow().players().to_vec();
@@ -778,8 +934,12 @@ pub(super) fn step(shared: &Rc<Shared>, lua: &Lua) {
         match one {
             Heard::Begun(id, said) => begun(shared, lua, id, said),
             Heard::Looked(id, said) => looked(shared, lua, id, said),
+            Heard::Tended(id, unique, said) => {
+                subscriptions::tended(shared, lua, &id, &unique, &said);
+            }
         }
     }
+    subscriptions::step(shared, lua, &players);
     let now = now(shared);
     for player in &players {
         let asked = state.known.borrow().get(player).copied();

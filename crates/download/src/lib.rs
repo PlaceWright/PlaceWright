@@ -23,7 +23,8 @@ pub use key::{ApiKey, NamedKey};
 pub use open_cloud::{OpenCloud, OWNER_SCOPE, SCOPE};
 pub use owners::{Owner, OwnerId};
 pub use sold::{
-    look_up, look_up_here, why_not, Answer, Catalog, Details, Lookup, PASS_SCOPE, PRODUCT_SCOPE,
+    look_up, look_up_here, scope_of, why_not, Answer, Catalog, Details, Lookup, PASS_SCOPE,
+    PRODUCT_SCOPE, SUBSCRIPTION_SCOPE,
 };
 
 use std::fmt;

@@ -1,7 +1,7 @@
 //! What went wrong as products and passes were looked up, told together: the fault that
 //! matters most by name, with how many have it, and each kind of fault in full.
 
-use placewright_download::{Failure, PASS_SCOPE, PRODUCT_SCOPE, SCOPE};
+use placewright_download::{scope_of, Failure, SCOPE};
 use placewright_payments::Fault;
 use placewright_roles::Goods;
 
@@ -25,9 +25,10 @@ fn rank(failure: &Failure) -> u8 {
 /// The permissions a key needs to look these up.
 fn scopes(failed: &[(Sold, &Failure)]) -> String {
     let has = |goods| failed.iter().any(|((of, _), _)| *of == goods);
-    let needed = [(Goods::Product, PRODUCT_SCOPE), (Goods::Pass, PASS_SCOPE)];
-    let needed = needed.into_iter().filter(|(goods, _)| has(*goods));
-    let needed: Vec<_> = needed.map(|(_, scope)| format!("`{scope}`")).collect();
+    let needed = Goods::ALL.into_iter().filter(|goods| has(*goods));
+    let needed: Vec<_> = needed
+        .map(|goods| format!("`{}`", scope_of(goods)))
+        .collect();
     needed.join(" and ")
 }
 
@@ -60,7 +61,10 @@ fn one(same: &[(Sold, &Failure)], all: usize, experience: &str) -> Option<Fault>
     let count = same.len();
     let why = same.first()?.1;
     let ids = || {
-        let name = |((goods, id), _): &(Sold, &Failure)| format!("{} `{id}`", name_of(*goods));
+        let name = |((goods, id), _): &(Sold, &Failure)| {
+            let id = goods.id_text(i64::try_from(*id).unwrap_or(0));
+            format!("{} `{id}`", name_of(*goods))
+        };
         same.iter().map(name).collect::<Vec<_>>().join(", ")
     };
     Some(match why {

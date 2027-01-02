@@ -173,6 +173,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         ("DisplayName", text()),
         ("FollowUserId", Value::Int(0)),
         ("GameplayPaused", Value::Bool(false)),
+        ("HasRobloxSubscription", Value::Bool(false)),
         ("HasVerifiedBadge", Value::Bool(false)),
         ("HealthDisplayDistance", Value::Number(100.0)),
         ("LocaleId", Value::string("en-us")),

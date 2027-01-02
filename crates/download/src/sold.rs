@@ -17,6 +17,18 @@ pub const PRODUCT_SCOPE: &str = "developer-product:read";
 /// The scope a key needs to look a pass up.
 pub const PASS_SCOPE: &str = "game-pass:read";
 
+/// The scope a key needs to look a subscription up.
+pub const SUBSCRIPTION_SCOPE: &str = "universe.subscription-product:read";
+
+/// The scope a key needs to look one of these up.
+pub fn scope_of(goods: Goods) -> &'static str {
+    match goods {
+        Goods::Product => PRODUCT_SCOPE,
+        Goods::Pass => PASS_SCOPE,
+        Goods::Subscription => SUBSCRIPTION_SCOPE,
+    }
+}
+
 /// What the service says of a product or a pass.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Details {
@@ -127,9 +139,11 @@ pub fn look_up_here(
 
 /// Why one could not be looked up, for the developer.
 pub fn why_not(goods: Goods, failure: &Failure) -> String {
-    let (what, scope) = match goods {
-        Goods::Product => ("product", PRODUCT_SCOPE),
-        Goods::Pass => ("game pass", PASS_SCOPE),
+    let scope = scope_of(goods);
+    let what = match goods {
+        Goods::Product => "product",
+        Goods::Pass => "game pass",
+        Goods::Subscription => "subscription",
     };
     match failure {
         Failure::KeyRefused => "every API key was refused: check that each has not expired and \

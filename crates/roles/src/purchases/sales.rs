@@ -99,10 +99,15 @@ impl Sale {
     }
 
     /// Whether the line is to take the place of the one that is there: an order given after
-    /// all was not declined.
+    /// all was not declined, and a payment of a subscription may be given back.
     pub fn over(&self, there: &Entry) -> bool {
         let was = Sale::read(self.id.clone(), &there.value).map(|was| was.outcome);
-        self.outcome == Outcome::Given && matches!(was, Some(Outcome::Declined(_)))
+        match self.goods {
+            Goods::Subscription => {
+                self.outcome != Outcome::Given && was.is_none_or(|was| was == Outcome::Given)
+            }
+            _ => self.outcome == Outcome::Given && matches!(was, Some(Outcome::Declined(_))),
+        }
     }
 
     fn write(&self) -> Vec<u8> {

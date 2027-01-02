@@ -728,8 +728,15 @@ fn content_of_every_type_is_kept_under_its_own_end() {
 fn what_a_game_sells_is_looked_up_as_it_is_documented() {
     const PRODUCTS: &str = "/developer-products/v2/universes/9/developer-products/";
     const PASSES: &str = "/game-passes/v1/universes/9/game-passes/";
+    const MONTHLY: &str =
+        "/experience-subscriptions/v1/experiences/9/experience-subscriptions/EXP-91";
     let (address, requests) = serve(|request, _| {
         let key = request.headers["x-api-key"].as_str();
+        if request.path == MONTHLY && key == "made-up-key" {
+            let told = r#"{"name":"The club","description":"A hat.","imageAssetId":557,
+                "priceInRobux":499,"basePriceId":""}"#;
+            return (200, vec![], json(told));
+        }
         let path = request.path.strip_suffix("/creator").unwrap_or_default();
         if let Some(id) = path.strip_prefix(PRODUCTS) {
             return match (key, id) {
@@ -773,6 +780,7 @@ fn what_a_game_sells_is_looked_up_as_it_is_documented() {
             (Goods::Product, 72),
             (Goods::Product, 73),
             (Goods::Pass, 81),
+            (Goods::Subscription, 91),
         ];
         let lookup = Lookup {
             experience: 9,
@@ -810,12 +818,18 @@ fn what_a_game_sells_is_looked_up_as_it_is_documented() {
         ends[&81],
         details("Gold", "It shines.", Some(99), Some(556))
     );
+    assert_eq!(
+        ends[&91],
+        details("The club", "A hat.", Some(499), Some(557))
+    );
 
     let ends = look(vec![named("Mine", KEY)]);
     assert!(ends[&71].is_ok());
     assert_eq!(ends[&81], Err(Failure::MissingScope));
     let why = why_not(Goods::Pass, &Failure::MissingScope);
     assert!(why.contains("game-pass:read"), "{why}");
+    let why = why_not(Goods::Subscription, &Failure::MissingScope);
+    assert!(why.contains("universe.subscription-product:read"), "{why}");
 
     requests.lock().unwrap().clear();
     let ends = look(vec![]);

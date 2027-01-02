@@ -82,9 +82,9 @@ pub use erasure::{
     NOTE as KEPT_BAN_NOTE, NOT_GIVEN, USER_ID,
 };
 pub use identity::{
-    Challenge, Credential, GuestProof, GuestPublicKey, Identity, LocalIdentity, Login, LoginError,
-    LoginRefusal, MemoryUserRecords, SessionHash, UserAsk, UserRecord, UserRecords, UserReply,
-    CHALLENGE_LEN,
+    is_guest_name, Challenge, Credential, GuestProof, GuestPublicKey, Identity, LocalIdentity,
+    Login, LoginError, LoginRefusal, MemoryUserRecords, SessionHash, UserAsk, UserRecord,
+    UserRecords, UserReply, CHALLENGE_LEN,
 };
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
 pub use outside::filter::{FilterRequest, TextContext, TextFilter, WordFilter};
@@ -95,6 +95,7 @@ pub use people::{
     Attendance, Ban, Barred, Counted, FindPeople, ListBans, Network, NewBan, Person,
     ADDRESS_BAN_MS, LONGEST_NOTE, LONGEST_TOLD,
 };
+pub use purchases::calendar::{day_in_words, month_after, read_time, write_time};
 pub use purchases::checkout::{Begun, Bill, Checkout, Heard, Looked, Offer};
 pub use purchases::device::{DeviceStore, StoreSaid, StoreSale};
 pub use purchases::ledger::{orders_of, pass_key, Goods, Order, OrderId, LEDGER, UNPAID_MS};
@@ -102,6 +103,10 @@ pub use purchases::money::{Money, DEFAULT_CURRENCY, DEFAULT_ROBUX};
 pub use purchases::platform::Platform;
 pub use purchases::sales::{
     ListOrders, ListSales, Outcome, Sale, SalesTotals, Stage, SALES, SALES_KEPT_MS, SALES_SCOPE,
+};
+pub use purchases::subscriptions::{
+    subscription_number, subscription_text, Expiry, ListSubscriptions, Payment, Renewal, Standing,
+    Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went, GRACE_MS, SUBSCRIPTIONS,
 };
 pub use sign_in::{
     EnterAs, HostSettings, LoginAsk, LoginReply, Secret, SessionToken, SignIn, SignedIn, TOKEN_LEN,

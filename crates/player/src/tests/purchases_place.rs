@@ -12,7 +12,7 @@ use placewright_payments::stand_in::{self, StandIn};
 use placewright_payments::{Practice, Sales, Till};
 use placewright_roles::{
     pass_key, Checkout, DataError, DataRequest, DataResult, DataStore, DeviceStore, Goods,
-    ListOrders, ListSales, Outcome, Platform, RequestId, Sale, Stage, LEDGER, SALES,
+    ListOrders, ListSales, Outcome, Platform, RequestId, Sale, Stage, LEDGER, SALES, SUBSCRIPTIONS,
 };
 use placewright_simulation::details::DetailFeed;
 
@@ -20,7 +20,6 @@ use super::*;
 use crate::client::{ContentFeed, FontFeed};
 
 pub(super) const PLACE_FILE: &str = "18-purchases/Purchases.rbxlx";
-const SCREEN: &str = "Players.Ada.PlayerGui.Purchases";
 pub(super) const PANEL: &str = "CoreGui.Purchase.Panel";
 
 /// One data store with a handle for each who uses it, as the servers of a game each have.
@@ -36,6 +35,8 @@ pub(super) struct Shared {
 enum Fails {
     WritingSales,
     RemovingOrders,
+    /// Any change to a subscription after so many.
+    ChangingSubscriptions(u32),
 }
 
 impl Shared {
@@ -47,7 +48,12 @@ impl Shared {
         }
     }
 
-    fn ask(&self, request: DataRequest) -> DataResult {
+    /// Lets so many changes to subscriptions through, and no more.
+    pub(super) fn end_after(&self, changes: Option<u32>) {
+        self.fails.set(changes.map(Fails::ChangingSubscriptions));
+    }
+
+    pub(super) fn ask(&self, request: DataRequest) -> DataResult {
         let mut store = self.store.borrow_mut();
         store.request(request);
         store.poll().pop().unwrap().1
@@ -86,6 +92,15 @@ impl DataStore for Shared {
         let fails = match &request {
             DataRequest::WriteIf { key, .. } if key.store == SALES => Some(Fails::WritingSales),
             DataRequest::Remove { key, .. } if key.store == LEDGER => Some(Fails::RemovingOrders),
+            DataRequest::WriteIf { key, .. } if key.store == SUBSCRIPTIONS => {
+                match self.fails.get() {
+                    Some(Fails::ChangingSubscriptions(left @ 1..)) => {
+                        self.fails.set(Some(Fails::ChangingSubscriptions(left - 1)));
+                        None
+                    }
+                    _ => Some(Fails::ChangingSubscriptions(0)),
+                }
+            }
             _ => None,
         };
         let mut store = self.store.borrow_mut();
@@ -109,9 +124,15 @@ impl DataStore for Shared {
 
 /// What the place's project file says it sells, as a pack holds it.
 pub(super) fn pack() -> MemoryFetch {
+    pack_with(|_| {})
+}
+
+/// The same, with the list changed.
+pub(super) fn pack_with(change: impl FnOnce(&mut Sales)) -> MemoryFetch {
     let file = places::path(PLACE_FILE).with_file_name("placewright.toml");
     let document: toml_edit::DocumentMut = std::fs::read_to_string(file).unwrap().parse().unwrap();
-    let sales = Sales::read(document["purchases"].as_table_like().unwrap());
+    let mut sales = Sales::read(document["purchases"].as_table_like().unwrap());
+    change(&mut sales);
     let details: serde_json::Map<_, _> = sales
         .details()
         .into_iter()
@@ -138,15 +159,28 @@ pub(super) fn playing_on(
     checkout: Box<dyn Checkout>,
     phone: Option<Box<dyn DeviceStore>>,
 ) -> Pair {
+    // A provider has a clock of its own, which is the machine's.
+    let clock = || {
+        let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
+        now.unwrap().as_millis() as u64
+    };
+    playing_as(pack, store, checkout, phone, Box::new(clock), &user())
+}
+
+/// As [`playing_on`], with this clock and this player.
+pub(super) fn playing_as(
+    pack: &MemoryFetch,
+    store: &Shared,
+    checkout: Box<dyn Checkout>,
+    phone: Option<Box<dyn DeviceStore>>,
+    clock: Box<dyn Fn() -> u64>,
+    user: &User,
+) -> Pair {
     let loader = || Loader::new(Box::new(pack.clone()), Location::Folder("pack".into()));
     let mut pair = Pair::on(places::load(PLACE_FILE));
     pair.server.runtime().set_stores(Stores {
         data: Box::new(store.clone()),
-        // A provider has a clock of its own, which is the machine's.
-        unix_ms: Box::new(|| {
-            let now = std::time::SystemTime::UNIX_EPOCH.elapsed();
-            now.unwrap().as_millis() as u64
-        }),
+        unix_ms: clock,
         ..stores()
     });
     pair.server.runtime().set_checkout(checkout);
@@ -158,21 +192,34 @@ pub(super) fn playing_on(
         pair.client.set_platform(Platform::Android);
         pair.client.set_device_store(phone);
     }
-    pair.join();
+    pair.join_as(user);
     pair.client.runtime.set_viewport_size([1280.0, 720.0]);
     pair.client.start_scripts(Wanted::ALL).unwrap();
     pair.fed_frames(30);
     pair
 }
 
-fn text(pair: &Pair, path: &str) -> String {
+pub(super) fn text(pair: &Pair, path: &str) -> String {
     let model = pair.client.runtime.model().borrow();
     let id = find(&model, path).unwrap_or_else(|| panic!("there is no {path}"));
     model.read(id).text("Text").unwrap_or_default().to_string()
 }
 
+/// The path of the place's own screen, which is the player's.
+pub(super) fn screen(pair: &Pair) -> String {
+    let player = pair.client.local_player().unwrap();
+    let name = pair
+        .client
+        .runtime
+        .model()
+        .borrow()
+        .read(player)
+        .text("Name");
+    format!("Players.{}.PlayerGui.Purchases", name.unwrap())
+}
+
 pub(super) fn label(pair: &Pair, name: &str) -> String {
-    text(pair, &format!("{SCREEN}.{name}"))
+    text(pair, &format!("{}.{name}", screen(pair)))
 }
 
 pub(super) fn is_open(pair: &Pair) -> bool {
@@ -181,7 +228,7 @@ pub(super) fn is_open(pair: &Pair) -> bool {
 
 /// Presses one of the place's buttons, and gives what the panel then says.
 pub(super) fn prompt(pair: &mut Pair, button: &str) -> [String; 3] {
-    pair.click(&format!("{SCREEN}.List.{button}"));
+    pair.click(&format!("{}.List.{button}", screen(pair)));
     pair.fed_frames(20);
     ["Item", "Price", "Message"].map(|name| text(pair, &format!("{PANEL}.{name}")))
 }
@@ -192,7 +239,7 @@ pub(super) fn press(pair: &mut Pair, button: &str) {
 }
 
 /// The game's own way to `paypal`, as every server of it opens one.
-fn till(paypal: &StandIn) -> Box<dyn Checkout> {
+pub(super) fn till(paypal: &StandIn) -> Box<dyn Checkout> {
     let provider = placewright_payments::provider("paypal").unwrap();
     let till = Till::new(vec![(provider, stand_in::settings())]);
     Box::new(till.open(|_| Box::new(paypal.clone())).unwrap())
@@ -510,7 +557,7 @@ fn a_client_cannot_give_itself_anything() {
 fn what_it_costs_is_told_and_what_has_no_price_is_not_sold() {
     let (pack, store) = (pack(), Shared::new());
     let mut pair = playing(&pack, &store, till(&StandIn::default()));
-    pair.click(&format!("{SCREEN}.List.Cost"));
+    pair.click(&format!("{}.List.Cost", screen(&pair)));
     pair.fed_frames(20);
     assert_eq!(
         label(&pair, "Info"),

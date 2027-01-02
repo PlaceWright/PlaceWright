@@ -86,6 +86,7 @@ impl Relay {
             name: NAME,
             platforms: PAGES,
             product: Box::new(|_, _| None),
+            subscribes: false,
             teller: Box::new(teller),
         })
     }

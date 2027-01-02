@@ -139,6 +139,7 @@ The coordinator tells `Attendance` who joined and left, so the time played is ad
 An [order](purchases.md#orders) is removed once what it is for is given, and leaves a line in the [history of sales](purchases.md#the-history-of-sales). `ListSales` reads it, of everyone or of one player, and `SalesTotals` adds up a day's. `ListOrders` gives the orders that are still kept: those paid and not yet given, and those begun and not paid. Sales from before there was a history are not known.
 
 - The history is newest first, 50 to a page, and can be narrowed to a day or to what holds some words: a player's name or id, an item, or the provider's name for the payment. The days are the viewer's own.
+- Each month paid for a [subscription](subscriptions.md) is a sale of its own.
 - What was sold is added up over at most 50,000 sales; with more the screen says "at least". `sales_since` in `src/screens/purchases.rs` gives the same for the Overview, and keeps its answer for 10 seconds.
 - With `coordinator` it needs `data-url`, as saved data does.
 

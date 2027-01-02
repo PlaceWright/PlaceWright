@@ -1,14 +1,20 @@
-//! PayPal, by its Orders API, version 2, with the client id and the secret of an app of
-//! the developer's.
+//! PayPal, with the client id and the secret of an app of the developer's: its Orders API,
+//! version 2, for what is bought once, and [`subscriptions`] for what is paid each month.
 //!
 //! An order is made for the price, and the player agrees to pay it on PayPal's page. PayPal
 //! is then asked how the order stands, and once the player has agreed the money is taken
 //! with a capture. PayPal calls nobody. All of it is as PayPal's public documentation says.
 
+mod subscriptions;
+
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use base64::prelude::{Engine, BASE64_STANDARD};
-use placewright_roles::{Begun, Bill, Looked, Money, Order, OrderId, Platform};
+use placewright_roles::{
+    Begun, Bill, Goods, Looked, Money, Order, OrderId, Platform, Subscription, SubscriptionId,
+    Tend, Tended,
+};
 use serde_json::{json, Value};
 
 use crate::asks::{is_plain, Asks, Method, Reply, Request};
@@ -128,11 +134,15 @@ impl Provider for PayPal {
     }
 
     fn relay(&self) -> Option<&'static str> {
-        Some(include_str!("../relay/paypal.mjs"))
+        Some(include_str!("../../relay/paypal.mjs"))
     }
 
     fn serves(&self, _: Use) -> Result<(), &'static str> {
         Ok(())
+    }
+
+    fn subscribes(&self, how: Use) -> bool {
+        how == Use::Hosted
     }
 
     fn takes(&self, currency: &str) -> bool {
@@ -151,7 +161,12 @@ struct AtWork<A> {
     asks: A,
     /// What the calls are made with, and until when it is good.
     token: Option<(String, Instant)>,
+    /// The plans that were found or made, by the game, the subscription and the price.
+    plans: HashMap<(u64, i64, String), String>,
 }
+
+/// Where the calls of the Orders API go.
+const ORDERS: &str = "/v2/checkout/orders";
 
 /// What a part of an answer says, or nothing.
 fn text<'a>(value: &'a Value, at: &str) -> &'a str {
@@ -177,7 +192,7 @@ fn wrong(reply: &Reply) -> String {
 }
 
 fn is_good(reply: &Reply) -> bool {
-    matches!(reply.status, 200 | 201)
+    matches!(reply.status, 200 | 201 | 204)
 }
 
 impl<A: Asks> AtWork<A> {
@@ -192,6 +207,7 @@ impl<A: Asks> AtWork<A> {
             basic: format!("Basic {}", BASE64_STANDARD.encode(pair)),
             asks,
             token: None,
+            plans: HashMap::new(),
         }
     }
 
@@ -257,18 +273,18 @@ impl<A: Asks> AtWork<A> {
             let mut headers = vec![
                 ("Authorization", format!("Bearer {token}")),
                 ("Content-Type", "application/json".to_owned()),
+                ("Prefer", "return=representation".to_owned()),
             ];
             let (method, body) = match &post {
                 None => (Method::Get, String::new()),
                 Some((body, once)) => {
                     headers.push(("PayPal-Request-Id", once.clone()));
-                    headers.push(("Prefer", "return=representation".to_owned()));
                     (Method::Post, body.to_string())
                 }
             };
             let reply = self.asks.ask(&Request {
                 method,
-                address: format!("{}/v2/checkout/orders{path}", self.host),
+                address: format!("{}{path}", self.host),
                 headers,
                 body,
             })?;
@@ -286,7 +302,10 @@ impl<A: Asks> AtWork<A> {
     fn capture(&mut self, order: &OrderId, payment: &str) -> Looked {
         // At most 38 characters, and another than the order was made with.
         let once = format!("take-{}", order.unique);
-        match self.call(&format!("/{payment}/capture"), Some((&json!({}), once))) {
+        match self.call(
+            &format!("{ORDERS}/{payment}/capture"),
+            Some((&json!({}), once)),
+        ) {
             Ok(reply) if is_good(&reply) => {
                 let said: Value = serde_json::from_str(&reply.body).unwrap_or_default();
                 taken(&said)
@@ -322,7 +341,21 @@ fn taken(order: &Value) -> Looked {
 }
 
 impl<A: Asks> Teller for AtWork<A> {
+    fn tend(
+        &mut self,
+        id: &SubscriptionId,
+        record: &Subscription,
+        what: Tend,
+        now_ms: u64,
+    ) -> Tended {
+        let tended = self.tended(id, record, what, now_ms);
+        tended.unwrap_or_else(Tended::Unknown)
+    }
+
     fn begin(&mut self, bill: &Bill) -> Result<Begun, String> {
+        if bill.goods == Goods::Subscription {
+            return self.subscribe(bill);
+        }
         let name: String = bill.name.chars().take(MOST_NAME).collect();
         let mut page = json!({
             "user_action": "PAY_NOW",
@@ -346,7 +379,7 @@ impl<A: Asks> Teller for AtWork<A> {
             "purchase_units": [unit],
             "payment_source": { "paypal": { "experience_context": page } },
         });
-        let reply = self.call("", Some((&order, bill.order.unique.clone())))?;
+        let reply = self.call(ORDERS, Some((&order, bill.order.unique.clone())))?;
         if !is_good(&reply) {
             return Err(wrong(&reply));
         }
@@ -369,7 +402,7 @@ impl<A: Asks> Teller for AtWork<A> {
         if !is_plain(payment) {
             return Looked::Over("PayPal names no order so".to_owned());
         }
-        let reply = match self.call(&format!("/{payment}"), None) {
+        let reply = match self.call(&format!("{ORDERS}/{payment}"), None) {
             Ok(reply) => reply,
             Err(why) => return Looked::Unknown(why),
         };

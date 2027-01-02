@@ -48,7 +48,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `PartyId` | Built | Empty: parties are the platform's |
 | `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
 | `GetNetworkPing` | Built | The round trip, measured once a second; 0 in single player |
-| `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Platform | No friends, no groups, no membership |
+| `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified` and their kin | Platform | No friends, no groups |
+| `MembershipType`, `HasRobloxSubscription` | Built | Premium for who has [the subscription the developer named](../design/subscriptions.md#roblox-premium), from just after they join; `None` otherwise |
 | `AddReplicationFocus`, `RemoveReplicationFocus`, `ReplicationFocus`, `RequestStreamAroundAsync`, `GameplayPaused` | Built | [Streaming](../design/streaming.md) |
 | `Kick` | Built | The player's client is told why |
 | `GetMouse` | Built | [The mouse](input.md#mouse) |

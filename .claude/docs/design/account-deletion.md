@@ -23,6 +23,7 @@ Part of the [headless core design](../core-design.md): how a player's account an
 | A ban | The same | Deleted; if it holds, [what keeps it](#a-ban) stays until it ends |
 | What the game saved | The [data store](data-store.md), older versions too | [Erased](#saved-data) in the minutes after |
 | Passes owned, orders begun | The [ledger](purchases.md#orders), in the data store | Erased. An order that was paid and not given becomes a declined sale, for the admin to give the money back |
+| Subscriptions | The [data store](subscriptions.md#deleted-accounts) | Cancelled at PayPal, and then erased. Until PayPal has done it the record stays, and the log says so |
 | Sales | The [history of sales](purchases.md#the-history-of-sales) | Kept for 2 years from the sale: the user's number, no name |
 | What the admin did | `actions` in `admin.sqlite` | Kept for its 90 days with `user <id>` for the name; notes on edited entries that name the user are deleted |
 | The servers' log | `log` in the save folder | Goes with its days, after 14 |

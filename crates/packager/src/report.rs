@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_place::{Format, ModelFile, SkipReason};
+use placewright_roles::Goods;
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
@@ -527,12 +528,15 @@ impl fmt::Display for PlaceReport {
             for used in &purchases.uses {
                 writeln!(f, "  {used}")?;
             }
-            for (what, ids) in [
-                ("developer products", &purchases.products),
-                ("game passes", &purchases.passes),
+            for (what, goods) in [
+                ("developer products", Goods::Product),
+                ("game passes", Goods::Pass),
+                ("subscriptions", Goods::Subscription),
             ] {
+                let ids = purchases.ids(goods);
                 if !ids.is_empty() {
-                    let ids: Vec<_> = ids.keys().map(u64::to_string).collect();
+                    let ids = ids.keys().map(|id| crate::project::id_text(goods, *id));
+                    let ids: Vec<_> = ids.collect();
                     writeln!(f, "  {what}: {}", ids.join(", "))?;
                 }
             }

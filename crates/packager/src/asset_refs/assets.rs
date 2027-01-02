@@ -962,7 +962,11 @@ pub fn uses(project: &Project, places: &[PlaceReport]) -> Vec<Use> {
         })
     });
     let sales = &project.purchases.sales;
-    let sold = [("products", &sales.products), ("passes", &sales.passes)];
+    let sold = [
+        ("products", &sales.products),
+        ("passes", &sales.passes),
+        ("subscriptions", &sales.subscriptions),
+    ];
     let icons = sold.into_iter().flat_map(|(list, items)| {
         items.iter().filter_map(move |item| {
             let at = format!("{SALE}{list}]] {} in {FILE_NAME}", item.id);
