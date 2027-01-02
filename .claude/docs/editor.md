@@ -82,9 +82,29 @@ harbour-run/
 - **Each setting has one home.** What belongs to the whole game (products, icon, logins, hosting, each place's id) is in `placewright.toml`. What is in a place's tree is in its Rojo project. A `placeId` or `gameId` in a Rojo project is for its own syncing and is not read; `check` warns where `placeId` differs from the place's id.
 - **Sharing** is a `$path` to a folder in `shared/` from each place's project file. A file is stored once, whichever places use it.
 - **A game of one place** keeps `default.project.json` beside `placewright.toml`, with no `places/` folder, as most Rojo projects are laid out.
-- **Places may differ in kind.** One may be a place file while another is a folder.
+- **Places may differ in kind.** One may be a place file while another is a folder. The editor changes [only folders](#opening-a-project).
 
 Rojo is not needed to run, build or edit a game. A developer runs it only to sync the same folders into Studio.
+
+### Opening a project
+
+**The editor works on projects alone.** Open chooses a project's folder, the one with `placewright.toml`. Anything else is a way to make a project, and what is opened afterwards is that project:
+
+| Given | What the editor does |
+|---|---|
+| A project's folder, or a folder in one | Opens the project |
+| A `.rbxl` or `.rbxlx` file | Asks where the project is to be, and imports the place into it as a folder. The file is read and never changed |
+| A Rojo project with no `placewright.toml` | Makes it a project |
+| Nothing | **New project**, in an empty folder |
+
+So there is one thing to save, one way to save it, and one place for what belongs to the whole game.
+
+It is the same however a thing is given: Open, a file dropped on the window, or the command line. A place file that a project lists already opens that project. The player and `placewright-cli` still take a place by itself, since they change nothing in it.
+
+**Proposed:**
+
+- **A Rojo project becomes one where it is:** `placewright.toml` is written beside its `.project.json`, and nothing else is touched. A copy elsewhere would be cut off from its git history and from the teammates who sync it. The editor says what it will write, and asks for the place file that has the world, if the project holds only code: to bring into the folder, or to name as [`world`](#where-a-places-world-comes-from).
+- **A place file inside a project,** in `file` or `world`, is shown and not changed, with a button that brings it into the project as a folder. The place file stays where it is and the project no longer names it.
 
 ## A place as a folder
 
@@ -396,9 +416,9 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 ### M15: Editor (XL)
 
-**Progress:** slice 1 is built for place files: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library.
+**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library.
 
-1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files.
+1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
