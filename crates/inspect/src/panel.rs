@@ -4,14 +4,16 @@
 mod draw;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use egui::{Event, Pos2, Rect};
 use placewright_client::Client;
 use placewright_core::Value;
 use placewright_native::clock::GameClock;
 use placewright_player::tool::WindowTool;
-use placewright_script::{InputEvent, Key};
+use placewright_script::{InputEvent, Key, Runtime};
 
+use crate::debug::{self, Debugger, Side as Scripts};
 use crate::hub::{step_length, Link};
 use crate::look::Look;
 use crate::say::{
@@ -98,6 +100,9 @@ struct Both {
 /// The inspector in the window of one player.
 pub struct Inspector {
     link: Link,
+    debugger: Option<Debugger>,
+    /// The scripts of the client that is played, if they may be stopped.
+    scripts: Option<Rc<Scripts>>,
     me: u32,
     /// Whether the window runs by a clock of its own, which follows the servers'.
     apart: bool,
@@ -158,6 +163,8 @@ impl Inspector {
     pub fn new(link: Link, player: u32, apart: bool, options: Options) -> Inspector {
         Inspector {
             link,
+            debugger: None,
+            scripts: None,
             me: player,
             apart,
             options,
@@ -197,6 +204,12 @@ impl Inspector {
             remotes_due: 0.0,
             copied_until: 0.0,
         }
+    }
+
+    /// Has the client's scripts stop where a code editor says.
+    pub fn debugging(mut self, debugger: Option<Debugger>) -> Inspector {
+        self.debugger = debugger;
+        self
     }
 
     fn toggle(&mut self) {
@@ -410,8 +423,16 @@ impl Inspector {
         if !self.apart {
             return;
         }
+        let scripts = self.scripts.as_ref();
         if !self.state.stands {
-            return clock.go();
+            // The servers may not have heard yet that a script stopped here.
+            if scripts.is_none_or(|scripts| !scripts.waits_for_clock()) {
+                clock.go();
+            }
+            return;
+        }
+        if let Some(scripts) = scripts {
+            scripts.clock_stands();
         }
         if !clock.stands() {
             clock.stop();
@@ -484,6 +505,29 @@ fn in_text(key: Key) -> Option<egui::Key> {
 }
 
 impl WindowTool for Inspector {
+    fn before(&mut self, runtime: &Runtime, clock: &GameClock) {
+        let Some(debugger) = &self.debugger else {
+            return;
+        };
+        // Those of the place before have gone with it.
+        self.scripts = None;
+        let (stops, goes) = (Rc::clone(&self.link.send), Rc::clone(&self.link.send));
+        let (own, apart) = (clock.clone(), self.apart);
+        let game = debug::Game {
+            clock: clock.clone(),
+            apart,
+            stop: Box::new(move || {
+                if apart {
+                    own.stop();
+                }
+                stops(ToHub::Control(Control::Pause));
+            }),
+            go: Box::new(move || goes(ToHub::Control(Control::Resume))),
+        };
+        let name = format!("Player {}", self.me);
+        self.scripts = Some(Scripts::attach(debugger, runtime, &name, game));
+    }
+
     fn turn(&mut self, client: &Client, clock: &GameClock) {
         while let Ok(said) = self.link.from.try_recv() {
             match said {
@@ -501,6 +545,9 @@ impl WindowTool for Inspector {
                     }
                 }
             }
+        }
+        if let Some(scripts) = &self.scripts {
+            scripts.turn(&client.runtime);
         }
     }
 

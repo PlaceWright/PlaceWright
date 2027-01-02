@@ -131,6 +131,7 @@ export const seen = {
     taskEnds: new EventEmitter<{ execution: unknown }>(),
     saves: new EventEmitter<{ uri: Uri }>(),
     file: (file: string) => Uri.file(file),
+    debuggers: new Map<string, { createDebugAdapterDescriptor(): { first: unknown } }>(),
 };
 
 const nothing = () => new Disposable();
@@ -235,6 +236,15 @@ const vscode = {
     extensions: {
         getExtension: (name: string) => (seen.extensions.has(name) ? {} : undefined),
         onDidChange: nothing,
+    },
+    DebugAdapterInlineImplementation: Pair,
+    debug: {
+        registerDebugConfigurationProvider: nothing,
+        registerDebugAdapterDescriptorFactory(type: string, factory: { createDebugAdapterDescriptor(): { first: unknown } }) {
+            seen.debuggers.set(type, factory);
+            return new Disposable();
+        },
+        startDebugging: async () => true,
     },
     tasks: {
         onDidEndTask: seen.taskEnds.event,

@@ -58,7 +58,7 @@ mod interpreted {
 
         pub(in crate::runtime) fn take(&self, _: &Lua) {}
 
-        pub(super) fn given(&self) -> usize {
+        pub(in crate::runtime) fn given(&self) -> usize {
             0
         }
     }
@@ -297,7 +297,7 @@ mod made {
             });
         }
 
-        pub(super) fn given(&self) -> usize {
+        pub(in crate::runtime) fn given(&self) -> usize {
             self.given.get()
         }
 

@@ -117,7 +117,7 @@ Run this in the folder of your `placewright.toml`. Your game opens in a window. 
 - If a file cannot be read, such as a `.project.json` with a comma missing, `dev` says where, and the game you have open runs on until you put it right.
 - Each start is a new game. What your scripts saved with `DataStoreService` is kept.
 
-In the game's folder `dev` makes `.placewright/`, which is for this computer alone and which git ignores. Through a file in it, [our VS Code extension](vscode.md) shows the errors of the game and starts it again.
+In the game's folder `dev` makes `.placewright/`, which is for this computer alone and which git ignores. Through a file in it, [our VS Code extension](vscode.md) shows the errors of the game, starts it again and [stops its scripts at breakpoints](vscode.md#stop-at-a-breakpoint).
 
 What comes after `--` goes to the player, such as `placewright-cli dev -- --size 800x600`.
 

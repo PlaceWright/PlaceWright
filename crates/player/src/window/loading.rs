@@ -38,6 +38,7 @@ impl App {
                 locale,
                 setup,
                 clock,
+                tool,
                 ..
             } = self;
             let mut make = |connection: Box<dyn Connection>| {
@@ -56,6 +57,9 @@ impl App {
                 }
                 let maker = placewright_native::work::runner("script code");
                 client.runtime.make_code_with(maker);
+                if let Some(tool) = tool {
+                    tool.borrow_mut().before(&client.runtime, clock);
+                }
                 client.set_options(&setup.options);
                 client.set_locale(locale);
                 client.set_look(saves::look(&setup.save));

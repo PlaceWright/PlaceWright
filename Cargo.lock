@@ -4616,6 +4616,7 @@ version = "0.2.0"
 dependencies = [
  "egui",
  "getrandom 0.4.4",
+ "mlua",
  "placewright-classdata",
  "placewright-client",
  "placewright-core",

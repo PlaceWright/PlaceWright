@@ -410,6 +410,9 @@ pub fn run(options: &Options, program: &Program, tools: Tools) -> Result<(), Fai
         std::panic::resume_unwind(panic);
     }
     app.timings.tell_summary();
+    // What the servers' scripts do as they end takes time, which a clock that stands does not
+    // give.
+    app.clock.go();
     // Closing the window closes the client's connection, and the run waits until the
     // coordinator is done with the seat.
     if let Phase::Playing(game)
