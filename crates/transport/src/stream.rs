@@ -93,6 +93,8 @@ pub enum Piece {
 #[derive(Debug)]
 pub struct StreamDecoder {
     buffer: Vec<u8>,
+    /// The largest message taken.
+    largest: usize,
     close_records: bool,
     closed: bool,
 }
@@ -104,8 +106,18 @@ impl StreamDecoder {
     pub fn new(close_records: bool) -> StreamDecoder {
         StreamDecoder {
             buffer: Vec::new(),
+            largest: MAX_MESSAGE,
             close_records,
             closed: false,
+        }
+    }
+
+    /// Has it take no message larger than `largest` bytes, where the other end is known to
+    /// send none: what has come of a message is held until it is whole.
+    pub fn taking_at_most(self, largest: usize) -> StreamDecoder {
+        StreamDecoder {
+            largest: largest.min(MAX_MESSAGE),
+            ..self
         }
     }
 
@@ -153,7 +165,7 @@ impl StreamDecoder {
                 continue;
             }
             let length = length as usize;
-            if length > MAX_MESSAGE {
+            if length > self.largest {
                 return Err("a message over the size limit");
             }
             let Some(message) = rest.get(4..4 + length) else {
@@ -233,6 +245,11 @@ mod tests {
             decoder.push(&stream(&[], Some((0, "")))).is_err(),
             "a close record where none is allowed reads as a length over the limit"
         );
+
+        let mut decoder = StreamDecoder::new(true).taking_at_most(5);
+        decoder.push(&stream(&[b"fives"], None)).unwrap();
+        // The length alone is enough to refuse it.
+        assert!(decoder.push(&message_header(6)).is_err(), "over its own");
 
         let mut decoder = StreamDecoder::new(true);
         let mut long = CLOSE_MARK.to_le_bytes().to_vec();

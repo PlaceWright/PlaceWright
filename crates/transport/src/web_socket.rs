@@ -8,7 +8,6 @@
 //! its events still come, and the relay's beats bring those.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 use js_sys::{ArrayBuffer, Uint8Array};
@@ -18,6 +17,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use crate::address::{relay_path, split_relay};
 use crate::close::{TIMED_OUT, UNREACHABLE};
+use crate::inbox::{Inbox, Room};
 use crate::mux::{Arrived, Mux, CONNECT_TIMEOUT, LINGER, LOOK_EVERY};
 use crate::stream::MAX_MESSAGE;
 use crate::{
@@ -85,8 +85,7 @@ struct Shared {
     looked: f64,
     /// When this end closed, while it waits for the other to have read everything.
     closing: Option<f64>,
-    reliable: VecDeque<Vec<u8>>,
-    unreliable: VecDeque<Vec<u8>>,
+    inbox: Inbox,
     handlers: Option<Handlers>,
 }
 
@@ -102,6 +101,7 @@ impl Shared {
     fn set_closed(&mut self, why: CloseInfo) {
         if !matches!(self.state, ConnectionState::Closed(_)) {
             self.state = ConnectionState::Closed(why);
+            self.inbox.shut();
         }
     }
 
@@ -150,8 +150,10 @@ impl Shared {
             Ok(arrived) => {
                 for arrived in arrived {
                     match arrived {
-                        Arrived::Reliable(bytes) => self.reliable.push_back(bytes),
-                        Arrived::Unreliable(bytes) => self.unreliable.push_back(bytes),
+                        Arrived::Reliable(bytes) => self.inbox.push(Channel::Reliable, bytes),
+                        Arrived::Unreliable(bytes) => {
+                            self.inbox.push(Channel::Unreliable, bytes);
+                        }
                         Arrived::Close { code, reason } => {
                             self.set_closed(info(Side::Remote, code, reason));
                             // The other end is told that it has all arrived.
@@ -160,6 +162,7 @@ impl Shared {
                         }
                     }
                 }
+                self.mux.hold(!self.inbox.has_room());
                 self.pump();
             }
             Err(why) => self.broken(why),
@@ -242,10 +245,13 @@ impl Connection for WebSocketConnection {
 
     fn recv(&mut self, channel: Channel) -> Option<Vec<u8>> {
         let mut shared = self.shared.borrow_mut();
-        match channel {
-            Channel::Reliable => shared.reliable.pop_front(),
-            Channel::Unreliable => shared.unreliable.pop_front(),
+        let full = !shared.inbox.has_room();
+        let message = shared.inbox.pop(channel);
+        if full && shared.inbox.has_room() {
+            shared.mux.hold(false);
+            shared.pump();
         }
+        message
     }
 
     fn state(&self) -> ConnectionState {
@@ -326,8 +332,7 @@ impl Connector for WebSocketConnector {
             began,
             looked: began,
             closing: None,
-            reliable: VecDeque::new(),
-            unreliable: VecDeque::new(),
+            inbox: Inbox::new(Room::AT_CLIENT),
             handlers: None,
         }));
         let on = |shared: &Rc<RefCell<Shared>>| shared.clone();

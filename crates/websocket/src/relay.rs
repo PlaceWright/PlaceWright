@@ -19,21 +19,26 @@ pub const FIRST_MESSAGE: Duration = Duration::from_secs(10);
 /// How often each side is told how far away the other is.
 const HOP_EVERY: Duration = Duration::from_secs(2);
 
-/// The most bytes from the client that wait for the game server before the relay stops
-/// reading more.
-const MOST_UNSENT: usize = 1024 * 1024;
+/// The most bytes that wait here on their way to either end before the relay holds back
+/// the end they come from.
+const MOST_WAITING: usize = 1024 * 1024;
 
 /// Carries both channels between a client's `socket` and a game server until either
 /// closes, and passes on how it closed. `joined` is called when the client's first
 /// reliable message has gone to the game server, which shows that this is the connection
-/// the client plays over; a client that sends none within `patience` is let go.
+/// the client plays over; a client that sends none within `patience` is let go. `largest`
+/// is the largest message the game server takes from a client.
+///
+/// An end that does not keep up holds back the other, and only what goes that way: a
+/// client by its [window](placewright_transport::mux), a game server by QUIC's.
 pub async fn carry<S: AsyncRead + AsyncWrite + Unpin>(
     socket: WebSocketStream<S>,
     server: RelayEnd,
     patience: Duration,
+    largest: usize,
     joined: impl FnOnce(),
 ) {
-    let mut socket = Socket::new(socket, true);
+    let mut socket = Socket::new(socket, true, largest);
     let mut joined = Some(joined);
     let patience = tokio::time::sleep(patience);
     tokio::pin!(patience);
@@ -41,19 +46,25 @@ pub async fn carry<S: AsyncRead + AsyncWrite + Unpin>(
     loop {
         // Looked at first: once it says closed, everything that arrived is there.
         let state = server.state();
-        while let Some(message) = server.recv(Channel::Reliable) {
+        while socket.mux.waiting() < MOST_WAITING {
+            let Some(message) = server.recv(Channel::Reliable) else {
+                break;
+            };
             socket.mux.send_reliable(&message);
         }
         let now = socket.now();
         while let Some(message) = server.recv(Channel::Unreliable) {
             socket.mux.send_unreliable(message, now);
         }
-        if let ConnectionState::Closed(why) = state {
+        let closed = matches!(state, ConnectionState::Closed(_));
+        if let (ConnectionState::Closed(why), true) = (state, server.is_empty(Channel::Reliable)) {
             socket.mux.close(why.code, &why.reason);
             return socket.finish().await;
         }
+        // Nothing more goes to one that has closed.
+        socket.mux.hold(!closed && server.unsent() >= MOST_WAITING);
         tokio::select! {
-            arrived = socket.next(), if server.unsent() < MOST_UNSENT => match arrived {
+            arrived = socket.next() => match arrived {
                 Ok(arrived) => for arrived in arrived {
                     match arrived {
                         Arrived::Reliable(message) => {

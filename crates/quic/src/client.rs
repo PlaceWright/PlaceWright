@@ -7,7 +7,8 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use placewright_transport::close::UNREACHABLE;
-use placewright_transport::{CloseInfo, ConnectError, ConnectionState, QuicAddress, Side};
+use placewright_transport::stream::MAX_MESSAGE;
+use placewright_transport::{CloseInfo, ConnectError, ConnectionState, QuicAddress, Room, Side};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{
@@ -53,7 +54,7 @@ pub(crate) fn connect(
     let parsed = QuicAddress::parse(address)
         .ok_or_else(|| ConnectError::InvalidAddress(address.to_owned()))?;
     let shown = shown(&parsed);
-    let shared = Shared::new(ConnectionState::Connecting);
+    let shared = Shared::new(ConnectionState::Connecting, Room::AT_CLIENT);
     let (commands, to_run) = mpsc::unbounded_channel();
     let task_shared = shared.clone();
     let fail_shared = shared.clone();
@@ -103,7 +104,7 @@ async fn drive(
         }
     };
     set_open(&shared);
-    run(link, send, recv, shared, commands, config.close_linger).await;
+    run(link, send, recv, shared, commands, &config, MAX_MESSAGE).await;
     let _ = tokio::time::timeout(config.close_linger, endpoint.wait_idle()).await;
 }
 

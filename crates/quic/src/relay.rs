@@ -5,8 +5,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use placewright_transport::close::UNREACHABLE;
+use placewright_transport::stream::MAX_MESSAGE;
 use placewright_transport::{
-    lock, Channel, CloseInfo, ConnectionState, QuicAddress, SendError, Side,
+    lock, Channel, CloseInfo, ConnectionState, QuicAddress, Room, SendError, Side,
 };
 use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinSet;
@@ -98,17 +99,15 @@ impl Dialer {
                     return Err(info(Side::Local, UNREACHABLE, why));
                 }
             };
-        let shared = Shared::new(ConnectionState::Open);
+        let shared = Shared::new(ConnectionState::Open, Room::AT_RELAY);
         let changed = lock(&shared).changed();
         let (commands, to_run) = mpsc::unbounded_channel();
-        tokio::spawn(run(
-            Link::Quic(connection),
-            SendHalf::Quic(send),
-            RecvHalf::Quic(recv),
-            shared.clone(),
-            to_run,
-            self.config.close_linger,
-        ));
+        let (config, run_shared) = (self.config, shared.clone());
+        tokio::spawn(async move {
+            let (link, send) = (Link::Quic(connection), SendHalf::Quic(send));
+            let recv = RecvHalf::Quic(recv);
+            run(link, send, recv, run_shared, to_run, &config, MAX_MESSAGE).await;
+        });
         Ok(RelayEnd {
             shared,
             commands,
@@ -133,6 +132,11 @@ impl RelayEnd {
     /// Takes the next message from the game server.
     pub fn recv(&self, channel: Channel) -> Option<Vec<u8>> {
         lock(&self.shared).next(channel)
+    }
+
+    /// Whether nothing from the game server waits on a channel.
+    pub fn is_empty(&self, channel: Channel) -> bool {
+        lock(&self.shared).is_empty(channel)
     }
 
     pub fn state(&self) -> ConnectionState {

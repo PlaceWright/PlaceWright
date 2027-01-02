@@ -30,6 +30,7 @@ use placewright_http::cors::Origins;
 use placewright_quic::Dialer;
 use placewright_roles::{GameId, ServerAddress, ServerId, UserId};
 use placewright_transport::address::{with_relay, PLAY_PATH};
+use placewright_transport::inbox::LARGEST_FROM_CLIENT;
 use placewright_websocket::{carry, socket_config, FIRST_MESSAGE};
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
@@ -285,7 +286,7 @@ async fn play(
         let joined = || {
             lock(&place.relays.carried).insert(seat, Instant::now());
         };
-        carry(socket, server, FIRST_MESSAGE, joined).await;
+        carry(socket, server, FIRST_MESSAGE, LARGEST_FROM_CLIENT, joined).await;
         drop(place);
     });
     let accept = HeaderValue::from_str(&accept).expect("base64 is a header's value");

@@ -42,6 +42,27 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 
 `LoopbackNetwork` is one in-process network of named listeners: `listen(name)`, `connector()`, `connect(name)`. Every message crosses as a copy of its encoded bytes, so the two ends share no Rust value and a replication bug shows in single player. A connection opens at once, loses nothing and keeps order on both channels, and refuses a datagram over 1200 bytes. Dropping a listener frees its name and closes the connections it has not accepted.
 
+## When an end does not keep up
+
+An end that sends faster than the other reads must not fill its memory. Each end keeps what has arrived in an `Inbox` (`placewright_transport::inbox`), the same over every transport, which counts each message's bytes and 64 more. **Proposed:** every number here; the rules follow from the channels.
+
+| What waits | At a game server, for each client | At a client | At the [relay](websocket.md#the-relay), each way |
+|---|---|---|---|
+| Reliable messages before no more is read | 1 MiB | 64 MiB | 1 MiB |
+| Datagrams before the oldest is dropped | 512 KiB | 4 MiB | 512 KiB |
+| The largest reliable message | 2 MiB (`LARGEST_FROM_CLIENT`) | 16 MiB | as at the end it goes to |
+
+- **Reliable messages are held back and never dropped.** An end whose inbox is full stops reading its stream, so QUIC's flow control, or the WebSocket's [window](websocket.md#the-channels-on-one-socket), leaves the rest with the sender. It reads on as soon as there is room. Roblox documents the same for a client past a remote's rate: the server takes the rest later, in order.
+- **Of datagrams the oldest goes,** since they cannot be held back, and a later movement says more than an earlier one.
+- **The channels do not hold each other up.** Over QUIC and WebTransport, datagrams, keep-alives, the round trip, a close by this end and everything sent the other way go on while the reliable stream is held. A close by the other end is heard once what came before it has been taken. A WebSocket has one window for both channels.
+- **A longer message than is taken** closes the connection with `PROTOCOL` as soon as its length is read. A client never sends one: it refuses a remote's arguments or teleport data over 1 MiB itself.
+- **An end that does not read what it is sent** is closed with `TIMED_OUT`, "the connection is too slow for the game", once more than 16 MiB waits for it and the message being sent has waited for 2 minutes. A large place is much at once and a poor path is late, so neither alone counts.
+- **On the loopback** nothing can hold a sender back, as what it kept would be in the same memory. Datagrams are dropped as elsewhere, and a connection closes with `TIMED_OUT` once 1 GiB waits at one end.
+
+A game server also shares its turn out. It takes at most 2048 messages and 1 MiB of each channel of a client in a turn, and the rest in the next, in order, so a client that sends without end costs the others little. A connection nobody has joined over in 20 seconds is closed with `JOIN_FAILED`. How many connections there may be is in [quic-and-webtransport.md](quic-and-webtransport.md#quic).
+
+An honest client meets none of this. It sends a few messages a frame; a server that stands still for seconds, or in a debugger, has what came meanwhile waiting, the last of the datagrams included, and a client that is held back loses nothing.
+
 ## The checks every transport passes
 
 `placewright_transport::conformance` holds them; `transport_conformance!(fresh pair)` makes a test of each, where a `Pair` is a listener and both open ends of one connection it accepted. The transport crate runs them on the loopback; a crate with another transport turns on the `conformance` feature for its tests and runs them too. They wait for a message by polling with a short sleep, which only a test may do.

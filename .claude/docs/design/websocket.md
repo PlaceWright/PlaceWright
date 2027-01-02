@@ -33,7 +33,7 @@ A game server uses the address a connection comes from for nothing, so that ever
 |---|---|
 | Piece | The next bytes of the reliable stream, laid out as [QUIC's](quic-and-webtransport.md#quic) is: the same lengths, the same close record |
 | Datagram | One unreliable message |
-| Arrived | How many bytes the sender of this record has taken, and how long it held them before saying so |
+| Arrived | How many socket messages the sender of this record has taken in all |
 | Beat | Nothing: sent after 2 seconds of silence, well inside a proxy's idle limit (Cloudflare's is about 100 seconds), and answered |
 
 An end that hears nothing for 10 seconds closes with `TIMED_OUT`, as over QUIC. These are messages of ours, not WebSocket's pings, which a page can neither send nor see. The WebSocket's own compression is not offered.
@@ -44,7 +44,9 @@ An end that hears nothing for 10 seconds closes with `TIMED_OUT`, as over QUIC. 
 - **Unreliable messages** wait only while the window is full. One that has waited 100 milliseconds is dropped, and past 64 KiB of them the oldest is.
 - **Reliable messages** are never dropped, and take turns with the others. A backlog that passes 64 MiB, or that has not moved in 60 seconds, closes the connection.
 
-This holds in both directions. The relay stops taking from QUIC while its player is behind, so QUIC's own limits hold the reliable stream back at the game server, and the unreliable messages are dropped at the relay. Over a path carrying a quarter of what is sent, datagrams arrive at most 0.35 seconds old and stay so, and the path is used to about 99%; `crates/transport/src/mux.rs` measures it over simulated paths and `crates/websocket/tests/relay.rs` through a slow, a stalled and a cut TCP proxy.
+**A receiver that does not keep up** uses the same window: while it has [enough waiting](transport.md#when-an-end-does-not-keep-up) it says nothing of what arrives, so the sender stops once its window is full, and both go on sending the other way. An end that sends more than the largest window all the same is closed with `PROTOCOL`. One held back for 60 seconds on end closes, by the rule above.
+
+This holds in both directions. The relay takes reliable messages from QUIC only while less than 1 MiB waits for its player, so QUIC's own limits hold the rest back at the game server, and the unreliable messages are dropped at the relay. It holds the player back while 1 MiB waits for the game server. It takes no larger message from a player than the game server does. Over a path carrying a quarter of what is sent, datagrams arrive at most 0.35 seconds old and stay so, and the path is used to about 99%; `crates/transport/src/mux.rs` measures it over simulated paths and `crates/websocket/tests/relay.rs` through a slow, a stalled and a cut TCP proxy.
 
 **The ping.** `Player:GetNetworkPing` is the way from end to end, and a carried connection has two hops. The relay tells each end how long the other hop takes, by a record on the reliable stream (`stream::hop_record`), and each adds it to its own.
 
