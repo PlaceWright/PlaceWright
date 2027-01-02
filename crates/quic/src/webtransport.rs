@@ -8,10 +8,7 @@
 //! on the stream, since `wtransport` cannot send WebTransport's own close to a
 //! browser.
 
-use std::sync::mpsc::Sender;
-use std::sync::Arc;
-
-use placewright_transport::close::{HANDSHAKE_FAILED, UNREACHABLE};
+use placewright_transport::close::{HANDSHAKE_FAILED, PROTOCOL, UNREACHABLE};
 use placewright_transport::stream::PREAMBLE;
 use placewright_transport::{CloseInfo, ConnectError, Connection, Connector, QuicAddress, Side};
 use wtransport::endpoint::IncomingSessionFuture;
@@ -19,24 +16,26 @@ use wtransport::error::{ConnectingError, ConnectionError};
 
 use crate::client::{self, resolve, Endpoint, Established};
 use crate::connection::{info, Link, RecvHalf, SendHalf};
-use crate::listener::{deliver, Accepted};
+use crate::listener::Opened;
+use crate::seat::Seat;
 use crate::{QuicConfig, QuicConnection};
 
 /// Completes a browser's connection: its HTTP/3 setup, its session's request, which
 /// is accepted whatever its path and origin, since the ticket is what admits a player,
 /// and its stream with the preamble. One that does not get that far within the connect
-/// timeout is dropped, and its connection ends at the idle timeout.
+/// timeout is dropped.
 pub(crate) async fn accept(
     connecting: quinn::Connecting,
-    arrive: Sender<Accepted>,
-    config: QuicConfig,
-    shaking: Arc<()>,
-) {
+    config: &QuicConfig,
+    seat: &Seat,
+) -> Option<Opened> {
+    let _unopened = Unopened(seat);
     let session = async {
         let request = IncomingSessionFuture::with_quic_connecting(connecting)
             .await
             .ok()?;
         let session = request.accept().await.ok()?;
+        seat.connected(session.quic_connection());
         let stream = async {
             let (send, mut recv) = session.accept_bi().await.ok()?;
             let mut preamble = [0; PREAMBLE.len()];
@@ -45,26 +44,32 @@ pub(crate) async fn accept(
         };
         Some((stream.await, session))
     };
-    let Ok(Some((stream, session))) = tokio::time::timeout(config.connect_timeout, session).await
-    else {
-        return;
-    };
+    let (stream, session) = tokio::time::timeout(config.connect_timeout, session)
+        .await
+        .ok()??;
     let Some((send, recv)) = stream else {
         let why = b"the reliable stream did not open";
-        let code = placewright_transport::close::PROTOCOL;
-        return session.close(code.into(), why);
+        session.close(PROTOCOL.into(), why);
+        return None;
     };
-    drop(shaking);
-    let remote = session.remote_address().to_string();
-    deliver(
-        Link::WebTransport(session),
-        SendHalf::WebTransport(send),
-        RecvHalf::WebTransport(recv),
-        remote,
-        arrive,
-        config,
-    )
-    .await;
+    Some(Opened {
+        remote: session.remote_address().to_string(),
+        link: Link::WebTransport(session),
+        send: SendHalf::WebTransport(send),
+        recv: RecvHalf::WebTransport(recv),
+    })
+}
+
+/// Says, as it is dropped, if a browser's connection was given up before it was ours to
+/// close.
+struct Unopened<'a>(&'a Seat);
+
+impl Drop for Unopened<'_> {
+    fn drop(&mut self) {
+        if !self.0.is_connected() {
+            self.0.seats.gave_up_a_browser();
+        }
+    }
 }
 
 /// A client that reaches a game server as a browser does: a WebTransport session to

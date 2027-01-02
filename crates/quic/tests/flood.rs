@@ -238,6 +238,9 @@ fn a_listener_takes_so_many_connections_and_refuses_more() {
         ..QuicConfig::for_players(Some(10))
     });
     let mut here: Vec<_> = (0..3).map(|n| join(&mut listener, n == 1)).collect();
+    for (_, server) in &mut here {
+        server.settle();
+    }
     let address = placewright_transport::Listener::address(&listener).to_owned();
     let refused = QuicConnector::new().connect_quic(&address).unwrap();
     let why = closed_wait(&refused);

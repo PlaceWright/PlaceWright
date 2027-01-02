@@ -20,6 +20,7 @@ use tokio::sync::{mpsc, oneshot, Notify};
 use crate::certificate::{provider, CertificateHash, PinnedCertificate};
 use crate::client::{self, resolve, Endpoint, Established};
 use crate::driver::Driver;
+use crate::seat::Settler;
 use crate::{QuicConfig, ALPN, QUIC_MAX_DATAGRAM};
 
 /// The code HTTP/3 closes with when nothing went wrong, `H3_NO_ERROR`.
@@ -311,6 +312,8 @@ pub struct QuicConnection {
     shared: SharedRef,
     commands: mpsc::UnboundedSender<Command>,
     remote: String,
+    /// What a listener is told with that somebody has joined over it.
+    settler: Option<Settler>,
     /// Keeps the endpoint's thread running; dropped last.
     _driver: Arc<Driver>,
 }
@@ -326,8 +329,14 @@ impl QuicConnection {
             shared,
             commands,
             remote,
+            settler: None,
             _driver: driver,
         }
+    }
+
+    pub(crate) fn settled_by(mut self, settler: Settler) -> QuicConnection {
+        self.settler = Some(settler);
+        self
     }
 
     /// The largest datagram the network path took when the connection opened, as
@@ -379,6 +388,16 @@ impl Connection for QuicConnection {
 
     fn relayed(&self) -> bool {
         lock(&self.shared).beyond.is_some()
+    }
+
+    fn settle(&mut self) {
+        if let Some(settler) = &self.settler {
+            settler.settle();
+        }
+    }
+
+    fn unsent(&self) -> usize {
+        lock(&self.shared).unsent
     }
 }
 

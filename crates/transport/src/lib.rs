@@ -21,6 +21,7 @@ pub mod inbox;
 pub mod lag;
 pub mod loopback;
 pub mod mux;
+pub mod places;
 pub mod routes;
 pub mod stream;
 #[cfg(target_arch = "wasm32")]
@@ -40,6 +41,7 @@ pub use inbox::{Inbox, Room};
 pub use lag::Lagging;
 pub use loopback::LOOPBACK_MAX_DATAGRAM;
 pub use loopback::{LoopbackConnection, LoopbackConnector, LoopbackListener, LoopbackNetwork};
+pub use places::Places;
 
 /// Locks a mutex, ignoring poisoning: for data that is whole after a panic of whoever
 /// held it, as a queue is that is only ever pushed to or popped from.

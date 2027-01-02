@@ -211,6 +211,7 @@ impl GameServer {
                     });
                 match joined {
                     Ok(player) => {
+                        self.clients[index].connection.settle();
                         eprintln!("game server: user {} joined", seat.user);
                         (self.door.notices)(&ServerNotice::Joined {
                             game: self.door.gate.game(),

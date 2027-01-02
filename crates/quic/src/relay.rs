@@ -148,6 +148,12 @@ impl RelayEnd {
         close(&self.shared, &self.commands, code, reason);
     }
 
+    /// What closes it as [`close`](Self::close) does, for whoever does not hold it.
+    pub fn closer(&self) -> impl FnOnce(u32, &str) + Send + 'static {
+        let (shared, commands) = (self.shared.clone(), self.commands.clone());
+        move |code, reason| close(&shared, &commands, code, reason)
+    }
+
     /// Tells the game server how long the relay's other side takes there and back, in
     /// seconds.
     pub fn send_hop(&self, seconds: f64) {

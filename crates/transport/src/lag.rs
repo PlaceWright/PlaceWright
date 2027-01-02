@@ -147,6 +147,14 @@ impl Connection for Lagged {
     fn carried(&self) -> Option<Carried> {
         self.inner.carried()
     }
+
+    fn settle(&mut self) {
+        self.inner.settle();
+    }
+
+    fn unsent(&self) -> usize {
+        self.inner.unsent()
+    }
 }
 
 impl Drop for Lagged {

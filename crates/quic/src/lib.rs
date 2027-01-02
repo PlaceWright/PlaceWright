@@ -33,6 +33,7 @@ mod connection;
 mod driver;
 mod listener;
 mod relay;
+mod seat;
 mod webtransport;
 
 use std::time::Duration;
@@ -48,6 +49,7 @@ use placewright_transport::stream::MAX_MESSAGE;
 
 pub use placewright_transport::address::{QuicAddress, SCHEME};
 pub use relay::{Dialer, RelayEnd};
+pub use seat::GAVE_WAY;
 pub use webtransport::WebTransportClient;
 
 /// What an endpoint's thread is called.

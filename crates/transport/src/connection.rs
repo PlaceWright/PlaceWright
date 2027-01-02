@@ -160,6 +160,16 @@ pub trait Connection {
         None
     }
 
+    /// Says that a player has joined over the connection. Until then it may be closed by
+    /// its listener, so that one who takes every place keeps nobody else out.
+    fn settle(&mut self) {}
+
+    /// The bytes of reliable messages that wait here until the network takes them, where
+    /// the transport counts them.
+    fn unsent(&self) -> usize {
+        0
+    }
+
     /// Whether the connection has closed, from either end.
     fn is_closed(&self) -> bool {
         matches!(self.state(), ConnectionState::Closed(_))
