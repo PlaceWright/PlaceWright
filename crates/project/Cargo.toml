@@ -1,0 +1,27 @@
+[package]
+name = "placewright-project"
+description = "Reads a Rojo-format project folder into the tree a place file loads as, and knows where each instance came from."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-place.workspace = true
+rbx_types = { workspace = true, features = ["serde"] }
+rbx_dom_weak.workspace = true
+rbx_reflection.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
+globset.workspace = true
+csv.workspace = true
+
+[dev-dependencies]
+placewright-testkit.workspace = true
+rbx_binary.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,611 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <string name="TimeOfDay">06:30:00</string>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="ModuleScript" referent="2">
+      <Properties>
+        <string name="Name">Dotted.name.v2</string>
+        <string name="Source"><![CDATA[return 2
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="3">
+      <Properties>
+        <string name="Name">Empty</string>
+        <string name="Value"></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="4">
+      <Properties>
+        <string name="Name">List</string>
+        <string name="Source">return {1, 2, 3}</string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="5">
+      <Properties>
+        <string name="Name">Newer</string>
+        <string name="Source"><![CDATA[return "newer"
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="6">
+      <Properties>
+        <string name="Name">Note</string>
+        <string name="Value"><![CDATA[Two lines,
+and a "quote" & <mark>.
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="7">
+      <Properties>
+        <string name="Name">Plain</string>
+        <string name="Source"><![CDATA[return "plain"
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="8">
+      <Properties>
+        <string name="Name">Renamed</string>
+        <string name="Name">Called so</string>
+        <string name="Value"><![CDATA[by a property
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="9">
+      <Properties>
+        <string name="Name">Settings</string>
+        <string name="Source">return {
+	bits = 255,
+	count = 1000,
+	day = "1979-05-27",
+	item = {{
+		name = "one",
+	}, {
+		name = "two",
+	}},
+	limit = math.huge,
+	low = -math.huge,
+	ratio = 0.5,
+	title = "Settings",
+	["two words"] = true,
+	when = "1979-05-27T07:32:00Z",
+	window = {
+		point = {
+			x = 1,
+			y = 2,
+		},
+		size = {800, 600},
+	},
+}</string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="10">
+      <Properties>
+        <string name="Name">Single</string>
+        <string name="Source">return "only text"</string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="11">
+      <Properties>
+        <string name="Name">Tagged</string>
+        <BinaryString name="AttributesSerialize">AgAAAAUAAABDb3VudAYAAAAAAAAIQAUAAABXaGVyZREAAIA/AAAAQAAAQEA=</BinaryString>
+        <BinaryString name="Tags">bm90ZQBzZWVu</BinaryString>
+        <string name="Value"><![CDATA[with a meta file
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="12">
+      <Properties>
+        <string name="Name">Tuning</string>
+        <string name="Source">return {
+	[""] = "no name",
+	["9lives"] = {
+		deep = {
+			deeper = {},
+		},
+	},
+	_x1 = 2,
+	["and"] = "a keyword",
+	empty = {
+	},
+	goto = 1,
+	huge = 1000000000000000000000,
+	minus = -3,
+	nothing = nil,
+	on = true,
+	scale = 0.1,
+	speed = 16,
+	text = "a \"quote\", a \\ and\ta tab\nand a line",
+	tiny = 0.0000001,
+	["two words"] = {1, "two", {3}, {
+	}},
+	whole = 2,
+	["é"] = "é",
+}</string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="13">
+      <Properties>
+        <string name="Name">Twin</string>
+      </Properties>
+      <Item class="StringValue" referent="14">
+        <Properties>
+          <string name="Name">Inside</string>
+          <string name="Value"><![CDATA[in the folder
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="15">
+      <Properties>
+        <string name="Name">Twin</string>
+        <string name="Source"><![CDATA[return "module"
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="16">
+      <Properties>
+        <string name="Name">Twin</string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="17">
+      <Properties>
+        <string name="Name">Twin</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[print("script")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="18">
+      <Properties>
+        <string name="Name">Twin</string>
+        <string name="Value"><![CDATA[text
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="19">
+      <Properties>
+        <string name="Name">Windows</string>
+        <string name="Source"><![CDATA[local a = 1
+return a
+
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="LocalizationTable" referent="20">
+      <Properties>
+        <string name="Name">Words</string>
+        <string name="Contents">[{"key":"greet","example":"Said at the door","source":"Hello","values":{"de":"Hallo","es":"Hola"}},{"source":"Only a source","values":{"es":"Solo"}},{"key":"a,b","context":"menu","source":"Says \"hi\"","values":{}},{"key":"bye","values":{"de":"Tschüss","es":"Adiós"}}]</string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="21">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="22">
+      <Properties>
+        <string name="Name">Boot</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[print("boot")
+]]></string>
+      </Properties>
+      <Item class="ModuleScript" referent="23">
+        <Properties>
+          <string name="Name">Part</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="24">
+      <Properties>
+        <string name="Name">Extension</string>
+        <token name="RunContext">3</token>
+        <string name="Source"><![CDATA[print("extension")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="25">
+      <Properties>
+        <string name="Name">Main</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[print("server")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="26">
+      <Properties>
+        <string name="Name">Off</string>
+        <bool name="Disabled">true</bool>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[print("off")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="27">
+      <Properties>
+        <string name="Name">Other</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[print("other")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="28">
+      <Properties>
+        <string name="Name">Package</string>
+        <BinaryString name="AttributesSerialize">AQAAAAcAAABWZXJzaW9uAgMAAAAxLjI=</BinaryString>
+        <string name="Source"><![CDATA[return {}
+]]></string>
+        <BinaryString name="Tags">cGFja2FnZQ==</BinaryString>
+      </Properties>
+      <Item class="ModuleScript" referent="29">
+        <Properties>
+          <string name="Name">Child</string>
+          <string name="Source"><![CDATA[return script.Parent
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="LocalizationTable" referent="30">
+      <Properties>
+        <string name="Name">Table</string>
+        <string name="Contents">[{"key":"yes","source":"Yes","values":{"fr":"Oui"}}]</string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="31">
+      <Properties>
+        <string name="Name">Tool</string>
+        <token name="RunContext">3</token>
+        <string name="Source"><![CDATA[print("plugin")
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="32">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterCharacterScripts" referent="33">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+    </Item>
+    <Item class="StarterPlayerScripts" referent="34">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="ModuleScript" referent="35">
+        <Properties>
+          <string name="Name">B</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="36">
+        <Properties>
+          <string name="Name">Hud</string>
+          <string name="Source"><![CDATA[print("hud")
+]]></string>
+        </Properties>
+        <Item class="ModuleScript" referent="37">
+          <Properties>
+            <string name="Name">View</string>
+            <string name="Source"><![CDATA[return 1
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="LocalScript" referent="38">
+        <Properties>
+          <string name="Name">Input</string>
+          <string name="Source"><![CDATA[print("input")
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="39">
+        <Properties>
+          <string name="Name">_c</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="40">
+        <Properties>
+          <string name="Name">a b</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="41">
+        <Properties>
+          <string name="Name">a-b</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="42">
+        <Properties>
+          <string name="Name">a10</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="43">
+        <Properties>
+          <string name="Name">a2</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="44">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="Gravity">120.5</float>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Folder" referent="45">
+      <Properties>
+        <string name="Name">Apple</string>
+      </Properties>
+    </Item>
+    <Item class="Model" referent="46">
+      <Properties>
+        <string name="Name">Bench</string>
+        <bool name="NeedsPivotMigration">false</bool>
+        <Ref name="PrimaryPart">47</Ref>
+      </Properties>
+      <Item class="Part" referent="47">
+        <Properties>
+          <string name="Name">Seat</string>
+          <bool name="Anchored">true</bool>
+          <CoordinateFrame name="CFrame">
+            <X>0</X>
+            <Y>2</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Color3uint8 name="Color3uint8">8421504</Color3uint8>
+          <token name="Material">512</token>
+          <Vector3 name="size">
+            <X>6</X>
+            <Y>0.5</Y>
+            <Z>2</Z>
+          </Vector3>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="48">
+        <Properties>
+          <string name="Name">Leg</string>
+          <CoordinateFrame name="CFrame">
+            <X>-2</X>
+            <Y>1</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <int name="NotAProperty">7</int>
+          <Vector3 name="size">
+            <X>0.5</X>
+            <Y>1.5</Y>
+            <Z>2</Z>
+          </Vector3>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="49">
+        <Properties>
+          <string name="Name">Leg</string>
+          <CoordinateFrame name="CFrame">
+            <X>2</X>
+            <Y>1</Y>
+            <Z>0</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Vector3 name="size">
+            <X>0.5</X>
+            <Y>1.5</Y>
+            <Z>2</Z>
+          </Vector3>
+        </Properties>
+      </Item>
+      <Item class="WeldConstraint" referent="50">
+        <Properties>
+          <string name="Name">Weld</string>
+          <Ref name="Part0Internal">47</Ref>
+          <Ref name="Part1Internal">48</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Model" referent="51">
+      <Properties>
+        <string name="Name">Lamp</string>
+        <bool name="NeedsPivotMigration">false</bool>
+      </Properties>
+      <Item class="Part" referent="52">
+        <Properties>
+          <string name="Name">Post</string>
+          <bool name="Anchored">true</bool>
+          <Color3uint8 name="Color3uint8">3362150</Color3uint8>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>5</Y>
+            <Z>0</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1</X>
+            <Y>10</Y>
+            <Z>1</Z>
+          </Vector3>
+        </Properties>
+        <Item class="PointLight" referent="53">
+          <Properties>
+            <string name="Name">PointLight</string>
+            <float name="Range">20</float>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="54">
+        <Properties>
+          <string name="Name">Folder</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="55">
+        <Properties>
+          <string name="Name">Folder</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Model" referent="56">
+      <Properties>
+        <string name="Name">Yard</string>
+        <bool name="NeedsPivotMigration">false</bool>
+        <BinaryString name="Tags">eWFyZA==</BinaryString>
+      </Properties>
+      <Item class="Model" referent="57">
+        <Properties>
+          <string name="Name">Old bench</string>
+          <bool name="NeedsPivotMigration">false</bool>
+          <Ref name="PrimaryPart">58</Ref>
+        </Properties>
+        <Item class="Part" referent="58">
+          <Properties>
+            <string name="Name">Seat</string>
+            <bool name="Anchored">true</bool>
+            <CoordinateFrame name="CFrame">
+              <X>0</X>
+              <Y>2</Y>
+              <Z>0</Z>
+              <R00>1</R00>
+              <R01>0</R01>
+              <R02>0</R02>
+              <R10>0</R10>
+              <R11>1</R11>
+              <R12>0</R12>
+              <R20>0</R20>
+              <R21>0</R21>
+              <R22>1</R22>
+            </CoordinateFrame>
+            <Color3uint8 name="Color3uint8">8421504</Color3uint8>
+            <token name="Material">512</token>
+            <Vector3 name="size">
+              <X>6</X>
+              <Y>0.5</Y>
+              <Z>2</Z>
+            </Vector3>
+          </Properties>
+        </Item>
+        <Item class="Part" referent="59">
+          <Properties>
+            <string name="Name">Leg</string>
+            <CoordinateFrame name="CFrame">
+              <X>-2</X>
+              <Y>1</Y>
+              <Z>0</Z>
+              <R00>1</R00>
+              <R01>0</R01>
+              <R02>0</R02>
+              <R10>0</R10>
+              <R11>1</R11>
+              <R12>0</R12>
+              <R20>0</R20>
+              <R21>0</R21>
+              <R22>1</R22>
+            </CoordinateFrame>
+            <int name="NotAProperty">7</int>
+            <Vector3 name="size">
+              <X>0.5</X>
+              <Y>1.5</Y>
+              <Z>2</Z>
+            </Vector3>
+          </Properties>
+        </Item>
+        <Item class="Part" referent="60">
+          <Properties>
+            <string name="Name">Leg</string>
+            <CoordinateFrame name="CFrame">
+              <X>2</X>
+              <Y>1</Y>
+              <Z>0</Z>
+              <R00>1</R00>
+              <R01>0</R01>
+              <R02>0</R02>
+              <R10>0</R10>
+              <R11>1</R11>
+              <R12>0</R12>
+              <R20>0</R20>
+              <R21>0</R21>
+              <R22>1</R22>
+            </CoordinateFrame>
+            <Vector3 name="size">
+              <X>0.5</X>
+              <Y>1.5</Y>
+              <Z>2</Z>
+            </Vector3>
+          </Properties>
+        </Item>
+        <Item class="WeldConstraint" referent="61">
+          <Properties>
+            <string name="Name">Weld</string>
+            <Ref name="Part0Internal">58</Ref>
+            <Ref name="Part1Internal">59</Ref>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Model" referent="62">
+        <Properties>
+          <string name="Name">Shed</string>
+          <BinaryString name="AttributesSerialize">AQAAAAQAAABPcGVuAwA=</BinaryString>
+          <bool name="NeedsPivotMigration">false</bool>
+        </Properties>
+        <Item class="Part" referent="63">
+          <Properties>
+            <string name="Name">Door</string>
+            <bool name="Anchored">true</bool>
+            <Vector3 name="size">
+              <X>4</X>
+              <Y>7</Y>
+              <Z>0.5</Z>
+            </Vector3>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="64">
+      <Properties>
+        <string name="Name">zebra</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

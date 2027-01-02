@@ -1,0 +1,231 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">File</string>
+        <BinaryString name="AttributesSerialize">AQAAAAUAAABPdXRlcgYAAAAAAADwPw==</BinaryString>
+        <BinaryString name="Tags">b3V0ZXI=</BinaryString>
+      </Properties>
+      <Item class="Folder" referent="2">
+        <Properties>
+          <string name="Name">Added</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="3">
+        <Properties>
+          <string name="Name">Added</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="4">
+      <Properties>
+        <string name="Name">Left out by a pattern</string>
+        <string name="Source"><![CDATA[return 1
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="5">
+      <Properties>
+        <string name="Name">MissingFolder</string>
+      </Properties>
+      <Item class="Folder" referent="6">
+        <Properties>
+          <string name="Name">Kid</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="7">
+      <Properties>
+        <string name="Name">Package</string>
+        <string name="Source"><![CDATA[return "named"
+]]></string>
+      </Properties>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Again.spec</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="9">
+      <Properties>
+        <string name="Name">Packages</string>
+      </Properties>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">Hidden</string>
+          <string name="Source"><![CDATA[return "only the named package hides this"
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">Its own name</string>
+          <string name="Source"><![CDATA[return "named"
+]]></string>
+        </Properties>
+        <Item class="ModuleScript" referent="12">
+          <Properties>
+            <string name="Name">Again.spec</string>
+            <string name="Source"><![CDATA[return 1
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Model" referent="13">
+        <Properties>
+          <string name="Name">Unnamed</string>
+          <bool name="NeedsPivotMigration">false</bool>
+        </Properties>
+        <Item class="Part" referent="14">
+          <Properties>
+            <string name="Name">Part</string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="Folder" referent="15">
+        <Properties>
+          <string name="Name">other</string>
+          <BinaryString name="AttributesSerialize">AQAAAAUAAABJbm5lcgYAAAAAAADwPw==</BinaryString>
+          <BinaryString name="Tags">aW5uZXI=</BinaryString>
+        </Properties>
+        <Item class="Folder" referent="16">
+          <Properties>
+            <string name="Name">Added</string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="17">
+      <Properties>
+        <string name="Name">Present</string>
+        <string name="Source"><![CDATA[return "shared"
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="18">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="19">
+        <Properties>
+          <string name="Name">Util</string>
+          <string name="Source"><![CDATA[return "shared"
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="20">
+        <Properties>
+          <string name="Name">deep</string>
+        </Properties>
+        <Item class="ModuleScript" referent="21">
+          <Properties>
+            <string name="Name">Deeper</string>
+            <string name="Source"><![CDATA[return 1
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="ModuleScript" referent="22">
+        <Properties>
+          <string name="Name">kept.spec</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="23">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="24">
+      <Properties>
+        <string name="Name">Legacy</string>
+      </Properties>
+      <Item class="LocalScript" referent="25">
+        <Properties>
+          <string name="Name">Old</string>
+          <string name="Source"><![CDATA[print("legacy again")
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="26">
+        <Properties>
+          <string name="Name">Old</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[print("legacy again")
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="27">
+      <Properties>
+        <string name="Name">Main</string>
+        <token name="RunContext">2</token>
+        <string name="Source"><![CDATA[print("run context")
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="28">
+      <Properties>
+        <string name="Name">Main</string>
+        <token name="RunContext">1</token>
+        <string name="Source"><![CDATA[print("run context")
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerStorage" referent="29">
+    <Properties>
+      <string name="Name">ServerStorage</string>
+    </Properties>
+    <Item class="ModuleScript" referent="30">
+      <Properties>
+        <string name="Name">Util</string>
+        <string name="Source"><![CDATA[return "shared"
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="31">
+      <Properties>
+        <string name="Name">deep</string>
+      </Properties>
+      <Item class="ModuleScript" referent="32">
+        <Properties>
+          <string name="Name">Deeper</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="33">
+      <Properties>
+        <string name="Name">kept.spec</string>
+        <string name="Source"><![CDATA[return 1
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="34">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="Gravity">50</float>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Part" referent="35">
+      <Properties>
+        <string name="Name">Floor</string>
+      </Properties>
+    </Item>
+    <Item class="Terrain" referent="36">
+      <Properties>
+        <string name="Name">Terrain</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

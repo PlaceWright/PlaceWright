@@ -1,0 +1,49 @@
+{
+  "className": "Model",
+  "attributes": {
+    "Rojo_Target_PrimaryPart": "cart body"
+  },
+  "children": [
+    {
+      "name": "Body",
+      "className": "Part",
+      "attributes": {
+        "Rojo_Id": "cart body"
+      },
+      "properties": {
+        "Size": [
+          4,
+          1,
+          6
+        ]
+      }
+    },
+    {
+      "name": "Wheel",
+      "className": "Part",
+      "attributes": {
+        "Rojo_Id": "cart wheel"
+      }
+    },
+    {
+      "name": "Lost",
+      "className": "Part",
+      "id": "an id on a child"
+    },
+    {
+      "name": "ToLost",
+      "className": "ObjectValue",
+      "attributes": {
+        "Rojo_Target_Value": "an id on a child"
+      }
+    },
+    {
+      "name": "Axle",
+      "className": "Weld",
+      "attributes": {
+        "Rojo_Target_Part0": "cart body",
+        "Rojo_Target_Part1": "cart wheel"
+      }
+    }
+  ]
+}

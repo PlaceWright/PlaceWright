@@ -1,0 +1,254 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">ByAttribute</string>
+        <BinaryString name="AttributesSerialize">AQAAAAcAAABSb2pvX0lkAgwAAABieSBhdHRyaWJ1dGU=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Folder</string>
+      </Properties>
+      <Item class="StringValue" referent="3">
+        <Properties>
+          <string name="Name">Kid</string>
+          <string name="Value"></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="4">
+      <Properties>
+        <string name="Name">Inner</string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="5">
+      <Properties>
+        <string name="Name">Model</string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="6">
+      <Properties>
+        <string name="Name">Module</string>
+        <string name="Source"><![CDATA[return 1
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="7">
+      <Properties>
+        <string name="Name">Nobody</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIKAAAAbm8gc3VjaCBpZA==</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="8">
+      <Properties>
+        <string name="Name">NotText</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQYAAAAAAAAQQA==</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="9">
+      <Properties>
+        <string name="Name">Script</string>
+        <string name="Source"><![CDATA[return 1
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="10">
+      <Properties>
+        <string name="Name">Self</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIEAAAAc2VsZg==</BinaryString>
+        <Ref name="Value">10</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="11">
+      <Properties>
+        <string name="Name">ToAttribute</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIMAAAAYnkgYXR0cmlidXRl</BinaryString>
+        <Ref name="Value">1</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="12">
+      <Properties>
+        <string name="Name">ToFolder</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIIAAAAYSBmb2xkZXI=</BinaryString>
+        <Ref name="Value">2</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="13">
+      <Properties>
+        <string name="Name">ToInner</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIFAAAAaW5uZXI=</BinaryString>
+        <Ref name="Value">4</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="14">
+      <Properties>
+        <string name="Name">ToModel</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIOAAAAYmVzaWRlIGEgbW9kZWw=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="15">
+      <Properties>
+        <string name="Name">ToModule</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIIAAAAYSBtb2R1bGU=</BinaryString>
+        <Ref name="Value">6</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="16">
+      <Properties>
+        <string name="Name">ToNotThis</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIIAAAAbm90IHRoaXM=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="17">
+      <Properties>
+        <string name="Name">ToOuter</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIFAAAAb3V0ZXI=</BinaryString>
+        <Ref name="Value">18</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="19">
+      <Properties>
+        <string name="Name">ToScript</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIIAAAAYSBzY3JpcHQ=</BinaryString>
+        <Ref name="Value">9</Ref>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="20">
+      <Properties>
+        <string name="Name">ToProject</string>
+        <BinaryString name="AttributesSerialize">AgAAAAQAAABLZXB0AwERAAAAUm9qb19UYXJnZXRfVmFsdWUCDgAAAGluIHRoZSBwcm9qZWN0</BinaryString>
+        <Ref name="Value">21</Ref>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="22">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Model" referent="23">
+      <Properties>
+        <string name="Name">Cart</string>
+        <BinaryString name="AttributesSerialize">AQAAABcAAABSb2pvX1RhcmdldF9QcmltYXJ5UGFydAIJAAAAY2FydCBib2R5</BinaryString>
+        <bool name="NeedsPivotMigration">false</bool>
+        <Ref name="PrimaryPart">24</Ref>
+      </Properties>
+      <Item class="Part" referent="24">
+        <Properties>
+          <string name="Name">Body</string>
+          <BinaryString name="AttributesSerialize">AQAAAAcAAABSb2pvX0lkAgkAAABjYXJ0IGJvZHk=</BinaryString>
+          <Vector3 name="size">
+            <X>4</X>
+            <Y>1</Y>
+            <Z>6</Z>
+          </Vector3>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="25">
+        <Properties>
+          <string name="Name">Wheel</string>
+          <BinaryString name="AttributesSerialize">AQAAAAcAAABSb2pvX0lkAgoAAABjYXJ0IHdoZWVs</BinaryString>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="26">
+        <Properties>
+          <string name="Name">Lost</string>
+        </Properties>
+      </Item>
+      <Item class="ObjectValue" referent="27">
+        <Properties>
+          <string name="Name">ToLost</string>
+          <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIQAAAAYW4gaWQgb24gYSBjaGlsZA==</BinaryString>
+        </Properties>
+      </Item>
+      <Item class="Weld" referent="28">
+        <Properties>
+          <string name="Name">Axle</string>
+          <BinaryString name="AttributesSerialize">AgAAABEAAABSb2pvX1RhcmdldF9QYXJ0MAIJAAAAY2FydCBib2R5EQAAAFJvam9fVGFyZ2V0X1BhcnQxAgoAAABjYXJ0IHdoZWVs</BinaryString>
+          <Ref name="Part0">24</Ref>
+          <Ref name="Part1">25</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Model" referent="29">
+      <Properties>
+        <string name="Name">Crate</string>
+        <bool name="NeedsPivotMigration">false</bool>
+        <Ref name="PrimaryPart">30</Ref>
+      </Properties>
+      <Item class="Part" referent="30">
+        <Properties>
+          <string name="Name">Box</string>
+        </Properties>
+      </Item>
+      <Item class="ObjectValue" referent="31">
+        <Properties>
+          <string name="Name">Inside</string>
+          <Ref name="Value">30</Ref>
+        </Properties>
+      </Item>
+      <Item class="ObjectValue" referent="32">
+        <Properties>
+          <string name="Name">Outside</string>
+          <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIOAAAAaW4gdGhlIHByb2plY3Q=</BinaryString>
+          <Ref name="Value">21</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="18">
+      <Properties>
+        <string name="Name">Overridden</string>
+      </Properties>
+    </Item>
+    <Item class="Model" referent="33">
+      <Properties>
+        <string name="Name">SecondCrate</string>
+        <bool name="NeedsPivotMigration">false</bool>
+        <Ref name="PrimaryPart">34</Ref>
+      </Properties>
+      <Item class="Part" referent="34">
+        <Properties>
+          <string name="Name">Box</string>
+        </Properties>
+      </Item>
+      <Item class="ObjectValue" referent="35">
+        <Properties>
+          <string name="Name">Inside</string>
+          <Ref name="Value">34</Ref>
+        </Properties>
+      </Item>
+      <Item class="ObjectValue" referent="36">
+        <Properties>
+          <string name="Name">Outside</string>
+          <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIOAAAAaW4gdGhlIHByb2plY3Q=</BinaryString>
+          <Ref name="Value">21</Ref>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="21">
+      <Properties>
+        <string name="Name">Target</string>
+      </Properties>
+    </Item>
+    <Item class="ObjectValue" referent="37">
+      <Properties>
+        <string name="Name">ToTwice</string>
+        <BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIFAAAAdHdpY2U=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="38">
+      <Properties>
+        <string name="Name">TwiceA</string>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="39">
+      <Properties>
+        <string name="Name">TwiceB</string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

@@ -1,0 +1,371 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">Attributes</string>
+        <BinaryString name="AttributesSerialize">EQAAAAQAAABCb29sAwEFAAAAQnJpY2sOFQAAAAYAAABDRnJhbWUUAACAPwAAAEAAAEBAIAUAAABDb2xvcg8AAIA/AAAAPwAAAAAHAAAARmxvYXQzMgXNzMw9BAAAAEZvbnQhvAIBJAAAAHJieGFzc2V0Oi8vZm9udHMvZmFtaWxpZXMvQXJpYWwuanNvbgAAAAAEAAAASXRlbRUIAAAATWF0ZXJpYWwgAQAABgAAAE51bWJlcgYAAAAAAAAAQAcAAABOdW1iZXJzFwIAAAAAAAAAAAAAAAAAgD8AAAA/AACAPwAAAAAFAAAAUmFuZ2UbAACAPwAAAEAEAAAAUmVjdBwAAAAAAACAPwAAAEAAAEBACAAAAFNlcXVlbmNlGQIAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/BAAAAFRleHQCBQAAAHdvcmRzBAAAAFVEaW0JAAAAPwoAAAAFAAAAVURpbTIKAAAAAAEAAAAAAIA//////wcAAABWZWN0b3IyEAAAgD8AAABABwAAAFZlY3RvcjMRAACAPwAAAEAAAEBA</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">AttributesAsProperty</string>
+        <BinaryString name="AttributesSerialize">AgAAAAMAAABPbmUDAQMAAABUd28CAQAAAHg=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="3">
+      <Properties>
+        <string name="Name">AttributesNone</string>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABLZXB0AwE=</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="4">
+      <Properties>
+        <string name="Name">AttributesWin</string>
+        <BinaryString name="AttributesSerialize">AQAAAAQAAABLZXB0BgAAAAAAAPA/</BinaryString>
+      </Properties>
+    </Item>
+    <Item class="IntValue" referent="5">
+      <Properties>
+        <string name="Name">Cut</string>
+        <int64 name="Value">-3</int64>
+      </Properties>
+    </Item>
+    <Item class="IntValue" referent="6">
+      <Properties>
+        <string name="Name">Exact</string>
+        <int64 name="Value">9007199254740993</int64>
+      </Properties>
+    </Item>
+    <Item class="CFrameValue" referent="7">
+      <Properties>
+        <string name="Name">Frame</string>
+        <CoordinateFrame name="Value">
+          <X>1</X>
+          <Y>2</Y>
+          <Z>3</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+      </Properties>
+    </Item>
+    <Item class="IntValue" referent="8">
+      <Properties>
+        <string name="Name">Integer</string>
+        <int64 name="Value">9007199254740992</int64>
+      </Properties>
+    </Item>
+    <Item class="NumberValue" referent="9">
+      <Properties>
+        <string name="Name">Number</string>
+        <double name="Value">1.25</double>
+      </Properties>
+    </Item>
+    <Item class="RayValue" referent="10">
+      <Properties>
+        <string name="Name">Ray</string>
+        <Ray name="Value">
+          <origin>
+            <X>1</X>
+            <Y>2</Y>
+            <Z>3</Z>
+          </origin>
+          <direction>
+            <X>4</X>
+            <Y>5</Y>
+            <Z>6</Z>
+          </direction>
+        </Ray>
+      </Properties>
+    </Item>
+    <Item class="RayValue" referent="11">
+      <Properties>
+        <string name="Name">RayList</string>
+        <Ray name="Value">
+          <origin>
+            <X>1</X>
+            <Y>2</Y>
+            <Z>3</Z>
+          </origin>
+          <direction>
+            <X>4</X>
+            <Y>5</Y>
+            <Z>6</Z>
+          </direction>
+        </Ray>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="12">
+      <Properties>
+        <string name="Name">Source</string>
+        <string name="Source">return 5</string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="SoundService" referent="13">
+    <Properties>
+      <string name="Name">SoundService</string>
+    </Properties>
+    <Item class="Sound" referent="14">
+      <Properties>
+        <string name="Name">Hum</string>
+        <Content name="AudioContent">
+          <uri>rbxassetid://14</uri>
+        </Content>
+        <float name="Volume">0.25</float>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterGui" referent="15">
+    <Properties>
+      <string name="Name">StarterGui</string>
+    </Properties>
+    <Item class="ScreenGui" referent="16">
+      <Properties>
+        <string name="Name">Screen</string>
+      </Properties>
+      <Item class="TextLabel" referent="17">
+        <Properties>
+          <string name="Name">Label</string>
+          <Font name="FontFace">
+            <Family>
+              <url>rbxasset://fonts/families/Arial.json</url>
+            </Family>
+            <Weight>700</Weight>
+            <Style>Italic</Style>
+          </Font>
+          <UDim2 name="Size">
+            <XS>0.5</XS>
+            <XO>10</XO>
+            <YS>0</YS>
+            <YO>40</YO>
+          </UDim2>
+          <string name="Text">Hello</string>
+          <Color3 name="TextColor3">
+            <R>1</R>
+            <G>1</G>
+            <B>1</B>
+          </Color3>
+          <int name="ZIndex">3</int>
+        </Properties>
+      </Item>
+      <Item class="UIListLayout" referent="18">
+        <Properties>
+          <string name="Name">List</string>
+          <UDim name="Padding">
+            <S>0</S>
+            <O>8</O>
+          </UDim>
+        </Properties>
+      </Item>
+      <Item class="ImageLabel" referent="19">
+        <Properties>
+          <string name="Name">Picture</string>
+          <Content name="ImageContent">
+            <uri>rbxassetid://13</uri>
+          </Content>
+          <Vector2 name="ImageRectSize">
+            <X>16</X>
+            <Y>32</Y>
+          </Vector2>
+          <Rect2D name="SliceCenter">
+            <min>
+              <X>1</X>
+              <Y>2</Y>
+            </min>
+            <max>
+              <X>3</X>
+              <Y>4</Y>
+            </max>
+          </Rect2D>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="20">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="ArcHandles" referent="21">
+      <Properties>
+        <string name="Name">Arcs</string>
+        <Axes name="Axes">
+          <axes>5</axes>
+        </Axes>
+      </Properties>
+    </Item>
+    <Item class="ParticleEmitter" referent="22">
+      <Properties>
+        <string name="Name">Emitter</string>
+        <ColorSequence name="Color">0 1 0 0 0 1 0 0 1 0 </ColorSequence>
+        <NumberRange name="Lifetime">1 2 </NumberRange>
+        <NumberSequence name="Size">0 1 0 1 2 0.5 </NumberSequence>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="23">
+      <Properties>
+        <string name="Name">Explicit</string>
+        <bool name="Anchored">true</bool>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>2</Y>
+          <Z>3</Z>
+          <R00>0</R00>
+          <R01>0</R01>
+          <R02>1</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>-1</R20>
+          <R21>0</R21>
+          <R22>0</R22>
+        </CoordinateFrame>
+        <Color3uint8 name="Color3uint8">660510</Color3uint8>
+        <PhysicalProperties name="CustomPhysicalProperties">
+          <CustomPhysics>true</CustomPhysics>
+          <Density>0.5</Density>
+          <Friction>1</Friction>
+          <Elasticity>0</Elasticity>
+          <FrictionWeight>50</FrictionWeight>
+          <ElasticityWeight>25</ElasticityWeight>
+          <AcousticAbsorption>0.5</AcousticAbsorption>
+        </PhysicalProperties>
+        <token name="Material">288</token>
+        <Vector3 name="size">
+          <X>1</X>
+          <Y>2</Y>
+          <Z>3</Z>
+        </Vector3>
+        <BinaryString name="Tags">YQ==</BinaryString>
+        <float name="Transparency">0.3</float>
+      </Properties>
+    </Item>
+    <Item class="Handles" referent="24">
+      <Properties>
+        <string name="Name">Handles</string>
+        <Faces name="Faces">
+          <faces>10</faces>
+        </Faces>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="25">
+      <Properties>
+        <string name="Name">Implicit</string>
+        <bool name="Anchored">true</bool>
+        <CoordinateFrame name="CFrame">
+          <X>1</X>
+          <Y>2</Y>
+          <Z>3</Z>
+          <R00>0</R00>
+          <R01>0</R01>
+          <R02>1</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>-1</R20>
+          <R21>0</R21>
+          <R22>0</R22>
+        </CoordinateFrame>
+        <Color3uint8 name="Color3uint8">1736934</Color3uint8>
+        <token name="Material">288</token>
+        <token name="shape">0</token>
+        <Vector3 name="size">
+          <X>1</X>
+          <Y>2</Y>
+          <Z>3</Z>
+        </Vector3>
+        <BinaryString name="Tags">YQBiIGM=</BinaryString>
+        <float name="Transparency">0.3</float>
+      </Properties>
+    </Item>
+    <Item class="Model" referent="26">
+      <Properties>
+        <string name="Name">Pivoted</string>
+        <bool name="NeedsPivotMigration">false</bool>
+        <OptionalCoordinateFrame name="WorldPivotData">
+          <CFrame>
+            <X>1</X>
+            <Y>2</Y>
+            <Z>3</Z>
+            <R00>0</R00>
+            <R01>0</R01>
+            <R02>1</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>-1</R20>
+            <R21>0</R21>
+            <R22>0</R22>
+          </CFrame>
+        </OptionalCoordinateFrame>
+      </Properties>
+    </Item>
+    <Item class="Terrain" referent="27">
+      <Properties>
+        <string name="Name">Terrain</string>
+        <BinaryString name="MaterialColors">AAAAAAAAChQeP39rf2Y/ilY+j35fi21PZmxvZbDqw8faiVpHOi4kHh4lZlw76JxKKDI8hHtagcLgc4RKxr21zq2UlJSM</BinaryString>
+        <float name="WaterWaveSize">0.3</float>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="28">
+      <Properties>
+        <string name="Name">Unknown</string>
+        <PhysicalProperties name="CustomPhysicalProperties">
+          <CustomPhysics>false</CustomPhysics>
+        </PhysicalProperties>
+        <string name="NotKnownText">kept</string>
+        <float name="NotYetKnown">1.5</float>
+      </Properties>
+    </Item>
+    <Item class="Part" referent="29">
+      <Properties>
+        <string name="Name">Views</string>
+        <Color3uint8 name="Color">12855324</Color3uint8>
+        <Vector3 name="Position">
+          <X>7</X>
+          <Y>8</Y>
+          <Z>9</Z>
+        </Vector3>
+        <Vector3 name="size">
+          <X>3</X>
+          <Y>2</Y>
+          <Z>1</Z>
+        </Vector3>
+      </Properties>
+      <Item class="Decal" referent="30">
+        <Properties>
+          <string name="Name">Decal</string>
+          <token name="Face">1</token>
+          <Content name="TextureContent">
+            <uri>rbxassetid://11</uri>
+          </Content>
+        </Properties>
+      </Item>
+      <Item class="Decal" referent="31">
+        <Properties>
+          <string name="Name">DecalContent</string>
+          <Content name="TextureContent">
+            <uri>rbxassetid://12</uri>
+          </Content>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Part" referent="32">
+      <Properties>
+        <string name="Name">Wide</string>
+        <Color3uint8 name="Color3uint8">16776960</Color3uint8>
+        <double name="Transparency">0.5</double>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

@@ -1,0 +1,3 @@
+<roblox version="4">
+<Item class="Model" referent="A"><Properties><string name="Name">Crate</string><Ref name="PrimaryPart">B</Ref></Properties><Item class="Part" referent="B"><Properties><string name="Name">Box</string></Properties></Item><Item class="ObjectValue" referent="C"><Properties><string name="Name">Inside</string><Ref name="Value">B</Ref></Properties></Item><Item class="ObjectValue" referent="D"><Properties><string name="Name">Outside</string><BinaryString name="AttributesSerialize">AQAAABEAAABSb2pvX1RhcmdldF9WYWx1ZQIOAAAAaW4gdGhlIHByb2plY3Q=</BinaryString></Properties></Item></Item>
+</roblox>

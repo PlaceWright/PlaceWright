@@ -1,0 +1,646 @@
+{
+  "name": "Values",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Attributes": {
+        "$className": "Folder",
+        "$attributes": {
+          "Bool": true,
+          "Number": 2,
+          "Text": "words",
+          "Brick": {
+            "BrickColor": 21
+          },
+          "CFrame": {
+            "CFrame": {
+              "position": [
+                1,
+                2,
+                3
+              ],
+              "orientation": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "Color": {
+            "Color3": [
+              1,
+              0.5,
+              0
+            ]
+          },
+          "Sequence": {
+            "ColorSequence": {
+              "keypoints": [
+                {
+                  "time": 0,
+                  "color": [
+                    1,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "time": 1,
+                  "color": [
+                    0,
+                    0,
+                    1
+                  ]
+                }
+              ]
+            }
+          },
+          "Float32": {
+            "Float32": 0.1
+          },
+          "Font": {
+            "Font": {
+              "family": "rbxasset://fonts/families/Arial.json",
+              "weight": "Bold",
+              "style": "Italic"
+            }
+          },
+          "Range": {
+            "NumberRange": [
+              1,
+              2
+            ]
+          },
+          "Numbers": {
+            "NumberSequence": {
+              "keypoints": [
+                {
+                  "time": 0,
+                  "value": 1,
+                  "envelope": 0
+                },
+                {
+                  "time": 1,
+                  "value": 0,
+                  "envelope": 0.5
+                }
+              ]
+            }
+          },
+          "Rect": {
+            "Rect": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ]
+          },
+          "UDim": {
+            "UDim": [
+              0.5,
+              10
+            ]
+          },
+          "UDim2": {
+            "UDim2": [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                -1
+              ]
+            ]
+          },
+          "Vector2": {
+            "Vector2": [
+              1,
+              2
+            ]
+          },
+          "Vector3": {
+            "Vector3": [
+              1,
+              2,
+              3
+            ]
+          },
+          "Item": {
+            "EnumItem": {
+              "type": "Material",
+              "value": 288
+            }
+          }
+        }
+      },
+      "AttributesAsProperty": {
+        "$className": "Folder",
+        "$properties": {
+          "Attributes": {
+            "One": {
+              "Bool": true
+            },
+            "Two": {
+              "String": "x"
+            }
+          }
+        }
+      },
+      "AttributesWin": {
+        "$className": "Folder",
+        "$properties": {
+          "Attributes": {
+            "Lost": {
+              "Bool": true
+            }
+          }
+        },
+        "$attributes": {
+          "Kept": 1
+        }
+      },
+      "AttributesNone": {
+        "$className": "Folder",
+        "$properties": {
+          "Attributes": {
+            "Kept": {
+              "Bool": true
+            }
+          }
+        },
+        "$attributes": {}
+      },
+      "Number": {
+        "$className": "NumberValue",
+        "$properties": {
+          "Value": 1.25
+        }
+      },
+      "Integer": {
+        "$className": "IntValue",
+        "$properties": {
+          "Value": 9007199254740993
+        }
+      },
+      "Exact": {
+        "$className": "IntValue",
+        "$properties": {
+          "Value": {
+            "Int64": 9007199254740993
+          }
+        }
+      },
+      "Cut": {
+        "$className": "IntValue",
+        "$properties": {
+          "Value": -3.7
+        }
+      },
+      "Ray": {
+        "$className": "RayValue",
+        "$properties": {
+          "Value": {
+            "Ray": {
+              "origin": [
+                1,
+                2,
+                3
+              ],
+              "direction": [
+                4,
+                5,
+                6
+              ]
+            }
+          }
+        }
+      },
+      "RayList": {
+        "$className": "RayValue",
+        "$properties": {
+          "Value": {
+            "Ray": [
+              [
+                1,
+                2,
+                3
+              ],
+              [
+                4,
+                5,
+                6
+              ]
+            ]
+          }
+        }
+      },
+      "Frame": {
+        "$className": "CFrameValue",
+        "$properties": {
+          "Value": [
+            1,
+            2,
+            3,
+            1,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      },
+      "Source": {
+        "$className": "ModuleScript",
+        "$properties": {
+          "Source": "return 5"
+        }
+      }
+    },
+    "Workspace": {
+      "Implicit": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "Transparency": 0.3,
+          "Size": [
+            1,
+            2,
+            3
+          ],
+          "Color": [
+            0.1,
+            0.5,
+            0.9
+          ],
+          "Material": "Neon",
+          "Shape": "Ball",
+          "CFrame": [
+            1,
+            2,
+            3,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            -1,
+            0,
+            0
+          ],
+          "Tags": [
+            "a",
+            "b c"
+          ]
+        }
+      },
+      "Explicit": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": {
+            "Bool": true
+          },
+          "Transparency": {
+            "Float32": 0.3
+          },
+          "Size": {
+            "Vector3": [
+              1,
+              2,
+              3
+            ]
+          },
+          "Color": {
+            "Color3uint8": [
+              10,
+              20,
+              30
+            ]
+          },
+          "Material": {
+            "Enum": 288
+          },
+          "CFrame": {
+            "CFrame": {
+              "position": [
+                1,
+                2,
+                3
+              ],
+              "orientation": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "Tags": {
+            "Tags": [
+              "a"
+            ]
+          },
+          "CustomPhysicalProperties": {
+            "PhysicalProperties": {
+              "density": 0.5,
+              "friction": 1,
+              "elasticity": 0,
+              "frictionWeight": 50,
+              "elasticityWeight": 25,
+              "acousticAbsorption": 0.5
+            }
+          }
+        }
+      },
+      "Views": {
+        "$className": "Part",
+        "$properties": {
+          "BrickColor": {
+            "BrickColor": 21
+          },
+          "Position": [
+            7,
+            8,
+            9
+          ],
+          "size": [
+            3,
+            2,
+            1
+          ]
+        },
+        "Decal": {
+          "$className": "Decal",
+          "$properties": {
+            "Texture": "rbxassetid://11",
+            "Face": "Top"
+          }
+        },
+        "DecalContent": {
+          "$className": "Decal",
+          "$properties": {
+            "TextureContent": {
+              "Content": {
+                "Uri": "rbxassetid://12"
+              }
+            }
+          }
+        }
+      },
+      "Unknown": {
+        "$className": "Part",
+        "$properties": {
+          "NotYetKnown": {
+            "Float32": 1.5
+          },
+          "NotKnownText": {
+            "String": "kept"
+          },
+          "CustomPhysicalProperties": {
+            "PhysicalProperties": "Default"
+          }
+        }
+      },
+      "Wide": {
+        "$className": "Part",
+        "$properties": {
+          "Color": [
+            255,
+            128,
+            0
+          ],
+          "Transparency": {
+            "Float64": 0.5
+          }
+        }
+      },
+      "Pivoted": {
+        "$className": "Model",
+        "$properties": {
+          "WorldPivotData": {
+            "OptionalCFrame": {
+              "position": [
+                1,
+                2,
+                3
+              ],
+              "orientation": [
+                [
+                  0,
+                  0,
+                  1
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          }
+        }
+      },
+      "Emitter": {
+        "$className": "ParticleEmitter",
+        "$properties": {
+          "Lifetime": {
+            "NumberRange": [
+              1,
+              2
+            ]
+          },
+          "Color": {
+            "ColorSequence": {
+              "keypoints": [
+                {
+                  "time": 0,
+                  "color": [
+                    1,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "time": 1,
+                  "color": [
+                    0,
+                    0,
+                    1
+                  ]
+                }
+              ]
+            }
+          },
+          "Size": {
+            "NumberSequence": {
+              "keypoints": [
+                {
+                  "time": 0,
+                  "value": 1,
+                  "envelope": 0
+                },
+                {
+                  "time": 1,
+                  "value": 2,
+                  "envelope": 0.5
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Terrain": {
+        "$properties": {
+          "MaterialColors": {
+            "Grass": [
+              10,
+              20,
+              30
+            ],
+            "Asphalt": [
+              40,
+              50,
+              60
+            ]
+          },
+          "WaterWaveSize": 0.3
+        }
+      },
+      "Handles": {
+        "$className": "Handles",
+        "$properties": {
+          "Faces": {
+            "Faces": [
+              "Top",
+              "Left"
+            ]
+          }
+        }
+      },
+      "Arcs": {
+        "$className": "ArcHandles",
+        "$properties": {
+          "Axes": {
+            "Axes": [
+              "X",
+              "Z"
+            ]
+          }
+        }
+      }
+    },
+    "StarterGui": {
+      "Screen": {
+        "$className": "ScreenGui",
+        "Label": {
+          "$className": "TextLabel",
+          "$properties": {
+            "Text": "Hello",
+            "Size": {
+              "UDim2": [
+                [
+                  0.5,
+                  10
+                ],
+                [
+                  0,
+                  40
+                ]
+              ]
+            },
+            "ZIndex": 3,
+            "FontFace": {
+              "family": "rbxasset://fonts/families/Arial.json",
+              "weight": "Bold",
+              "style": "Italic"
+            },
+            "TextColor3": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "Picture": {
+          "$className": "ImageLabel",
+          "$properties": {
+            "Image": "rbxassetid://13",
+            "ImageRectSize": [
+              16,
+              32
+            ],
+            "SliceCenter": {
+              "Rect": [
+                [
+                  1,
+                  2
+                ],
+                [
+                  3,
+                  4
+                ]
+              ]
+            }
+          }
+        },
+        "List": {
+          "$className": "UIListLayout",
+          "$properties": {
+            "Padding": {
+              "UDim": [
+                0,
+                8
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SoundService": {
+      "Hum": {
+        "$className": "Sound",
+        "$properties": {
+          "SoundId": "rbxassetid://14",
+          "Volume": 0.25
+        }
+      }
+    }
+  }
+}
