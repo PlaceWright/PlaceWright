@@ -102,10 +102,13 @@ fn what_is_kept_up_to_date_is_what_is_made_anew() {
         let mut model = tree::model();
         let workspace = model.create_service("Workspace").unwrap();
         let holders = [0, 1].map(|_| tree::child(&mut model, "Model", workspace));
-        let parts = (0..4)
+        let parts: Vec<InstanceId> = (0..4)
             .map(|_| tree::child(&mut model, "Part", holders[0]))
             .collect();
         let welds = vec![tree::child(&mut model, "Weld", workspace)];
+        for id in Vec::clone(&parts).into_iter().chain(welds.clone()) {
+            model.hold(id);
+        }
         let mut place = Place {
             model,
             parts,
@@ -114,7 +117,15 @@ fn what_is_kept_up_to_date_is_what_is_made_anew() {
             pins: Vec::new(),
             holders,
         };
-        let mut kept = Physics::new();
+        // At every other seed it is a client's, which has what came later of its own.
+        let world = || {
+            let mut physics = Physics::new();
+            if seed % 2 == 0 {
+                physics.simulate_local(|model, id| !model.is_held_by_host(id));
+            }
+            physics
+        };
+        let mut kept = world();
         for turn in 0..50 {
             for _ in 0..dice.roll(6) {
                 place.change(&mut dice);
@@ -124,12 +135,14 @@ fn what_is_kept_up_to_date_is_what_is_made_anew() {
             } else {
                 BTreeSet::new()
             };
-            let mut anew = Physics::new();
+            let mut anew = world();
             for physics in [&mut kept, &mut anew] {
                 physics.set_claimed(claimed.clone());
                 if turn >= 25 {
                     physics.follow_all_but(place.parts.iter().take(3).copied().collect());
                 }
+                physics.sync(&place.model);
+                // What a constraint ties to what is known at the sync after it came.
                 physics.sync(&place.model);
             }
             let hung = |physics: &Physics| {
@@ -144,6 +157,9 @@ fn what_is_kept_up_to_date_is_what_is_made_anew() {
                     "seed {seed}, turn {turn}, {part:?}"
                 );
                 assert_eq!(kept.tracks(*part), anew.tracks(*part));
+                assert_eq!(kept.is_taken(*part), anew.is_taken(*part));
+                let motion = |physics: &Physics| physics.world().motion((*part).into());
+                assert_eq!(motion(&kept), motion(&anew), "seed {seed}, turn {turn}");
                 let mut joined = [&mut kept, &mut anew].map(|physics| {
                     let root = physics.root_of(&place.model, *part);
                     let mut together = physics.assembly(&place.model, *part)?;

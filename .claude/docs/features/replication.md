@@ -36,6 +36,7 @@ What crosses between the server and its clients. In Roblox's client–server mod
 | Ownership by nearness | Built | Within 40 studs of a living character. **Proposed:** the numbers |
 | A `Humanoid` that is no player's | Built | Given by nearness and by `SetNetworkOwner` as any part, with what it sits in; the server's once it is dead |
 | A push, a velocity or an older mover from a script | Built | On the side that simulates the part; a server's `ApplyImpulse` also on what is a player's only for being near |
+| Parts a client's own scripts make | Built | That client simulates them, and no other side hears of them. See [how they meet the rest](../design/characters-over-the-wire.md#what-a-clients-scripts-make) |
 | Parts another side moves | Built | Shown a tenth of a second in the past, between one word of the server and the next. **Proposed:** the delay |
 
 ## The session

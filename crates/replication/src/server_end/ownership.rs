@@ -6,11 +6,15 @@
 //! back. If a server script moves one, or the client says something impossible, the
 //! client is told where the group is after all, and given it anew under a higher epoch;
 //! what it says under the old one is stale.
+//!
+//! An anchored part keeps its velocities and goes on with them when it is let go. Those a
+//! client gave it are taken from it instead, so that no client's word outlasts the anchor.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use placewright_core::humanoid::{self, HumanoidState};
+use placewright_core::mechanism;
 use placewright_core::ownership::Ownership;
 use placewright_core::value::vector::length;
 use placewright_core::value::CFrame;
@@ -77,6 +81,11 @@ struct Body {
     /// The seconds since then, and those before that its way has not taken: words sent apart
     /// that come together are each allowed the time between them.
     spare: f32,
+    /// Whether the velocities it has are of the client's word, and not a script's: the
+    /// linear one and the angular one.
+    of_client: [bool; 2],
+    /// Whether an anchor holds it, and no word of the client's counts.
+    anchored: bool,
 }
 
 #[derive(Debug)]
@@ -93,6 +102,8 @@ pub(crate) struct Owned {
     groups: BTreeMap<u32, Group>,
     /// Each part of them, with its group and its body's place in that.
     pub(crate) parts: HashMap<InstanceId, (u32, usize)>,
+    /// The revision of the mechanisms at which what is anchored was last looked for.
+    looked_at: Option<u64>,
     /// The `Humanoid`s of the characters among them, each with its group.
     humanoids: HashMap<InstanceId, u32>,
     /// What the client is told of its own parts this once.
@@ -148,6 +159,8 @@ impl Body {
             sequence: None,
             heard: now,
             spare: 0.0,
+            of_client: [false; 2],
+            anchored: false,
         })
     }
 
@@ -224,6 +237,7 @@ impl ClientView {
             untold,
         };
         self.owned.groups.insert(group, given);
+        self.owned.looked_at = None;
     }
 
     /// Takes a mechanism from the client. It is told where its parts are from then on.
@@ -273,7 +287,7 @@ impl ClientView {
             return None;
         }
         let of_root = body.character.is_none_or(|(_, root)| root == part);
-        if !of_root || body.is_elsewhere(model) {
+        if !of_root || body.anchored || body.is_elsewhere(model) {
             return None;
         }
         let from = model.read(part).cframe(PLACE)?;
@@ -286,6 +300,7 @@ impl ClientView {
         body.cframe = report.cframe;
         body.linear = report.linear;
         body.angular = report.angular;
+        body.of_client = [true; 2];
         if let Some(ownership) = Ownership::of(model) {
             ownership.carry(part);
         }
@@ -312,7 +327,7 @@ impl ClientView {
         let mut tell = Vec::new();
         for body in &mut group.bodies {
             tell.extend(body.led().iter().copied());
-            let sequence = body.sequence;
+            let (sequence, of_client, anchored) = (body.sequence, body.of_client, body.anchored);
             let given = OwnedBody {
                 parts: body.parts.clone(),
                 character: body.character,
@@ -320,6 +335,8 @@ impl ClientView {
             if let Some(at) = Body::now(model, given, now) {
                 *body = at;
                 body.sequence = sequence;
+                body.of_client = of_client;
+                body.anchored = anchored;
             }
         }
         for part in tell {
@@ -333,6 +350,50 @@ impl ClientView {
         let name: Rc<str> = name.into();
         self.note_set(part, &name);
         self.owned.again.insert((part, name));
+    }
+
+    /// Stops each body of the client's that the server has anchored, by one of its parts or
+    /// by a weld to one that is: of its velocities, those the client gave it are zero from
+    /// then on. One a script set since is the script's, and stays. To be called before the
+    /// groups are decided anew and before [`check_owned`](Self::check_owned).
+    pub fn stop_anchored(&mut self, model: &mut DataModel) {
+        if self.owned.groups.is_empty() {
+            return;
+        }
+        let Some(mechanisms) = mechanism::kept(model) else {
+            return;
+        };
+        let mechanisms = mechanisms.borrow();
+        if self.owned.looked_at == Some(mechanisms.revision()) {
+            return;
+        }
+        self.owned.looked_at = Some(mechanisms.revision());
+        let mut stopped = Vec::new();
+        let groups = self.owned.groups.values_mut();
+        for body in groups.flat_map(|group| &mut group.bodies) {
+            // One that is anchored whole is of no mechanism.
+            let is_held = |part: &InstanceId| {
+                model.read(*part).flag("Anchored", false)
+                    || mechanisms.of_part(*part).is_some_and(|all| all.anchored)
+            };
+            body.anchored = body.parts.iter().any(is_held);
+            if !body.anchored {
+                continue;
+            }
+            let said = [body.linear, body.angular];
+            for (at, name) in [LINEAR, ANGULAR].into_iter().enumerate() {
+                if !std::mem::take(&mut body.of_client[at]) {
+                    continue;
+                }
+                let led = body.led().iter().copied();
+                let as_said = led.filter(|part| vector(model, *part, name) == said[at]);
+                stopped.extend(as_said.map(|part| (part, name)));
+            }
+        }
+        // `check_owned` finds them changed, and tells the client.
+        for (part, name) in stopped {
+            write(model, part, name, Value::Vector3([0.0; 3]));
+        }
     }
 
     /// Looks for what the server did to the client's parts itself, once a turn after its
@@ -375,8 +436,10 @@ impl ClientView {
                 let body = &mut group.bodies[*index];
                 if name == LINEAR {
                     body.linear = value;
+                    body.of_client[0] = false;
                 } else {
                     body.angular = value;
+                    body.of_client[1] = false;
                 }
             }
         }

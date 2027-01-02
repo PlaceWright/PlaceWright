@@ -9,7 +9,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | Feature | Status | Note |
 |---|---|---|
 | `Workspace.Gravity` | Built | |
-| `Workspace.FallenPartsDestroyHeight`, `FallHeightEnabled` | Built | A loose part below it is destroyed, with each model that leaves empty; a character dies |
+| `Workspace.FallenPartsDestroyHeight`, `FallHeightEnabled` | Built | A loose part below it is destroyed, with each model that leaves empty; a character dies. On a client, its own scripts' parts alone |
 | Fixed step | Built | 240 Hz, as Studio's, four to each scheduler step |
 | The same result on every machine | Built | One thread and software maths, in the browser too |
 | Sleeping | Built | A part at rest is not simulated or written |

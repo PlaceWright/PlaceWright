@@ -13,7 +13,7 @@ use crate::runtime::Shared;
 
 pub(crate) const PART: &str = "BasePart";
 
-const NOT_THE_SERVER: &str = "Network Ownership API can only be called from the Server";
+const NOT_THE_SERVER: &str = "Network Ownership API can only be called from the Server.";
 const NOT_IN_WORKSPACE: &str =
     "Can only call Network Ownership API on a part that is descendent of Workspace";
 const ANCHORED: &str =

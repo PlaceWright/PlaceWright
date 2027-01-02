@@ -33,7 +33,7 @@ The host calls `Replicator::stream` after `gather` and before `changes`, and `st
 1. The first list holds what is within `StreamingMinRadius` and the client's character. The persistent models are in the next, and then `Workspace.PersistentLoaded` fires on the server, and on the client once its scripts have started.
 2. What is within `StreamingTargetRadius` follows, nearest first, at most 256 instances a turn.
 3. Under `StreamOutBehavior` `Opportunistic`, what is 32 studs beyond the target radius goes out. Under `LowMemory` and `Default` it does when the client says that it is short of memory: its radius then shrinks by a quarter every few seconds, never under the least. The player asks the system every 2 seconds and is short with less than 512 MB free; a page is with 3 GB taken. What a client [simulates](characters-over-the-wire.md#loose-parts) stays until it does not.
-4. `ToClient::Areas` tells how far round each focus everything has come.
+4. `ToClient::Areas` tells how far round each focus everything has come. [Parts of the client's own](characters-over-the-wire.md#what-a-clients-scripts-make) stand still beyond that.
 
 **Proposed:** those numbers, that a client is looked at five times a second or when a focus jumps 32 studs, and the units of joined parts.
 
