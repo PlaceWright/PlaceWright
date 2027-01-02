@@ -2,9 +2,9 @@
 //! once the server's scripts change it.
 //!
 //! Each side puts its own copy into a character, so nothing is told of one that is as it
-//! came. Once the server's copy differs from that, the client whose character it is in is
-//! told which of its own instances are the server's, by [`Change::Own`], then what differs;
-//! from then on the script is told like any instance.
+//! came. Once the server's copy differs from that, each client that has the character is told
+//! which of its own instances are the server's, by [`Change::Own`], then what differs; from
+//! then on the script is told like any instance.
 //!
 //! [`Change::Own`]: crate::Change::Own
 
@@ -168,33 +168,17 @@ impl Shared {
         }
     }
 
-    fn state(&self, view: &ClientView, model: &DataModel, holder: InstanceId) -> Option<State> {
-        let copy = self.copies.get(&holder)?;
-        (view.character(model) == Some(holder)).then_some(copy.state)
-    }
-
-    /// What an instance was as it came, if it is a copy this client is told of: one that
-    /// was changed, in its own player's character.
-    pub(super) fn told(
-        &self,
-        model: &DataModel,
-        view: &ClientView,
-        id: InstanceId,
-    ) -> Option<&Rc<Original>> {
-        let holder = model.parent(id).ok()??;
-        let is_it = self.copies.get(&holder)?.script == id;
-        let told = is_it && self.state(view, model, holder) == Some(State::Changed);
+    /// What an instance was as it came, if it is a copy the clients are told of: one that
+    /// was changed.
+    pub(super) fn told(&self, model: &DataModel, id: InstanceId) -> Option<&Rc<Original>> {
+        let copy = self.copies.get(&model.parent(id).ok()??)?;
+        let told = copy.script == id && copy.state == State::Changed;
         self.original.as_ref().filter(|_| told)
     }
 
-    /// The original of what was taken out of this client's own character, if it was.
-    pub(super) fn taken(
-        &self,
-        model: &DataModel,
-        view: &ClientView,
-        holder: InstanceId,
-    ) -> Option<&Rc<Original>> {
-        let gone = self.state(view, model, holder) == Some(State::Gone);
+    /// The original of what was taken out of a character, if it was.
+    pub(super) fn taken(&self, holder: InstanceId) -> Option<&Rc<Original>> {
+        let gone = self.copies.get(&holder)?.state == State::Gone;
         self.original.as_ref().filter(|_| gone)
     }
 }

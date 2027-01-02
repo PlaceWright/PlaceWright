@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use crate::support::{baseplate, World};
+use placewright_core::Value;
 use placewright_pack::{ids, Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
 use placewright_place::ModelFile;
 use placewright_script::{Outcome, User};
@@ -55,6 +56,47 @@ const BLUSH: &str = r#"
 <Item class="Decal" referent="A"><Properties><string name="Name">Blush</string>
   <Content name="Texture"><url>rbxassetid://600</url></Content></Properties></Item>"#;
 
+/// A leg as a game's own body part has it: a surface for clothes that is its own, and the
+/// attachments its joints are made at.
+fn leg() -> String {
+    let part = |name: &str, size: [f32; 3], ends: [(&str, f32); 2]| {
+        let mut inside = String::from(
+            "<Item class=\"WrapTarget\"><Properties><Content name=\"CageMeshId\">\
+             <url>rbxassetid://900</url></Content></Properties></Item>",
+        );
+        for (joint, y) in ends.iter().filter(|(joint, _)| !joint.is_empty()) {
+            inside += &format!(
+                "<Item class=\"Attachment\"><Properties>\
+                 <string name=\"Name\">Left{joint}RigAttachment</string>\
+                 <CoordinateFrame name=\"CFrame\"><X>0</X><Y>{y}</Y><Z>0</Z>\
+                 <R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12>\
+                 <R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame></Properties></Item>"
+            );
+        }
+        let [x, y, z] = size;
+        format!(
+            "<Item class=\"MeshPart\"><Properties><string name=\"Name\">Left{name}</string>\
+             <Vector3 name=\"size\"><X>{x}</X><Y>{y}</Y><Z>{z}</Z></Vector3></Properties>\
+             {inside}</Item>"
+        )
+    };
+    format!(
+        "<Item class=\"Folder\"><Properties><string name=\"Name\">R15Fixed</string></Properties>\
+         {}{}{}</Item>",
+        part(
+            "UpperLeg",
+            [0.6, 1.4, 0.6],
+            [("Hip", 0.45), ("Knee", -0.45)]
+        ),
+        part(
+            "LowerLeg",
+            [0.5, 1.3, 0.5],
+            [("Knee", 0.42), ("Ankle", -0.6)]
+        ),
+        part("Foot", [0.6, 0.3, 1.1], [("Ankle", 0.1), ("", 0.0)]),
+    )
+}
+
 const DETAILS: &str = r#"{
   "Assets": {
     "11": {"Name": "Crown", "AssetId": 11, "AssetTypeId": 8, "Creator": {"Name": "", "CreatorTargetId": 7}},
@@ -87,6 +129,7 @@ fn fed() -> Fed {
         (12, SHIRT),
         (13, ARM),
         (14, BLUSH),
+        (15, &leg()),
     ] {
         let file = format!("<roblox version=\"4\">{items}</roblox>");
         let mut file = ModelFile::open(file.as_bytes(), &classes).unwrap();
@@ -371,4 +414,182 @@ fn a_client_has_the_details_and_not_the_models() {
             "false require by asset id can only be called by the server",
         ]
     );
+}
+
+/// Puts the left foot of a character on a ring of places and prints how far ahead of the
+/// line from hip to foot its knee is at the least.
+const KNEE: &str = r#"
+    local function knee(character)
+        local root = character.HumanoidRootPart
+        root.Anchored = true
+        local animate = character:FindFirstChild("Animate")
+        if animate then animate:Destroy() end
+        for _, track in character.Humanoid.Animator:GetPlayingAnimationTracks() do
+            track:Stop(0)
+        end
+        task.wait()
+        local step = Instance.new("Attachment", root)
+        local ik = Instance.new("IKControl")
+        ik.ChainRoot, ik.EndEffector = character.LeftUpperLeg, character.LeftFoot
+        ik.Target, ik.SmoothTime, ik.Parent = step, 0, character.Humanoid
+        local least = math.huge
+        for turn = 0, 330, 30 do
+            local a = math.rad(turn)
+            -- One with no limits stays on the side it is on.
+            character.LeftLowerLeg.LeftKnee.Transform = CFrame.Angles(math.rad(40), 0, 0)
+            step.CFrame = CFrame.new(-0.5, -2.1 + 0.3 * math.cos(a), 0.5 * math.sin(a))
+            for _ = 1, 3 do task.wait() end
+            local function at(part, name)
+                local on = part:FindFirstChild(name)
+                return root.CFrame:PointToObjectSpace(on.WorldPosition)
+            end
+            local hip = at(character.LeftUpperLeg, "LeftHipRigAttachment")
+            local foot = at(character.LeftFoot, "LeftAnkleRigAttachment")
+            local bend = at(character.LeftLowerLeg, "LeftKneeRigAttachment")
+            local share = (hip.Y - bend.Y) / (hip.Y - foot.Y)
+            least = math.min(least, hip.Z + (foot.Z - hip.Z) * share - bend.Z)
+        end
+        ik:Destroy()
+        print(if least > 0.1 then "ahead" else string.format("behind by %.2f", -least))
+    end
+"#;
+
+impl Fed {
+    /// What is printed of the knees of some characters, in time for all of them.
+    fn knees(&mut self, source: &str) -> Vec<String> {
+        self.world.clear_output();
+        let outcome = (self.world.runtime).run_source("knees", &format!("{KNEE} {source}"));
+        assert_ne!(outcome, Outcome::Failed, "{:?}", self.world.output.borrow());
+        self.steps(200);
+        self.world.no_errors();
+        let output = self.world.output.borrow_mut().split_off(0);
+        output.into_iter().map(|(_, text)| text).collect()
+    }
+}
+
+#[test]
+fn a_knee_bends_forwards_whatever_leg_a_description_gives() {
+    let mut fed = fed();
+    fed.world.join();
+    fed.steps(10);
+    let said = fed.knees(
+        r#"
+        local player = game.Players.LocalPlayer
+        knee(player.Character)
+        local d = Instance.new("HumanoidDescription")
+        d.LeftLeg = 15
+        player.Character.Humanoid:ApplyDescription(d)
+        assert(player.Character.LeftLowerLeg:IsA("MeshPart"))
+        knee(player.Character)
+        local other = game.Players:CreateHumanoidModelFromDescription(d, "R15")
+        other.Parent = workspace
+        knee(other)
+        other = other:Clone()
+        other.Parent = workspace
+        knee(other)
+        "#,
+    );
+    assert_eq!(said, ["ahead"; 4]);
+}
+
+/// Makes the joints of a standard body anew, as a game's own rig has them.
+const REJOIN: &str = r#"
+    local function rejoin(class)
+        local rig = game.Players:CreateHumanoidModelFromDescription(
+            Instance.new("HumanoidDescription"), "R15")
+        for _, old in rig:GetDescendants() do
+            if not old:IsA("Motor6D") then continue end
+            local new = Instance.new(class)
+            new.Name = old.Name
+            if class == "Motor6D" then
+                new.Part0, new.Part1, new.C0, new.C1 = old.Part0, old.Part1, old.C0, old.C1
+            else
+                local at = old.Name .. "RigAttachment"
+                new.Attachment0, new.Attachment1 = old.Part0[at], old.Part1[at]
+                new.IsKinematic = true
+            end
+            new.Parent = old.Parent
+            old:Destroy()
+        end
+        return rig
+    end
+    -- As the one character of everyone.
+    local function spawn(rig)
+        local there = game.StarterPlayer:FindFirstChild("StarterCharacter")
+        if there then there:Destroy() end
+        rig.Name, rig.Parent = "StarterCharacter", game.StarterPlayer
+        game.Players.LocalPlayer:LoadCharacter()
+        task.wait()
+        return game.Players.LocalPlayer.Character
+    end
+"#;
+
+/// What Studio was seen to do with each.
+#[test]
+fn a_games_own_rig_has_the_limits_it_has_on_roblox() {
+    let mut fed = fed();
+    fed.world.join();
+    fed.steps(10);
+    let said = fed.knees(&format!(
+        r#"{REJOIN}
+        -- The older joints have none, until a description or a limb remakes them.
+        local older = spawn(rejoin("Motor6D"))
+        knee(older)
+        older.Humanoid:ApplyDescription(Instance.new("HumanoidDescription"))
+        knee(older)
+        -- The newer have them as they come into the world, with constraints or without.
+        knee(spawn(rejoin("AnimationConstraint")))
+        local own = rejoin("AnimationConstraint")
+        local ball = Instance.new("BallSocketConstraint")
+        ball.Name = "LeftKneeBallSocket"
+        ball.Attachment0 = own.LeftUpperLeg.LeftKneeRigAttachment
+        ball.Attachment1 = own.LeftLowerLeg.LeftKneeRigAttachment
+        ball.Parent = own.LeftLowerLeg
+        own = spawn(own)
+        knee(own)
+        ball = own.LeftLowerLeg.LeftKneeBallSocket
+        print(ball.UpperAngle, ball.TwistLowerAngle, ball.TwistUpperAngle)
+        "#
+    ));
+    assert_eq!(said.len(), 5, "{said:?}");
+    assert!(said[0].starts_with("behind"), "{said:?}");
+    assert_eq!(said[1..], ["ahead", "ahead", "ahead", "5 -120 -5"]);
+
+    // One whose body does not go by the numbers of its Humanoid is left as it is.
+    let said = fed.knees(&format!(
+        r#"{REJOIN}
+        for _, leave in {{
+            function(rig) rig.Humanoid.AutomaticScalingEnabled = false end,
+            function(rig)
+                for _, number in rig.Humanoid:GetChildren() do
+                    if number:IsA("NumberValue") then number:Destroy() end
+                end
+            end,
+        }} do
+            local rig = rejoin("AnimationConstraint")
+            leave(rig)
+            knee(spawn(rig))
+        end
+        "#
+    ));
+    assert!(
+        said.len() == 2 && said.iter().all(|said| said.starts_with("behind")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_place_with_the_older_joints_has_no_limits() {
+    let mut fed = fed();
+    {
+        let mut model = fed.world.model.borrow_mut();
+        let starter = model.create_service("StarterPlayer").unwrap();
+        let off = Value::enum_item("RolloutState", 1);
+        let setting = "AvatarJointUpgrade";
+        model.set_unchecked(starter, setting, off).unwrap();
+    }
+    fed.world.join();
+    fed.steps(10);
+    let said = fed.knees("knee(game.Players.LocalPlayer.Character)");
+    assert!(said[0].starts_with("behind"), "{said:?}");
 }

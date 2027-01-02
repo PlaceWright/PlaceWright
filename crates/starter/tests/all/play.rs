@@ -303,7 +303,7 @@ fn the_animation_follows_what_the_character_does() {
 
     world.key(Key::W, true);
     world.frames(30);
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
     // The walk is authored for the Baseplate's walk speed.
     let speed = world.eval(
         r#"
@@ -317,15 +317,15 @@ fn the_animation_follows_what_the_character_does() {
     );
     assert_eq!(speed, ["100"]);
 
-    // A jump while walking: the jump, then the fall under it, then the walk again.
+    // A jump while walking: the jump, then the fall, then the walk again.
     world.key(Key::Space, true);
     world.frames(3);
     world.key(Key::Space, false);
-    assert_eq!(world.playing(), ["fall", "idle", "jump"]);
+    assert_eq!(world.playing(), ["jump"]);
     world.frames(24);
-    assert_eq!(world.playing(), ["fall", "idle"]);
+    assert_eq!(world.playing(), ["fall"]);
     world.frames(30);
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
 
     world.key(Key::W, false);
     world.frames(30);
@@ -361,7 +361,7 @@ fn a_swimmer_strokes_as_fast_as_it_swims_and_treads_water_when_still() {
         "workspace.Terrain:FillBlock(CFrame.new(0, 12, 0), Vector3.new(400, 24, 400), Enum.Material.Water)",
     );
     world.frames(60);
-    assert_eq!(world.playing(), ["idle", "swim"]);
+    assert_eq!(world.playing(), ["swim"]);
     let rate = || {
         world.eval(
             r#"
@@ -376,11 +376,11 @@ fn a_swimmer_strokes_as_fast_as_it_swims_and_treads_water_when_still() {
     };
     assert_eq!(rate(), ["4"]);
     world.frames(360);
-    assert_eq!(world.playing(), ["idle", "swimidle"]);
+    assert_eq!(world.playing(), ["swimidle"]);
 
     world.key(Key::W, true);
     world.frames(60);
-    assert_eq!(world.playing(), ["idle", "swim"]);
+    assert_eq!(world.playing(), ["swim"]);
     assert_eq!(rate(), ["10"]);
     // The camera looks down a little, and the swim is level all the same; looking
     // further down, it dives.
@@ -402,9 +402,9 @@ fn a_swimmer_strokes_as_fast_as_it_swims_and_treads_water_when_still() {
     world.frames(2);
     world.key(Key::Space, false);
     world.frames(12);
-    assert_eq!(world.playing(), ["fall", "idle", "jump"]);
+    assert_eq!(world.playing(), ["jump"]);
     world.frames(180);
-    assert_eq!(world.playing(), ["idle", "swimidle"]);
+    assert_eq!(world.playing(), ["swimidle"]);
 }
 
 #[test]
@@ -423,21 +423,21 @@ fn the_defaults_work_the_same_when_signals_are_immediate() {
     let (speed, way) = travel(&world, 30);
     assert!((speed - 16.0).abs() < 0.2, "{speed}");
     assert!(dot(way, [0.0, 0.0, -1.0]) > 0.999, "{way:?}");
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
 
     world.key(Key::Space, true);
     world.frames(3);
     world.key(Key::Space, false);
-    assert_eq!(world.playing(), ["fall", "idle", "jump"]);
+    assert_eq!(world.playing(), ["jump"]);
     world.frames(60);
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
 
     world.eval(r#"game:GetService("Players").LocalPlayer:LoadCharacter()"#);
     world.frames(60);
     assert!(world.child(world.character(), "Animate").is_some());
     let (speed, _) = travel(&world, 30);
     assert!((speed - 16.0).abs() < 0.2, "{speed}");
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
 }
 
 #[test]

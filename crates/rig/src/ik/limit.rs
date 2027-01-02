@@ -33,6 +33,29 @@ pub(super) struct Limit {
     swapped: bool,
 }
 
+/// A limb's name without its side.
+fn limb_of(name: &str) -> &str {
+    let sides = ["Left", "Right"].into_iter();
+    let limb = sides.filter_map(|side| name.strip_prefix(side)).next();
+    limb.unwrap_or(name)
+}
+
+/// How far the joint that moves a limb of a standard R15 character turns on Roblox, in
+/// degrees: the angle of its cone, and the least and the most it twists.
+pub fn standard_limit(limb: &str) -> Option<[f64; 3]> {
+    Some(match limb_of(limb) {
+        "UpperTorso" => [20.0, -40.0, 20.0],
+        "Head" => [45.0, -40.0, 40.0],
+        "UpperArm" => [110.0, -85.0, 85.0],
+        "LowerArm" => [20.0, 5.0, 120.0],
+        "Hand" => [30.0, -10.0, 10.0],
+        "UpperLeg" => [40.0, -5.0, 80.0],
+        "LowerLeg" => [5.0, -120.0, -5.0],
+        "Foot" => [10.0, -10.0, 10.0],
+        _ => return None,
+    })
+}
+
 fn rotation(frame: CFrame) -> CFrame {
     CFrame {
         position: [0.0; 3],
@@ -177,29 +200,15 @@ impl Limit {
         self.unseen(&(seen * about_x(more)))
     }
 
-    /// The limit that the joint of one of our own characters has which moves the limb of
-    /// that name: how far a standard R15 character's joint turns on Roblox.
+    /// The limit of a standard R15 character's joint on Roblox, by the name of the limb it
+    /// moves.
     pub(super) fn of_limb(name: &str) -> Option<Limit> {
-        let (side, limb) = match name.strip_prefix("Left") {
-            Some(limb) => (-1.0, limb),
-            None => (1.0, name.strip_prefix("Right").unwrap_or(name)),
-        };
-        let [cone, low, high] = match limb {
-            "UpperTorso" => [20.0, -40.0, 20.0],
-            "Head" => [45.0, -40.0, 40.0],
-            "UpperArm" => [110.0, -85.0, 85.0],
-            "LowerArm" => [20.0, 5.0, 120.0],
-            "Hand" => [30.0, -10.0, 10.0],
-            "UpperLeg" => [40.0, -5.0, 80.0],
-            "LowerLeg" => [5.0, -120.0, -5.0],
-            "Foot" => [10.0, -10.0, 10.0],
-            _ => return None,
-        }
-        .map(f64::to_radians);
+        let [cone, low, high] = standard_limit(name)?.map(f64::to_radians);
+        let (limb, is_left) = (limb_of(name), name.starts_with("Left"));
         // A shoulder's cone is about the way out from the body, and its twist is the arm's own.
         let ends = if limb == "UpperArm" {
             let quarter = CFrame::from_axis_angle([0.0, 0.0, 1.0], -FRAC_PI_2);
-            let about = CFrame::from_axis_angle([0.0, 1.0, 0.0], if side < 0.0 { PI } else { 0.0 });
+            let about = CFrame::from_axis_angle([0.0, 1.0, 0.0], if is_left { PI } else { 0.0 });
             [about, about * quarter]
         } else {
             [CFrame::IDENTITY; 2]

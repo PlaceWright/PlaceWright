@@ -2,6 +2,7 @@
 
 pub(crate) mod describe;
 pub(crate) mod dressing;
+pub(crate) mod emotes;
 mod humanoid;
 pub(crate) mod looks;
 mod moves;
@@ -93,6 +94,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let classes = of_name.map(|(_, class)| class).collect();
         share_method(lua, shared, &table, name, classes, function)?;
     }
+    emotes::register(lua, shared, raw)?;
     waiting::register(lua, shared, raw)
 }
 

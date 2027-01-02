@@ -54,14 +54,19 @@ fn supply(fonts: &mut Fonts) {
 /// Lays out, and again as fonts come, until none is on its way.
 fn settled(fonts: &mut Fonts, request: &Request) -> TextLayout {
     let until = Instant::now() + Duration::from_secs(60);
+    let mut early = 0;
     loop {
         supply(fonts);
         let layout = fonts.layout(request);
-        let missing = layout.glyphs.iter().any(|glyph| glyph.key.is_missing());
-        assert!(!(layout.pending && missing), "a box is never shown early");
+        let glyphs = layout.glyphs.iter();
+        let boxes = glyphs.filter(|glyph| glyph.key.is_missing()).count();
         if !layout.pending {
+            // A character may be known to have no font while another's is on its way. Its
+            // box stays: one that goes stood for a character whose font was yet to come.
+            assert!(early <= boxes, "a box is never shown early");
             return layout;
         }
+        early = early.max(boxes);
         assert!(Instant::now() < until, "no font came for {}", request.text);
         std::thread::sleep(Duration::from_millis(2));
     }

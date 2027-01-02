@@ -6,9 +6,8 @@ mod legacy;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, MultiValue, ObjectLike, Thread, Value as LuaValue};
+use mlua::{Function, Lua, MultiValue, Thread, Value as LuaValue};
 use placewright_chat::{self as chat, status, Hooks, Switches};
-use placewright_core::humanoid::CLASS as HUMANOID;
 use placewright_core::players::local_player;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_roles::{FilterRequest, TextContext, UserId};
@@ -182,26 +181,12 @@ fn supply(s: &Rc<Shared>) {
     let weak = Rc::downgrade(s);
     chat::set_emote(
         &model,
-        Rc::new(move |name| weak.upgrade().is_some_and(|s| plays_emote(&s, name))),
+        Rc::new(move |name, answer| {
+            if let Some(s) = weak.upgrade() {
+                crate::characters::emotes::of_chat(&s, name, answer);
+            }
+        }),
     );
-}
-
-/// Has the player's own character play an emote, if it has one of that name.
-fn plays_emote(s: &Shared, name: &str) -> bool {
-    let humanoid = {
-        let model = s.model.borrow();
-        let character = crate::interface::devices::local_character(&model);
-        character.and_then(|character| model.find_first_child_of_class(character, HUMANOID).ok()?)
-    };
-    let (Some(humanoid), Some(lua)) = (humanoid, s.lua.try_upgrade()) else {
-        return false;
-    };
-    let Ok(LuaValue::UserData(humanoid)) = s.instance(&lua, humanoid) else {
-        return false;
-    };
-    // It fails if there is none of the name.
-    let played = humanoid.call_method::<LuaValue>("PlayEmoteAsync", name);
-    played.is_ok()
 }
 
 // ----- Channels -----
