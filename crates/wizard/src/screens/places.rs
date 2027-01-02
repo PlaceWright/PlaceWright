@@ -12,8 +12,8 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
     style::page_title(ui, "Places");
     style::muted(
         ui,
-        "The place files that make up the game, saved from Studio as .rbxl or .rbxlx. \
-         Players start in the start place, and the others are reached by teleport.",
+        "The places that make up the game: files saved from Studio as .rbxl or .rbxlx, or \
+         Rojo projects by their .project.json. Players start in the start place, and the others are reached by teleport.",
     );
     style::space_section(ui);
     let mut remove = None;
@@ -23,12 +23,7 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
         let summary = wizard.summaries()[index].clone();
         style::card(ui, |ui| {
             ui.horizontal(|ui| {
-                let name = place
-                    .file
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                style::card_title(ui, &name);
+                style::card_title(ui, &wizard.place_title(index));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if style::ghost_button(ui, "Remove").clicked() {
                         remove = Some(index);
@@ -46,6 +41,7 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
                 summary.set_aside,
                 summary.unresolved
             ));
+            warnings(ui, &wizard.place_warnings(index));
             style::space_group(ui);
             ui.horizontal(|ui| {
                 let mut start = place.start;
@@ -90,18 +86,32 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
         style::card(ui, |ui| {
             style::muted(
                 ui,
-                "No places yet. Add the place files, or drop them on this window.",
+                "No places yet. Add them, or drop their files or folders on this window.",
             );
         });
         style::space_group(ui);
     }
     teleports(ui, wizard);
-    if style::primary_button(ui, "Add place files...", true).clicked() {
+    if style::primary_button(ui, "Add places...", true).clicked() {
         let paths = dialogs.pick_places();
         if !paths.is_empty() {
             // A refusal is shown by the notice it sets.
             let _ = wizard.start_adding(&paths);
         }
+    }
+}
+
+/// What may be wrong in a place's own files.
+fn warnings(ui: &mut Ui, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    style::space_group(ui);
+    for line in lines.iter().take(SHOWN) {
+        style::warning_text(ui, line);
+    }
+    if lines.len() > SHOWN {
+        style::muted(ui, &format!("and {} more", lines.len() - SHOWN));
     }
 }
 

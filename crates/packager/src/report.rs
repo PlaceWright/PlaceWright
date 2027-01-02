@@ -1,13 +1,14 @@
 //! What a place holds: its services and what is in them, its scripts, and every
 //! asset it refers to, with what stands for each in a pack.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_place::{Format, ModelFile, SkipReason};
+use placewright_place::{ModelFile, SkipReason};
+use placewright_project::{Form, Opened, StatedId};
 use placewright_roles::Goods;
 
 use crate::asset_refs::ids::{self, Sure};
@@ -18,9 +19,9 @@ use crate::scripts;
 /// What a place holds.
 #[derive(Clone, Debug)]
 pub struct PlaceReport {
-    /// The place file.
+    /// The place file, or the project the place is a folder by.
     pub file: PathBuf,
-    pub format: Format,
+    pub form: Form,
     /// How many instances the tree holds, the services among them.
     pub instances: usize,
     /// Each service in tree order, with what is directly under it as `Name (Class)`.
@@ -45,6 +46,12 @@ pub struct PlaceReport {
     pub keeps: crate::store_page::Keeps,
     /// What the loader left out, as `Name (Class): why`.
     pub skipped: Vec<String>,
+    /// What may be wrong in a project's files, each with its file and what to do.
+    pub warnings: Vec<String>,
+    /// The `placeId` a Rojo project states.
+    pub stated_id: Option<StatedId>,
+    /// The file of each script, in a place that is a folder.
+    pub script_files: HashMap<InstanceId, PathBuf>,
     /// The properties a pack cannot carry, as `Full.Name.Property (type)`: values of
     /// a type the engine keeps undecoded and has no wire form for.
     pub not_carried: Vec<String>,
@@ -173,7 +180,7 @@ impl Stage {
     }
 }
 
-/// Reads a place file into a tree and says what it holds.
+/// Reads a place, a place file or a project folder, into a tree and says what it holds.
 pub fn inspect(path: &Path) -> Result<(DataModel, PlaceReport), String> {
     inspect_with(path, &mut |_| {})
 }
@@ -184,29 +191,15 @@ pub fn inspect_with(
     said: &mut dyn FnMut(Stage),
 ) -> Result<(DataModel, PlaceReport), String> {
     said(Stage::File);
-    let bytes = std::fs::read(path)
-        .map_err(|error| format!("cannot read the place file {}: {error}", path.display()))?;
-    said(Stage::Tree);
     let classes = Rc::new(placewright_classdata::class_db());
-    let (model, loaded) =
-        placewright_place::load_with_report(&bytes, &classes).map_err(|error| {
-            format!(
-                "{} is not a place file this can read: {error}. Give a place saved from Studio, \
-             .rbxl or .rbxlx",
-                path.display()
-            )
-        })?;
-    let report = describe(path, loaded.format, &model, &loaded.skipped, said);
-    Ok((model, report))
+    said(Stage::Tree);
+    let opened = placewright_project::open(path, &classes).map_err(|why| why.to_string())?;
+    let report = describe(path, &opened, said);
+    Ok((opened.model, report))
 }
 
-fn describe(
-    path: &Path,
-    format: Format,
-    model: &DataModel,
-    skipped: &[placewright_place::Skipped],
-    said: &mut dyn FnMut(Stage),
-) -> PlaceReport {
+fn describe(path: &Path, opened: &Opened, said: &mut dyn FnMut(Stage)) -> PlaceReport {
+    let model = &opened.model;
     let root = model.root();
     let all = model.descendants(root).unwrap_or_default();
     let class_of = |id: InstanceId| {
@@ -231,10 +224,20 @@ fn describe(
             (class_of(service), under)
         })
         .collect();
-    let scripts = all
+    let script_ids: Vec<_> = all
         .iter()
         .filter(|&&id| scripts::is_script(model, id))
-        .map(|&id| (model.full_name(id).unwrap_or_default(), class_of(id)))
+        .collect();
+    let script_files = script_ids
+        .iter()
+        .filter_map(|&&id| {
+            let source = opened.sources.get(&id)?.of("Source")?;
+            Some((id, source.file.to_path_buf()))
+        })
+        .collect();
+    let scripts = script_ids
+        .iter()
+        .map(|&&id| (model.full_name(id).unwrap_or_default(), class_of(id)))
         .collect();
     said(Stage::Scripts);
     let (scan, place_ids, purchases, keeps) = scripts::scan(model);
@@ -243,7 +246,7 @@ fn describe(
         find_uses(model, scan, &|id| model.full_name(id).unwrap_or_default());
     PlaceReport {
         file: path.to_owned(),
-        format,
+        form: opened.form,
         instances: all.len(),
         services,
         scripts,
@@ -255,7 +258,11 @@ fn describe(
         purchases,
         keeps,
         not_carried: not_carried(model),
-        skipped: skipped
+        warnings: opened.warnings.iter().map(ToString::to_string).collect(),
+        stated_id: opened.stated_id.clone(),
+        script_files,
+        skipped: opened
+            .skipped
             .iter()
             .map(|s| {
                 let why = match s.reason {
@@ -455,9 +462,10 @@ fn group(uses: &[Use]) -> Vec<Reference> {
 
 impl fmt::Display for PlaceReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let format = match self.format {
-            Format::Binary => "binary",
-            Format::Xml => "XML",
+        let format = match self.form {
+            Form::Binary => "binary",
+            Form::Xml => "XML",
+            Form::Project => "project folder",
         };
         writeln!(
             f,
@@ -571,6 +579,9 @@ impl fmt::Display for PlaceReport {
         }
         for skipped in &self.skipped {
             writeln!(f, "left out: {skipped}")?;
+        }
+        for warning in &self.warnings {
+            writeln!(f, "warning: {warning}")?;
         }
         Ok(())
     }

@@ -21,6 +21,7 @@ placewright-roles.workspace = true
 # How players pay for what the game sells.
 placewright-payments.workspace = true
 placewright-native.workspace = true
+placewright-project.workspace = true
 placewright-replication.workspace = true
 placewright-transport.workspace = true
 placewright-store.workspace = true

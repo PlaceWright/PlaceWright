@@ -371,7 +371,7 @@ impl Wizard {
         };
         let places = self.project.places.iter();
         places
-            .map(|place| self.project.place_path(place))
+            .map(|place| placewright_project::project_file(&self.project.place_path(place)))
             .any(|place| same(&place, path))
     }
 
@@ -381,6 +381,9 @@ impl Wizard {
         if self.reading.is_some() {
             return self.refuse("wait for the places being read".to_owned());
         }
+        // A folder is its project's file, so that one place is known by one path.
+        let file_of = |path: &PathBuf| placewright_project::project_file(path);
+        let adding: Vec<PathBuf> = adding.iter().map(file_of).collect();
         let mut files = Vec::new();
         let opening = match open {
             Some(path) => {
@@ -550,15 +553,31 @@ impl Wizard {
         self.guess_start();
         self.place_id_added();
         if self.project.name.trim().is_empty() {
-            if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                if project::check_name(stem).is_ok() {
-                    self.project.name = stem.to_owned();
-                }
+            let name = placewright_project::name_of(path);
+            if project::check_name(&name).is_ok() {
+                self.project.name = name;
             }
         }
         self.changed = true;
         self.done(format!("Added {}.", path.display()));
         self.look_at_assets()
+    }
+
+    /// What a place is shown as.
+    pub fn place_title(&self, index: usize) -> String {
+        let place = &self.project.places[index];
+        crate::scan::title_of(&self.project.place_path(place))
+    }
+
+    /// What may be wrong in the files of a place that is a folder, each with what to do.
+    pub fn place_warnings(&self, index: usize) -> Vec<String> {
+        let (Some(place), Some(report)) = (self.project.places.get(index), self.reports.get(index))
+        else {
+            return Vec::new();
+        };
+        let stated =
+            placewright_packager::place_ids::stated_otherwise(&self.project, place, report);
+        report.warnings.iter().cloned().chain(stated).collect()
     }
 
     /// Takes a place out of the game. If it was the start place, the first place
@@ -1163,13 +1182,11 @@ impl Wizard {
     pub fn problem(&self, step: Step) -> Option<String> {
         match step {
             Step::Places if self.project.places.is_empty() => {
-                Some("Add the place files that make up the game.".to_owned())
+                Some("Add the places that make up the game.".to_owned())
             }
             Step::Places => (0..self.project.places.len()).find_map(|index| {
                 let problem = self.place_id(index)?.problem?;
-                let file = &self.project.places[index].file;
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                Some(format!("{name}: {problem}"))
+                Some(format!("{}: {problem}", self.place_title(index)))
             }),
             Step::Assets => self.assets.list().iter().find_map(|asset| {
                 let Status::Clash(names) = &asset.status else {

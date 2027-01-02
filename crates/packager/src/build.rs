@@ -4,12 +4,12 @@
 //! server's packs cut from one.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use placewright_assets::content;
-use placewright_core::{DataModel, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::image::Effort;
 use placewright_pack::{Hash, Index, Kind, Pack, PackBuilder, Place, RelayAt, Side, Sides};
 use placewright_text::{fallback_list, FALLBACK_LIST};
@@ -69,6 +69,8 @@ pub struct Built {
     pub assets: Vec<Asset>,
     /// The unions left as their boxes: each one's place or model and full name, and why.
     pub boxes: Vec<String>,
+    /// What may be wrong in the files of places that are folders.
+    pub warnings: Vec<String>,
     /// How many images and meshes were made ready for the player.
     pub baked: Baked,
     /// The game's icon as the packs hold it, a PNG, if the project gives one.
@@ -189,6 +191,7 @@ pub fn build_for(
     let mut boxes = Vec::new();
     let mut wants = Wants::default();
     let mut places = Vec::new();
+    let mut warnings = Vec::new();
     for entry in &project.places {
         let path = project.place_path(entry);
         say(&format!(
@@ -213,7 +216,9 @@ pub fn build_for(
             translations::add(&mut model, contents)?;
         }
         wants.note_tree(&model);
-        compile_scripts(&mut model).map_err(|error| format!("{}: {error}", path.display()))?;
+        compile_scripts(&mut model, &report.script_files)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        warnings.extend(report.warnings.iter().cloned());
         content::add_place(&mut builder, entry.id, &mut model)?;
         content::add_place_view(&mut builder, entry.id, &mut model)?;
         places.push(report);
@@ -242,10 +247,7 @@ pub fn build_for(
     }
     placewright_native::sounds::list(&mut builder);
     add_fallback_fonts(&mut builder, project)?;
-    let named = |entry: &PlaceEntry| {
-        let stem = entry.file.file_stem().unwrap_or_default();
-        (stem.to_string_lossy().into_owned(), entry.id)
-    };
+    let named = |entry: &PlaceEntry| (project.place_name(entry), entry.id);
     let details = placewright_native::details::Details {
         places: project.places.iter().map(named).collect(),
         everyone: project.avatar.everyone,
@@ -324,6 +326,7 @@ pub fn build_for(
         places,
         assets,
         boxes,
+        warnings,
         baked,
         icon,
         whole_icon,
@@ -397,8 +400,11 @@ pub fn check(index: &Index) -> Vec<String> {
 
 /// Compiles every script's source to bytecode in its place, so that the source
 /// itself goes into no pack. Returns how many were compiled. A script that does
-/// not compile is an error naming it.
-pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
+/// not compile is an error naming it, and its own file where `files` has one for it.
+pub fn compile_scripts(
+    model: &mut DataModel,
+    files: &HashMap<InstanceId, PathBuf>,
+) -> Result<usize, String> {
     let scripts: Vec<_> = model
         .descendants(model.root())
         .unwrap_or_default()
@@ -411,9 +417,12 @@ pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
             continue;
         };
         let bytecode = placewright_script::compile(&source).map_err(|error| {
+            let fix = match files.get(&id) {
+                Some(file) => format!("Fix it in {}", file.display()),
+                None => "Fix it in Studio and save the place again".to_owned(),
+            };
             format!(
-                "the script {} does not compile: {error}. Fix it in Studio and save the place \
-                 again",
+                "the script {} does not compile: {error}. {fix}",
                 model.full_name(id).unwrap_or_default()
             )
         })?;

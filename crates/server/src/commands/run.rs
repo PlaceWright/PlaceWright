@@ -626,7 +626,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
 fn save_of(options: &Options) -> Result<PathBuf, String> {
     let save = match (&options.save, &options.place) {
         (Some(folder), _) => PathBuf::from(folder),
-        (None, Some(place)) => place_save_folder(place)?,
+        (None, Some(place)) => place_save_folder(&placewright_project::name_of(place.as_ref()))?,
         (None, None) => place_save_folder(options.command.name())?,
     };
     make_folder(&save)?;
@@ -1043,11 +1043,11 @@ fn admin_panel(
     })
 }
 
-/// The game's name: what its pack says, or the place file's.
+/// The game's name: what its pack says, or the place's.
 fn name_of(pack: Option<&Path>, places: &Places) -> String {
-    let named = pack.and_then(pack::game_of).or_else(|| {
-        let file = pack?.file_stem()?;
-        Some(file.to_string_lossy().into_owned())
+    let named = pack.and_then(|pack| {
+        let place = || Some(placewright_project::name_of(pack)).filter(|name| !name.is_empty());
+        pack::game_of(pack).or_else(place)
     });
     named.unwrap_or_else(|| format!("Game {}", places.game))
 }

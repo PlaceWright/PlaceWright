@@ -20,8 +20,11 @@ struct NativeDialogs;
 impl Dialogs for NativeDialogs {
     fn pick_places(&mut self) -> Vec<PathBuf> {
         rfd::FileDialog::new()
-            .set_title("Add place files")
-            .add_filter("Place files", &["rbxl", "rbxlx"])
+            .set_title("Add places")
+            .add_filter(
+                "Places",
+                &["rbxl", "rbxlx", "project.json", "project.jsonc"],
+            )
             .pick_files()
             .unwrap_or_default()
     }

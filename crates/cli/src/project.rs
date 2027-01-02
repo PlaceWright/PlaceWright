@@ -1,5 +1,5 @@
 //! `placewright-cli check <placewright.toml | place>`: reads a project file, or a place
-//! file alone, and says what it found.
+//! alone, and says what it found.
 //!
 //! `placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
 //! [--free-number [--key <file>]]`: bakes
@@ -14,12 +14,12 @@ use placewright_pack::image::Effort;
 use placewright_packager::assets::{self, Seen};
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::project::{PlaceEntry, Saves};
-use placewright_packager::{project, Hosting, Progress, Project};
+use placewright_packager::{place_ids, project, Hosting, Progress, Project};
 use placewright_roles::BUILD_ID;
 
 use crate::{flags, CliError};
 
-/// Whether a path names a project file rather than a place.
+/// Whether a path names a game's project file rather than a place.
 fn is_project(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
@@ -104,9 +104,12 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
         let (_, report) =
             placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
         let _ = write!(text, "\n{}: {report}", named(place));
+        if let Some(stated) = place_ids::stated_otherwise(&project, place, &report) {
+            let _ = writeln!(text, "warning: {stated}");
+        }
         reports.push(report);
     }
-    let ids = placewright_packager::place_ids::report(&project, &reports);
+    let ids = place_ids::report(&project, &reports);
     if !ids.is_empty() {
         let _ = write!(text, "\n{ids}");
     }

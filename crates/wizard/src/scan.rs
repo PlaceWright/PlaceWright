@@ -1,7 +1,7 @@
-//! Reading place files, off the window's thread: a large place takes seconds to read,
+//! Reading places, off the window's thread: a large place takes seconds to read,
 //! most of them in its scripts, and the window goes on drawing and says how far it is.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread::JoinHandle;
 
@@ -32,7 +32,17 @@ pub struct Progress {
     pub files: (usize, usize),
 }
 
-/// Place files being read on a thread of their own.
+/// What a place is shown as: its file's name, or for a project folder, whose files are all
+/// called alike, what the place is called.
+pub fn title_of(place: &Path) -> String {
+    if placewright_project::is_project(place) {
+        return placewright_project::name_of(place);
+    }
+    let name = place.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// Places being read on a thread of their own.
 pub struct Scanning {
     files: Vec<PathBuf>,
     at: (usize, Stage),
@@ -71,9 +81,9 @@ impl Scanning {
         let (n, stage) = self.at;
         let stages = Stage::ALL.len();
         let done = Stage::ALL.iter().position(|&s| s == stage).unwrap_or(0);
-        let name = self.files.get(n).and_then(|file| file.file_name());
+        let name = self.files.get(n).map(|file| title_of(file));
         Progress {
-            file: name.unwrap_or_default().to_string_lossy().into_owned(),
+            file: name.unwrap_or_default(),
             stage,
             steps: (n * stages + done, self.files.len() * stages),
             files: (n + 1, self.files.len()),

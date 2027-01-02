@@ -30,7 +30,7 @@ use crate::{Problem, Project};
 /// Every `Ref` the reader keeps is of an instance it made, and it destroys none.
 const OURS: &str = "an instance the reader made";
 
-const DEFAULT_PROJECTS: [&str; 2] = ["default.project.json", "default.project.jsonc"];
+pub(crate) const DEFAULT_PROJECTS: [&str; 2] = ["default.project.json", "default.project.jsonc"];
 /// An attribute that gives its instance an id, as an `id` does.
 const ID: &str = "Rojo_Id";
 /// What begins the name of an attribute that says which id a reference is to.
@@ -64,6 +64,8 @@ struct Reader {
     real: HashMap<PathBuf, PathBuf>,
     /// The projects and folders that are being read, the outermost first.
     open: Vec<PathBuf>,
+    /// The outermost project's `placeId`, and its line.
+    place_id: Option<(u64, usize)>,
 }
 
 pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
@@ -76,6 +78,7 @@ pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
         listings: HashMap::new(),
         real: HashMap::new(),
         open: Vec::new(),
+        place_id: None,
     };
     let mut path = std::path::absolute(path).map_err(|why| unreadable(path, &why))?;
     let about = fs::metadata(&path).map_err(|why| unreadable(&path, &why))?;
@@ -113,6 +116,7 @@ pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
         sources: reader.sources,
         warnings: reader.warnings,
         files: reader.files,
+        place_id: reader.place_id,
     })
 }
 

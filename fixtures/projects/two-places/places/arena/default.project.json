@@ -1,0 +1,17 @@
+{
+  "name": "Arena",
+  "placeId": 102,
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": { "$path": "world/Workspace" },
+    "ReplicatedStorage": {
+      "Shared": { "$path": "../../shared/modules" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Shared": { "$path": "../../shared/client" }
+      }
+    },
+    "ServerScriptService": { "$path": "server" }
+  }
+}

@@ -876,7 +876,13 @@ fn start_server(
     // parts collide as, the game's own animations, and how long its sounds are.
     let (model, loader): (_, Loaders) = match &setup.place {
         PlaceFrom::File(path) => {
-            let (model, _, unions) = loose::open(path, &classes)?;
+            let alone = placewright_project::alone(path.as_ref());
+            let opened = alone.open(&classes).map_err(|why| why.to_string())?;
+            for warning in &opened.warnings {
+                eprintln!("placewright-player: warning: {warning}");
+            }
+            let mut model = opened.model;
+            let unions = loose::mesh_unions(&mut model, &alone.assets);
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }
@@ -884,7 +890,11 @@ fn start_server(
             let beside = match &*known {
                 Some(beside) => beside.clone(),
                 None => known
-                    .insert(loose::beside(path, &unions, BUILD_ID)?)
+                    .insert(loose::beside(
+                        &crate::session::pack::around(&alone),
+                        &unions,
+                        BUILD_ID,
+                    )?)
                     .clone(),
             };
             drop(known);

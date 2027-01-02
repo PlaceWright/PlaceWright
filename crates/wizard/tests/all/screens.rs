@@ -239,7 +239,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert_eq!(harness.state().0.step(), Step::Places);
     picture(&mut harness, "2-places-empty");
 
-    button(&harness, "Add place files...").click();
+    button(&harness, "Add places...").click();
     read_places(&mut harness);
     assert_eq!(harness.state().0.project().places.len(), 1);
 

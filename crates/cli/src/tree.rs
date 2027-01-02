@@ -23,12 +23,10 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         }
     }
     let Some(place) = place else {
-        return Err(CliError::usage("tree: no place file given"));
+        return Err(CliError::usage("tree: no place given"));
     };
-    let (model, report) = crate::load_place(place)?;
-    crate::print(&render(&model, properties))?;
-    crate::note_skipped(&report);
-    Ok(())
+    let model = crate::load_place(&placewright_project::alone(place.as_ref()))?;
+    crate::print(&render(&model, properties))
 }
 
 /// The whole tree as text, in the format the module describes.

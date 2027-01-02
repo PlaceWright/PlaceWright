@@ -18,13 +18,14 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use placewright_core::DataModel;
-use placewright_place::{Report, SkipReason};
+use placewright_place::SkipReason;
+use placewright_project::{Alone, Opened};
 
 const USAGE: &str = "\
 usage: placewright-cli <command> [arguments]
 
 commands:
-  tree <place> [--properties]   print the instance tree of a place file
+  tree <place> [--properties]   print the instance tree of a place
   run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]
       [--animation <id>=<file.rbxm>]...
                                 load a place, start its scripts and the given
@@ -40,7 +41,7 @@ commands:
                                 --bundle. --side keeps what one side carries
   check <placewright.toml | place>
                                 read a project file and its places, or a place
-                                file alone, and say what they hold: services,
+                                alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
   build <placewright.toml> [--out <folder>] [--runtimes <folder>]
@@ -81,7 +82,8 @@ commands:
                                 stopped, for reading a pack from it
   help                          print this text
 
-<place> is a binary (.rbxl) or XML (.rbxlx) place file.";
+<place> is a binary (.rbxl) or XML (.rbxlx) place file, or a Rojo project: its
+.project.json, or a folder with a default.project.json.";
 
 /// Why the command stopped.
 #[derive(Debug)]
@@ -166,20 +168,26 @@ pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CliError> {
     placewright_assets::disk::read(path).map_err(CliError::failed)
 }
 
-/// Reads and loads a place file. Every command that takes a place goes through here.
-pub(crate) fn load_place(path: &str) -> Result<(DataModel, Report), CliError> {
-    let bytes = read_file(path)?;
+/// Opens a place, saying on standard error what is to be warned of. Every command that
+/// takes a place goes through here.
+pub(crate) fn load_place(alone: &Alone) -> Result<DataModel, CliError> {
     let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load_with_report(&bytes, &classes)
-        .map_err(|error| CliError::failed(format!("cannot load `{path}`: {error}")))
+    let opened = alone
+        .open(&classes)
+        .map_err(|problem| CliError::failed(problem.to_string()))?;
+    for warning in &opened.warnings {
+        eprintln!("placewright: warning: {warning}");
+    }
+    note_skipped(&opened);
+    Ok(opened.model)
 }
 
 /// Says on standard error what the loader left out, in one line.
-pub(crate) fn note_skipped(report: &Report) {
-    if report.skipped.is_empty() {
+fn note_skipped(opened: &Opened) {
+    if opened.skipped.is_empty() {
         return;
     }
-    let list: Vec<String> = report
+    let list: Vec<String> = opened
         .skipped
         .iter()
         .map(|skipped| {

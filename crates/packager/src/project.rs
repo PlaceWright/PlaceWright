@@ -185,7 +185,8 @@ pub struct PlaceEntry {
     /// The place's id, which teleports name it by. [`NO_ID`] is one not given yet, in a
     /// project of several places; [`read`] and [`parse`] refuse it.
     pub id: u64,
-    /// The place file, from the project file's folder.
+    /// The place file, or the `.project.json` of a place that is a folder, or that folder,
+    /// from the project file's folder.
     pub file: PathBuf,
     /// Whether players start in this place.
     pub start: bool,
@@ -682,7 +683,20 @@ fn read_with(
     }
     for (entry, line) in project.places.iter().zip(place_lines(&text)) {
         let file = project.place_path(entry);
-        there("place file", &entry.file, &file, line)?;
+        if !file.is_dir() {
+            there("place file", &entry.file, &file, line)?;
+        } else if placewright_project::project_file(&file) == file {
+            return Err(ProjectError {
+                file: path.to_owned(),
+                line,
+                message: format!(
+                    "the place `{}` is a folder with no default.project.json (looked in {}). \
+                     Add one, or name the folder's .project.json file",
+                    entry.file.display(),
+                    file.display()
+                ),
+            });
+        }
     }
     Ok(project)
 }
@@ -1412,6 +1426,11 @@ impl Project {
     /// Where a place's file is.
     pub fn place_path(&self, place: &PlaceEntry) -> PathBuf {
         self.folder().join(&place.file)
+    }
+
+    /// What a place is called, by its file: for a project folder, the folder's name.
+    pub fn place_name(&self, place: &PlaceEntry) -> String {
+        placewright_project::name_of(&self.place_path(place))
     }
 
     /// Where the game key is kept.

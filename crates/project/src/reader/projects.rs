@@ -36,7 +36,16 @@ impl Reader {
                 "emitLegacyScripts" => {
                     context.legacy = self.boolean(path, node, "\"emitLegacyScripts\"")?;
                 }
-                // For syncing into Studio, and for Rojo's editor settings.
+                // Only for syncing into Studio, as the next are: no more is done than to say
+                // where it is not the place's id.
+                "placeId" if self.open.len() == 1 => {
+                    let id = match &node.value {
+                        Json::Number(text) => text.parse().ok(),
+                        _ => None,
+                    };
+                    self.place_id = id.map(|id| (id, node.line));
+                }
+                // And for Rojo's editor settings.
                 "$schema" | "servePort" | "servePlaceIds" | "blockedPlaceIds" | "placeId"
                 | "gameId" | "serveAddress" | "serveAllowedHosts" | "syncbackRules" => {}
                 _ => self.warn_unknown(path, field, node),

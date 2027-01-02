@@ -15,6 +15,7 @@ placewright-text.workspace = true
 placewright-classdata.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
+placewright-project.workspace = true
 placewright-payments.workspace = true
 placewright-render.workspace = true
 placewright-rig.workspace = true

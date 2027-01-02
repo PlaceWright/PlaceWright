@@ -57,10 +57,8 @@ pub fn save_folder(name: impl AsRef<Path>) -> Option<PathBuf> {
 }
 
 /// Where a place opened from a file saves when no folder is given:
-/// `PlaceWright/<place file name>`, without its extension, in the user's own
-/// application data.
-pub fn place_save_folder(place: &str) -> Result<PathBuf, String> {
-    let name = Path::new(place).file_stem().unwrap_or_default();
+/// `PlaceWright/<name>`, by what the place is called, in the user's own application data.
+pub fn place_save_folder(name: &str) -> Result<PathBuf, String> {
     save_folder(Path::new("PlaceWright").join(name))
         .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }

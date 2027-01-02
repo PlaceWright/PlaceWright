@@ -4,12 +4,14 @@
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
 //! place loader's own conversion, so nothing after that knows it was not a place file.
+//! [`open()`] opens a place of any kind, a place file or a project.
 //!
 //! The reader is our own, made from Rojo's public documentation and from what Rojo is seen
 //! to build. Where the two differ it does what Rojo does.
 
 mod json;
 mod luau;
+mod open;
 mod problem;
 mod reader;
 mod rules;
@@ -25,6 +27,7 @@ use placewright_place::{load_dom, load_dom_model, SkipReason};
 use rbx_dom_weak::WeakDom;
 use rbx_types::Ref;
 
+pub use open::{alone, is_project, name_of, open, project_file, Alone, Form, Opened, StatedId};
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
 
@@ -43,6 +46,8 @@ pub struct Project {
     /// Every file and folder that was read, and those looked for and not found, as
     /// absolute paths: a change to any other changes nothing here.
     pub files: BTreeSet<PathBuf>,
+    /// The `placeId` the project's own file states, and its line.
+    pub place_id: Option<(u64, usize)>,
 }
 
 /// The tree made from a project.
