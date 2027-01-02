@@ -195,7 +195,9 @@ A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view 
 
 - **Layout:** the explorer on the left, the view in the middle, properties on the right, and changes and output below. A bar on top has the place being edited and Play.
 - **Every change is a command** with an undo. The panels, the handles in the view and the plugins to come all go through the same commands.
-- **Saving is asked for,** as in Studio and in code editors. Play uses what is on screen, saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
+- **Saving is by hand or automatic,** as each person prefers. By hand is the default, as in Studio and in code editors. The preference is kept with the editor's own settings on that computer, not in the project, so one person's choice is not put on a team.
+- **Auto save** writes a change about a second after it is finished: when a drag is let go, not while it goes on. An undo is saved like any other change. It never writes over a clash with [a change from outside](#reading-and-writing), which is asked about first, and never saves what was changed in the running game.
+- **Play uses what is on screen,** saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
 - **No scripts run while editing.** Play starts the game as the dev runner does, from a copy of the tree, and Stop throws that copy away.
 - **Scripts** open in the developer's code editor. A simple one is built in for those who have none.
 - **Git is not hidden and not needed.** The changes panel shows what would be committed. Without git everything else works.
@@ -245,7 +247,7 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 ### M15: Editor (XL)
 
 1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera.
-2. **Changing things.** Selection, properties, commands, undo, saving and recovery. **Check:** any mix of changes undone to the start leaves every file as it was; a killed editor loses no change.
+2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, and recovery. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
 5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
