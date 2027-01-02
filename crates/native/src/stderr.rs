@@ -42,6 +42,12 @@ pub fn to_nowhere() {
     let _ = system::to_nowhere();
 }
 
+/// The same for standard output and standard error both.
+pub fn all_to_nowhere() {
+    to_nowhere();
+    let _ = system::output_to_nowhere();
+}
+
 impl Terminal {
     /// Writes all of it, which may wait for whoever reads it. Text on Windows' console is
     /// shown as the text it is.
@@ -85,6 +91,11 @@ mod system {
         lead_back(&File::options().write(true).open("/dev/null")?)
     }
 
+    pub fn output_to_nowhere() -> io::Result<()> {
+        let nowhere = File::options().write(true).open("/dev/null")?;
+        Ok(rustix::stdio::dup2_stdout(&nowhere)?)
+    }
+
     pub fn take_codes() -> bool {
         true
     }
@@ -108,7 +119,7 @@ mod system {
     use windows_sys::Win32::Storage::FileSystem::WriteFile;
     use windows_sys::Win32::System::Console::{
         GetConsoleMode, GetStdHandle, SetConsoleMode, SetStdHandle, WriteConsoleW,
-        ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_ERROR_HANDLE,
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     };
 
     /// The most of a text handed to the console at once, in UTF-16's units.
@@ -161,6 +172,14 @@ mod system {
     pub fn to_nowhere() -> io::Result<()> {
         // A process may have no standard error, and what it writes there is then dropped.
         set(ptr::null_mut())
+    }
+
+    pub fn output_to_nowhere() -> io::Result<()> {
+        // SAFETY: the call keeps a number, and no handle is one a process may have here.
+        match unsafe { SetStdHandle(STD_OUTPUT_HANDLE, ptr::null_mut()) } {
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        }
     }
 
     pub fn take_codes() -> bool {
@@ -242,6 +261,9 @@ mod system {
         Ok(())
     }
     pub fn to_nowhere() -> io::Result<()> {
+        Ok(())
+    }
+    pub fn output_to_nowhere() -> io::Result<()> {
         Ok(())
     }
     pub fn take_codes() -> bool {
