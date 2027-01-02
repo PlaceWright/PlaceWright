@@ -12,6 +12,7 @@
 //! The reader is our own, made from Rojo's public documentation and from what Rojo is seen
 //! to build. Where the two differ it does what Rojo does.
 
+mod game;
 mod json;
 mod luau;
 pub mod merge;
@@ -21,6 +22,7 @@ mod problem;
 mod reader;
 mod rules;
 mod source;
+mod texts;
 mod values;
 mod views;
 mod writer;
@@ -34,11 +36,13 @@ use placewright_place::{load_dom, load_dom_model, SkipReason, Skipped};
 use rbx_dom_weak::WeakDom;
 use rbx_types::Ref;
 
+pub use game::{game, game_file, Game, GamePlace};
 pub use open::{
     alone, is_project, name_of, open, open_over, project_file, Alone, Form, Opened, StatedId,
 };
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
 pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
 
 /// A project folder, read.

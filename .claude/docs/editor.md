@@ -75,7 +75,7 @@ harbour-run/
       default.project.json
       src/
       world/
-  assets/                     the game's assets, by id
+  assets/                     the game's assets, by path or by id
   .placewright/               the cache, recovery files and checkpoints; ignored by git
 ```
 
@@ -232,8 +232,8 @@ placewright-cli test [<placewright.toml | place | package>]
 What is built of it is in [the dev runner's design](design/dev-runner.md).
 
 - **`dev`** runs the game from its folder in a window and watches the files. A saved script restarts the game. The restart is what has to be fast; keeping a game's state across a changed module is not promised, because Luau modules hold state and connections that cannot be moved in general.
-- **Several clients** run with a real server between them, with lag added if asked. Teleports go between the project's own places.
-- **The inspector** is a panel in the same window: the tree of the server and of each client, live properties, search, the remotes as they pass, pause, and one step at a time.
+- **[Several clients](design/dev-runner.md#several-players)** run with a real server between them, with lag added if asked. Teleports go between the project's own places.
+- **[The inspector](design/dev-runner.md#the-inspector)** is a panel in the same window: the tree of the server and of each client, live properties, search, the remotes as they pass, pause, and one step at a time.
 - **roblox-ts** projects are compiled by their own `rbxtsc`, which `dev` starts in watch mode, showing its errors with the game's. That runs programs out of the project's folder, so the first time a folder is opened it asks whether the folder is trusted.
 - **Errors name the source.** The position in the Luau is always given. The file of the TypeScript is given with it, and the line there [where it can be told](design/dev-runner.md#errors-name-the-source), as the compiler keeps no record of it.
 - **`test`** runs the project's tests with no window, prints the results, writes them in a form code editors and build servers read, and fails if one fails.
@@ -350,7 +350,7 @@ The editor has the part of git that is used every day, and shows what other git 
 
 The source files keep an asset's path after it is uploaded, and not its id. How the rest is done below is **Proposed**.
 
-**An asset is a file in the project,** named by its path, as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
+**An asset is a file in the project,** named by [its path](design/project-assets.md), as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
 
 **What is uploaded is kept in `assets.lock.toml`,** beside `placewright.toml` and in git, so that a team uploads a thing once. For each file it has the hash of what was uploaded, the kind, and for each Roblox user or group it was uploaded to, the id. No key is ever in it. The assets panel shows each file as not uploaded, uploaded, changed since, waiting, or refused, with why.
 
@@ -365,17 +365,17 @@ What the public [Assets API](https://create.roblox.com/docs/cloud/guides/usage-a
 | Image | PNG, JPEG, BMP, TGA, under 8000 pixels a side. Others are converted first | A new id |
 | Sound | MP3, Ogg, WAV, FLAC, up to 7 minutes; 100 a month, or 10 with no verified identity | A new id |
 | Video | MP4 and MOV, up to 5 minutes. The engine plays WebM, so the project keeps both | A new id |
-| Animation | `.rbxm`, `.rbxmx` | To be tried |
+| Animation | `.rbxm`, `.rbxmx` | A new id |
 | Mesh | Not by itself: an FBX or glTF is taken as a model, and the ids of its meshes are read from that | FBX: the same id. glTF: a new one |
 | Font | Not at all. It is listed, and the game's text shows in another font there | |
 
 One file is up to 20 MB.
 
-- **The key** is the person's own, used from their computer straight to Roblox and never sent to us or to anyone. It is kept where the wizard keeps its keys, and the two share them. It needs `asset:read` and `asset:write`, as the documentation names them for apps; that a key's are called the same is to be tried. Roblox tells people not to give keys to the makers of other programs, so the editor says where the key stays.
+- **The key** is the person's own, used from their computer straight to Roblox and never sent to us or to anyone. It is kept where the wizard keeps its keys, and the two share them. It needs `asset:read` and `asset:write`, and `legacy-asset:manage` to read a mesh's id, as the documentation names them for apps; that a key's are called the same is to be tried. Roblox tells people not to give keys to the makers of other programs, so the editor says where the key stays.
 - **Roblox checks what is uploaded,** and may refuse it. A file is uploaded only once an id has come, and a refusal is shown with what Roblox said.
 - **Publishing the place itself** by key is possible for a place that is there already, but [leaves out](https://create.roblox.com/docs/cloud/guides/usage-place-publishing) changes to unions and surface appearances, among others. So the way is to export, open it in Studio and publish there.
 
-**To be found out before it is built:** how many requests a minute are taken; whether a sound or a mesh must be allowed for each game before it can be used there; what is answered while a file waits to be checked; and whether an id read from an uploaded model's mesh can be used alone.
+**To be found out** with a real key, by [the steps written down](design/to-verify.md): how many requests a minute are taken; whether a sound or a mesh must be allowed for each game before it can be used there; what is answered while a file waits to be checked; and whether an id read from an uploaded model's mesh can be used alone.
 
 ## Themes
 
@@ -486,7 +486,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M14: Dev runner (L)
 
-**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. Slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). Slice 6 is built: [`placewright-cli stories`](design/tests-and-stories.md#placewright-cli-stories) shows UI Labs' stories of every kind, and its check passes. It is a crate of its own, whose panel the editor's window can show too.
+**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. Slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). Slices 4 and 5 are built: [the inspector](design/dev-runner.md#the-inspector) and [several players](design/dev-runner.md#several-players), with their checks passed in hidden windows. Slice 6 is built: [`placewright-cli stories`](design/tests-and-stories.md#placewright-cli-stories) shows UI Labs' stories of every kind, and its check passes. It is a crate of its own, whose panel the editor's window can show too.
 
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.
@@ -500,7 +500,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M15: Editor (XL)
 
-**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library. The joining for slices 6 and 7 is built, [three versions of a file](design/joining-files.md) with their questions and `merge-file`; the editor's screens for it are not.
+**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library. The joining for slices 6 and 7 is built, [three versions of a file](design/joining-files.md) with their questions and `merge-file`; the editor's screens for it are not. Of slice 12 all but the panel is built: [assets by path](design/project-assets.md). So is slice 13 but for its place in the window and the try with a real key: [uploading assets](design/asset-uploads.md).
 
 1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte; a Rojo folder that a project lists opens that project; and one at the top of its own repository can be left as it is. The two choices that need git come with slice 6.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.

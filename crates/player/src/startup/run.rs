@@ -1,7 +1,7 @@
 //! A run from its options to its end: the roles are wired, and the window plays the
 //! game through them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +26,9 @@ use crate::machine::{graphics, haste, log};
 use crate::screens::menu::Menu;
 use crate::session::login::Ways;
 use crate::session::roles::{self, JoinWays, Roles, ServerSetup, Target};
+use crate::session::source::Source;
 use crate::session::{pack, saves};
+use crate::tool::Tools;
 use crate::window::app::{App, Coming, Going, Phase, Setup};
 use crate::window::away::Away;
 use crate::window::events::Pace;
@@ -56,7 +58,8 @@ impl From<&str> for Failure {
     }
 }
 
-pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
+/// Plays the game `options` ask for. `tools` are for one played from its source alone.
+pub fn run(options: &Options, program: &Program, tools: Tools) -> Result<(), Failure> {
     let timings = Timings::new(options.timings);
     haste::ask();
     // The graphics device is made while the rest starts and the window opens.
@@ -72,6 +75,21 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
         timed: options.device_timings,
     };
     let graphics = graphics::Coming::start(device)?;
+    let source = (options.place.as_ref())
+        .map(|place| Source::read(place.as_ref(), options.place_id))
+        .transpose()?;
+    let tools = tools.for_source(source.is_some());
+    let one_more;
+    let options = match tools.join {
+        Some(code) => {
+            one_more = Options {
+                join: Some(code),
+                ..options.clone()
+            };
+            &one_more
+        }
+        None => options,
+    };
     // Read every file before anything runs, so a bad path fails cleanly.
     let sources = files::scripts(&options.scripts)?;
     // A game with no place file and no coordinator to join is the one in this
@@ -137,9 +155,8 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
         .fullscreen
         .unwrap_or(game_options.fullscreen && !options.host && options.size.is_none());
     let mut clips = files::animations(&options.animations)?;
-    if let Some(place) = &options.place {
-        let folder = placewright_project::alone(place.as_ref()).folder;
-        clips.extend(files::own_default_animations(&folder)?);
+    if let Some(source) = &source {
+        clips.extend(files::own_default_animations(&source.first().alone.folder)?);
     }
 
     let mut replay = files::replay(options)?;
@@ -164,18 +181,16 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
     let has_store = index
         .as_ref()
         .is_some_and(|index| !index.stores.is_empty() && options.place.is_none() && !options.host);
-    let mut title = game_name
-        .clone()
+    let mut title = (tools.title)
+        .or_else(|| game_name.clone())
         .unwrap_or_else(|| "PlaceWright".to_owned());
     let mut hosting = None;
     let (roles, save) = match &options.join {
         None => {
-            let (place, save) = match (&options.place, &found) {
-                (Some(place), _) => (
-                    roles::PlaceFrom::File(place.clone()),
-                    placewright_store::place_save_folder(&placewright_project::name_of(
-                        place.as_ref(),
-                    )),
+            let (place, save) = match (&source, &found) {
+                (Some(source), _) => (
+                    roles::PlaceFrom::Source(source.clone(), tools.servers),
+                    placewright_store::place_save_folder(&source.first().alone.name),
                 ),
                 (None, Some(found)) => {
                     let name = game_name.clone().unwrap_or_default();
@@ -194,8 +209,11 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
                 None => save?,
             };
             let setup = ServerSetup {
-                // A place file is played by itself, whatever pack gives its content.
-                places: roles::Places::of(index.as_ref().filter(|_| options.place.is_none())),
+                // One played from its source has its own places, whatever pack gives its content.
+                places: source.as_ref().map_or_else(
+                    || roles::Places::of(index.as_ref()),
+                    roles::Places::of_source,
+                ),
                 place,
                 scripts: server_scripts,
                 // A game that takes in friends has them pay nobody: its servers are this
@@ -207,6 +225,7 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
                     .unwrap_or_default(),
                 outside: options.outside.clone(),
                 failed: Arc::clone(&server_failed),
+                lag: tools.lag,
             };
             if options.host {
                 let ip = options
@@ -236,6 +255,16 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
         Some(coordinator) => {
             // The guest's key is kept in the save folder.
             let save = match (&options.save, &game_name) {
+                (folder, _) if tools.player.is_some() => {
+                    let game = match (folder, &source) {
+                        (Some(folder), _) => PathBuf::from(folder),
+                        (None, source) => placewright_store::place_save_folder(
+                            source.as_ref().map_or("", |it| &it.first().alone.name),
+                        )?,
+                    };
+                    let player = tools.player.unwrap_or(1).to_string();
+                    game.join("players").join(player)
+                }
                 (Some(folder), _) => PathBuf::from(folder),
                 (None, Some(name)) => pack::save_folder(saves, name, &file)?,
                 (None, None) => saves::joined_folder(coordinator)?,
@@ -282,14 +311,11 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
     // Images come while the loading screen is shown.
     let content = {
         let found = found.clone();
-        // A place played with no pack takes what is in it and beside it.
-        let place = match (&options.place, &found) {
-            (Some(place), None) => Some(std::path::PathBuf::from(place)),
-            _ => None,
-        };
+        // A game played with no pack takes what is in its places and beside them.
+        let source = source.clone().filter(|_| found.is_none());
         std::thread::Builder::new()
             .name("content".to_owned())
-            .spawn(move || pack::Content::read(found.as_ref(), place.as_deref()))
+            .spawn(move || pack::Content::read(found.as_ref(), source.as_ref()))
             .map_err(|error| format!("cannot start reading the game's files: {error}"))?
     };
 
@@ -306,13 +332,13 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
     automatic.fix_resolution(options.resolution);
     let mut app = App {
         setup: Setup {
-            target: match &options.place {
-                Some(_) => Target::default(),
-                None => Target::of(index.as_ref()),
-            },
+            target: source
+                .as_ref()
+                .map_or_else(|| Target::of(index.as_ref()), Source::target),
             name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
             title,
             keep_window: options.keep_window.as_ref().map(PathBuf::from),
+            tile: tools.tile,
             found,
             save,
             clips,
@@ -333,6 +359,7 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
         },
         coordinator: roles.coordinator,
         connector: roles.connector,
+        tool: (tools.window).map(|tool| Rc::new(RefCell::new(tool))),
         login,
         signing_off: false,
         clipboard: TextEntry::new(options.hidden).clipboard(),

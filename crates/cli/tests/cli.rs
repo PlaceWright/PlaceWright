@@ -968,6 +968,47 @@ fn a_folder_that_takes_its_world_from_a_place_file_is_exported_with_it() {
     assert_eq!(tree(&format!("{folder}/b.rbxlx")), whole);
 }
 
+/// `assets` lists the files named by their paths, with those used nowhere apart, and gives
+/// one another name in what names it.
+#[test]
+fn assets_are_listed_and_renamed() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("assets-command");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/images")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
+    write("assets/images/door.bmp", &placewright_testkit::files::bmp());
+    write("assets/images/old.bmp", &placewright_testkit::files::bmp());
+    write("assets/notes.txt", b"mine");
+    write("src/Main.luau", b"return 'asset://images/door.bmp'\n");
+    write(
+        "default.project.json",
+        br#"{"name": "G", "tree": {"$className": "DataModel",
+            "ReplicatedStorage": {"Code": {"$path": "src"}}}}"#,
+    );
+    write(
+        "placewright.toml",
+        b"[game]\nname = \"G\"\n[[places]]\nid = 1\nfile = \"default.project.json\"\n",
+    );
+    let project = dir.join("placewright.toml");
+    let project = project.to_str().unwrap();
+    let output = run(&["assets", project]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    let (used, unused) = text.split_once("used nowhere: 2\n").expect(&text);
+    assert!(used.contains("asset://images/door.bmp (asset of a kind not told; used by script "));
+    assert!(unused.contains("asset://images/old.bmp") && unused.contains("notes.txt"));
+
+    let output = run(&["assets", "rename", project, "images/door.bmp", "gate.bmp"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("changed 1 name in "));
+    let source = std::fs::read_to_string(dir.join("src/Main.luau")).unwrap();
+    assert_eq!(source, "return 'asset://gate.bmp'\n");
+    assert!(dir.join("assets/gate.bmp").is_file());
+    let output = run(&["assets", "rename", project, "gone.bmp", "a.bmp"]);
+    assert_eq!(output.status.code(), Some(1));
+}
+
 /// A program that ends at once, in the place of a player.
 fn ends_at_once() -> std::path::PathBuf {
     if cfg!(windows) {
@@ -1074,10 +1115,9 @@ fn dev_runs_no_program_of_a_folder_that_is_not_trusted() {
     assert!(stderr(&output).contains(words), "{}", stderr(&output));
 }
 
-/// The player is told a place's folder alone, so `dev` plays no place whose folder another
-/// place of the game has with a world of its own.
+/// What `dev` tells the player names one of two places that are made of the same folder.
 #[test]
-fn dev_does_not_play_a_folder_with_the_wrong_world() {
+fn dev_plays_each_of_two_places_of_one_folder_with_its_own_world() {
     let folder = no_folder("one-folder-two-worlds");
     std::fs::create_dir_all(format!("{folder}/code")).unwrap();
     let project = "{ \"name\": \"Code\", \"tree\": { \"$className\": \"DataModel\" } }";
@@ -1093,13 +1133,16 @@ fn dev_does_not_play_a_folder_with_the_wrong_world() {
          [[places]]\nid = 12\nfile = \"code\"\nworld = \"two.rbxlx\"\n",
     )
     .unwrap();
-    // A program that is there and is no player: nothing is to get as far as starting it.
+    // This program is no player, and says what it was told.
     let player = env!("CARGO_BIN_EXE_placewright-cli");
-    let refused = run(&["dev", &game, "--place", "12", "--player", player]);
-    assert!(!refused.status.success(), "{}", stdout(&refused));
-    assert!(
-        stderr(&refused).contains("two places with different worlds"),
-        "{}",
-        stderr(&refused)
-    );
+    let told = |more: &[&str]| {
+        let all = [&["dev", &game, "--player", player], more].concat();
+        stderr(&run(&all))
+    };
+    assert!(told(&["--place", "12"]).contains(&game), "{}", told(&[]));
+    let unknown = told(&["--place", "13"]);
+    assert!(unknown.contains("no place 13"), "{unknown}");
+    // That takes the player with the inspector.
+    let refused = told(&["--clients", "2"]);
+    assert!(refused.contains("need placewright-dev-player"), "{refused}");
 }

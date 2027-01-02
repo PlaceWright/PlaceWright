@@ -6,11 +6,11 @@ use placewright_view::join::Step;
 
 use super::app::App;
 use super::view::capture;
-use crate::dev::replay::FrameClock;
 use crate::screens::menu;
 use crate::screens::screen::{self, Choice, Shown};
 use crate::session::game::Game;
 use crate::session::join::Fault;
+use winit::window::Theme;
 
 impl App {
     /// The time to draw a screen that covers the picture at: the window's own clock's,
@@ -69,31 +69,47 @@ impl App {
         choice
     }
 
-    /// Draws the core menu over the game, if the game has one and it looks different from
-    /// when it was last drawn. Returns what the player chose in it.
-    pub fn draw_menu(&mut self, clock: &FrameClock) -> Option<menu::Choice> {
+    /// Draws the core menu over the game, if the game has one, and a tool that is open, unless
+    /// all looks as when it was last drawn. Returns what the player chose in the menu.
+    pub fn draw_menu(&mut self, game: &Game) -> Option<menu::Choice> {
         let real = self.opened.elapsed().as_secs_f64();
-        self.over_time = clock.over(self.over_time, real);
+        self.over_time = game.clock.over(self.over_time, real);
         let time = self.over_time;
         let view = self.view.as_mut()?;
-        let Some(menu) = &mut self.menu else {
-            view.ui.forget();
-            return None;
-        };
         let size = view.size();
-        let now = (size, menu.is_open(), menu.allowed());
-        if !menu.is_open() && !view.ui.has_heard() && self.menu_drawn == Some(now) {
+        let menu = (self.menu.as_ref()).map(|menu| (menu.is_open(), menu.allowed()));
+        let menu_open = menu.is_some_and(|(open, _)| open);
+        let tool = (self.tool.as_ref()).filter(|tool| !menu_open && tool.borrow().is_open());
+        let now = (size, menu, tool.is_some());
+        let same = match self.menu_drawn {
+            Some(drawn) => drawn == now,
+            None => menu.is_none() && tool.is_none(),
+        };
+        let hears = menu.is_some() && view.ui.has_heard();
+        if !menu_open && tool.is_none() && !hears && same {
+            view.ui.forget();
             return None;
         }
         self.menu_drawn = Some(now);
+        let dark = view.window.theme() != Some(Theme::Light);
+        let (menu, clock) = (&mut self.menu, &self.clock);
         let fullscreen = view.is_fullscreen();
         let corner = view.display.corner().map(|n| n / view.display.scale());
         let quality = self.automatic.chosen();
-        self.timings.part("menu", || {
+        let chosen = self.timings.part("menu", || {
             view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
-                menu.show(ui, corner, fullscreen, quality)
+                let chosen =
+                    (menu.as_mut()).and_then(|menu| menu.show(ui, corner, fullscreen, quality));
+                if let Some(tool) = tool {
+                    (tool.borrow_mut()).show(ui, &game.client, clock, dark);
+                }
+                chosen
             })
-        })
+        });
+        if let (Some(text), Some(clipboard)) = (view.ui.take_copied(), &mut self.clipboard) {
+            clipboard.put(&text, false);
+        }
+        chosen
     }
 
     /// Writes the loading screen as it is drawn over `frame`, if its picture was

@@ -21,9 +21,6 @@ egui = { workspace = true, features = ["monochrome_emoji_fonts"] }
 rfd.workspace = true
 modern-egui.workspace = true
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-keyring.workspace = true
-
 [dev-dependencies]
 placewright-unify.workspace = true
 placewright-apk.workspace = true

@@ -22,6 +22,10 @@ struct Inner {
     /// In nanoseconds: what the clock reads while it stands, with [`STANDS`] set; else how long
     /// it has stood in all.
     reading: AtomicU64,
+    /// How many steps it was moved on by while it stood, and by how many nanoseconds they took
+    /// it past the machine's own clock.
+    steps: AtomicU64,
+    ahead: AtomicU64,
     parts: Mutex<Parts>,
     changed: Condvar,
 }
@@ -38,6 +42,8 @@ impl Default for GameClock {
         GameClock(Arc::new(Inner {
             made: Instant::now(),
             reading: AtomicU64::new(0),
+            steps: AtomicU64::new(0),
+            ahead: AtomicU64::new(0),
             parts: Mutex::default(),
             changed: Condvar::new(),
         }))
@@ -49,9 +55,11 @@ impl Inner {
         self.parts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The nanoseconds since the clock was made, whether or not it stood.
+    /// The nanoseconds since the clock was made, whether or not it stood, and what it was moved
+    /// on by past those.
     fn passed(&self) -> u64 {
-        u64::try_from(self.made.elapsed().as_nanos()).unwrap_or(u64::MAX) & !STANDS
+        let passed = u64::try_from(self.made.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        passed.saturating_add(self.ahead.load(Ordering::Acquire)) & !STANDS
     }
 }
 
@@ -99,6 +107,37 @@ impl GameClock {
             self.0.reading.store(stood, Ordering::Release);
             self.0.changed.notify_all();
         }
+    }
+
+    /// Moves a clock that stands still on by `length`, and has all who take part do what is
+    /// due by then and rest again. One that runs is left as it is.
+    pub fn step(&self, length: Duration) {
+        let mut parts = self.0.parts();
+        let reading = self.0.reading.load(Ordering::Acquire);
+        if reading & STANDS == 0 {
+            return;
+        }
+        let length = u64::try_from(length.as_nanos()).unwrap_or(0);
+        let reads = (reading & !STANDS).saturating_add(length);
+        let ahead = reads.saturating_sub(self.0.passed());
+        self.0.ahead.fetch_add(ahead, Ordering::AcqRel);
+        self.0.reading.store(reads | STANDS, Ordering::Release);
+        self.0.steps.fetch_add(1, Ordering::AcqRel);
+        parts.all.iter_mut().for_each(|(_, rests)| *rests = false);
+        self.0.changed.notify_all();
+    }
+
+    /// How many [steps](Self::step) it was moved on by in all.
+    pub fn steps(&self) -> u64 {
+        self.0.steps.load(Ordering::Acquire)
+    }
+
+    /// Waits while the clock stands still and was moved on by `steps` steps and no more, for
+    /// `most` at most.
+    pub fn until_it_moves(&self, steps: u64, most: Duration) {
+        let waits = |_: &mut Parts| self.stands() && self.steps() == steps;
+        let waited = (self.0.changed).wait_timeout_while(self.0.parts(), most, waits);
+        drop(waited);
     }
 
     /// Takes part in the game from now on, on a thread of its own.
@@ -187,6 +226,30 @@ mod tests {
         assert!((stood..stood + 0.08).contains(&after), "{stood} {after}");
         std::thread::sleep(TURN);
         assert!(clock.seconds() >= after + 0.02);
+    }
+
+    #[test]
+    fn a_clock_that_stands_is_moved_on_a_step_at_a_time() {
+        let clock = GameClock::default();
+        let length = Duration::from_millis(10);
+        clock.step(length);
+        assert_eq!(clock.steps(), 0, "one that runs is not moved");
+        let part = clock.take_part();
+        clock.stop();
+        part.rests();
+        let stood = clock.seconds();
+        for _ in 0..3 {
+            clock.step(length);
+            assert!(clock.stands() && !clock.until_at_rest(Duration::ZERO));
+            part.rests();
+        }
+        assert!((clock.seconds() - stood - 0.03).abs() < 1e-6);
+        // It is told of at once to who waits for it.
+        clock.until_it_moves(2, Duration::from_secs(20));
+        clock.until_it_moves(3, Duration::ZERO);
+        // It was moved on by more than has passed, and does not go back for that.
+        clock.go();
+        assert!(clock.seconds() >= stood + 0.03 - 1e-6);
     }
 
     #[test]
