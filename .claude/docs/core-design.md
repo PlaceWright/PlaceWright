@@ -16,6 +16,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
 | [project-assets.md](design/project-assets.md) | Working on assets named by their path in the project, `asset://`, on finding those names in scripts, or on renaming a file with what names it |
 | [asset-uploads.md](design/asset-uploads.md) | Working on uploading a project's assets to Roblox, the record of them, or a place written out with their ids |
+| [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder |
 | [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
@@ -126,7 +127,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
 | `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
-| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, `serde_json` | No |
+| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, `ctrlc`, `notify`, `serde_json` | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `webpki-roots`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |
