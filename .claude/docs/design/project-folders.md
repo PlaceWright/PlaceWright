@@ -20,7 +20,7 @@ loaded.sources[&id].of("Size")                    // Some(Origin { file, place }
 
 ## Opening a place
 
-Every program of ours that takes a place opens it by this crate, so a folder works wherever a place file does: `check`, `build`, `run` and `tree`, the player, the server, which `cargo web` starts, and the wizard.
+Every program of ours that takes a place opens it by this crate, so a folder works wherever a place file does: `check`, `build`, `run` and `tree`, the player, the server, which `cargo web` starts, the wizard and the editor.
 
 | Function | Gives |
 |---|---|
