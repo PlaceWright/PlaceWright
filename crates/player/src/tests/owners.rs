@@ -237,7 +237,7 @@ fn what_cannot_be_owned_says_why() {
         "client",
         "print(pcall(function() workspace.Near:SetNetworkOwner(nil) end))",
     );
-    let refused = "false client:1: Network Ownership API can only be called from the Server";
+    let refused = "false client:1: Network Ownership API can only be called from the Server.";
     assert_eq!(pair.printed(), [refused]);
 }
 
