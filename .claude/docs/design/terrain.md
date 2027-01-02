@@ -80,6 +80,7 @@ Worked out from the bytes of [the terrain place](../terrain-place.md) held again
 |---|---|
 | `areas()`, `answer_area(index, side)` | The voxels asked about, as `Area`s: `low()`, `high()`, `count()`, `voxels()`, `contains(at)`. A `Side` is `Common`, `Ours` or `Theirs` |
 | `slot_questions()`, `answer_slot(index, side)` | The slots asked about, each with what it becomes by each answer |
+| `area_answer(index)`, `slot_answer(index)` | The answer a question has, if any |
 | `moved()` | The slots of theirs that got another number |
 | `open()`, `joined()` | How many questions have no answer, and the joined `Version` once none is left. An answer may be given again, and `joined()` asked again |
 | `borders()` | The places to be looked at, by the answers so far |

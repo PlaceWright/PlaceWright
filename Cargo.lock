@@ -4827,6 +4827,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-place",
+ "placewright-terrain",
  "placewright-testkit",
  "placewright-unify",
  "rbx_binary",

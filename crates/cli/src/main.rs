@@ -6,6 +6,7 @@
 
 mod flags;
 mod folder;
+mod merge;
 mod pack;
 mod project;
 mod run;
@@ -55,6 +56,14 @@ commands:
                                 name ends in .rbxl, XML if in .rbxlx. Of a game
                                 with several places it is the start place, unless
                                 --place gives another's id
+  merge-file [--path <name>] <common> <ours> <theirs>
+                                join what two sides made of a world file, instance
+                                by instance and property by property, and write it
+                                over ours. Where both changed one thing, ours stays
+                                as it was and what clashes is said. The kind of file
+                                is told by the ending of ours, or by --path's, which
+                                git gives: a .model.json, .meta.json, .project.json,
+                                .rbxm or .rbxmx
   check <placewright.toml | place>
                                 read a project file and its places, or a place
                                 alone, and say what they hold: services,
@@ -166,6 +175,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),
         "export" => folder::export(rest),
+        "merge-file" => merge::command(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),
