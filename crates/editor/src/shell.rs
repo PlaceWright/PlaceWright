@@ -101,6 +101,9 @@ impl Shell {
             .with_window_icon(icon)
             .with_inner_size(LogicalSize::new(1400.0, 860.0))
             .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+            // The size above is what it goes back to. A hidden one keeps it, so that its
+            // picture is the same on every display.
+            .with_maximized(!self.options.hidden)
             // Until its first picture is drawn: it would be a white box.
             .with_visible(false);
         let window = events.create_window(attributes);
