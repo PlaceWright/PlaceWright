@@ -15,7 +15,8 @@
 //! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
 //! - **Text sizes and wrapping.** `FontSize` and `TextWrap` are the older names of
-//!   `TextSize` and `TextWrapped`.
+//!   `TextSize` and `TextWrapped`. Scaled text wraps: `TextScaled` set pulls
+//!   `TextWrapped` along, and `TextWrapped` cleared clears `TextScaled`.
 //! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
 //! - **Input sinks.** `InputSink` is a view of `Sink`, the one files store.
 //! - **Pivots.** A model's `WorldPivot` is a view of `WorldPivotData`, which files store
@@ -179,7 +180,15 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             class,
             PropertyLink::new("TextWrapped")
                 .with_view("TextWrap", same, set_flag)
-                .with_fires(["TextWrapped", "TextWrap"]),
+                .with_pull(Value::Bool(false), "TextScaled", Value::Bool(false)),
+        );
+        builder.add_link(
+            class,
+            PropertyLink::new("TextScaled").with_pull(
+                Value::Bool(true),
+                "TextWrapped",
+                Value::Bool(true),
+            ),
         );
     }
     builder.add_link(

@@ -355,3 +355,57 @@ fn a_spread_changes_when_its_first_part_does() {
     model.set(id, "Right", Value::Number(4.0)).unwrap();
     assert_eq!(fired(&mut model), ["Changed(Right)"]);
 }
+
+/// A sign whose `Lit` goes on with `Powered` and off with it.
+#[test]
+fn a_value_pulls_another_property_along() {
+    let none = ClassTags::default();
+    let (yes, no) = (Value::Bool(true), Value::Bool(false));
+    let mut b = ClassDb::builder();
+    b.add_class("Instance", None, none)
+        .add_class("Sign", Some("Instance"), none);
+    for name in ["Lit", "Powered"] {
+        let property = PropertyInfo::new(name, ValueType::Bool).with_default(no.clone());
+        b.add_property("Sign", property);
+    }
+    b.add_link(
+        "Sign",
+        PropertyLink::new("Lit").with_pull(yes.clone(), "Powered", yes.clone()),
+    )
+    .add_link(
+        "Sign",
+        PropertyLink::new("Powered").with_pull(no.clone(), "Lit", no.clone()),
+    );
+    let mut model = DataModel::new(Rc::new(b.build()));
+    let sign = model.create("Sign").unwrap();
+    let log: Log = Rc::default();
+    let changed = log.clone();
+    let listener = Rc::new(move |args: &[Value]| match args {
+        [Value::String(name)] => changed.borrow_mut().push(name.to_string()),
+        other => panic!("unexpected arguments {other:?}"),
+    });
+    model.connect(sign, Signal::Changed, listener).unwrap();
+    let is = |model: &DataModel| ["Lit", "Powered"].map(|name| model.get(sign, name).unwrap());
+
+    model.set(sign, "Lit", yes.clone()).unwrap();
+    assert_eq!(is(&model), [yes.clone(), yes.clone()]);
+    assert_eq!(fired(&mut model, &log), ["Lit", "Powered"]);
+    // What it is already pulls nothing.
+    model.set(sign, "Lit", yes.clone()).unwrap();
+    assert_eq!(fired(&mut model, &log), [""; 0]);
+    model.set_unchecked(sign, "Powered", no.clone()).unwrap();
+    assert_eq!(is(&model), [no.clone(), no.clone()]);
+    assert_eq!(fired(&mut model, &log), ["Powered", "Lit"]);
+
+    // In two steps, for a host whose listeners run between them.
+    let pulled = model.set_first(sign, "Lit", yes.clone()).unwrap();
+    assert_eq!(is(&model), [yes.clone(), no.clone()]);
+    assert_eq!(fired(&mut model, &log), ["Lit"]);
+    model.pull(sign, pulled).unwrap();
+    assert_eq!(is(&model), [yes.clone(), yes]);
+    assert_eq!(fired(&mut model, &log), ["Powered"]);
+
+    model.set_quietly(sign, "Powered", no.clone()).unwrap();
+    assert_eq!(is(&model), [no.clone(), no]);
+    assert_eq!(fired(&mut model, &log), [""; 0]);
+}
