@@ -25,7 +25,7 @@ Places are in pixels from the box's top left, with the alignment applied. A glyp
 - **`LegacyArial`**, `Enum.Font.Legacy`, is drawn one and a half times its size, but for `TextScaled` text.
 - **Line height** scales the distance between lines: the first line is as tall as the text size whatever it is.
 - **Wrapping** breaks at spaces, and between Chinese, Japanese and Korean characters but for the marks that stay with one. Thai, Lao, Khmer and Burmese break [between words](#words-with-no-spaces), and Tibetan and Ethiopic after the mark that ends one. A word longer than a line is split, but never within a letter and what is written on it or under it. Spaces count in a line's width at its start and end, but not where the line was broken at them. As documented, a line that would be below the box is left out; the first line always shows.
-- **`TextScaled`** wraps, and takes the largest whole size at which the text is within the box with no word split; the least size when none is.
+- **`TextScaled`** wraps, also where a style sheet sets it alone ([otherwise `TextWrapped` is set with it](values-and-class-data.md#linked-properties)), and takes the largest whole size at which the text is within the box with no word split; the least size when none is.
 - **Truncation** puts three dots after the last whole word that fits (`AtEnd`), or the last character (`SplitWord`, and `AtEnd` when not one word fits). In wrapped text they end the last line that shows.
 - **`MaxVisibleGraphemes`** hides glyphs and moves nothing.
 - **Direction.** Text is ordered by the Unicode bidirectional algorithm, a paragraph at a time. Alignment is not mirrored: left is left.

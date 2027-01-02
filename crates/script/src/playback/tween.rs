@@ -17,7 +17,7 @@ use placewright_core::tween::{can_tween, interpolate, TweenInfo};
 use placewright_core::{InstanceId, Signal, Value};
 
 use crate::runtime::call::{cannot_cast, fail, guard, missing, or_fail, share_method, Args};
-use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::signal::{self, flush_if_immediate};
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
 use crate::values::value_types::{direction_arg, style_arg};
@@ -436,7 +436,7 @@ fn advance_one(shared: &Shared, id: u64) {
     };
     for (name, value) in values {
         // A property that takes no value now, for whatever reason, keeps the one it has.
-        let _ = shared.model.borrow_mut().set(target, &name, value);
+        let _ = signal::set(shared, target, &name, value);
     }
     if ended {
         finish(shared, id, Playback::Completed);

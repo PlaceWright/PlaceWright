@@ -23,7 +23,7 @@ use placewright_core::{ClassDb, ConnectionId, DataModel, EnumKey, Error as TreeE
 use placewright_core::{Listener, Signal, Value, ValueType};
 
 use crate::runtime::call::{fail, guard, instance_of, key_text, or_fail, Args};
-use crate::runtime::signal::{change_foretold, destroy, flush_if_immediate, SignalRef};
+use crate::runtime::signal::{self, change_foretold, destroy, flush_if_immediate, SignalRef};
 use crate::runtime::task::{HostAction, Task};
 use crate::runtime::{parallel, OutputLevel, Shared};
 use crate::values::{from_lua, script_type_name};
@@ -653,8 +653,8 @@ pub(crate) fn register(
                     s.model.borrow_mut().leave_to_scripts(id);
                 }
             } else if !crate::world::parts::set(&s, id, &key, &value)? {
+                or_fail(signal::set(&s, id, &key, value))?;
                 let mut model = s.model.borrow_mut();
-                or_fail(model.set(id, &key, value))?;
                 value_objects::limits_set(&mut model, id, &key);
                 if key == "PrimaryPart" {
                     s.given_primary.borrow_mut().push(id);
