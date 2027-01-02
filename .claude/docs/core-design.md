@@ -13,6 +13,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [scheduler-and-luau.md](design/scheduler-and-luau.md) | Working on the task scheduler, resumption points, the Luau binding or setting properties from scripts |
 | [parallel-luau.md](design/parallel-luau.md) | Working on `Actor`, the parallel phase, thread safety, messages between actors or `SharedTable` |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
+| [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, what each needs of a runner, and the commands proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
 | [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
