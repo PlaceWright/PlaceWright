@@ -8,7 +8,7 @@ Part of the [feature index](index.md). How it works is in the [design](../design
 |---|---|---|
 | `ChatVersion` | Built | `LegacyChatService`, which is what a place file that names none has, gets this chat too, closed at first and looking as [the older one](../design/chat.md#the-older-chat), unless `Chat.LoadDefaultChat` is off |
 | `CreateDefaultTextChannels` | Built | `RBXGeneral`, `RBXSystem`, a `RBXTeam` for each team that has players, and a `RBXWhisper` for each pair |
-| `CreateDefaultCommands` | Built | `/help`, `/w`, `/t`, `/mute`, `/unmute`, `/clear`, `/emote`, `/version` and `/console`; `/emote` plays an emote of the character's `HumanoidDescription`, and there is no console |
+| `CreateDefaultCommands` | Built | `/help`, `/w`, `/t`, `/mute`, `/unmute`, `/clear`, `/emote`, `/version` and `/console`; `/emote` plays [the usual emotes](../design/client-scripts.md#emotes) and those of the character's `HumanoidDescription`, and there is no console |
 | `ChatTranslationEnabled` | Platform | `Translation` is empty |
 | `SendingMessage`, `MessageReceived`, `BubbleDisplayed` | Built | |
 | `OnIncomingMessage`, `OnBubbleAdded`, `OnChatWindowAdded` | Built | Set on the client |

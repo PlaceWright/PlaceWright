@@ -478,7 +478,7 @@ fn a_whisper_is_between_two_and_a_muted_player_is_not_seen() {
     talk.frames(2);
     assert_eq!(talk.window(2), [""; 0]);
     talk.typed(2, "/w nobody");
-    talk.typed(2, "/e dance");
+    talk.typed(2, "/e nothing");
     talk.typed(2, "/t");
     talk.frames(2);
     let says = talk.window(2);
@@ -1155,31 +1155,139 @@ fn bubbles_of_the_older_chat_are_as_its_service_says() {
     assert_eq!(talk.heard(Some(0)), ["> 30 0.5 0, 3 0, 7"]);
 }
 
+/// What the animations on a client's own character are, as they start.
+const TELL_EMOTES: &str = "local humanoid = game.Players.LocalPlayer.Character.Humanoid
+    humanoid.AnimationPlayed:Connect(function(track)
+        print('>', (string.gsub(track.Animation.AnimationId, '^.*animations/', '')))
+    end)";
+
+/// Says something in a client's chat, and gives what the window says to it with the
+/// metadata of that.
+fn emote(talk: &mut Talk, said: &str) -> Vec<String> {
+    let before = talk.heard(Some(0)).len();
+    talk.run(
+        Some(0),
+        &format!(
+            "local heard = chat.MessageReceived:Connect(function(message)
+                print('>', message.Metadata)
+            end)
+            task.spawn(function() all:SendAsync('{said}') end)
+            task.wait(0.1)
+            heard:Disconnect()"
+        ),
+    );
+    talk.heard(Some(0)).split_off(before)
+}
+
+const WEAR_EMOTES: &str = "local worn = Instance.new('HumanoidDescription')
+    worn:AddEmote('Bow', 77)
+    worn:AddEmote('wave', 78)
+    game.Players.Ada.Character.Humanoid:ApplyDescription(worn)";
+
 #[test]
 fn an_emote_is_played_by_its_name() {
     let mut talk = Talk::new(&["Ada"]);
-    talk.run(
-        None,
-        "local humanoid = game.Players.Ada.Character.Humanoid
-        local worn = Instance.new('HumanoidDescription')
-        worn:AddEmote('wave', 77)
-        humanoid:ApplyDescription(worn)",
-    );
-    talk.run(Some(0), "all:SendAsync('/emote dance')");
-    assert_eq!(talk.window(0), ["There is no emote of that name."]);
+    talk.run(None, WEAR_EMOTES);
+    talk.frames(40);
+    talk.run(Some(0), TELL_EMOTES);
+    let error = |of: &str| vec![format!("> Roblox.Emote.Error.{of}")];
+    // Those every character has, before those of its description.
+    assert_eq!(emote(&mut talk, "/e dance"), ["> dance"]);
+    assert_eq!(emote(&mut talk, "/emote WAVE"), ["> wave"]);
+    // The place has no such animation, so it is over at once.
+    let bow = ["> rbxassetid://77", "> idle"];
+    assert_eq!(emote(&mut talk, "/e bow"), bow);
+    assert_eq!(talk.window(0), [""; 0]);
+    for said in ["/e dance1", "/e idle", "/e wave hi", "/e  point"] {
+        assert_eq!(emote(&mut talk, said), error("NotOwnedGeneric"), "{said}");
+    }
+    assert_eq!(talk.window(0)[0], "You have no emote of that name.");
+    assert_eq!(emote(&mut talk, "/e"), error("DoesNotExist"));
+
+    // It does something else just now: of the usual ones nothing is said.
+    talk.0.push_input(0, InputEvent::KeyDown(Key::W));
+    talk.frames(20);
+    assert_eq!(emote(&mut talk, "/e dance"), [""; 0]);
+    assert_eq!(emote(&mut talk, "/e bow"), error("AnimationPlaying"));
+    talk.0.push_input(0, InputEvent::KeyUp(Key::W));
+    talk.frames(20);
+
     talk.run(
         Some(0),
-        "game.Players.LocalPlayer.Character.Humanoid.AnimationPlayed:Connect(function(track)
-            print('>', track.Animation.AnimationId, track.Priority.Name)
-        end)
-        all:SendAsync('/emote wave')",
+        "game.Players.LocalPlayer.Character.Animate.PlayEmote:Destroy()",
     );
-    assert_eq!(talk.window(0).len(), 1);
-    let played = talk.heard(Some(0));
-    assert!(
-        played.contains(&"> rbxassetid://77 Action".to_owned()),
-        "{played:?}"
+    assert_eq!(emote(&mut talk, "/e dance"), error("NotSupported"));
+}
+
+#[test]
+fn a_character_of_six_parts_has_emotes_of_its_own() {
+    let mut talk = Talk::over(super::animate_script::of_six_parts(), &["Ada"]);
+    talk.frames(40);
+    talk.run(Some(0), TELL_EMOTES);
+    assert_eq!(emote(&mut talk, "/e dance2"), ["> classic/dance2"]);
+    assert_eq!(emote(&mut talk, "/e dance1"), ["> classic/dance"]);
+    assert_eq!(emote(&mut talk, "/e cheer"), ["> classic/cheer"]);
+    let any = emote(&mut talk, "/e dance");
+    assert!(any[0].starts_with("> classic/dance"), "{any:?}");
+    assert_eq!(
+        emote(&mut talk, "/e bow"),
+        ["> Roblox.Emote.Error.SwitchToR15"]
     );
+}
+
+#[test]
+fn a_script_plays_an_emote_of_the_description_on_its_own_client() {
+    let mut talk = Talk::new(&["Ada"]);
+    talk.run(None, WEAR_EMOTES);
+    talk.frames(40);
+    let ask = "local humanoid = game.Players.Ada.Character.Humanoid
+        for _, name in { 'Bow', 'bow', 'dance' } do
+            print('>', pcall(humanoid.PlayEmoteAsync, humanoid, name))
+        end";
+    talk.run(Some(0), &format!("{TELL_EMOTES} {ask}"));
+    assert_eq!(
+        talk.heard(Some(0))[..4],
+        [
+            "> rbxassetid://77",
+            "> true true",
+            "> false No emote exists with name bow",
+            "> false No emote exists with name dance",
+        ]
+    );
+    talk.run(None, ask);
+    assert_eq!(
+        talk.heard(None),
+        ["> false You can only play emotes on the client"; 3]
+    );
+    talk.0.push_input(0, InputEvent::KeyDown(Key::W));
+    talk.frames(20);
+    talk.run(
+        Some(0),
+        "print('>', game.Players.Ada.Character.Humanoid:PlayEmoteAsync('Bow'))",
+    );
+    assert_eq!(talk.heard(Some(0)).last().unwrap(), "> false");
+}
+
+/// A game's own script that plays emotes has the last word, and may take its time.
+#[test]
+fn a_games_own_play_emote_is_asked() {
+    let mut talk = Talk::new(&["Ada"]);
+    talk.run(None, WEAR_EMOTES);
+    talk.run(
+        Some(0),
+        "game.Players.Ada.Character.Animate.PlayEmote.OnInvoke = function(emote)
+            task.wait(0.05)
+            print('>', emote)
+            return emote ~= 'dance'
+        end",
+    );
+    assert_eq!(emote(&mut talk, "/e wave"), ["> wave"]);
+    talk.run(
+        Some(0),
+        "print('>', game.Players.Ada.Character.Humanoid:PlayEmoteAsync('Bow'))",
+    );
+    talk.frames(10);
+    assert_eq!(talk.heard(Some(0))[1..], ["> Bow", "> true"]);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! A client's side: saying things, and taking in what the server delivers.
 
+use std::rc::Rc;
+
 use placewright_core::players::{self, local_player};
 use placewright_core::word::{say, take_heard, Details, Word};
 use placewright_core::{DataModel, InstanceId, Value};
@@ -9,7 +11,7 @@ use crate::shown::{self, Parts};
 use crate::tree::{
     self, channel, is, player_with, shown_name, source, text, user_of, GENERAL, SYSTEM, WHISPER,
 };
-use crate::{status, words, Event, Model, Room, Switches, LONGEST};
+use crate::{status, words, Event, Model, NoEmote, Room, Switches, LONGEST};
 
 /// The other player of a whisper's channel, for the local one.
 pub fn whispers_to(model: &DataModel, channel: InstanceId) -> Option<InstanceId> {
@@ -445,16 +447,36 @@ fn run(model: &Model, room: &Room, channel: InstanceId, command: InstanceId, sai
         "RBXWhisperCommand" => whisper(model, rest),
         "RBXEmoteCommand" => {
             let emote = room.emote.borrow().clone();
-            if !emote.is_some_and(|emote| emote(rest)) {
-                system(
-                    model,
-                    "There is no emote of that name.",
-                    "Roblox.Emote.Error.DoesNotExist",
-                );
+            // All that follows is the name, a second space too.
+            let name = said.split_once(' ').map_or("", |(_, name)| name);
+            let to = Rc::downgrade(model);
+            let answer = move |problem| {
+                if let (Some(problem), Some(model)) = (problem, to.upgrade()) {
+                    no_emote(&model, problem);
+                }
+            };
+            match emote {
+                Some(emote) => emote(name, Box::new(answer)),
+                None => answer(Some(NoEmote::Unknown)),
             }
         }
         _ => {}
     }
+}
+
+/// Tells the player why no emote is played.
+fn no_emote(model: &Model, problem: NoEmote) {
+    let (says, of) = match problem {
+        NoEmote::Unknown => ("There is no emote of that name.", "DoesNotExist"),
+        NoEmote::NotOwned => ("You have no emote of that name.", "NotOwnedGeneric"),
+        NoEmote::NotOfSixParts => (
+            "Your character has no emote of that name. One of fifteen parts may.",
+            "SwitchToR15",
+        ),
+        NoEmote::NotSupported => ("There are no emotes in this game.", "NotSupported"),
+        NoEmote::AnimationPlaying => ("You cannot play that emote now.", "AnimationPlaying"),
+    };
+    system(model, says, &format!("Roblox.Emote.Error.{of}"));
 }
 
 fn whisper(model: &Model, whom: &str) {

@@ -128,9 +128,25 @@ pub struct Unfiltered<'a> {
 pub type Answer = Box<dyn FnOnce(Result<String, String>)>;
 /// Asks how a text may be shown. It may answer at once or later.
 pub type Filter = Rc<dyn Fn(Unfiltered<'_>, Answer)>;
-/// Plays an emote on the local player's character, and says whether there is one of that
-/// name.
-pub type Emote = Rc<dyn Fn(&str) -> bool>;
+/// Why an emote is not played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoEmote {
+    /// No name was given, or there is no character to play one.
+    Unknown,
+    /// None of that name.
+    NotOwned,
+    /// None of that name for a body of six parts.
+    NotOfSixParts,
+    /// The character's animation script plays no emotes.
+    NotSupported,
+    /// The character does something else just now.
+    AnimationPlaying,
+}
+
+/// Takes why an emote is not played, if the player is to be told.
+pub type EmoteAnswer = Box<dyn FnOnce(Option<NoEmote>)>;
+/// Plays an emote on the local player's character. It may answer at once or later.
+pub type Emote = Rc<dyn Fn(&str, EmoteAnswer)>;
 
 /// What scripts do to the chat of their own client, beside its instances.
 #[derive(Default)]

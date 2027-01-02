@@ -122,27 +122,51 @@ Every number is a choice for the feel pass, at the top of the script:
 
 ## The animation script
 
-One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content), those of a body of six parts for an R6 character, through the `Humanoid`'s `Animator`, each from [an `Animation` a game can find](#what-a-game-finds-in-it), and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
+One copy runs in the player's own character. It loads the [bundled clips](rig-and-animation.md#bundled-content), those of a body of six parts for an R6 character, through the `Humanoid`'s `Animator`, each from [an `Animation` a game can find](#what-a-game-finds-in-it), and plays them from what the `Humanoid` tells. What is not marked Proposed is as Studio was measured to do.
 
-| Clip | Plays |
-|---|---|
-| idle | Always, under the others |
-| walk, run | While on the ground and faster than 0.5 studs a second, [the one, the other or both](#the-walk-and-the-run) by the speed; they fade over 0.15 seconds |
-| jump | From entering `Jumping`, fading in over 0.1 seconds; it ends by itself |
-| fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
-| swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
-| swimidle | While swimming slower than that; fades over 0.3 seconds |
-| climb | While climbing, at the speed divided by 8; fades over 0.15 seconds |
-| sit | While sitting; fades over 0.2 seconds |
-| toolnone | While a tool with a handle is held, over the rest: the arm straight ahead |
-| toolslash, toollunge | Once, when a `StringValue` named `toolanim` whose value is `Slash` or `Lunge` is put in the tool, as Roblox's own script does |
-| mood | The animation of the description's `MoodAnimation`, on a head that holds a `FaceControls`: over and over at `Core` priority, so under every other |
+**The body does one thing at a time.** One of these plays, and as it changes the one fades into the other:
 
-With `StaticFacialAnimation` the mood is held at its beginning, and the step that poses a rig lets nothing else move the controls of that face, on every side. **Proposed:** the beginning, since the reference says only "a static mood pose".
+| Clip | Plays | Fades in over |
+|---|---|---|
+| idle | While standing | 0.2 seconds |
+| walk, run | While on the ground and faster than 0.75 studs a second, [the one, the other or both](#the-walk-and-the-run) by the speed | 0.2 |
+| jump | From entering `Jumping`, for 0.31 seconds, whatever state comes next in the air or in water | 0.1 |
+| fall | From entering `Freefall`, or after the jump | 0.2 |
+| sit | While sitting | 0.5 |
+| an [emote](#emotes) | While standing, once something asks for it | 0.1 |
+| swim | While swimming faster than 2 studs a second, at the speed divided by 11.5 | 0.3, **Proposed** |
+| swimidle | While swimming slower than that | 0.3, **Proposed** |
+| climb | While climbing, at the speed divided by 8 | 0.15, **Proposed** |
+
+**Two things go over it:**
+
+- **A tool.** `toolnone`, the arm straight ahead, plays while a tool with a handle is held. A `StringValue` named `toolanim` put in the tool has it give way to `toolslash` for 0.35 seconds, or `toollunge` for 0.3, where its value is `Slash` or `Lunge`. The script takes the value out of the tool.
+- **The mood**, on a head that holds a `FaceControls`: the `Animation` under `mood`, over and over. The description's `MoodAnimation` is put there. With `StaticFacialAnimation` the mood is held at its beginning, and the step that poses a rig lets nothing else move the controls of that face, on every side. **Proposed:** the beginning, since the reference says only "a static mood pose".
+
+**Priorities.** All that the body does is `Core`, `toolnone` and the mood are `Idle`, and the slash and the lunge are `Action`. So whatever a game plays at `Idle` or above is seen over the body.
 
 Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names an animation, that one takes the place of the clip of its kind, until a description without it is applied. What a game put in the script itself stays.
 
-Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops them all over 0.2 seconds and nothing plays again.
+Any other state is the ground. `Humanoid.Died` stops everything over 0.2 seconds and nothing plays again.
+
+**By size.** The speed is divided by how large the character is, for the 0.75 and for the walk and the run: 1 + (`HipHeight` / 2 - 1) × `ScaleDampeningPercent`, or 1 without `AutomaticScalingEnabled`. **Proposed:** in a place with no `StarterCharacter` it is 2.191 in place of 2, which is what our own rig has, so that our walk fits the ground. An R6 character walks above 0.3 studs a second; in Studio it is somewhere between 0.2 and 0.5.
+
+### Emotes
+
+`PlayEmote`, the `BindableFunction` in the script, plays one. Everything that plays an emote goes through it, a game's own in a script of its own too:
+
+| `PlayEmote:Invoke` is given | It answers |
+|---|---|
+| `wave`, `point`, `laugh`, `cheer`, `dance`, `dance2` or `dance3`; for R6 `dance1` in place of `dance` | `true` and the `AnimationTrack` |
+| An `Animation`, for R15 | The same |
+| Anything else | `false` |
+| Anything while the character does not stand | Nothing at all |
+
+- **How long.** The first four play once, and then the idle does. A dance goes on, and each time round one of its animations is chosen again, so another `AnimationId` comes in then and not at once. An `Animation` goes on if it is looped.
+- **It ends** as the character walks, jumps or sits, and does not come back. Another emote takes its place. A script that stops its track leaves the character with nothing playing until it moves.
+- **Everyone sees it,** as [any track](rig-and-animation.md#what-the-other-sides-see).
+- **`Humanoid:PlayEmoteAsync(name)`** plays one of the `HumanoidDescription`'s, and answers whether it plays. A name that is not there is an error, one of the seven too, and so is a call on the server.
+- **`/e` and `/emote`** in the chat take the seven first and then the description's, in capitals or not. An R6 character has only its seven, and `dance` is any of its three. The player is told where there is none of that name, or where one of the description's cannot play now; the metadata of those messages is as on Roblox, and the words are ours.
 
 ### The walk and the run
 
@@ -152,29 +176,29 @@ While every `Animation` of the walk and of the run has the same id, as ours do, 
 - **At the pace of the ground.** A walk of a game's own plays as it was made at 6.4 studs a second and a run at 12.8, as in Studio, where a run at 16 plays at 1.25 times its speed. Ours, and the ids it stands for, do at 16.
 - **In step.** One that joins the other starts as far through its stride. A stride of the two is as long as their shares of it make it, each as long as its authored speed times its length, and both take the same time over it, so they stay in step whatever the length of each. One still loading falls in when it has come. **Proposed:** that each loop of both is the same number of strides and starts with the same foot, which the clips of one bundle are made for.
 
-**Proposed:** the same speeds for an R6 character, and for one whose `HipHeight` is not 2.
+**Proposed:** the same speeds for an R6 character.
 
 ### What a game finds in it
 
-The script is named `Animate` and holds a `StringValue` for each state, with the `Animation`s that state plays, as Roblox's [guide to default animations](https://create.roblox.com/docs/animation/using) lays them out: `idle.Animation1` and `Animation2`, `walk.WalkAnim`, `run.RunAnim`, `jump.JumpAnim`, `fall.FallAnim`, `climb.ClimbAnim`, `swim.Swim`, `swimidle.SwimIdle`; and beside those `sit.SitAnim`, `toolnone.ToolNoneAnim`, `toolslash.ToolSlashAnim` and `toollunge.ToolLungeAnim`. `defaults::ANIMATIONS` lists them.
+The script is named `Animate` and holds a `StringValue` for each state, with the `Animation`s that state plays, as Roblox's [guide to default animations](https://create.roblox.com/docs/animation/using) lays them out: `idle.Animation1` and `Animation2`, `walk.WalkAnim`, `run.RunAnim`, `jump.JumpAnim`, `fall.FallAnim`, `climb.ClimbAnim`, `swim.Swim`, `swimidle.SwimIdle`; and beside those `sit.SitAnim`, `toolnone.ToolNoneAnim`, `toolslash.ToolSlashAnim` and `toollunge.ToolLungeAnim`. The emotes are `wave.WaveAnim`, `point.PointAnim`, `laugh.LaughAnim`, `cheer.CheerAnim`, and `Animation1` to `Animation3` under each of `dance`, `dance2` and `dance3`. `mood.Animation1` names nothing until a description or a game does, and `pose.RthroIdlePose` is there and never plays. Beside them are `ScaleDampeningPercent`, a `NumberValue` of 1, and [`PlayEmote`](#emotes). `defaults::ANIMATIONS` lists them.
 
 - **To know a track by.** `AnimationTrack.Animation` is the very instance in the script, so a game that wants the arm with a tool to swing with the walk stops the track whose `Animation` is under `toolnone` as `AnimationPlayed` tells of it. The script plays it once for a tool that comes to an empty hand, so it stays stopped.
 - **To put another.** A new `AnimationId`, or an `Animation` put in a state's value, takes the place of what plays at once, fading over 0.1 seconds.
-- **Several of one state** are chosen from by chance, by the number in the `Weight` of each, or 1; the idle is chosen again each time round. The idle's two weigh 9 and 1 and name the same clip.
+- **Several of one state** are chosen from by chance, by the number in the `Weight` of each, or 1; the idle is chosen again each time round. The idle's two weigh 9 and 1 and name the same clip, and so do a dance's three of 10 each.
 - **Fewer.** One taken out gives way to those that are left, or to nothing.
 
-The names and the two weights are those a play-test in Studio shows. Its script holds more that ours does not: see [the gaps](known-gaps.md).
+The names, classes and weights are those a play-test in Studio shows. **Proposed:** an R6 character has all of them too. On Roblox its script has no emotes, mood, swim or tool moves in it, and plays its emotes all the same.
 
 ### What a server script changes in it
 
-Roblox's guide changes the default animations from a server script, on `CharacterAdded`. What the server's scripts change in the copy of a player's character, at once or later, reaches that player's client, which plays it and tells the others [what plays](rig-and-animation.md#what-the-other-sides-see) as of any track.
+Roblox's guide changes the default animations from a server script, on `CharacterAdded`. What the server's scripts change in the copy of a player's character, at once or later, reaches every client, and that player's own plays it and tells the others [what plays](rig-and-animation.md#what-the-other-sides-see) as of any track.
 
 - **As it came, nothing is told of it.** `Replicator::share` is given the default as the server installed it, and compares a character's copy with that when something in it is set, comes or goes.
-- **Once it differs,** the client is told which of its own instances the server means, with `Change::Own`: the script, and each instance under it that is still there, by class and name. Then it is told what is another in them, what is new, and what is gone. That is under 1 KB, once for each character changed; the source is not sent. From then on the script is told of [like any instance](client-and-server.md#what-a-client-is-told), so `Enabled` and `Destroy` work too.
+- **Once it differs,** each client that has the character is told which of its own instances the server means, with `Change::Own`: the script, and each instance under it that is still there, by class and name. Then it is told what is another in them, what is new, and what is gone. That is about 2 KB, once for each character changed; the source is not sent. From then on the script is told of [like any instance](client-and-server.md#what-a-client-is-told), so `Enabled` and `Destroy` work too.
 - **One copy.** The client may hear of it before it has put its own there, as when it joins. Then `starter::put_animate` puts it there first, and the client does not put another. So the script starts once, and where the change was made on `CharacterAdded`, with it already in place.
 - **What the client changed itself stays** on the client, unless the server sets the same thing, as on Roblox.
 - **A new character** has a new copy. What a server script changes in the default under `StarterCharacterScripts` is in every character that comes after, though the client's own container does not show it. In Studio that container holds no default.
-- **Only its player's client has it.** The others see what plays, and find no `Animate` in the character. On Roblox they find one.
+- **Every client has one in every player's character,** put there from its own build, so a local script finds it and what the server changed in it. It costs no traffic until the server changes it. It runs in the client's own character alone, so nothing plays twice, and its `PlayEmote` answers there alone.
 
 ## What it looks like
 
