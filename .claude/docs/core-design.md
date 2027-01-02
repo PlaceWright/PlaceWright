@@ -28,6 +28,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [editor-window.md](design/editor-window.md) | Working on the editor: how to run it, its window, the lists its tools are in, its themes and preferences, or how it is tested |
 | [editor-saving.md](design/editor-saving.md) | Working on how the editor saves: when it does, what is kept in case it ends first, and the questions it asks |
 | [editor-changes.md](design/editor-changes.md) | Working on how the editor changes a place: edits, undo, the properties, the explorer, and the tools that move, turn and resize |
+| [editor-play.md](design/editor-play.md) | Working on who owns an instance in the editor, on Play and Stop, **Keep in project**, the copy of a place that is played, or `placewright-running` between the two |
 | [run-log.md](design/run-log.md) | Working on what the native player says when it fails, or finding out why a game stopped: its log, the message box, and what is said of a graphics device that is lost |
 | [core-menu.md](design/core-menu.md) | Working on the core menu, its button, fullscreen, or what a game hears while the menu is open |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
@@ -91,7 +92,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
 | `placewright-script` | core, classdata, rig, gui, interact, chat, text, players, roles, sound, terrain, mesh, solid, path, pack, `mlua` with the `luau` feature, `mlua-sys` with `luau-codegen` but for `wasm32`, `cc` to build with, `rbx_types`, `base64`, `blake2`, `blake3`, `md-5`, `sha1`, `sha2`, `unicode-normalization`, `unicode-segmentation`, `zstd` | Yes |
 | `placewright-place` | core, classdata, rig, replication, mesh, solid, pack, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
-| `placewright-project` | core, classdata, place, terrain, `rbx_types`, `rbx_dom_weak`, `rbx_reflection`, `serde_json`, `toml_edit`, `globset`, `csv`, `sha2` | No |
+| `placewright-project` | core, classdata, place, terrain, replication, transport, `rbx_types`, `rbx_dom_weak`, `rbx_reflection`, `serde_json`, `toml_edit`, `globset`, `csv`, `sha2` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
 | `placewright-render` | mesh, `wgpu`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
@@ -131,7 +132,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json`; on Windows and macOS, `keyring` | No |
 | `placewright-upload` | packager, place, pack, download, native, sound, core, `sha2`, `serde_json` | No |
 | `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui` | No |
-| `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
+| `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, running, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
 | `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, stories, `ctrlc`, `notify`, `serde_json` | No |
 | `placewright-stories` | core, classdata, script, project, simulation, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `pollster`, `serde_json` | No |
 | `placewright-http1` | Nothing | No |
@@ -142,7 +143,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-browser` | core, client, view, gui, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, character, simulation, starter, transport, replication, roles, pack, native, project, payments, store, netstore, web, ticket, quic, websocket, http, login, identity, admin, `axum`, `hyper`, `hyper-util`, `tokio`, `tokio-rustls`, `tokio-tungstenite`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`, `rpassword`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
 | `placewright-player` | core, classdata, script, place, project, render, scene, rig, starter, transport, replication, roles, store, web, ticket, server, client, view, gui, text, quic, websocket, http, login, identity, pack, assets, native, payments, simulation, sound, `winit`, `cpal`, `arboard`, `gilrs`, `egui`, `pollster`, `rustls`, `toml_edit`, `getrandom`; on Windows, `windows` and `windows-sys` | No |
-| `placewright-inspect` | core, classdata, script, project, replication, server, client, simulation, native, player, `egui`, `mlua`, `getrandom`, `serde`, `serde_json`; nothing depends on it, as [a built game has no inspector](design/dev-runner.md#a-built-game-has-none) | No |
+| `placewright-inspect` | core, classdata, script, project, replication, server, client, simulation, native, player, running, `egui`, `mlua`, `getrandom`, `serde`, `serde_json`; nothing depends on it, as [a built game has no inspector](design/dev-runner.md#a-built-game-has-none) | No |
+| `placewright-running` | core, classdata, replication, transport, native, `serde`, `serde_json`, `getrandom`; [only the editor and `placewright-inspect` have it](design/editor-play.md#between-the-game-and-the-editor) | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
 | `placewright-testkit` | core, classdata, place, pack, transport, `rbx_binary`, `rbx_dom_weak`, `rbx_reflection_database`, `rbx_types`; `placewright-testworld` beside it has the world with a simulation, on script, physics and character, and `placewright-testkeys` the RSA keys. `placewright-unify` has no code: it [turns on the features](../../scripts/unify-features.py) of other people's crates that the whole workspace does. Dev-dependencies only: nothing that ships links it | No |
 

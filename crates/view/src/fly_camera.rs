@@ -30,7 +30,7 @@ pub enum Control {
     Look,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FlyCamera {
     position: [f32; 3],
     /// The turn about the world's Y, in radians. 0 looks along -Z; more turns left.

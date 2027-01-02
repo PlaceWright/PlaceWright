@@ -103,6 +103,17 @@ pub fn under(folder: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
+/// Makes a folder that this user alone may look into, which was not there.
+pub fn private_folder(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir(path)
+}
+
 /// Writes a new file, readable by its owner alone on Unix, and waits for it to be on
 /// the disk. A file that is there already is left alone, and is the error
 /// [`ErrorKind::AlreadyExists`].

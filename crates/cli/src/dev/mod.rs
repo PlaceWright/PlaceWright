@@ -255,7 +255,7 @@ struct Opening {
 impl Opening {
     fn of(alone: &Alone, opened: &Opened, from: &Path) -> Opening {
         let mut names = Names::default();
-        names.add_place(opened, compiler::project_of(alone).as_deref());
+        names.add_place(opened, placewright_project::typescript_of(alone).as_deref());
         Opening {
             place: alone.place.clone(),
             world: alone.world.clone(),
@@ -571,12 +571,16 @@ mod tests {
         assert_eq!(asked(&[]).unwrap().from, Path::new(GAME_FILE));
         let several = asked(&words("--clients 2 --lag 80")).unwrap();
         assert_eq!((several.clients, several.lag), (Some(2), 80));
+        let of_an_editor = asked(&words("--tree copy --until-input-ends")).unwrap();
+        assert_eq!(of_an_editor.tree, Some("copy".into()));
+        assert!(of_an_editor.until_input_ends && !several.until_input_ends);
         for wrong in [
             "--clients 0",
             "--clients 9",
             "--lag x",
             "--place x",
             "--player",
+            "--tree",
             "--wat",
             "a b",
             "a.rbxl --place 1",

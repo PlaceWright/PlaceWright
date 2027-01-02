@@ -104,6 +104,7 @@ impl Played {
             alone: &alone,
             file: None,
             sources: opened.sources,
+            numbers: opened.numbers,
             clock: &clock,
         });
         let mut signer = TicketSigner::from_seed(SEED, self::clock());

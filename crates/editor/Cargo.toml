@@ -19,6 +19,7 @@ placewright-place.workspace = true
 placewright-project.workspace = true
 placewright-render.workspace = true
 placewright-roles.workspace = true
+placewright-running.workspace = true
 placewright-scene.workspace = true
 placewright-view.workspace = true
 # The window is `winit`'s and its layout `egui`'s; the engine's renderer draws both it and

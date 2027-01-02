@@ -115,7 +115,7 @@ impl Launch {
         let folder = std::env::temp_dir().join(folder);
         // One of an earlier process of this number.
         let _ = std::fs::remove_dir_all(&folder);
-        own_folder(&folder)
+        placewright_native::files::private_folder(&folder)
             .map_err(|why| format!("`{}` cannot be made: {why}", folder.display()))?;
         Ok(Launch {
             program,
@@ -279,17 +279,6 @@ impl Drop for Launch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.folder);
     }
-}
-
-/// Makes a folder that this user alone may look into, which was not there.
-fn own_folder(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new().mode(0o700).create(path)
-    }
-    #[cfg(not(unix))]
-    std::fs::create_dir(path)
 }
 
 /// The game that runs: a program for each player's window, and of several players one with

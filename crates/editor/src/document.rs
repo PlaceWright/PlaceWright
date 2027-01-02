@@ -10,9 +10,10 @@ use placewright_native::loose::{mesh_unions, Around};
 use placewright_place::{SkipReason, Unions};
 use placewright_project::game::{game_name, start_place};
 pub use placewright_project::name_of;
-use placewright_project::{Alone, Form};
+use placewright_project::{Alone, Form, Source};
 
 use crate::commands::{Edit, History};
+use crate::owners::{within, Owner, Owners};
 use crate::saving::{Saved, Saving};
 
 /// The file that says what a whole game is.
@@ -47,6 +48,13 @@ pub struct Document {
     game: Option<PathBuf>,
     /// Whether it is kept as a place file.
     is_file: bool,
+    owners: Owners,
+    /// Whether what code has is changed here too, as where changes are put back.
+    changes_code: bool,
+    /// Counts what was changed in it from outside, as a running game does, and of that what
+    /// may have another name.
+    outside: u64,
+    outside_names: u64,
 }
 
 impl Document {
@@ -67,7 +75,69 @@ impl Document {
             alone: None,
             game: None,
             is_file: false,
+            owners: Owners::default(),
+            changes_code: false,
+            outside: 0,
+            outside_names: 0,
         }
+    }
+
+    /// The tree of this place as it is played, which starts with nothing in it. It is drawn
+    /// with what this one has beside it, and never saved.
+    pub(crate) fn played(&self, model: DataModel) -> Document {
+        let mut played = Document::new(self.path.clone(), model);
+        played.title.clone_from(&self.title);
+        played.unions = Arc::clone(&self.unions);
+        played.alone.clone_from(&self.alone);
+        played.game.clone_from(&self.game);
+        played
+    }
+
+    /// Where an instance came from, if a file has it.
+    pub fn source(&self, id: InstanceId) -> Option<&Source> {
+        match &self.saving {
+            Some(saving) => saving.source(id),
+            None => self.owners.sources.get(&id),
+        }
+    }
+
+    /// Who changes an instance, and in which file it is.
+    pub fn owner(&self, id: InstanceId) -> Owner {
+        self.owners.of(&self.model, id, |id| self.source(id))
+    }
+
+    /// Whether what an instance has is code, which is changed in its file. What is new here is
+    /// not yet.
+    pub fn is_code(&self, id: InstanceId) -> bool {
+        self.source(id).is_some() && matches!(self.owner(id), Owner::Code(_))
+    }
+
+    /// What a file is called within the project.
+    pub fn file_name(&self, file: &Path) -> String {
+        let root = self.game.as_deref().and_then(Path::parent);
+        within(file, root.or(self.path.parent()))
+    }
+
+    /// What the game it is of has for it. `None` for a tree that no file was opened for.
+    pub(crate) fn alone(&self) -> Option<&Alone> {
+        self.alone.as_ref()
+    }
+
+    /// Hears that its tree was changed other than by an edit, and whether anything may have
+    /// another name.
+    pub(crate) fn changed_outside(&mut self, names: bool) {
+        self.outside += 1;
+        self.outside_names += u64::from(names);
+    }
+
+    /// Another whenever anything in it may have another name.
+    pub fn names(&self) -> u64 {
+        self.history.names() + self.outside_names
+    }
+
+    /// Has code be changed here too, or no more.
+    pub(crate) fn change_code(&mut self, does: bool) {
+        self.changes_code = does;
     }
 
     /// The place file or the project folder it was opened from.
@@ -115,7 +185,7 @@ impl Document {
 
     /// Another whenever something in it was changed.
     pub fn revision(&self) -> u64 {
-        self.history.revision()
+        self.history.revision() + self.outside
     }
 
     /// Why it can only be looked at, if it can.
@@ -208,7 +278,30 @@ impl Document {
         &mut self,
         does: impl FnOnce(&mut Edit<'_>) -> Result<R, String>,
     ) -> Result<R, String> {
-        self.history.edit(&mut self.model, does)
+        if self.changes_code {
+            return self.history.edit(&mut self.model, does);
+        }
+        let (owners, saving) = (&self.owners, self.saving.as_ref());
+        let source = |id| match saving {
+            Some(saving) => saving.source(id),
+            None => owners.sources.get(&id),
+        };
+        let root = self.game.as_deref().and_then(Path::parent);
+        self.history.edit(&mut self.model, |edit| {
+            let done = does(edit)?;
+            // Where a script is and what it is called is changed here: its file goes along.
+            let changed = edit
+                .changed_properties()
+                .filter(|(_, name)| *name != "Name");
+            for (id, _) in changed.filter(|(id, _)| source(*id).is_some()) {
+                if let Owner::Code(Some(file)) = owners.of(edit.model(), id, source) {
+                    let name = edit.model().name(id).unwrap_or_default();
+                    let file = within(&file, root);
+                    return Err(format!("{name} is code, which is changed in {file}"));
+                }
+            }
+            Ok(done)
+        })
     }
 
     pub(crate) fn undo(&mut self, selected: &[InstanceId]) -> Option<(String, Vec<InstanceId>)> {
@@ -271,9 +364,14 @@ pub fn open(path: &Path, game: Option<&Path>) -> Result<(Document, Vec<String>),
         )),
         (false, None, _) => None,
     };
+    let file = |path: &Path| Rc::from(placewright_project::whole(path));
+    document.owners.place_file = document.is_file.then(|| file(path));
+    document.owners.world = alone.world.as_deref().map(file);
+    document.owners.find_code(&document.model, &opened.sources);
     if let Some(game) = game.filter(|_| document.only_looked_at.is_none()) {
         document.saving = Saving::new(game, path, &mut opened);
     }
+    document.owners.sources = opened.sources;
     document.alone = Some(alone);
     document.unions = Arc::new(unions);
     Ok((document, warnings))

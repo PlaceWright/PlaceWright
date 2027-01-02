@@ -18,6 +18,7 @@ use crate::explorer::Explorer;
 use crate::making::{self, Making};
 use crate::output::{Level, Output};
 use crate::pick::{self, Surfaces};
+use crate::playing::{Endings, Playing, Plays};
 use crate::properties::{Kind, Property};
 use crate::registry::{Action, Panel};
 use crate::saving::{Saved, Unsaved};
@@ -46,6 +47,8 @@ pub enum Ask {
     ChooseFolder,
     /// A folder shown in the system's file manager.
     ShowFolder(PathBuf),
+    /// A file of code opened in VS Code, at a line if one is meant.
+    ShowCode(PathBuf, Option<usize>),
     Quit,
 }
 
@@ -187,6 +190,14 @@ pub struct State {
     /// Whether a dialog of the system's was asked for and is not closed. It may be seconds
     /// before it is there, so the window says so.
     pub choosing: bool,
+    /// The game that is played, which shows its tree in the place's stead.
+    pub(crate) playing: Option<Playing>,
+    /// Whether the properties of what is selected are changed here, as it was last found, and
+    /// what it was found for.
+    settable: (bool, Option<[u64; 4]>),
+    /// How games are played.
+    pub plays: Plays,
+    pub(crate) endings: Endings,
     asks: VecDeque<Ask>,
     actions: VecDeque<String>,
     /// Whether the computer is set to dark.
@@ -229,6 +240,10 @@ impl State {
             making_failed: None,
             question: None,
             choosing: false,
+            playing: None,
+            settable: (true, None),
+            plays: Plays::default(),
+            endings: Endings::default(),
             asks: VecDeque::new(),
             actions: VecDeque::new(),
             dark: false,
@@ -301,7 +316,7 @@ impl State {
     fn leave(&mut self, then: Leave) {
         self.end_typing(false);
         self.finish();
-        let is_saved = |state: &State| state.document.as_ref().is_none_or(Document::is_saved);
+        let is_saved = |state: &State| state.edited().is_none_or(Document::is_saved);
         if !is_saved(self) && self.preferences.auto_save {
             self.save();
         }
@@ -312,7 +327,7 @@ impl State {
     }
 
     fn ask_to_save(&mut self, then: Leave) {
-        let Some(document) = &self.document else {
+        let Some(document) = self.edited() else {
             return self.go_on(then);
         };
         let name = document.name();
@@ -323,7 +338,7 @@ impl State {
             false => state.ask_to_save(one.clone()),
         };
         let leave = move |state: &mut State| {
-            if let Some(document) = &mut state.document {
+            if let Some(document) = state.edited_mut() {
                 document.forget_changes();
             }
             state.go_on(other.clone());
@@ -355,6 +370,7 @@ impl State {
     }
 
     fn go_on(&mut self, then: Leave) {
+        self.stop();
         match then {
             Leave::Close => self.let_go(),
             Leave::Quit => self.ask(Ask::Quit),
@@ -370,18 +386,18 @@ impl State {
     /// Writes what was changed to the project's files. Returns whether all of it is there.
     pub fn save(&mut self) -> bool {
         self.finish();
-        let Some(document) = &mut self.document else {
+        let Some(document) = self.edited_mut() else {
             return true;
         };
         let done = document.save();
         self.say_saved(done);
-        self.document.as_ref().is_none_or(Document::is_saved)
+        self.edited().is_none_or(Document::is_saved)
     }
 
     /// Saves because the person wants it, and says what was written.
     pub fn save_now(&mut self) {
         self.finish();
-        if let Some(document) = &mut self.document {
+        if let Some(document) = self.edited_mut() {
             let mut done = document.save();
             let count = match done.files.len() {
                 1 => "saved 1 file".to_owned(),
@@ -401,7 +417,7 @@ impl State {
     /// Saves what was changed if that is due.
     pub(crate) fn save_if_due(&mut self, now: f64) {
         let auto = self.preferences.auto_save;
-        let document = self.document.as_mut();
+        let document = self.edited_mut();
         if let Some(done) = document.and_then(|document| document.save_if_due(auto, now)) {
             self.say_saved(done);
         }
@@ -541,7 +557,15 @@ impl State {
         let Some(unsaved) = more.filter(|unsaved| unsaved.has_more()) else {
             return;
         };
+        // A script's text may be among them, whose file had another by then.
+        let code = |state: &mut State, does| {
+            if let Some(document) = &mut state.document {
+                document.change_code(does);
+            }
+        };
+        code(self, true);
         let done = self.edit("Put back changes", |edit| unsaved.put_into(edit));
+        code(self, false);
         for why in done.into_iter().flatten() {
             let words = format!("not put back: {why}");
             self.output.say(Level::Warning, words);
@@ -614,7 +638,7 @@ impl State {
     }
 
     /// Lets go of what was of the place that was open.
-    fn forget_place(&mut self) {
+    pub(crate) fn forget_place(&mut self) {
         self.selection.clear();
         self.surfaces = Surfaces::default();
         self.typing = None;
@@ -626,7 +650,29 @@ impl State {
     /// Whether there is a place open that can be changed.
     pub fn can_change(&self) -> bool {
         let document = self.document.as_ref();
-        document.is_some_and(|document| document.only_looked_at().is_none())
+        let can = document.is_some_and(|document| document.only_looked_at().is_none());
+        can && self.playing_lets_change()
+    }
+
+    /// Finds whether the properties of what is selected are changed here. Those of code are
+    /// not, but in the running game.
+    pub(crate) fn find_settable(&mut self) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let selected = self.selection.revision();
+        // One that was new has a file once it is saved.
+        let saved = document.is_saved().into();
+        let of = Some([document.serial(), document.model().moves(), selected, saved]);
+        if self.settable.1 != of {
+            let code = self.selection.ids().iter().any(|id| document.is_code(*id));
+            self.settable = (!code, of);
+        }
+    }
+
+    /// Whether the properties of what is selected can be changed.
+    pub fn can_set(&self) -> bool {
+        self.can_change() && self.settable.0
     }
 
     /// Changes the place. All that is done is one step to take back, called `name`, or part of
@@ -693,6 +739,11 @@ impl State {
     /// [called off](Self::cancel), or the pointer lets go. Says why if the place cannot be
     /// changed.
     pub fn begin(&mut self, name: &str) -> bool {
+        if !self.playing_lets_change() {
+            let words = format!("{name}: wait for the game to start");
+            self.output.say(Level::Warning, words);
+            return false;
+        }
         let Some(document) = &mut self.document else {
             return false;
         };
@@ -749,12 +800,18 @@ impl State {
     }
 
     pub fn undo(&mut self) {
+        if !self.playing_lets_change() || self.step_kept(false) {
+            return;
+        }
         let selected = self.selection.ids().to_vec();
         let undone = self.document.as_mut().and_then(|d| d.undo(&selected));
         self.select_again(undone);
     }
 
     pub fn redo(&mut self) {
+        if !self.playing_lets_change() || self.step_kept(true) {
+            return;
+        }
         let redone = self.document.as_mut().and_then(Document::redo);
         self.select_again(redone);
     }
@@ -768,7 +825,7 @@ impl State {
     }
 
     /// Selects nothing that is in the place no more.
-    fn keep_selection(&mut self) {
+    pub(crate) fn keep_selection(&mut self) {
         let Some(document) = &self.document else {
             return;
         };

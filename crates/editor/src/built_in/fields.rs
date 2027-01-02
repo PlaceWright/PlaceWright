@@ -63,7 +63,9 @@ fn line(ui: &mut Ui, state: &State, text: &str, colour: Use) -> Response {
 
 /// Whether a value can be given now.
 fn can(state: &State, property: &Property) -> bool {
-    property.can_change && state.can_change()
+    // The name of code is its file's, which is given another here.
+    let named = property.name == "Name" && state.can_change();
+    property.can_change && (named || state.can_set())
 }
 
 fn words(ui: &mut Ui, state: &mut State, property: &Property) {

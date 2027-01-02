@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use super::owner;
 use crate::document::Document;
 use crate::icons::Icon;
 use crate::properties::{self, Group, Kind, Property, ATTRIBUTES, TAGS};
@@ -52,6 +53,8 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         return;
     };
     title(ui, state);
+    owner::show(ui, state);
+    state.find_settable();
     let wanted = state.property_filter.trim().to_lowercase();
     ui.spacing_mut().item_spacing.y = 0.0;
     let list = egui::ScrollArea::vertical().auto_shrink(false);
@@ -60,7 +63,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         // These two are there to be added to though there is nothing in them.
         let added: Vec<Group> = [ATTRIBUTES, TAGS]
             .into_iter()
-            .filter(|name| state.can_change() && !groups.iter().any(|group| group.name == *name))
+            .filter(|name| state.can_set() && !groups.iter().any(|group| group.name == *name))
             .map(|name| Group {
                 name: name.to_owned(),
                 properties: Vec::new(),
@@ -74,7 +77,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                 TAGS => Some(add_tag as fn(&mut Ui, &mut State)),
                 _ => None,
             };
-            let adds = adds.filter(|_| state.can_change() && wanted.is_empty());
+            let adds = adds.filter(|_| state.can_set() && wanted.is_empty());
             if of_group.is_empty() && adds.is_none() {
                 continue;
             }
@@ -193,7 +196,7 @@ fn groups(ui: &Ui, document: &Document, selection: &Selection) -> Option<Rc<Vec<
         document.serial(),
         selection.revision(),
         // Where a part is does not count as one of its settings.
-        document.history().revision(),
+        document.revision(),
         changes.fold(0, |all: u64, change| {
             all.wrapping_mul(31).wrapping_add(change)
         }),
@@ -236,7 +239,6 @@ fn title(ui: &mut Ui, state: &State) {
     ui.add_space(2.0);
     let words = RichText::new(words).color(state.colour(Use::TextFaint));
     ui.add(egui::Label::new(words).truncate());
-    ui.add_space(2.0);
 }
 
 /// A group's name, which folds it. Returns whether it is open.
@@ -310,7 +312,7 @@ fn row(ui: &mut Ui, state: &mut State, registry: &Registry, property: &Property,
     }
     let value = Rect::from_min_max(pos2(split, rect.top()), rect.max - vec2(4.0, 0.0));
     let mut value = value;
-    if property.kind != Kind::Property && state.can_change() {
+    if property.kind != Kind::Property && state.can_set() {
         value.max.x -= 20.0;
         let at = Rect::from_min_size(pos2(value.right() + 2.0, rect.top()), vec2(18.0, ROW));
         let mut end = ui.new_child(

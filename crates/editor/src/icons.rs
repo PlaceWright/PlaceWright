@@ -22,6 +22,12 @@ pub enum Icon {
     Turn,
     Resize,
     Snap,
+    Play,
+    Stop,
+    // Who owns an instance.
+    Code,
+    PlaceFile,
+    Running,
     // What an instance is.
     Part,
     Mesh,
@@ -194,6 +200,26 @@ impl Icon {
             Icon::Search => {
                 ring(6.8, 6.8, 4.3);
                 draw(&[(10.0, 10.0), (14.0, 14.0)]);
+            }
+            Icon::Play => fill(&[(4.5, 2.5), (13.0, 8.0), (4.5, 13.5)], colour),
+            Icon::Stop => square(3.5, 3.5, 9.0, 9.0, colour, line),
+            Icon::Code => {
+                draw(&[(5.5, 4.0), (1.8, 8.0), (5.5, 12.0)]);
+                draw(&[(10.5, 4.0), (14.2, 8.0), (10.5, 12.0)]);
+            }
+            Icon::PlaceFile => {
+                draw(&[
+                    (9.5, 2.0),
+                    (4.0, 2.0),
+                    (4.0, 14.0),
+                    (12.5, 14.0),
+                    (12.5, 5.0),
+                ]);
+                draw(&[(12.5, 5.0), (9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
+            }
+            Icon::Running => {
+                ring(8.0, 8.0, 6.0);
+                fill(&[(6.5, 5.0), (11.0, 8.0), (6.5, 11.0)], colour);
             }
             Icon::Plus => {
                 draw(&[(8.0, 3.0), (8.0, 13.0)]);

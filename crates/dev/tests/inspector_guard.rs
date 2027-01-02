@@ -24,3 +24,21 @@ fn no_crate_depends_on_the_inspector() {
     }
     assert!(read > 10);
 }
+
+/// What the editor is told of a game that it plays is for that alone too. The editor has it,
+/// and the program that has the inspector.
+#[test]
+fn no_other_crate_tells_the_editor_of_a_running_game() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut users: Vec<String> = fs::read_dir(crates)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|folder| {
+            let manifest = fs::read_to_string(folder.join("Cargo.toml"));
+            manifest.is_ok_and(|manifest| manifest.contains("placewright-running.workspace"))
+        })
+        .map(|folder| folder.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    users.sort();
+    assert_eq!(users, ["editor", "inspect"]);
+}

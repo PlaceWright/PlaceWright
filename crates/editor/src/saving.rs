@@ -4,9 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use placewright_core::DataModel;
+use placewright_core::{DataModel, InstanceId};
 use placewright_native::files::{own_folder, OWN_FOLDER};
-use placewright_project::{whole_place, Changed, Files, Opened, Recovered};
+use placewright_project::{whole_place, Changed, Files, Opened, Recovered, Source};
 
 use crate::commands::{Edit, History};
 use crate::recovering;
@@ -83,6 +83,11 @@ impl Saving {
             given_up: None,
             seen: (0, 0.0),
         })
+    }
+
+    /// Where an instance came from.
+    pub fn source(&self, id: InstanceId) -> Option<&Source> {
+        self.files.source(id)
     }
 
     pub fn is_saved(&self, history: &History) -> bool {

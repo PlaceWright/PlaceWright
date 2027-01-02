@@ -5,7 +5,7 @@ Part of the [headless core design](../core-design.md): `placewright-cli dev`, wh
 ```text
 placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>]
                     [--clients <n>] [--lag <ms>] [--trust | --no-compile]
-                    [--wait-for-debugger]
+                    [--wait-for-debugger] [--tree <file>] [--until-input-ends]
                     [-- <player options>]
 ```
 
@@ -60,6 +60,8 @@ Of each place of the game, `Opened::files`, the project file, the world's place 
 Ctrl-C is heard by `dev` alone, which closes the game first. A second one waits for nothing.
 
 `--keep-window <file>` has the player write where its window is as it closes, and open there the next time, without taking the keyboard from the editor that the file was saved in.
+
+**`dev` itself ends with its input** where it is given `--until-input-ends`, as [the editor](editor-play.md#playing) gives it. With `--tree <file>` it plays a [copy of a place](editor-play.md#the-copy) in the stead of the place.
 
 ## The inspector
 

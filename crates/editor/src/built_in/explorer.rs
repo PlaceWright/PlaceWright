@@ -7,6 +7,7 @@ use egui::{
 
 use placewright_core::InstanceId;
 
+use super::owner;
 use crate::commands;
 use crate::explorer::Row;
 use crate::registry::Registry;
@@ -219,7 +220,17 @@ fn row(
         false => row.icon.colour(),
     };
     row.icon.paint(ui.painter(), icon, state.colour(colour));
-    let name = Rect::from_min_max(pos2(icon.right() + 5.0, rect.top()), rect.max);
+    let mut name = Rect::from_min_max(pos2(icon.right() + 5.0, rect.top()), rect.max);
+    let mark = owner::mark(state, row.id);
+    if let Some((mark, _)) = mark {
+        name.max.x -= 18.0;
+        let at = Rect::from_min_size(pos2(name.right() + 2.0, rect.top() + 4.0), vec2(12.0, 12.0));
+        let colour = match selected {
+            true => Use::TextOnSelection,
+            false => Use::TextFaint,
+        };
+        mark.paint(ui.painter(), at, state.colour(colour));
+    }
     let colour = match (selected, row.found) {
         (true, _) => Use::TextOnSelection,
         (false, true) => Use::Text,
@@ -267,7 +278,8 @@ fn row(
         // The arrow keys go on from here.
         ui.memory_mut(|memory| memory.request_focus(list));
     }
-    response.on_hover_text(format!("{} ({})", row.name, row.class));
+    let about = mark.map_or_else(String::new, |(_, words)| format!("\n{words}"));
+    response.on_hover_text(format!("{} ({}){about}", row.name, row.class));
 }
 
 /// The box an instance is given another name in, where its name was.

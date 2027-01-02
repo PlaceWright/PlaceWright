@@ -1,11 +1,12 @@
 //! `placewright-dev-player <place> [options of placewright-player] [--serve <file> |
-//! --with <file> --player <n> --of <n>] [--lag <ms>] [--link <file>] [--inspect]
-//! [--theme dark|light]`:
+//! --with <file> --player <n> --of <n>] [--lag <ms>] [--link <file>] [--editor <file>]
+//! [--inspect] [--theme dark|light]`:
 //! the player that `placewright-cli dev` runs. It is part of PlaceWright and of no game.
 //!
 //! By itself it is a game played in one window. With `--serve` it has the servers of a game
 //! alone, and writes where they are to the file, which each window is then started `--with`.
-//! `--link` names the file of `dev`'s link, over which a code editor stops scripts at a line.
+//! `--link` names the file of `dev`'s link, over which a code editor stops scripts at a line,
+//! and `--editor` that of PlaceWright's editor, which shows the tree of the place it plays.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -15,9 +16,9 @@ use std::time::Duration;
 
 use placewright_inspect::debug::Debugger;
 use placewright_inspect::wire::{self, Meeting};
-use placewright_inspect::{Hub, Inspector, Options};
+use placewright_inspect::{with_editor, Hub, Inspector, Options};
 use placewright_native::clock::GameClock;
-use placewright_player::tool::{Tile, Tools};
+use placewright_player::tool::{ServerTool, Tile, Tools};
 
 #[derive(Default)]
 struct Asked {
@@ -27,9 +28,20 @@ struct Asked {
     of: Option<u32>,
     lag: Duration,
     link: Option<PathBuf>,
+    editor: Option<PathBuf>,
     inspector: Options,
     /// What is the player's own.
     rest: Vec<String>,
+}
+
+impl Asked {
+    /// What is beside the servers, with the editor beside it if that is to see them.
+    fn beside(&self, tool: ServerTool) -> ServerTool {
+        match &self.editor {
+            Some(file) => with_editor(tool, file.clone()),
+            None => tool,
+        }
+    }
 }
 
 fn asked(args: impl Iterator<Item = String>) -> Result<Asked, String> {
@@ -52,6 +64,7 @@ fn asked(args: impl Iterator<Item = String>) -> Result<Asked, String> {
                 asked.lag = Duration::from_millis(lag);
             }
             "--link" => asked.link = Some(value()?.into()),
+            "--editor" => asked.editor = Some(value()?.into()),
             "--inspect" => asked.inspector.open = true,
             "--theme" => {
                 asked.inspector.dark = Some(match value()?.as_str() {
@@ -84,7 +97,7 @@ fn main() -> ExitCode {
     if let Some(file) = &asked.serve {
         let clock = GameClock::default();
         let hub = Hub::apart(clock.clone(), debugger);
-        let tool = hub.server_tool();
+        let tool = asked.beside(hub.server_tool());
         return placewright_player::serve_with(&asked.rest, tool, asked.lag, &clock, |join| {
             let (inspector, secret) = wire::listen(&hub)?;
             let meeting = Meeting {
@@ -110,7 +123,7 @@ fn tools(asked: &Asked, debugger: Option<Debugger>) -> Result<Tools, String> {
         let window = Inspector::new(hub.link(1), 1, false, asked.inspector);
         let window = window.debugging(debugger);
         return Ok(Tools {
-            servers: Some(servers),
+            servers: Some(asked.beside(servers)),
             window: Some(Box::new(window)),
             lag: asked.lag,
             ..Tools::default()

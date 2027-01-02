@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use mlua::Lua;
-use placewright_core::InstanceId;
+use placewright_core::{DataModel, InstanceId};
 
 use super::unbuilt;
 use crate::runtime::{Runtime, Shared};
@@ -35,10 +35,14 @@ impl Runtime {
 
     /// The script that made an instance, or what it is in, as it made that.
     pub fn maker_of(&self, id: InstanceId) -> Option<Maker> {
+        self.maker_in(&self.shared.model.borrow(), id)
+    }
+
+    /// The same for one who holds the tree.
+    pub fn maker_in(&self, model: &DataModel, id: InstanceId) -> Option<Maker> {
         if !self.shared.notes_makers.get() {
             return None;
         }
-        let model = self.shared.model.borrow();
         let above = |id: &InstanceId| model.parent(*id).ok().flatten();
         std::iter::successors(Some(id), above).find_map(|id| {
             let made = model.attached::<MadeBy>(id).ok()?;

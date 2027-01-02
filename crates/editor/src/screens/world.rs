@@ -83,6 +83,13 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         };
         (tool.run)(&input, state);
     }
+    if state.shows_game() {
+        // So that nobody takes the running game for the place.
+        let line = egui::Stroke::new(2.0, state.colour(Use::Accent));
+        let inside = egui::StrokeKind::Inside;
+        ui.painter()
+            .rect_stroke(rect, CornerRadius::ZERO, line, inside);
+    }
     menu(state, &response, over, registry);
     if !state.flown {
         hint(ui, state, rect);

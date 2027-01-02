@@ -15,6 +15,7 @@ placewright-native.workspace = true
 placewright-player.workspace = true
 placewright-project.workspace = true
 placewright-replication.workspace = true
+placewright-running.workspace = true
 placewright-script.workspace = true
 placewright-server.workspace = true
 placewright-simulation.workspace = true

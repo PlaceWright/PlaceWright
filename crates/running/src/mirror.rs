@@ -87,6 +87,22 @@ impl Watching {
         self.by_hand.get(&id).into_iter().flatten()
     }
 
+    /// Every instance that a person gave a property of a value as the game ran.
+    pub fn changed_by_hand(&self) -> impl Iterator<Item = InstanceId> + '_ {
+        self.by_hand.keys().copied()
+    }
+
+    /// What is in the tree of the place, by the number each had where that was copied.
+    pub fn of_place(&self) -> HashMap<u64, InstanceId> {
+        let all = self.origins.iter().filter_map(|(name, origin)| {
+            let Origin::Place(number) = origin else {
+                return None;
+            };
+            Some((*number, self.mirror.instance(*name)?))
+        });
+        all.collect()
+    }
+
     /// Sends what was changed in the tree since the last time, and takes in what the game
     /// says for as long as there is `more` time.
     pub fn turn(&mut self, model: &mut DataModel, more: impl Fn() -> bool) -> Turned {

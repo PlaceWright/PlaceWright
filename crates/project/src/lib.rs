@@ -26,6 +26,7 @@ mod rules;
 mod source;
 mod sourcemap;
 mod texts;
+mod typescript;
 mod values;
 mod views;
 mod writer;
@@ -49,6 +50,7 @@ pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
 pub use sourcemap::sourcemap;
 pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
+pub use typescript::typescript_of;
 pub use writer::{
     whole_place, Changed, Changes, Files, Folder, Options, Plan, Recovered, LOOSE_PARTS,
 };

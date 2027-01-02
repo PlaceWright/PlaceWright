@@ -15,7 +15,9 @@ pub mod handles;
 pub mod icons;
 pub mod making;
 pub mod output;
+pub mod owners;
 pub mod pick;
+pub mod playing;
 pub mod properties;
 mod recovering;
 pub mod registry;
@@ -91,6 +93,7 @@ impl Editor {
     pub fn tick(&mut self, now: f64) -> bool {
         let before = self.seen();
         self.state.finish_opening();
+        self.state.play_turn();
         self.state.save_if_due(now);
         for (level, words) in self.state.themes.look(now) {
             self.state.output.say(level, words);
@@ -103,10 +106,17 @@ impl Editor {
     }
 
     /// What may be another after a tick, and is then to be drawn.
-    fn seen(&self) -> (Theme, u64, bool) {
-        let document = self.state.document.as_ref();
-        let saved = document.is_none_or(Document::is_saved);
-        (self.state.theme().clone(), self.state.output.said(), saved)
+    fn seen(&self) -> (Theme, u64, bool, Option<(u64, u64)>) {
+        let state = &self.state;
+        let saved = state.edited().is_none_or(Document::is_saved);
+        let document = state.document.as_ref();
+        let shown = document.map(|document| (document.serial(), document.revision()));
+        (state.theme().clone(), state.output.said(), saved, shown)
+    }
+
+    /// How long it may rest before the next [`tick`](Self::tick) at the most, in seconds.
+    pub fn rests(&self) -> f64 {
+        self.state.play_rests().unwrap_or(themes::LOOK_EVERY)
     }
 
     /// Writes the preferences, if they changed.
