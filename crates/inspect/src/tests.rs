@@ -98,8 +98,8 @@ impl Played {
         let alone = placewright_project::alone(folder);
         let opened = alone.open(&classes).unwrap();
         let clock = GameClock::default();
-        let hub = Hub::apart(clock.clone());
-        let beside = hub.server_tool()(Started {
+        let hub = Hub::apart(clock.clone(), None);
+        let beside = hub.server_tool().started(Started {
             place: PLACE,
             alone: &alone,
             file: None,
@@ -430,7 +430,7 @@ fn a_window_in_another_process_follows_the_servers_clock() {
 #[test]
 fn nobody_without_the_secret_is_answered() {
     use std::io::{Read, Write};
-    let hub = Hub::apart(GameClock::default());
+    let hub = Hub::apart(GameClock::default(), None);
     let (address, secret) = wire::listen(&hub).unwrap();
     let wrong = format!("placewright-inspector-1{}", "0".repeat(secret.len()));
     let page = format!(

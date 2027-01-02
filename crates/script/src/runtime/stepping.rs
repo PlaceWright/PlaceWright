@@ -90,7 +90,15 @@ impl Runtime {
     pub fn open_step(&self, dt: f64, parts: u32) -> OpenStep {
         let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
         let shared = &self.shared;
+        let given = shared.native.given();
         shared.native.take(&self.lua);
+        if let Some(debugs) = shared
+            .debugs
+            .get()
+            .filter(|_| shared.native.given() != given)
+        {
+            debugs.made(&self.lua);
+        }
         collecting::catch_up(shared);
         self.shared.tweens.begin(dt);
         // What the stores answered resumes its threads in this step.

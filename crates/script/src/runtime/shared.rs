@@ -58,6 +58,8 @@ pub(crate) struct Shared {
     pub(crate) refusing: Cell<bool>,
     pub(super) watchdog: Watchdog,
     pub(super) native: Native,
+    /// Who is told of each script, for a game whose scripts are stopped and looked into.
+    pub(super) debugs: OnceCell<Rc<dyn super::debugged::Debugs>>,
     /// The keyboard and the mouse, and the functions bound to the render step.
     pub(crate) input: InputState,
     /// What the player has to play with.

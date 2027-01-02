@@ -76,6 +76,11 @@ impl Turns {
         self.behind.get()
     }
 
+    /// Has the turn go on for ever. What may be stopped at the end of one still may be.
+    pub(super) fn never_ends(&self) {
+        self.until.set(Some(f64::INFINITY));
+    }
+
     /// Whether a thread was stopped at the end of the turn, or is held until that one is
     /// done.
     pub(super) fn has_stopped(&self, thread: &Thread) -> bool {

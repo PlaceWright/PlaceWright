@@ -77,6 +77,7 @@ impl Runtime {
             refusing: Cell::new(false),
             watchdog: Watchdog::new(),
             native: Default::default(),
+            debugs: OnceCell::new(),
             input: InputState::default(),
             devices: Default::default(),
             touch: Default::default(),

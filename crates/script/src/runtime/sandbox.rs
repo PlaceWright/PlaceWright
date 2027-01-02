@@ -131,7 +131,7 @@ pub(crate) fn register_os(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> 
 /// Turns on Luau's sandbox mode. Call once every global is in place.
 pub(crate) fn seal(lua: &Lua) -> mlua::Result<()> {
     lua.sandbox(true)?;
-    lua.set_compiler(super::compiler(super::Optimised::ToDebug));
+    lua.set_compiler(super::compiler(super::Optimised::ToDebug, false));
     Ok(())
 }
 

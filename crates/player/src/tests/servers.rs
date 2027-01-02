@@ -148,6 +148,7 @@ fn a_server_stops_once_what_is_bound_to_its_close_has_run() {
         sink,
         &[("closing".to_owned(), script.to_owned())],
         &Default::default(),
+        |_| {},
         || panic!("the script failed"),
     )
     .unwrap();
@@ -208,6 +209,7 @@ fn a_server_that_stands_still_has_saved_what_was_asked_of_it() {
             sink,
             &[("script".to_owned(), script.to_owned())],
             clock,
+            |_| {},
             || panic!("the script failed"),
         );
         (served.unwrap(), output)

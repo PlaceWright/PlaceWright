@@ -7,6 +7,7 @@
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -163,7 +164,7 @@ pub fn connect(meeting: &Meeting, player: u32) -> Result<Link, String> {
         let _ = stream.shutdown(std::net::Shutdown::Both);
     })?;
     Ok(Link {
-        send: Box::new(move |said| {
+        send: Rc::new(move |said| {
             let _ = to_hub.send(said);
         }),
         from,
