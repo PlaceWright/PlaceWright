@@ -8,7 +8,6 @@
 
 pub mod assets;
 pub mod build;
-pub mod keys;
 pub mod scan;
 pub mod screens;
 pub mod state;
@@ -16,6 +15,7 @@ pub mod style;
 
 pub use assets::Services;
 pub use build::Report;
+pub use placewright_download::keys;
 pub use screens::Dialogs;
 pub use state::{
     App, LookUp, Notice, PlaceId, PlaceSummary, Stage, Standalone, Stands, Step, Tick, Wizard,

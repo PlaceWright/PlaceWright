@@ -69,3 +69,4 @@ plan.apply()?;       // all of it, or none
 | Tell what is used nowhere | An `Asset` with no `uses` that was not `added` |
 | Tell of names that cannot be used | `Files::notes()` |
 | Rename | `naming::rename`, then `apply` |
+| Show where each stands on Roblox, and upload | [`placewright-upload`](asset-uploads.md#the-library) |

@@ -4437,6 +4437,7 @@ dependencies = [
  "placewright-assets",
  "placewright-classdata",
  "placewright-core",
+ "placewright-download",
  "placewright-native",
  "placewright-pack",
  "placewright-packager",
@@ -4449,6 +4450,7 @@ dependencies = [
  "placewright-testkeys",
  "placewright-testkit",
  "placewright-unify",
+ "placewright-upload",
  "serde_json",
 ]
 
@@ -4503,6 +4505,7 @@ name = "placewright-download"
 version = "0.2.0"
 dependencies = [
  "flate2",
+ "keyring",
  "placewright-native",
  "placewright-pack",
  "placewright-roles",
@@ -5315,6 +5318,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-upload"
+version = "0.2.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-download",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-packager",
+ "placewright-place",
+ "placewright-project",
+ "placewright-sound",
+ "placewright-testkit",
+ "placewright-unify",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "placewright-video"
 version = "0.2.0"
 dependencies = [
@@ -5376,7 +5398,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
- "keyring",
  "modern-egui",
  "placewright-apk",
  "placewright-download",

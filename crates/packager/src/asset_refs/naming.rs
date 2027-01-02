@@ -56,8 +56,8 @@ impl fmt::Display for Left {
     }
 }
 
-/// How a path that is no whole text is, in words.
-fn why_not(form: Form) -> &'static str {
+/// Why a path that is no whole text stays, in words. Empty for a whole one.
+pub fn why_not(form: Form) -> &'static str {
     match form {
         Form::Whole => "",
         Form::Piece => "a script puts it together as it runs",

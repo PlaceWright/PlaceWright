@@ -3,6 +3,10 @@
 //!
 //! `placewright-cli assets rename <placewright.toml> <path> <new path>`: gives a file of the
 //! assets folder another name, in all that names it too.
+//!
+//! [`upload`] has `assets upload` and `assets write-ids`.
+
+mod upload;
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -10,11 +14,15 @@ use std::path::Path;
 use placewright_packager::assets::{self, Asset, Files, Seen};
 use placewright_packager::{naming, project, MadeId, PlaceReport, Project};
 
+pub(crate) use upload::{owner, put_ids};
+
 use crate::{flags, CliError};
 
 pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     match args.split_first() {
         Some((first, rest)) if first == "rename" => rename(rest),
+        Some((first, rest)) if first == "upload" => upload::upload(rest),
+        Some((first, rest)) if first == "write-ids" => upload::write_ids(rest),
         _ => list(args),
     }
 }
@@ -69,7 +77,14 @@ fn list(args: &[String]) -> Result<(), CliError> {
     for note in files.notes() {
         let _ = writeln!(text, "warning: {note}");
     }
+    upload::stands(&project, &files, &mut text)?;
     crate::print(&text)
+}
+
+/// A file's path, given as it is written in the game or as the folder has it.
+fn plain(path: &str) -> String {
+    let path = placewright_core::value::asset::project_path(path).unwrap_or(path);
+    path.to_owned()
 }
 
 fn rename(args: &[String]) -> Result<(), CliError> {
@@ -80,11 +95,6 @@ fn rename(args: &[String]) -> Result<(), CliError> {
         )));
     };
     let project = read(path)?;
-    // As it is written in the game, or as the folder has it.
-    let plain = |path: &str| {
-        let path = placewright_core::value::asset::project_path(path).unwrap_or(path);
-        path.to_owned()
-    };
     let plan = naming::rename(&project, &plain(from), &plain(to)).map_err(CliError::failed)?;
     plan.apply().map_err(CliError::failed)?;
     let mut text = String::new();

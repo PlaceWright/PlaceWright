@@ -4,6 +4,7 @@
 //! - [`animations`]: an animation file.
 //! - [`clothes`]: a body and layered clothing to put on it.
 //! - [`places`]: the saved places of `fixtures/places`, and finding things in a tree.
+//! - [`open_cloud`]: a stand-in for the service that assets are uploaded to.
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
 //! - [`remotes`]: a place whose scripts use every kind of remote.
 //! - [`text`]: a tree as text, to compare two.
@@ -19,6 +20,7 @@ pub mod files;
 pub mod links;
 pub mod meshes;
 pub mod network;
+pub mod open_cloud;
 pub mod places;
 pub mod process;
 pub mod remotes;

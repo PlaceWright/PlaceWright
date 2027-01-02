@@ -90,6 +90,8 @@ pub enum Stage {
     Sending,
     /// It arrived, and this operation of the service's tells what comes of it.
     Waiting(String),
+    /// It became this model, and the id of the mesh in it is yet to be read.
+    Arrived(u64),
     /// The service refused it, with why.
     Refused(String),
 }
@@ -172,10 +174,11 @@ impl Lock {
         for table in tables(&document, "attempt")? {
             let sent = read_sent(table)?;
             let text = |key| table.get(key).and_then(Item::as_str).map(str::to_owned);
-            let stage = match (text("operation"), text("refused")) {
-                (Some(operation), _) => Stage::Waiting(operation),
-                (None, Some(why)) => Stage::Refused(why),
-                (None, None) => Stage::Sending,
+            let stage = match (id_of(table, "model"), text("operation"), text("refused")) {
+                (Some(model), ..) => Stage::Arrived(model),
+                (None, Some(operation), _) => Stage::Waiting(operation),
+                (None, None, Some(why)) => Stage::Refused(why),
+                (None, None, None) => Stage::Sending,
             };
             lock.attempts.push(Attempt { sent, stage });
         }
@@ -222,6 +225,7 @@ impl Lock {
                 match &one.stage {
                     Stage::Sending => {}
                     Stage::Waiting(operation) => drop(table.insert("operation", value(operation))),
+                    Stage::Arrived(model) => drop(table.insert("model", value(*model as i64))),
                     Stage::Refused(why) => drop(table.insert("refused", value(why))),
                 }
                 table
@@ -256,6 +260,51 @@ impl Lock {
     pub fn of(&self, file: &str, to: To) -> Option<&Uploaded> {
         let same = |one: &&Uploaded| one.sent.file == file && one.sent.to == to;
         self.uploaded.iter().find(same)
+    }
+
+    /// How far a file is on its way to somebody.
+    pub fn attempt(&self, file: &str, to: To) -> Option<&Attempt> {
+        let same = |one: &&Attempt| one.sent.file == file && one.sent.to == to;
+        self.attempts.iter().find(same)
+    }
+
+    /// Notes how far a file is, in place of what was noted of it before.
+    pub fn attempted(&mut self, sent: Sent, stage: Stage) {
+        self.forget_attempt(&sent.file, sent.to);
+        self.attempts.push(Attempt { sent, stage });
+    }
+
+    pub fn forget_attempt(&mut self, file: &str, to: To) {
+        let same = |one: &Attempt| one.sent.file == file && one.sent.to == to;
+        self.attempts.retain(|one| !same(one));
+    }
+
+    /// Notes that a file was uploaded, and no more that it is on its way. The id it had
+    /// before is kept among those it was known by.
+    pub fn arrived(&mut self, sent: Sent, id: u64, model: Option<u64>, reviewing: bool) {
+        self.forget_attempt(&sent.file, sent.to);
+        let same = |one: &Uploaded| one.sent.file == sent.file && one.sent.to == sent.to;
+        let mut was = Vec::new();
+        if let Some(at) = self.uploaded.iter().position(same) {
+            let old = self.uploaded.remove(at);
+            was = old.was;
+            was.push(old.id);
+            was.retain(|old| *old != id);
+        }
+        self.uploaded.push(Uploaded {
+            sent,
+            id,
+            model,
+            was,
+            reviewing,
+        });
+    }
+
+    /// Everyone something was uploaded to or is on its way to.
+    pub fn owners(&self) -> std::collections::BTreeSet<To> {
+        let on_the_way = self.attempts.iter().map(|one| one.sent.to);
+        let there = self.uploaded.iter().map(|one| one.sent.to);
+        there.chain(on_the_way).collect()
     }
 
     /// Each id that stands for a file of the folder, with the file: those it has, and those
@@ -389,6 +438,10 @@ mod tests {
                 Attempt {
                     sent: sent("s.png", user),
                     stage: Stage::Sending,
+                },
+                Attempt {
+                    sent: sent("m.fbx", user),
+                    stage: Stage::Arrived(71),
                 },
                 Attempt {
                     sent: sent("r.png", user),

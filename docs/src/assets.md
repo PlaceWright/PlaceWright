@@ -38,7 +38,7 @@ Put `door.png` in `assets/images`, and write `asset://images/door.png` wherever 
 door.Texture = "asset://images/door.png"
 ```
 
-It works at once, with no upload and no Roblox account, when you run the game from its source and in everything you build. Roblox Studio does not know such a name.
+It works at once, with no upload and no Roblox account, when you run the game from its source and in everything you build. Roblox Studio does not know such a name: see [how to use your files there](#use-your-files-on-roblox).
 
 - Write the path as the file is called, with its ending. Capital letters count, on Windows too.
 - A script may put a path together as it runs. Every file in `assets` is in your game.
@@ -58,6 +58,53 @@ placewright-cli assets rename placewright.toml images/door.png doors/front.png
 ```
 
 It changes your scripts, `.json` files and `.rbxm` models, and renames nothing if the file is named somewhere it cannot change, such as in a `.rbxlx` file. It also tells you of lines that put a path together, which you have to look at yourself.
+
+## Use your files on Roblox
+
+You need this only if you also want your game on Roblox. PlaceWright uploads the files you name by path to your own account or group, and keeps the id each was given.
+
+1. Make an API key on your own account with the permissions `asset:read` and `asset:write`, and `legacy-asset:manage` too if you upload meshes. Add it in the wizard's Assets step, or set it as `PLACEWRIGHT_ROBLOX_API_KEY`. Never put it in your project.
+2. See what would be sent. The number is your user id, from the address of your Roblox profile. For a group, give `--group` and the group's id.
+
+   ```sh
+   placewright-cli assets upload placewright.toml --user 1234567
+   ```
+
+3. Give the same command with `--yes` to send the files.
+4. Write a place to open in Studio, with the ids in place of the paths:
+
+   ```sh
+   placewright-cli export placewright.toml "My Game.rbxl"
+   ```
+
+Your own files keep the paths. `export` lists what it could not turn into an id, such as a path that a script puts together.
+
+The ids are in `assets.lock.toml` beside your project file. Keep it in git: your team then uploads each file once, and a second upload sends only what you changed. There is no key in it.
+
+| Flag of `assets upload` | Does |
+|---|---|
+| `--yes` | Sends the files. Without it nothing is sent |
+| `--user <id>`, `--group <id>` | Who is to own them. Needed the first time, or once you have uploaded to several |
+| `--place <id>` | Takes the files one place uses, in place of the whole game's |
+| `--file <path>` | Takes this file, used or not. Can be given several times |
+| `--id <path>=<id>` | Says that a file is on Roblox already, under this id |
+| `--anew <path>` | Sends a file again that Roblox refused, or that may or may not have arrived |
+| `--key-name <name>` | Uses the key you gave this name in the wizard |
+
+- **Roblox checks each upload** and may refuse it. `placewright-cli assets placewright.toml` shows where each file stands.
+- **Limits:** 20 MB a file. Images must be under 8000 pixels a side and sounds at most 7 minutes. Roblox takes 100 sounds a month from a verified account, and 10 from another.
+- **Nothing is paid.** An upload that would cost Robux fails.
+- **Videos:** Roblox takes MP4 or MOV, and your game plays WebM. Keep both under one name, as `intro.webm` and `intro.mp4`, and name the WebM.
+- **Meshes:** keep the FBX or glTF a mesh was made from beside it under the same name, with one mesh in it.
+- **Fonts and whole models** are not uploaded.
+
+If you sync your folder into Studio with Rojo, Studio sees no picture at a path. Write the ids into your scripts and files instead:
+
+```sh
+placewright-cli assets write-ids placewright.toml --yes
+```
+
+From then on they name the ids. Your game still finds the files, as long as you keep `assets.lock.toml`.
 
 ## An id that was missed, or is none
 

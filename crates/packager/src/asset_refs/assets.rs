@@ -367,6 +367,11 @@ impl Files {
         }
     }
 
+    /// Every file of the folder that has a path, those named for ids too.
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
     /// What the developer should know of how the files are named: those no reference can
     /// name, and those only the case of their names tells apart.
     pub fn notes(&self) -> Vec<String> {
