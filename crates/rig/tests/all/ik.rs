@@ -3,7 +3,7 @@
 
 use placewright_core::value::vector::{dot, length, sub};
 use placewright_core::value::CFrame;
-use placewright_core::{InstanceId, Value};
+use placewright_core::{humanoid, InstanceId, Value};
 use placewright_rig::ik::{chain, Controls};
 use placewright_rig::{assemble, bundled, Rig};
 
@@ -54,16 +54,19 @@ impl Posing {
         part
     }
 
-    /// The default rig as a player's character is, which has a surface for clothes on each
-    /// limb.
+    /// The default rig as a player's character is, whose joints are marked.
     fn own() -> Posing {
         let mut posing = Posing::new();
         let rig = bundled::default_rig().unwrap();
         for part in rig.parts.iter().filter(|part| part.name != rig.root) {
             let limb = posing.stage.part(&part.name);
-            let wrap = child(&mut posing.stage.model, "WrapTarget", "Cage", limb);
-            let cage = Value::Content(Some(bundled::LIMB_CAGE.into()));
-            posing.set(wrap, "CageMeshContent", cage);
+            let joint = posing
+                .stage
+                .model
+                .find_first_child_of_class(limb, "Motor6D");
+            let (model, mark) = (&mut posing.stage.model, humanoid::LIMITED_JOINT);
+            let joint = joint.unwrap().unwrap();
+            model.set_unchecked(joint, mark, Value::Bool(true)).unwrap();
         }
         posing
     }
