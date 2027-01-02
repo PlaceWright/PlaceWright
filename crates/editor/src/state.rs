@@ -203,6 +203,8 @@ pub struct State {
     cameras: HashMap<PathBuf, (Camera, bool)>,
     /// Whether the window of preferences is open.
     pub preferring: bool,
+    /// Which group of them is in front, by its id.
+    pub preferring_group: String,
     /// Where in the window something new is put down, if not in the middle of the view.
     pub aimed: Option<Pos2>,
     /// What a tool keeps while the pointer holds something. It is gone when the pointer lets
@@ -286,6 +288,7 @@ impl State {
             places: Vec::new(),
             cameras: HashMap::new(),
             preferring: false,
+            preferring_group: String::new(),
             aimed: None,
             held: None,
             looking: false,

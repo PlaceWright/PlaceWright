@@ -397,7 +397,11 @@ fn preferences_are_set_in_their_window() {
     };
     press(&mut screen, Key::Comma, Modifiers::COMMAND);
     screen.rest();
-    keep(&screen.picture(), "preferences-dark.png");
+    for group in ["Appearance", "Building", "View"] {
+        screen.press(Role::Tab, group);
+        screen.rest();
+        keep(&screen.picture(), &format!("preferences-{group}.png"));
+    }
     let at = screen.at(Role::SpinButton, "Camera speed");
     screen.click(at, Modifiers::NONE);
     screen.step(vec![Event::Text("75".to_owned())]);
@@ -406,6 +410,8 @@ fn preferences_are_set_in_their_window() {
     let prefers = &screen.editor.state.preferences;
     assert!((prefers.camera_speed - 75.0).abs() < 0.01, "{prefers:?}");
     let is_by_itself = prefers.auto_save;
+    screen.press(Role::Tab, "General");
+    screen.rest();
     screen.press(Role::CheckBox, "Save by itself, as things are changed");
     assert_ne!(screen.editor.state.preferences.auto_save, is_by_itself);
     screen.tap(Key::Escape);

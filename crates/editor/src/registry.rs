@@ -156,6 +156,14 @@ pub struct ViewTool {
     pub run: Work,
 }
 
+/// Preferences that belong together: a tab of their window.
+#[derive(Clone)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    pub draw: Draw,
+}
+
 /// How a property's value is shown, for those it says it is for.
 #[derive(Clone)]
 pub struct Field {
@@ -179,7 +187,7 @@ macro_rules! entries {
         })*
     };
 }
-entries!(Action, Panel, Button, MenuEntry, ViewTool, Field);
+entries!(Action, Panel, Button, MenuEntry, ViewTool, Field, Group);
 
 impl Entry for Shortcut {
     fn key(&self) -> String {
@@ -233,6 +241,7 @@ pub struct Registry {
     pub menus: List<MenuEntry>,
     pub shortcuts: List<Shortcut>,
     pub tools: List<ViewTool>,
+    pub preferences: List<Group>,
     /// The last one that is for a property shows it, so that one added later can take over
     /// from the editor's own.
     pub fields: List<Field>,
@@ -258,6 +267,7 @@ impl Registry {
         without(&mut self.menus, owner);
         without(&mut self.shortcuts, owner);
         without(&mut self.tools, owner);
+        without(&mut self.preferences, owner);
         without(&mut self.fields, owner);
     }
 
@@ -303,6 +313,10 @@ impl Adding<'_> {
 
     pub fn tool(&mut self, tool: ViewTool) -> Result<(), String> {
         self.registry.tools.add(self.owner, tool)
+    }
+
+    pub fn preferences(&mut self, group: Group) -> Result<(), String> {
+        self.registry.preferences.add(self.owner, group)
     }
 
     pub fn field(&mut self, field: Field) -> Result<(), String> {

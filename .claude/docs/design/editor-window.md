@@ -80,7 +80,7 @@ The keys are Studio's: the right button looks about, the middle one moves sidewa
 
 Preferences are in `preferences.toml`, and a person's themes in `themes/` beside it: in `%APPDATA%\PlaceWright\editor` on Windows, `~/Library/Application Support/PlaceWright/editor` on macOS and `~/.config/PlaceWright/editor` on Linux. The themes folder is looked at twice a second while the editor is open. A preferences file that cannot be read is named with its line and never written over.
 
-**File > Preferences** (Ctrl+,) has the theme, saving by itself, the camera's speed and the steps of moving and turning. A number that a person sets is there and never in a menu, which is no place to drag or type one: a menu has what is done, and what is switched on and off.
+**File > Preferences** (Ctrl+,) has a tab for each group of preferences: General, Appearance, View and Building. A group is an entry in the registry's lists, as a panel is, so whoever adds a tool adds its preferences. A number that a person sets is there and never in a menu, which is no place to drag or type one: a menu has what is done, and what is switched on and off.
 
 ## Testing it
 

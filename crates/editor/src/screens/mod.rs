@@ -6,7 +6,7 @@ mod first;
 mod insert;
 mod making;
 pub mod parts;
-mod preferences;
+pub mod preferences;
 mod question;
 pub mod style;
 mod uploading;
@@ -36,7 +36,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     if state.document.is_none() {
         first::show(ui, state);
         uploading::show(ui, state);
-        preferences::show(ui, state);
+        preferences::show(ui, state, registry);
         making::show(ui, state);
         question::show(ui, state);
         first::show_choosing(ui, state);
@@ -51,7 +51,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .show(ui, |ui| world::show(ui, state, registry));
     insert::show(ui, state);
     uploading::show(ui, state);
-    preferences::show(ui, state);
+    preferences::show(ui, state, registry);
     making::show(ui, state);
     question::show(ui, state);
     first::show_busy(ui, state);
