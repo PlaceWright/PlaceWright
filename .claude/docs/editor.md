@@ -215,8 +215,17 @@ Scripts are written in VS Code, by beginners too. The editor has no script edito
 
 **Setting up**
 
-- **PlaceWright's installer offers VS Code** where it finds none, ticked, and fetches it from Microsoft's own address. It is not in our download: Microsoft's build has terms of its own. It adds our extension and the Luau one.
-- **Where there is still none,** as after the zip or on Linux, the editor says so on its first screen and again when a script is opened, with one button that installs it or opens its page.
+**VS Code is a step of installing PlaceWright,** not something a person is sent away to do. On Windows, in [our installer](release.md#the-installer):
+
+1. A page says that scripts are written in VS Code and that it will be installed too, ticked, with a link to Microsoft's terms. Where VS Code is found, the page is not shown and step 2 is passed over.
+2. Our installer fetches Microsoft's own installer for one user, which needs no administrator, as ours does not. It checks the file against the SHA-256 Microsoft publishes with it and its signature, and runs it with no window of its own. Our window shows one progress bar throughout.
+3. It adds our extension, from a file in our download so that the two always match, and the Luau language server's.
+4. The last page opens the editor, with everything ready.
+
+- **It is fetched, not held in our download:** Microsoft's build has terms of its own, and a copy of ours would be out of date. To the person there is no difference but needing a connection.
+- **If it fails,** with no connection or a wrong checksum, PlaceWright is installed all the same and the last page says what is missing. The editor then offers the same step.
+- **The same step is in the editor,** for the zip, for Linux, and for who unticked it: one button on the first screen and where a script is opened, with its progress there. On Linux it uses Microsoft's archive, unpacked for the one user.
+- **What was there is left alone.** A VS Code already installed keeps its version and settings and gains the two extensions. Removing PlaceWright removes our extension and leaves VS Code.
 - **Nothing else waits for it.** Worlds can be built and games played without it.
 - **A project recommends its extensions** in `.vscode/extensions.json`, which templates hold, so a teammate who opens the folder is offered them.
 
@@ -391,7 +400,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 7. **Joining terrain.** Terrain and other `.rbxm` files, and `merge-file`. **Check:** two branches that change different parts of the terrain place join with no question, and each voxel is what its side made it; two that dig in one spot ask about that area alone; two different materials put in one slot both look right after; `git merge` in a terminal gives the same file as the editor.
 8. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
 9. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
-10. **Starting out.** Templates of our own making, VS Code offered by the installer and the first screen, new scripts, and building the game through the wizard. **Check:** on a computer with neither PlaceWright nor VS Code, someone who has never made a game installs both, changes a script, and gets to a game they can send to a friend, with no help.
+10. **Starting out.** Templates of our own making, [VS Code as a step of our installer](#scripts-in-vs-code) and of the first screen, new scripts, and building the game through the wizard. **Check:** on a computer with neither PlaceWright nor VS Code, someone who has never made a game runs one installer, changes a script, and gets to a game they can send to a friend, with no help; with no connection, and with VS Code already there, the installer ends well too.
 11. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
 - **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
