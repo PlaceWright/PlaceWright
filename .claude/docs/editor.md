@@ -109,7 +109,7 @@ places/lobby/world/
 - **A folder in the tree is a folder on disk, and a model in it is one file.** A builder decides how the world is split by how they arrange it.
 - **Never a file for each part of a model.** Tens of thousands of small files are slow to open, on Windows above all. A big world should be hundreds of files.
 - **A file that grows too large is named**, with an offer to split it. The size is set by [measurement](#m13-project-folders-m).
-- **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions: Rojo's JSON has no form for the shared strings their shapes are kept in. Git keeps these files but cannot merge them.
+- **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions: Rojo's JSON has no form for the shared strings their shapes are kept in. Git keeps these files but cannot merge them; [the editor can](#joining-terrain).
 - **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
 - **Names.** Siblings may share a name in a tree and not on disk, and some names cannot be file names. The file's name is then changed and the real one kept inside. How, in a form Rojo reads alike, is settled in M13 slice 4.
 - **Loose parts**, those directly in `Workspace`, get a file each. Above 200 of them, import and the editor offer to group them into a model. They never do it unasked, since scripts may look for the parts where they are.
@@ -220,8 +220,26 @@ The editor has the part of git that is used every day, and shows what other git 
 - **Changes are seen in the view:** what moved has a ghost where it was, and what was added or removed is marked by colour and by a sign, so that colour is not the only difference.
 - **Changes are said in words,** as "Bridge moved 3 studs", with the lines of the file a click away.
 - **An instance's history:** the commits that changed it, by whom and when.
-- **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A binary file, such as terrain, is one side's or the other's whole.
+- **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A `.rbxm` is a tree of instances too and is joined the same way, with [terrain](#joining-terrain) cell by cell. Only the shape inside one union is one side's or the other's whole.
 - **It never acts by itself.** It makes no commit, pull or push unasked. Before it switches a branch or pulls, unsaved work is saved, and where uncommitted work would be in the way it stops and says so.
+
+### Joining terrain
+
+`placewright-terrain` [reads and writes the stored grid](design/terrain.md#the-stored-grid), so three versions of a terrain are joined voxel by voxel:
+
+| A voxel | Becomes |
+|---|---|
+| Changed on one side | That side's |
+| Changed alike on both | What both made it |
+| Changed differently on each | Asked about |
+
+- **Questions are about areas, not voxels.** Voxels to ask about that touch are one area, shown in the view, and the answer is ours, theirs or the common version. A chunk that is the same in two of the three versions is settled without looking at its voxels.
+- **Borders** where one side's work meets the other's may have a step in them. The editor marks them to be looked at; it smooths nothing unasked.
+- **Custom materials** are joined by slot. Where both sides filled one free slot with different materials, one moves to another free slot and its voxels with it. With no slot free, it is asked about.
+- **From other tools:** `placewright-cli merge-file <common> <ours> <theirs>` joins world files and terrain with no window, and fails, leaving our file as it was, where something must be asked. Git can be told to use it for `.model.json` and `.rbxm` files, so a merge in a terminal or a code editor asks for help only when it must. Git takes such a command only from each computer's own settings, so the editor offers to set it up, once for each. A merge made on a hosting site's page does not use it.
+- **What it does not help:** every commit of a changed terrain keeps another copy of the file. One file for each region would keep less, but Rojo maps terrain from one file, so it stays one until real projects show the need.
+
+### How git is run
 
 **It runs the git that is installed,** as code editors do. The developer's login, signing, hooks and large-file setup then work as they do elsewhere, and every tool sees the same state. The editor keeps no password. Git runs programs that a project's folder can name, hooks among them, so it is run only in a folder that is [trusted](#the-dev-runner).
 
@@ -277,10 +295,11 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
 5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
 6. **Git.** Changes in the view and in words, an instance's history, branches, pull and push, and clashes. **Check:** two branches that change different properties of one part join with no question; two that move the same part ask once and the answer is what is written; nothing is run from a folder that is not trusted.
-7. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
-8. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
-9. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
-10. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
+7. **Joining terrain.** Terrain and other `.rbxm` files, and `merge-file`. **Check:** two branches that change different parts of the terrain place join with no question, and each voxel is what its side made it; two that dig in one spot ask about that area alone; two different materials put in one slot both look right after; `git merge` in a terminal gives the same file as the editor.
+8. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
+9. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
+10. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
+11. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
 - **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
 ## Not in this plan
