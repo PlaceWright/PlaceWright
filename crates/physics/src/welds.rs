@@ -7,6 +7,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{constraint, DataModel, Follower, InstanceId, TreeChange};
 
 use crate::assembly::Weld;
+use crate::local::IsLocal;
 
 /// The classes that hold one part to another as one.
 const CLASSES: [&str; 10] = [
@@ -36,6 +37,8 @@ pub(crate) struct Welds {
     all: BTreeMap<InstanceId, Weld>,
     /// Whether another side's simulation was followed when they were read.
     follows: bool,
+    /// Says which welds only this side has: those no other side's word places.
+    pub(crate) is_local: Option<IsLocal>,
     /// The welds that hold each part.
     by_part: BTreeMap<InstanceId, BTreeSet<InstanceId>>,
     /// The welds between attachments, by each whose place they go by; and those of each.
@@ -287,6 +290,7 @@ impl Welds {
         if kind == "Weld" && named(placewright_core::humanoid::SEAT_WELD) {
             return None;
         }
+        let local = self.is_local.is_some_and(|is_local| is_local(model, id));
         match kind {
             "WeldConstraint" => {
                 let parts = two_parts(model, id)?;
@@ -295,14 +299,15 @@ impl Welds {
                 let last = self.all.get(&id).filter(|weld| {
                     weld.parts == parts && !parts.iter().any(|part| reseated.contains(part))
                 });
-                let told = (self.follows || last.is_some() && self.told(id))
+                let follows = self.follows && !local;
+                let told = (follows || last.is_some() && self.told(id))
                     .then(|| model.read(id).cframe(HELD_AT))
                     .flatten();
                 let offset = told.or(last.map(|last| last.offset)).unwrap_or_else(|| {
                     let offset = cframe(model, parts[0], "CFrame")
                         .inverse()
                         .times(&cframe(model, parts[1], "CFrame"));
-                    if !self.follows {
+                    if !follows {
                         self.took.push((id, offset));
                     }
                     offset
@@ -311,6 +316,7 @@ impl Welds {
                     parts,
                     offset,
                     motor: false,
+                    local,
                 })
             }
             "RigidConstraint" | "AnimationConstraint" => {
@@ -335,6 +341,7 @@ impl Welds {
                     parts: [one, two],
                     offset: first.times(&second.inverse()),
                     motor: false,
+                    local,
                 })
             }
             _ => {
@@ -349,6 +356,7 @@ impl Welds {
                     parts,
                     offset: first.times(&cframe(model, id, "C1").inverse()),
                     motor: kind == "Motor6D",
+                    local,
                 })
             }
         }

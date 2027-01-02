@@ -194,7 +194,9 @@ impl<W: PhysicsWorld> Physics<W> {
                 })
         };
         if !self.claimed.contains(&root) {
-            return !self.follows.has(root) || lent(true);
+            // One made just now is not yet known to be local.
+            let ours = self.locals.is_own(model, root) && !self.is_still(root);
+            return ours || !self.is_theirs(root) || lent(true);
         }
         let character = model.parent(root).ok().flatten();
         let given = character.is_some_and(|character| {

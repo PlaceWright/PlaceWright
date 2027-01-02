@@ -142,7 +142,7 @@ impl<W: PhysicsWorld> Physics<W> {
             return false;
         };
         // Whose a character is, its body says.
-        let theirs = self.follows.has(root) && !self.claimed.contains(&root);
+        let theirs = self.is_theirs(root) && !self.claimed.contains(&root);
         if theirs || is_walked(model, root) {
             return false;
         }

@@ -16,7 +16,7 @@ What is told to clients and the order of a frame follow Roblox and are decided; 
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
 | Characters it moves | Those that are no player's and no client [owns](characters-over-the-wire.md#loose-parts). A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and those that are no player's which it [owns](characters-over-the-wire.md#loose-parts). [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
-| Physics | Its own world, which moves every unanchored part no client [owns](characters-over-the-wire.md#loose-parts) | Its own world, which moves the unanchored parts it [owns](characters-over-the-wire.md#loose-parts) and holds the others where the server puts them |
+| Physics | Its own world, which moves every unanchored part no client [owns](characters-over-the-wire.md#loose-parts) | Its own world, which moves the unanchored parts it [owns](characters-over-the-wire.md#loose-parts) and those [its scripts made](characters-over-the-wire.md#what-a-clients-scripts-make), and holds the others where the server puts them |
 | Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](players.md#health-and-death) |
 | Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
 | Input, the camera, drawing | None | All of it |

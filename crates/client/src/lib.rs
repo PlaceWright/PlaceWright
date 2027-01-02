@@ -221,8 +221,8 @@ impl Client {
         runtime.carry_remotes();
         runtime.carry_streaming();
         runtime.carry_teleports();
-        // A client moves its own player's character, and those the server gives it
-        // that are no player's.
+        // A client moves its own player's character, and those that are no player's which
+        // the server gives it or its own scripts made.
         let streamed = streaming::Streamed::default();
         let held = streamed.held.clone();
         let mine = move |model: &DataModel, character| {
@@ -230,6 +230,7 @@ impl Client {
             match owner {
                 // One that stands still is held where it is, as another player's is.
                 Some(owner) => Some(owner) == players::local_player(model) && !held.own.get(),
+                None if !model.is_held_by_host(character) => true,
                 None => Ownership::of(model).is_some_and(|owners| owners.is_given(character)),
             }
         };
