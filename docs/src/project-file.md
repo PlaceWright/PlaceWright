@@ -31,10 +31,30 @@ One for each place.
 
 | Field | Default | What it is |
 |---|---|---|
-| `file` | Required | The `.rbxl` or `.rbxlx` |
+| `file` | Required | The `.rbxl` or `.rbxlx`, or a [Rojo project](#a-place-that-is-a-folder) |
 | `id` | `1`, for a game of one place | The id that teleports use. Needed when there are several places |
 | `start` | | `true` for the place players start in. Needed when there are several places |
 | `max-players` | `50` | The most players in one server, up to 700 |
+
+### A place that is a folder
+
+`file` may name a [Rojo](https://rojo.space) project in place of a place file: its `.project.json`, or a folder that has a `default.project.json`. PlaceWright reads the folder itself, so Rojo need not be installed.
+
+```toml
+[[places]]
+id = 1001
+file = "places/lobby/default.project.json"
+start = true
+
+[[places]]
+id = 1002
+file = "places/arena/default.project.json"
+```
+
+- Places can share code: give each project a `$path` to the same folder.
+- One place may be a folder while another is a place file.
+- A Rojo project's own `placeId` is not used. `check` warns where it is not the place's `id`.
+- `.yaml` files are not read. `check` warns of each, and of anything else in the folder that may not be as you meant.
 
 ## `[outputs]`
 

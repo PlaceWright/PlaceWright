@@ -21,6 +21,8 @@ The same crate reads animations saved from Studio; see [a game's own animations]
 
 ## The command
 
+A `<place>` is a place file or a [project folder](project-folders.md#opening-a-place).
+
 `placewright-cli tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
 `placewright-cli run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>] [--animation <id>=<file>]...` loads the place, starts its scripts, has [the player join](players.md#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](physics.md) and [the characters](character.md), as a game server's do, through `placewright_simulation::attach`. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit. Each `--animation` reads an [animation from Studio](rig-and-animation.md#a-games-own-animations) and makes it loadable under the id, as `--animation rbxassetid://123=walk.rbxm`.

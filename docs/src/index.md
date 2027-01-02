@@ -1,4 +1,4 @@
-# Your place files, as games you own
+# Your places, as games you own
 
 <div class="pw-lead">
 
@@ -25,7 +25,7 @@ From one project, any of these:
 - **A browser client**, which your server gives to players at a web address.
 - **An Android app**, to hand out yourself or [publish on Google Play](android.md).
 
-Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. If it saves a `.rbxl` or `.rbxlx`, PlaceWright can load it.
+Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. PlaceWright loads `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) straight from their folders.
 
 ## Where to go
 

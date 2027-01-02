@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): reading a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
 
-`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It writes nothing yet, and no command opens a folder yet.
+`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. Nothing here writes a folder.
 
 ## The interface
 
@@ -17,6 +17,19 @@ loaded.sources[&id].of("Size")                    // Some(Origin { file, place }
 - **`Loaded`** holds the tree, a `Source` for every instance, the warnings, and `files`: every file and folder that was read, and each optional path that was not there. It is what there is to watch.
 - **`Problem`** is an error or a warning: the file, the line where it can be told, what is wrong, and what to do. The first error ends the reading.
 - **The conversion is the loader's own.** `placewright_place::load_dom` takes a `WeakDom` in place of a file's bytes. What an XML place file gives back otherwise than it was put in is made so first: a part's colour is in bytes, text in attributes is bytes, and terrain has a colour for every material.
+
+## Opening a place
+
+Every program of ours that takes a place opens it by this crate, so a folder works wherever a place file does: `check`, `build`, `run` and `tree`, the player, the server, which `cargo web` starts, and the wizard.
+
+| Function | Gives |
+|---|---|
+| `open(path, classes)` | `Opened`: the tree, what kind of file it was in, where each instance came from, the warnings, and the `placeId` a project states. `path` is a place file, a `.project.json`, or a folder with a default one |
+| `alone(path)` | For a place played with no pack, what its game has for it: what the place is called, the assets folder, and the `placewright.toml`. `Alone::open` opens the place |
+| `name_of(path)` | What a place is called: its file's name, or its folder's for a default project, which are all called alike |
+
+- **The game of a place played alone** is that of the nearest `placewright.toml`, beside the place or in a folder above, that lists it. A place in `places/lobby/` so has the game's `assets/`. One that none lists has what is beside it. A `placewright.toml` that is not TOML is warned of.
+- **The engine does not know of folders.** `placewright-native` is given an opened tree and the paths (`loose::Around`), and no engine crate depends on this one: `crates/dev/tests/folders_guard.rs` holds that.
 
 ## Where an instance came from
 
@@ -92,5 +105,7 @@ The reader does as Rojo does in each of these. The samples hold most of them.
 ```bash
 rojo build fixtures/projects/files -o fixtures/projects/files.rbxlx
 ```
+
+`two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back.
 
 The sample `nested` is built from `nested/places/main`. None has a binary model, since the repo holds none: a test writes one from the XML.
