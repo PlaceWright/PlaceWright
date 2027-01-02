@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): the rig and clip formats, joints, bundled content and playback. Every member and what is built of it is in the [feature detail](../features/animation.md).
 
-`placewright-rig` holds the rig and clip formats, the joints, and animation playback. It reads text from memory and knows nothing of files or scripts. The script crate puts the playback behind `Animator` and `AnimationTrack`.
+`placewright-rig` holds the rig and clip formats, the joints, animation playback and inverse kinematics. It reads text from memory and knows nothing of files or scripts. The script crate puts the playback behind `Animator` and `AnimationTrack`.
 
 ## The rig format
 
@@ -196,6 +196,23 @@ The default R15 animations of Roblox's avatar play on the default rig: the 15 jo
 - Choices are made at the start of a step, from where the last one ended.
 - A graph's track ends only when it is stopped, and `Looped` does nothing to it. Its `Length` is what the graph is at its start with the parameters it starts with, its `TimePosition` is the time since `Play`, and setting that moves nothing.
 
+## Inverse kinematics
+
+`placewright_rig::ik::Controls::step` solves every enabled `IKControl` once the tracks have written their poses, and writes what it finds over them as the joints' `Transform`s. It keeps only what a smoothed target needs from step to step. A tree with no `IKControl` costs one look at a count; which joint moves what is found once for each rig and again when something under it changes.
+
+- **The chain** is the joints from the one that moves `ChainRoot` to the one that moves `EndEffector`. A `ChainRoot` that the effector does not hang from has the chain go up to the rig's first joint. A node is a joint's own frame, turned as what it moves is.
+- **The goal** is the place of the last joint at which `effector * EndEffectorOffset = Target * Offset`. `Position` keeps the last joint's turn on the one before it, `Rotation` the effector's place, and `LookAt` turns the effector's -Z to the target, each joint taking an equal share.
+- **`Weight`** moves the goal from where the animation has the effector to the target, straight and by the shortest turn. Under 0 counts as 0 and over 1 as 1.
+- **`SmoothTime`** has the goal followed by a critically damped spring of rate `2 / SmoothTime`, seen from what the chain hangs from, so a rig that moves is not behind itself. Here it begins at the animated pose.
+- **`Priority`**: the lower is solved first, so the higher has the last word. Of two that are equal the later in the tree has it.
+- **Two bones** are worked out exactly (`solver.rs`). The middle joint stays on the side it is on, or goes to the side `Pole` is on. A leg named as an R15 one bends its knee forwards with no `Pole`. Each bone turns from its animated direction by the shortest arc.
+- **More bones** go by FABRIK from the animated pose, and then turn about the line from root to end for `Pole`.
+- **Limits** (`limit.rs`) are a `HingeConstraint`'s angles, about X, and a `BallSocketConstraint`'s cone and twist, between the two parts a joint joins. A chain with any is solved by turning one joint at a time and holding each to its limit, for at most 48 rounds. One that is not `Enabled` is no limit, and `IKControlConstraintSupport` `Disabled` has none read.
+- **What is missing or not finite** has the control do nothing. It never leaves a joint with a number that is none.
+- With no animation playing, a pose a control gave stays once the control is gone, as on Roblox, and a `Weight` under 1 gets to the target over some steps.
+
+`crates/rig/tests/all/ik.rs` holds the solver to numbers read from Studio. What was not seen there, and where ours differs by choice, is in [what to verify](to-verify.md).
+
 ## The script API of animation
 
 The [feature detail](../features/animation.md) lists every member. What its lines do not say:
@@ -217,13 +234,14 @@ A joint's `Transform` is never sent: each side poses its own rigs from the track
 - `AnimationPlayed`, the markers and the tracks' other signals fire on each side as its copy plays. A script on another side that stops such a track stops its own copy, until the next report.
 - A track of a graph is sent with its parameters, up to 64 of them. What its nodes have chosen is not sent.
 - While something plays on a rig, where its joints hold its parts is not sent either: each side places them from the root. That holds for a character that is no player's too, whichever side simulates it: the client that walks it tells where its root is, the others see the root a tenth of a second ago, and every side poses the limbs from what the server plays.
+- An `IKControl` and its properties cross as any instance, and each side solves its own copy: one whose target a client does not have poses nothing there, and one a client made is seen by that client alone. Where the joints hold the parts of a rig that one poses is not sent.
 - A track of an animation a script registered is not reported, as its id means nothing on another side.
 
 ## One step of animation
 
 The runtime does this inside [a scheduler step](scheduler-and-luau.md#the-task-scheduler); a host calls nothing for it.
 
-1. `RunService.PreAnimation` fires. Then every `Animator` that has loaded a track takes what scripts set on its tracks, advances by the step's length, writes each track's state to its instance and each joint's pose to its `Transform`, and fires the tracks' signals.
+1. `RunService.PreAnimation` fires. Then every `Animator` that has loaded a track takes what scripts set on its tracks, advances by the step's length, writes each track's state to its instance and each joint's pose to its `Transform`, and fires the tracks' signals. Then the `IKControl`s are [solved](#inverse-kinematics).
 2. `PreSimulation` and `Stepped` fire.
 3. The host's simulation runs: the character controller and physics move the root parts.
 4. `assemble` places every jointed part from its root.

@@ -9,6 +9,7 @@
 //! - [`providers`]: `KeyframeSequenceProvider` and `AnimationClipProvider`.
 //! - [`keyframes`]: `KeyframeSequence`, `Keyframe` and `Pose`.
 //! - [`curves`]: the curve classes and the values they are made of.
+//! - [`ik`]: what scripts call on an `IKControl`.
 //! - [`rig_description`]: the joints a rig's descriptions name, and its fingers.
 //! - [`formulas`] and [`pins`]: the expressions of an animation graph, and the inputs
 //!   of its nodes.
@@ -16,6 +17,7 @@
 mod curve_keys;
 mod curves;
 mod formulas;
+mod ik;
 mod keyframes;
 mod library;
 mod methods;
@@ -48,12 +50,13 @@ const ANIMATOR: &str = "Animator";
 const CONTROLLER: &str = "AnimationController";
 const HUMANOID: &str = "Humanoid";
 const TRACK: &str = "AnimationTrack";
+const CONTROL: &str = "IKControl";
 const PRIORITY_ENUM: &str = "AnimationPriority";
 const KEYFRAMES: &str = "KeyframeSequenceProvider";
 const CLIPS: &str = "AnimationClipProvider";
 
 /// The methods only some classes have, with a class that has each.
-pub(crate) const METHODS: [(&str, &str); 90] = [
+pub(crate) const METHODS: [(&str, &str); 97] = [
     ("LoadAnimation", ANIMATOR),
     ("LoadAnimation", CONTROLLER),
     ("LoadAnimation", HUMANOID),
@@ -144,6 +147,13 @@ pub(crate) const METHODS: [(&str, &str); 90] = [
     ("GetFingerTip", HAND),
     ("SetFingerControl", HAND),
     ("SetFingerTip", HAND),
+    ("GetChainCount", CONTROL),
+    ("GetChainLength", CONTROL),
+    ("GetNodeLocalCFrame", CONTROL),
+    ("GetNodeWorldCFrame", CONTROL),
+    ("GetRawFinalTarget", CONTROL),
+    ("GetSmoothedFinalTarget", CONTROL),
+    ("Solve", CONTROL),
 ];
 
 /// The signals this module fires, by the class of the instance that has them.
@@ -239,6 +249,7 @@ pub(crate) fn register(
     keyframes::register(lua, shared, raw)?;
     pins::register(lua, shared, raw)?;
     rig_description::register(lua, shared, raw)?;
+    ik::register(lua, shared, raw)?;
     curves::register(lua, shared, raw)
 }
 

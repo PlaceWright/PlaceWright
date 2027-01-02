@@ -10,8 +10,9 @@
 //! tracks, as its owner does.
 //!
 //! What plays on any other `Animator`, a character's that no player has, is told in the
-//! same way, and so are not the places of the parts its joints hold. What the server
-//! plays on a player's character is told to that player's client too.
+//! same way. Where its joints hold the parts of such a rig, or of one that an `IKControl`
+//! poses, is not told. What the server plays on a player's character is told to that
+//! player's client too.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -62,6 +63,8 @@ pub(crate) struct Streams {
     entered: HashMap<InstanceId, Vec<u32>>,
     /// What plays on each `Animator` that has played anything.
     tracks: HashMap<InstanceId, Playing>,
+    /// The `Animator`s whose rigs `IKControl`s pose.
+    controlled: Vec<InstanceId>,
     changes: u64,
 }
 
@@ -206,6 +209,9 @@ impl Streams {
                 self.parts.extend(posed_parts(model, *animator));
             }
         }
+        for animator in &self.controlled {
+            self.parts.extend(posed_parts(model, *animator));
+        }
     }
 }
 
@@ -240,6 +246,13 @@ impl Replicator {
         };
         playing.all.set(all, &mut streams.changes);
         playing.own.set(own, &mut streams.changes);
+    }
+
+    /// The `Animator`s whose rigs the server's `IKControl`s posed in its last step. The
+    /// clients have the same controls and pose the rigs themselves, so they are not told
+    /// where the joints hold the parts.
+    pub fn set_controlled(&mut self, animators: Vec<InstanceId>) {
+        self.streams.controlled = animators;
     }
 
     /// The `Humanoid` of a player's character entered these states by its owner's

@@ -20,6 +20,7 @@ mod errors;
 mod globals;
 mod gui_members;
 mod handles;
+mod ik;
 mod input;
 mod instance_methods;
 mod instances;

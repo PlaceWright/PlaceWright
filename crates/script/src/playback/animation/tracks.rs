@@ -11,6 +11,7 @@ use std::rc::Rc;
 use placewright_core::value::asset::canonical;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_rig::ik::Controls;
 use placewright_rig::{
     Animator, Clip, Marker, Posed, Priority, Track, TrackEvent, TrackId, DEFAULT_FADE,
 };
@@ -122,6 +123,8 @@ pub struct TrackMirror {
 pub(crate) struct AnimationState {
     pub(super) library: Library,
     players: RefCell<BTreeMap<InstanceId, Player>>,
+    /// The `IKControl`s, which pose joints over what the tracks gave them.
+    pub(super) controls: RefCell<Controls>,
     /// For each `AnimationTrack` instance, its `Animator` instance and its track.
     tracks: RefCell<HashMap<InstanceId, (InstanceId, TrackId)>>,
     /// Counts steps to the next [`sweep`].
@@ -143,6 +146,7 @@ impl AnimationState {
         Ok(AnimationState {
             library: Library::new()?,
             players: RefCell::default(),
+            controls: RefCell::default(),
             tracks: RefCell::default(),
             steps: Cell::new(0),
             waiting: RefCell::default(),
@@ -152,6 +156,11 @@ impl AnimationState {
     /// Every `Animator` that has loaded a track and is still there.
     pub(crate) fn animators(&self) -> Vec<InstanceId> {
         self.players.borrow().keys().copied().collect()
+    }
+
+    /// Every `Animator` whose rig an `IKControl` posed in the last step.
+    pub(crate) fn animators_controlled(&self) -> Vec<InstanceId> {
+        self.controls.borrow().animators().to_vec()
     }
 
     /// Makes a clip loadable under a content name, in place of any it had.
@@ -303,14 +312,16 @@ fn announce_played(shared: &Shared, animator: InstanceId, track: InstanceId) {
 
 /// The animation part of one step, after `RunService.PreAnimation`: lets `dt` seconds
 /// pass for every track, gives each joint its pose as its `Transform`, and fires the
-/// tracks' signals. It runs before `PreSimulation`, so a script may still change a
-/// `Transform` before the parts are placed.
+/// tracks' signals. Then each `IKControl` turns its chain over that. It runs before
+/// `PreSimulation`, so a script may still change a `Transform` before the parts are
+/// placed.
 pub(crate) fn step(shared: &Shared, dt: f64) {
     let state = &shared.animation;
     let animators: Vec<InstanceId> = state.players.borrow().keys().copied().collect();
     for animator in animators {
         advance(shared, animator, dt);
     }
+    control(shared, dt, None);
     let steps = state.steps.get() + 1;
     state.steps.set(steps % SWEEP);
     if steps >= SWEEP {
@@ -318,12 +329,21 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
     }
 }
 
-/// The joints the animations posed in the last step, each with its `Transform`.
+/// Solves the `IKControl`s, or those of one `Animator`.
+fn control(shared: &Shared, dt: f64, only: Option<InstanceId>) {
+    let mut controls = shared.animation.controls.borrow_mut();
+    controls.step(&mut shared.model.borrow_mut(), dt, only);
+}
+
+/// The joints the animations and the `IKControl`s posed in the last step, each with its
+/// `Transform`.
 pub(crate) fn poses(shared: &Shared) -> Vec<(InstanceId, CFrame)> {
     let model = shared.model.borrow();
     let players = shared.animation.players.borrow();
+    let controls = shared.animation.controls.borrow();
     let joints = players.values().flat_map(|player| player.posed.joints());
     joints
+        .chain(controls.joints())
         .filter_map(|joint| Some((*joint, model.place(*joint, "Transform")?)))
         .collect()
 }
@@ -385,6 +405,7 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
 /// placed at once.
 pub(super) fn step_one(shared: &Shared, animator: InstanceId, dt: f64) {
     advance(shared, animator, dt);
+    control(shared, dt, Some(animator));
     let mut model = shared.model.borrow_mut();
     if let Some(rig) = rig_of(&model, animator) {
         placewright_rig::assemble_under(&mut model, rig);

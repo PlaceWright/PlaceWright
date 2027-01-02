@@ -60,6 +60,13 @@ impl Runtime {
         self.shared.animation.animators()
     }
 
+    /// Every `Animator` whose rig an `IKControl` posed in the last step. Another side with
+    /// the same control poses its own copy, so it is not told where the joints hold the
+    /// parts.
+    pub fn animators_controlled(&self) -> Vec<InstanceId> {
+        self.shared.animation.animators_controlled()
+    }
+
     /// Makes an `Animator` play what the other side's copy of it plays, as told by
     /// [`animator_tracks`](Self::animator_tracks) there: a server's copy of a
     /// character follows the client that owns it. See `TrackMirror`.

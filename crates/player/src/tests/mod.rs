@@ -38,6 +38,7 @@ mod frames;
 mod friends;
 mod gui;
 mod highlight;
+mod ik_place;
 mod interaction_place;
 mod join;
 mod languages;

@@ -62,6 +62,8 @@ impl GameServer {
     /// one that has been told nothing everything.
     pub fn send(&mut self) {
         self.check_owners();
+        self.replicator
+            .set_controlled(self.runtime.animators_controlled());
         {
             let mut model = self.runtime.model().borrow_mut();
             let views = self.clients.iter_mut().map(|client| &mut client.view);

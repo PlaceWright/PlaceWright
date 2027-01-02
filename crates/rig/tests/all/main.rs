@@ -5,6 +5,7 @@ mod blending;
 mod clips;
 mod description;
 mod graph;
+mod ik;
 mod kept;
 mod placing;
 mod rig;

@@ -34,6 +34,20 @@ fn an_attachment_is_where_its_part_carries_it() {
 }
 
 #[test]
+fn what_hangs_from_a_bone_goes_by_its_transform() {
+    prints(
+        "local high = Instance.new('Bone', a) high.CFrame = CFrame.new(0, 1, 0)
+        high.Transform = CFrame.new(0, 0, 5) a.CFrame = CFrame.new(10, 0, 0)
+        local low = Instance.new('Bone', high) low.CFrame = CFrame.new(0, 1, 0)
+        low.Transform = CFrame.new(0, 0, 7)
+        local tip = Instance.new('Attachment', low) tip.CFrame = CFrame.new(0, 1, 0)
+        print(low.WorldPosition, low.TransformedWorldCFrame.Position)
+        print(tip.WorldPosition, low.TransformedCFrame.Position)",
+        &["10, 2, 5 10, 2, 12", "10, 3, 12 0, 1, 7"],
+    );
+}
+
+#[test]
 fn an_attachment_can_be_put_somewhere_in_the_world() {
     prints(
         "a0.WorldPosition = Vector3.new(5, 10, 0) print(a0.Position)

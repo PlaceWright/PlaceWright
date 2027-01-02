@@ -27,7 +27,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
 | [controllers.md](design/controllers.md) | Working on `ControllerManager`, its controllers, sensors, or the wheels of a `VehicleSeat` |
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
-| [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio or playback |
+| [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio, playback or `IKControl` |
 | [players.md](design/players.md) | Working on joining, loading a character, spawn points, health, death or respawning |
 | [appearance.md](design/appearance.md) | Working on accessories, clothes, body size or colours, `HumanoidDescription`, or a player's own choice of look |
 | [seats-tools-teams.md](design/seats-tools-teams.md) | Working on seats, tools, the backpack, teams, or what a client asks of the server for its character |

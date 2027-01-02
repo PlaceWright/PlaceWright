@@ -52,11 +52,16 @@ pub fn seat(model: &DataModel, attachment: InstanceId) -> Option<(Option<Instanc
         .then_some((Some(holder), local))
 }
 
-/// The frame an attachment's own `CFrame` is seen from: its parent's, in world space.
+/// The frame an attachment's own `CFrame` is seen from: its parent's, in world space,
+/// where a `Bone`'s `Transform` has it.
 fn holder_frame(model: &DataModel, attachment: InstanceId) -> CFrame {
     match model.parent(attachment) {
         Ok(Some(parent)) if model.is_a(parent, ATTACHMENT) == Ok(true) => {
-            world_frame(model, parent)
+            let world = world_frame(model, parent);
+            match model.read(parent).cframe("Transform") {
+                Some(posed) => world.times(&posed),
+                None => world,
+            }
         }
         Ok(Some(parent))
             if model.is_a(parent, "BasePart") == Ok(true)
@@ -68,7 +73,8 @@ fn holder_frame(model: &DataModel, attachment: InstanceId) -> CFrame {
     }
 }
 
-/// `Attachment.WorldCFrame`. An attachment on no part is where its `CFrame` says.
+/// `Attachment.WorldCFrame`. An attachment on no part is where its `CFrame` says. A
+/// `Bone`'s is without its own `Transform`, and with those of the bones above it.
 pub fn world_frame(model: &DataModel, attachment: InstanceId) -> CFrame {
     holder_frame(model, attachment).times(&frame(model, attachment))
 }

@@ -49,6 +49,13 @@ pub(crate) fn call<T>(name: &str) -> mlua::Result<T> {
     ))
 }
 
+/// The error of a call only Roblox's own scripts may make.
+pub(crate) fn call_of_roblox<T>(name: &str) -> mlua::Result<T> {
+    fail(format!(
+        "The current thread cannot call '{name}' (lacking capability RobloxScript)"
+    ))
+}
+
 fn ik_move_to(_: &Lua, _: &Rc<Shared>, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
     call("IKMoveTo")
 }

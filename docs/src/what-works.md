@@ -9,7 +9,7 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 | Scripts | `Script`, `LocalScript`, `ModuleScript`, `task`, remotes and bindables, attributes, tags, Actors |
 | World | Parts, meshes, unions, terrain with water, materials and variants, lighting, sky, post effects, streaming |
 | Physics | Welds, constraints and movers, collision groups, touch events, ray casts and overlaps, pathfinding |
-| Characters | R6 and R15, `Humanoid`, animation, tools, seats and vehicles, clothing and accessories |
+| Characters | R6 and R15, `Humanoid`, animation, `IKControl`, tools, seats and vehicles, clothing and accessories |
 | Players | Spawns, teams, `leaderstats`, chat, teleports between your places |
 | Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, click detectors, prompts, highlights |
 | Input and camera | Keyboard, mouse, touch and gamepads, every camera type |
@@ -24,7 +24,7 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 - **Some characters are not drawn.** Chinese, Japanese, Korean, Arabic and Thai show as empty boxes, and so do emoji but in the Android app.
 - **Looks differ.** Materials, the default character, the sky and the default sounds are PlaceWright's own.
 - **Physics is close to Studio's, not the same.** A machine that depends on exact friction or on long chains may behave otherwise.
-- **`IKControl`, voice chat and VR** are not built.
+- **Voice chat and VR** are not built.
 - **Actors run one after another.** Parallel Luau works, and brings no speed.
 - **Union and mesh modelling at run time** holds up the game while it works, and very detailed results are refused.
 - **macOS and iPhones** have no player of their own.

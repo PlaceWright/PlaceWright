@@ -128,6 +128,25 @@ An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation
 | `GetFingerTip` | Built | Always `Vector3.zero`, as the reference says |
 | Each finger's `Range` and `Size` | Partial | Kept. What the solver does with them is not documented |
 
+## `IKControl`
+
+How it is solved is in [the design](../design/rig-and-animation.md#inverse-kinematics), and [a place](../ik-place.md) shows each line.
+
+| Feature | Status | Note |
+|---|---|---|
+| Under a `Humanoid`, an `AnimationController`, their `Animator` or the rig's `Model` | Built | The rig needs an `Animator`, and to be in the world |
+| `Type`: `Transform`, `Position`, `Rotation`, `LookAt` | Built | |
+| `ChainRoot`, `EndEffector` | Built | A part, a `Bone`, an `Attachment`, a joint, or what is welded to a limb, such as a held tool |
+| `Target`, `Pole` | Built | A part, an `Attachment`, a `Bone` or a joint. A `Model` is no target, as on Roblox |
+| `Offset`, `EndEffectorOffset` | Built | |
+| `Enabled`, `Weight`, `SmoothTime`, `Priority` | Built | |
+| `GetChainCount`, `GetChainLength`, `GetNodeLocalCFrame`, `GetNodeWorldCFrame` | Built | |
+| `GetRawFinalTarget`, `GetSmoothedFinalTarget` | Built | |
+| `Solve` | Platform only | Refused to a game's scripts, as on Roblox |
+| `Motor6D`s, `AnimationConstraint`s and `Bone`s as joints | Built | |
+| `HingeConstraint` and `BallSocketConstraint` as limits, `Workspace.IKControlConstraintSupport` | Partial | A limb whose wrist or ankle has a limit does not turn its other joints to help it |
+| Seen on every side | Built | The control crosses, and each side solves its own copy |
+
 ## The classes behind them
 
 | Class | State | Notes |
@@ -136,6 +155,5 @@ An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation
 | `CompositeValueCurve` | Built | `CurveType`, `GetComponentCurves`, which makes the curves that are not there, and `GetValueAtTime`. Like a `ValueCurve`, it drives nothing in an animation |
 | `AnimationNodeDefinition`, `AnimationValueNodeDefinition`, `AnimationValueOutputDefinition` | Built | The nodes of a [graph](#animation-graphs) |
 | `StateMachineTransitionDefinition`, `AnimationNode` | Not built | On no public page. The transitions of a graph are read from its nodes |
-| `IKControl` | Not built | Kept, and moves no joint. `GetChainLength` and its other methods are not there |
 | `AnimationPlayer`, and the animated images of `AnimationClipProvider` | Not built | Plays an animated image |
 | `AnimationTrack`: `GetTargetInstance`, `SetTargetInstance`, `GetTargetNames` | Not built | On no public page |

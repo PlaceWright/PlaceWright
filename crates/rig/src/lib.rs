@@ -9,6 +9,7 @@
 //! - [`curve`]: values keyed at times, and the bytes a file keeps them in.
 //! - [`Animator`]: playback for one rig, tracks that fade and mix into one pose.
 //! - [`graph`]: animation graphs, nodes that select, blend and layer clips.
+//! - [`ik`]: `IKControl`s, which turn a chain of joints so that its end reaches a target.
 //! - [`bundled`]: our own two rigs and the clips for each.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
@@ -25,6 +26,7 @@ mod clip_tree;
 pub mod curve;
 pub mod description;
 pub mod graph;
+pub mod ik;
 pub mod joints;
 mod pose;
 mod rig;
