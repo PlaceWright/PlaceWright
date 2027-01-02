@@ -1,14 +1,16 @@
 # Video
 
-Part of the [headless core design](../core-design.md): what a `VideoFrame` plays, from the game's pack to the screen and the ear.
+Part of the [headless core design](../core-design.md): what a `VideoFrame` and a `VideoPlayer` play, from the game's pack to the screen and the ear.
 
 | Where | Does |
 |---|---|
 | `crates/video` | Reads a WebM file, decodes its pictures and its sound. Client-safe; the packager checks files with it |
 | `crates/packager/src/asset_refs/videos.rs` | Has the developer's own `ffmpeg` convert the videos the engine does not play |
-| `placewright_core::video` | What the crates share: `play`, `pause`, the signals, which properties stay on their side, and `Pictures`, the picture each frame shows now |
-| `crates/client/src/video/` | `Videos`: fetches each video, moves each frame's time, fires its signals, has its pictures decoded, and works out how it is heard |
-| `crates/scene`, `crates/render` | The interface draws the picture over the frame's background, with its `UICorner`; `LiveImage::film` puts each new one on the device |
+| `placewright_core::video` | What the crates share: `play`, `pause`, the signals, which properties stay on their side, and `Pictures`, the picture each frame and player has now and which player each display shows |
+| `crates/script/src/playback/video.rs` | `VideoPlayer`: its methods, its time, its signals, what it is told by the server, and its voice. Which display is wired to it is in `playback/sound/wiring.rs` |
+| `crates/client/src/video/` | `Videos`: fetches each video and has its pictures decoded; of a `VideoFrame` it also moves the time, fires the signals and works out how it is heard |
+| `crates/native/src/sounds.rs`, `placewright_simulation::SoundLengths` | How long and how large each video is, for a server |
+| `crates/scene`, `crates/render` | The interface draws the picture over the background of the frame or the display, with its `UICorner`; `LiveImage::film` puts each new one on the device |
 
 ## The file
 
@@ -62,9 +64,41 @@ On a `SurfaceGui` on a part, its `Adornee` or its parent, a video is heard from 
 
 The listener is that of every `Sound`: what `SoundService:SetListener` was given, or what the service's properties say. `RolloffScale`, `DistanceFactor` and `DopplerScale` count.
 
+## A `VideoPlayer`
+
+Its picture goes by `Wire` to each `VideoDisplay`, its sound by `Wire` to the [audio instances](sound.md#from-the-tree-to-the-ear), from its one pin `Output`. It has no place and no picture of its own, and works anywhere in the `DataModel`. What follows is as Studio was measured to do it, with two public videos, unless it says **Proposed**.
+
+**Loading.** Nothing loads it but `Play` and `LoadAsync`. `Play` has `IsPlaying` true at once, and the time goes once the video has loaded. `Resolution`, `TimeLength` and `IsLoaded` are then set, in that order.
+
+- `LoadAsync` gives `Success`, for one that has loaded too; `Failure` for one that cannot be had, or for no content; and `Loading` at once while another call waits. Outside the `DataModel` it raises an error.
+- `Pause` while `Play` loads stops the loading. `Unload` stops it, sends it to 0 and lets go of the video; who waits in `LoadAsync` waits for ever.
+- Another `VideoContent` stops one that has loaded, lets go of it, and keeps `TimePosition`; nothing loads the new one until it is asked for. While `Play` loads, the new one is loaded and played in place of the old; while `LoadAsync` alone loads, the old one is finished.
+- **Proposed:** `PlayFailed` fires with `Failure` once for each try, as documented. In Studio it was never seen to fire. `IsPlaying` stays true, as there, and `Play` after a `Pause` tries again.
+
+**Time.** `TimePosition` takes any number, and is brought into the video as it plays. It goes on with no `Changed`. `PlaybackSpeed` goes from 0 to 1 and `Volume` from 0 to 3.
+
+- At the end `IsPlaying` is false, then `DidEnd` fires, and the last picture and `TimePosition` stay. Played again there, it ends again at once: a script sets `TimePosition` to 0 first. `Looping`, it starts over and fires `DidLoop`.
+- Outside the `DataModel` the time goes on, and `TimePosition` tells of it once it is back. A clone stands still, with the `TimePosition` of the first.
+
+**The display.** A `VideoDisplay` shows its background alone while it is not wired, or its player has not loaded; then the picture where the player is, playing or not. Of several wired to one display, the one wired last counts, though it has no picture.
+
+- `ScaleType` `Fit` and `Crop` do what they say; `Tile` and `Slice` stretch the picture, as `Stretch` does, so `TileSize` changes nothing.
+- A `VideoRectSize` with one side 0 smears a line over the display. Only with both 0 is the whole picture shown.
+- A player is decoded once however many displays show it, and not at all while none of them is in sight.
+
+**Sound.** A player is heard only by its wires to an `AudioDeviceOutput`, an `AudioEmitter`, an effect or an analyzer; one wired to none of them is silent. Its pitch falls with `PlaybackSpeed`.
+
+**Between the sides.** A server plays it too: it keeps the time, loads and fires, by the list of lengths in its pack. What its scripts do goes to the clients as a cue, a property no script sees.
+
+- A change of `IsPlaying` by `Play`, `Pause` or `Unload` crosses, and each `TimePosition` a script sets. A `Play` of one that plays there already is no change, so a client that paused its own is not told. Of `Unload` the client hears only that it stopped and went to 0: it keeps the video.
+- Each side comes to the end by itself. The server's end stops no client.
+- A client that joins late begins at the `TimePosition` the server then has. The time it takes to load is not made up for, so it stays behind by that much.
+
 ## Not built
 
 | What | Why |
 |---|---|
 | A `VideoCapture` as `VideoContent` | It is a recording in the platform's gallery |
+| `VideoSampler`, `VideoService` | Scripts cannot read the pictures of a video yet |
+| A `VideoRectOffset` or `VideoRectSize` past the edge of the picture drawn with the pixels at the edge, as in Studio | Ours repeats the picture there |
 | The sound of a video no longer shown let go of | The output keeps every clip it was given, a sound's too |

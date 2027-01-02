@@ -30,8 +30,11 @@ pub(in crate::playback::animation) fn load(
     };
 
     let mut model = shared.model.borrow_mut();
+    let name = or_fail(model.name(animation))?;
     let instance = or_fail(model.create_unchecked(TRACK))?;
     for (name, value) in [
+        // It has the name its animation had then.
+        ("Name", Value::string(&*name)),
         ("Animation", Value::Instance(Some(animation))),
         ("Length", Value::Number(0.0)),
     ] {

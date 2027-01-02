@@ -108,6 +108,18 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         ),
         ("Accoutrement", applied, ValueType::Vector3, one()),
         (
+            "Motor6D",
+            humanoid::LIMITED_JOINT,
+            ValueType::Bool,
+            Value::Bool(false),
+        ),
+        (
+            "AnimationConstraint",
+            humanoid::LIMITED_JOINT,
+            ValueType::Bool,
+            Value::Bool(false),
+        ),
+        (
             "HumanoidDescription",
             "EmoteList",
             ValueType::String,

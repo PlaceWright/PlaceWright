@@ -261,8 +261,9 @@ impl GameServer {
         self.animations = animations;
     }
 
-    /// Gives the server the pack that has the list of how long the game's sounds are. The
-    /// host does it as it starts the server. In one given nothing, sounds never end.
+    /// Gives the server the pack that has the list of how long the game's sounds and
+    /// videos are. The host does it as it starts the server. In one given nothing, they
+    /// never end.
     pub fn set_sounds(&mut self, sounds: SoundLengths) {
         self.sounds = sounds;
     }
@@ -335,6 +336,8 @@ impl GameServer {
             simulation::close(&self.runtime, step, &|_| true);
             self.measured.took((self.clock)() - began, steps);
         }
+        let passed = f64::from(frames * steps) * Pace::step_length();
+        self.sounds.play_videos(&self.runtime, passed);
         self.send();
         self.run_teleports();
         self.run_hosting();

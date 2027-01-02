@@ -204,7 +204,7 @@ pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<B
     add(&mut builder, &folder(place), |kind| {
         matches!(
             kind,
-            Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound
+            Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound | Kind::Video
         )
     })?;
     details(place).add(&mut builder, &folder(place))?;

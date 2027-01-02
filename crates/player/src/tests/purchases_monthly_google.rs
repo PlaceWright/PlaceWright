@@ -96,6 +96,7 @@ impl World {
         let checkout: Box<dyn placewright_roles::Checkout> = Box::new(checkout);
         let mut pair = playing_as(&self.pack, &self.store, checkout, phone, clock, user);
         pair.fed_frames(60);
+        club_known(&mut pair);
         pair
     }
 
@@ -222,6 +223,12 @@ fn a_server_that_stops_at_any_step_acknowledges_all_the_same() {
         world.store.end_after(Some(changes));
         prompt(&mut pair, "JoinClub");
         press(&mut pair, "Buy");
+        // The third change is their token.
+        until(&mut pair, "it has come as far as it can", |_| {
+            let bought = world.google.subscriptions().len();
+            let made = changes - world.store.changes_left();
+            made >= changes.min(3) && bought == usize::from(changes >= 2)
+        });
         pair.fed_frames(A_WHILE);
         let was_handed = pair.server_printed().len();
         drop(pair);

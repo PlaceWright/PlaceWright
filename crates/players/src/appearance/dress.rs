@@ -6,7 +6,7 @@ use placewright_core::{DataModel, Error, InstanceId, Value, ValueType};
 use placewright_rig::{bundled, Rig, RigShape};
 
 use super::description::{self, of_class, Worn, CLOTHES};
-use super::{accessories, body, parts, scale, Appearance, DESCRIPTION, MAKEUP_DECAL};
+use super::{accessories, body, limits, parts, scale, Appearance, DESCRIPTION, MAKEUP_DECAL};
 
 /// The face our own rig has, and the images of the clothes drawn on it.
 const OWN_FACE: &str = "placewright://avatar/face";
@@ -81,6 +81,7 @@ impl Appearance {
             let r15 = model.read(humanoid).item_name("RigType").as_deref() == Some("R15");
             if r15 {
                 scale::set_sizes(model, humanoid, description::sizes(model, kept))?;
+                limits::mark_all(model, character)?;
             }
             self.accessories(model, humanoid, character, kept, reset, &mut missing)?;
             scale::refresh(model, humanoid)?;
@@ -552,6 +553,7 @@ pub(crate) fn build(model: &mut DataModel, rig: &Rig, classic: bool) -> Result<I
         let character = rig.build(model)?;
         super::attachments::add_all(model, character)?;
         add_cages(model, rig, character)?;
+        limits::mark_all(model, character)?;
         return Ok(character);
     }
     let rig = placewright_rig::bundled::classic_rig().map_err(|_| Error::StaleInstance)?;

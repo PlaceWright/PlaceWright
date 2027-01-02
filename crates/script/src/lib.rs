@@ -36,6 +36,7 @@ pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, Request, User};
 pub use placewright_rig::Priority;
 pub use playback::animation::{AnimationAsset, ClipTree, TrackMirror};
+pub use playback::video::VideoLoaded;
 pub use remote::session::{ExitReason, SoundPlayed};
 pub use runtime::{
     compile, terminal_output, Error, Job, OpenStep, Outcome, OutputLevel, OutputSink, Pulse,

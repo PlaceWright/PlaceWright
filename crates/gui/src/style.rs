@@ -27,6 +27,8 @@ pub enum Kind {
     Viewport,
     /// It shows a video.
     Video,
+    /// It shows the video of the player wired to it.
+    Display,
     /// A `Path2D`: a line over the whole of what it is in, which the pointer goes
     /// through.
     Path,
@@ -199,6 +201,8 @@ pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
         Kind::Viewport
     } else if read.is("VideoFrame") {
         Kind::Video
+    } else if read.is("VideoDisplay") {
+        Kind::Display
     } else {
         Kind::Frame
     })
@@ -254,8 +258,11 @@ impl Object {
                 .map(|name| read.instance(name).filter(|_| kind == Kind::Button)),
             text: (read.is("TextLabel") || read.is("TextButton") || kind == Kind::Box)
                 .then(|| Box::new(TextStyle::read(read, kind))),
-            image: (read.is("ImageLabel") || read.is("ImageButton"))
-                .then(|| Box::new(ImageStyle::read(read, kind))),
+            image: if read.is("ImageLabel") || read.is("ImageButton") {
+                Some(Box::new(ImageStyle::read(read, kind)))
+            } else {
+                (kind == Kind::Display).then(|| Box::new(ImageStyle::of_display(read)))
+            },
             scroll: (kind == Kind::Scrolling).then(|| Box::new(ScrollStyle::read(read))),
             group: (kind == Kind::Canvas).then(|| {
                 (
@@ -356,6 +363,30 @@ impl ImageStyle {
             slice,
             slice_scale: read.number("SliceScale", 1.0),
             tile: read.udim2("TileSize").unwrap_or_default(),
+            pixelated: read.item("ResampleMode", 0) == 1,
+        }
+    }
+}
+
+impl ImageStyle {
+    /// How a `VideoDisplay` shows its video. As in Studio, one that is to be tiled or cut
+    /// in nine is stretched.
+    fn of_display(read: Reader<'_>) -> ImageStyle {
+        ImageStyle {
+            image: None,
+            hover: None,
+            pressed: None,
+            colour: read.color("VideoColor3", [1.0; 3]),
+            transparency: read.number_or_infinite("VideoTransparency", 0.0),
+            rect_offset: read.pair("VideoRectOffset").unwrap_or_default(),
+            rect_size: read.pair("VideoRectSize").unwrap_or_default(),
+            scale_type: match read.item("ScaleType", 0) {
+                fits @ (3 | 4) => fits,
+                _ => 0,
+            },
+            slice: [0.0; 4],
+            slice_scale: 1.0,
+            tile: UDim2::default(),
             pixelated: read.item("ResampleMode", 0) == 1,
         }
     }

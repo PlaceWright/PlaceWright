@@ -6,6 +6,7 @@
 //! - [`scale`] sizes a body as the numbers in its `Humanoid` say.
 //! - [`description`] reads and writes a `HumanoidDescription`, and [`dress`] puts one
 //!   on a character.
+//! - [`limits`] says how far its joints turn.
 //! - [`look`] writes one as text and reads it back.
 //! - [`offered`] is how the game's pack says people look.
 //! - [`own`] is the hair, faces and clothes that are ours, and [`choice`] what a player
@@ -21,6 +22,7 @@ pub mod body;
 pub mod choice;
 pub mod description;
 pub(crate) mod dress;
+pub(crate) mod limits;
 pub mod look;
 pub(crate) mod offered;
 pub mod own;
@@ -60,6 +62,8 @@ pub(crate) struct Appearance {
     worn: BTreeMap<InstanceId, Vec<InstanceId>>,
     /// The `BodyColors` that have been seen to.
     painted: BTreeMap<InstanceId, Painted>,
+    /// The `Humanoid`s in the world whose bodies' joints have been seen to.
+    jointed: BTreeSet<InstanceId>,
 }
 
 /// The character a `Humanoid` is in.
@@ -156,6 +160,7 @@ impl Appearance {
         accessories::refresh(model);
         body::refresh(model, &mut self.painted);
         let humanoids: Vec<InstanceId> = model.instances_of(HUMANOID).collect();
+        limits::refresh(model, &mut self.jointed, &humanoids);
         for humanoid in humanoids {
             let _ = scale::refresh(model, humanoid);
         }

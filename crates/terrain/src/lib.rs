@@ -1,5 +1,6 @@
 //! Voxel terrain: the grid of voxels, reading the grid a place file stores, and the
-//! mesh of its surface that the renderer draws and physics collides with.
+//! mesh of its surface that the renderer draws and physics collides with. [`join`] joins
+//! three versions of a terrain.
 //!
 //! A voxel is a cube 4 studs wide. It holds a solid material with how much of the
 //! voxel it fills, and how much water is in it. Voxels are kept in chunks of 32 a side.
@@ -9,6 +10,7 @@
 mod decode;
 pub mod far;
 mod grid;
+pub mod join;
 mod live;
 mod material;
 mod mesh;

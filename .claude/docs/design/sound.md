@@ -111,7 +111,7 @@ The server keeps what was last done to a sound in a hidden property, `PlaybackCu
 - What a client's script does stays there. With `RespectFilteringEnabled` off, its `Play`, `Stop`, `Pause` and `Resume` go to the server, which does the same for everyone else.
 - `TimePosition`, `Playing` and what is measured do not cross by themselves.
 
-A server hears nothing but its scripts are told of ends, so its pack has a list of how long each sound is (`placewright://sounds/lengths`), read by `placewright_simulation::SoundLengths`. A sound in no pack never loads and never ends.
+A server hears nothing but its scripts are told of ends, so its pack has a list of how long each sound is (`placewright://sounds/lengths`), read by `placewright_simulation::SoundLengths`, with [each video](video.md#a-videoplayer) in it by the name `video <width> <height> <content id>`. A sound in no pack never loads and never ends.
 
 ## Clips in a pack
 

@@ -96,7 +96,7 @@ fn what_a_server_script_sets_as_a_character_is_added_is_what_everyone_sees_it_pl
 
     key(&game, Key::W, true);
     game.frames(60);
-    all_play(&game, &NAMES, &["dance", "dance2"]);
+    all_play(&game, &NAMES, &["dance"]);
     key(&game, Key::W, false);
     game.frames(40);
     key(&game, Key::Space, true);
@@ -146,7 +146,6 @@ fn a_change_later_in_the_game_leaves_what_the_client_changed_itself() {
     game.join("Ada");
     game.join("Bob");
     game.frames(30);
-    let before = game.clients[1].client.replicated();
     says(
         &game,
         0,
@@ -197,16 +196,20 @@ fn a_change_later_in_the_game_leaves_what_the_client_changed_itself() {
             "true"
         ]
     );
-    // What the client did is its own, and nobody else is told of the script.
+    // What the client did is its own. Another finds the script in the character too, as the
+    // server has it, and it plays nothing there.
     let server = game.server.runtime().model().borrow();
     let climb = find(&server, "Workspace.Ada.Animate.climb.ClimbAnim").unwrap();
     let climbs = server.read(climb).text("AnimationId").unwrap();
     assert_eq!(&*climbs, "placewright://animations/climb");
     drop(server);
-    assert_eq!(game.clients[1].client.replicated(), before);
+    let others = holds.replace(
+        "print(_G.idle == workspace.Ada.Animate.idle.Animation1)",
+        "",
+    );
     assert_eq!(
-        says(&game, 1, "print(workspace.Ada:FindFirstChild('Animate'))"),
-        ["nil"]
+        says(&game, 1, &others),
+        ["Animation1 0, More 5", "placewright://animations/climb nil",]
     );
 
     // It is told of like any instance from then on.
@@ -300,4 +303,162 @@ fn what_a_server_script_sets_stays_over_what_the_description_names() {
     all_play(&game, &["Ada", "Bob"], &["dance"]);
     let run = "print(workspace.Ada.Animate.run.RunAnim.AnimationId)";
     assert_eq!(says(&game, 0, run), ["rbxassetid://72"]);
+}
+
+/// A place whose characters have six parts.
+pub(super) fn of_six_parts() -> DataModel {
+    let mut place = place();
+    let starter = place.create_service("StarterPlayer").unwrap();
+    let rig = placewright_rig::bundled::classic_rig().unwrap();
+    let character = rig.build(&mut place).unwrap();
+    let name = Value::string("StarterCharacter");
+    place.set(character, "Name", name).unwrap();
+    place.set_parent(character, Some(starter)).unwrap();
+    place
+}
+
+/// Has a client ask its own player's character for an emote, and gives whether it plays.
+fn play_emote(game: &mut Game, index: usize, name: &str) -> Vec<String> {
+    let ask =
+        format!("print((game.Players.LocalPlayer.Character.Animate.PlayEmote:Invoke('{name}')))");
+    let said = says(game, index, &ask);
+    game.frames(20);
+    said
+}
+
+#[test]
+fn two_players_see_each_others_emotes() {
+    for (place, [dance, wave, walk]) in [
+        (place(), ["dance2", "wave", "walk"]),
+        (
+            of_six_parts(),
+            ["classic/dance2", "classic/wave", "classic/walk"],
+        ),
+    ] {
+        let mut game = Game::new(place);
+        game.join("Ada");
+        game.join("Bob");
+        game.frames(60);
+        assert_eq!(play_emote(&mut game, 0, "dance2"), ["true"]);
+        assert_eq!(play_emote(&mut game, 1, "wave"), ["true"]);
+        all_play(&game, &["Ada"], &[dance]);
+        all_play(&game, &["Bob"], &[wave]);
+        // The one goes on and the other is over.
+        game.frames(150);
+        all_play(&game, &["Ada"], &[dance]);
+        game.push_input(0, InputEvent::KeyDown(Key::W));
+        game.frames(30);
+        all_play(&game, &["Ada"], &[walk]);
+    }
+}
+
+#[test]
+fn a_server_script_gives_a_character_another_dance() {
+    let mut game = Game::new(place());
+    game.join("Ada");
+    game.join("Bob");
+    game.frames(30);
+    let swap = |to: &str| {
+        format!(
+            "for _, animation in {ADA}.dance:GetChildren() do
+                animation.AnimationId = 'placewright://animations/{to}'
+            end"
+        )
+    };
+    run(&game, &swap("cheer"));
+    game.frames(5);
+    play_emote(&mut game, 0, "dance");
+    play_emote(&mut game, 1, "dance");
+    all_play(&game, &["Ada"], &["cheer"]);
+    all_play(&game, &["Bob"], &["dance"]);
+    // While it dances, another comes in as it goes round.
+    run(&game, &swap("dance3"));
+    game.frames(150);
+    all_play(&game, &["Ada"], &["dance3"]);
+}
+
+#[test]
+fn a_local_script_finds_the_script_in_another_players_character() {
+    let mut game = Game::new(place());
+    game.join("Ada");
+    game.join("Bob");
+    game.frames(60);
+    let look = "for _, player in game.Players:GetPlayers() do
+            local all = {}
+            for _, child in player.Character:GetChildren() do
+                if child.Name == 'Animate' then
+                    table.insert(all, `{child.ClassName} {child.Enabled} {#child:GetDescendants()}`)
+                end
+            end
+            print(player.Name, table.concat(all, ', '))
+        end";
+    let finds = ["Ada LocalScript true 63", "Bob LocalScript true 63"];
+    for index in 0..2 {
+        assert_eq!(says(&game, index, look), finds);
+    }
+    let before = game.clients[1].client.replicated();
+
+    // It runs in its own player's character alone: nothing plays twice, and what a client
+    // changes in another's changes nothing.
+    says(
+        &game,
+        1,
+        &format!(
+            "for _, animation in {ADA}.idle:GetChildren() do
+                animation.AnimationId = 'placewright://animations/dance'
+            end"
+        ),
+    );
+    game.frames(30);
+    for index in 0..2 {
+        for name in ["Ada", "Bob"] {
+            assert_eq!(animator_of(&game, index, name).len(), 1, "{name}, {index}");
+        }
+    }
+    all_play(&game, &["Ada", "Bob"], &["idle"]);
+
+    // The next character has one too, and one that joins late finds them all.
+    run(&game, "game.Players.Ada:LoadCharacter()");
+    game.frames(30);
+    assert_eq!(says(&game, 1, look), finds);
+    assert_eq!(game.clients[1].client.replicated(), before);
+    let cid = game.join("Cid");
+    game.frames(30);
+    assert_eq!(says(&game, cid, look)[..2], finds);
+
+    // What the server takes away is gone for all.
+    run(&game, &format!("{ADA}:Destroy()"));
+    game.frames(5);
+    for index in 0..3 {
+        assert_eq!(says(&game, index, look)[..2], ["Ada ", finds[1]]);
+    }
+}
+
+/// What a client is told of another player's character that the server's script changed, as
+/// every game that sets its own animations does, beside one whose script is as it came.
+#[test]
+fn what_is_told_of_anothers_script_is_little() {
+    let told = |changed: bool| {
+        let mut game = Game::new(place());
+        if changed {
+            run(&game, ON_ADDED);
+        }
+        let counts = Rc::new(RefCell::new((0, 0, 0)));
+        let kept = Rc::clone(&counts);
+        game.join_with("Ada", |inner| {
+            Box::new(placewright_testkit::links::CountReceived {
+                inner,
+                counts: kept,
+            })
+        });
+        game.frames(60);
+        *counts.borrow_mut() = (0, 0, 0);
+        game.join("Bob");
+        game.frames(60);
+        let (_, datagrams, reliable) = *counts.borrow();
+        (datagrams + reliable, game.clients[0].client.replicated())
+    };
+    let (bare, changed) = (told(false), told(true));
+    println!("as it came {bare:?}, changed {changed:?}");
+    assert!(changed.0 - bare.0 < 3_000, "{bare:?}, {changed:?}");
 }
