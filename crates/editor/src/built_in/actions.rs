@@ -166,6 +166,35 @@ fn can_leave(state: &State) -> bool {
     !ids.is_empty() && ids.iter().all(|id| may_leave(document.model(), *id))
 }
 
+/// The view's tools by the keys, as Studio has them.
+pub fn tools(to: &mut Adding<'_>) -> Result<(), String> {
+    for (tool, name, key) in [
+        ("select", "Select", Key::Num1),
+        ("move", "Move", Key::Num2),
+        ("resize", "Resize", Key::Num3),
+        ("turn", "Turn", Key::Num4),
+    ] {
+        let id = format!("tool-{tool}");
+        let take = move |state: &mut State| tool.clone_into(&mut state.tool);
+        to.action(
+            Action::new(&id, name, take)
+                .can(|state| state.document.is_some() && !state.is_changing())
+                .on(move |state| state.tool == tool),
+        )?;
+        to.menu(MenuEntry {
+            id: id.clone(),
+            menu: "Build".to_owned(),
+            group: "tools".to_owned(),
+            item: MenuItem::Action(id.clone()),
+        })?;
+        to.shortcut(Shortcut {
+            keys: KeyboardShortcut::new(Modifiers::COMMAND, key),
+            action: id,
+        })?;
+    }
+    Ok(())
+}
+
 fn recent(ui: &mut Ui, state: &mut State, _: &Registry) {
     let places = state.preferences.recent.clone();
     ui.add_enabled_ui(!places.is_empty(), |ui| {

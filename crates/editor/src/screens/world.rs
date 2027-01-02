@@ -64,7 +64,14 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     let looking =
         response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle);
     let pointer = response.hover_pos().filter(|_| !looking);
-    let over = pointer.and_then(|pointer| state.part_under(&shown, pointer));
+    // While something is held nothing is clicked, and there is no need to look.
+    let looks = pointer.filter(|_| state.held.is_none());
+    let over = looks.and_then(|pointer| state.part_under(&shown, pointer));
+    if response.secondary_clicked() {
+        state.aimed = response.interact_pointer_pos();
+    } else if state.inserting.is_none() && !ui.ctx().any_popup_open() {
+        state.aimed = pointer;
+    }
     if let Some(tool) = registry.tools.get(&state.tool) {
         let mut over_world = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         over_world.set_clip_rect(rect);

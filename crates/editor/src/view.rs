@@ -61,6 +61,15 @@ impl Shown {
         self.through().ray([at.x, at.y])
     }
 
+    /// How many studs so many points of the window are, at a place in the world. `None` for
+    /// one behind the camera.
+    pub fn studs(&self, at: [f32; 3], points: f32) -> Option<f32> {
+        let right = self.eye().right_vector();
+        let beside = [0, 1, 2].map(|axis| at[axis] + right[axis]);
+        let [a, b] = [self.point(at)?, self.point(beside)?];
+        Some(points / a.distance(b).max(1e-3))
+    }
+
     /// Where a point in the world is in the window. `None` for one behind the camera.
     pub fn point(&self, at: [f32; 3]) -> Option<Pos2> {
         self.line([at; 2]).map(|[at, _]| at)

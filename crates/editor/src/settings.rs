@@ -47,6 +47,13 @@ pub struct Preferences {
     pub dark_theme: String,
     /// Studs the camera flies in a second.
     pub camera_speed: f32,
+    /// Whether things are moved and turned in steps, and how large those are, in studs and
+    /// in degrees.
+    pub snap: bool,
+    pub move_step: f32,
+    pub turn_step: f32,
+    /// Whether the handles are along the thing's own axes and not the world's.
+    pub own_axes: bool,
     /// Whether the place's own interfaces are shown over its world.
     pub interfaces: bool,
     pub every_service: bool,
@@ -63,6 +70,10 @@ impl Default for Preferences {
             light_theme: "Light".to_owned(),
             dark_theme: "Dark".to_owned(),
             camera_speed: 40.0,
+            snap: true,
+            move_step: 1.0,
+            turn_step: 15.0,
+            own_axes: false,
             interfaces: true,
             every_service: false,
             panels: BTreeMap::new(),
@@ -101,6 +112,18 @@ impl Preferences {
                     let speed = number(item).filter(|n| (0.1..=10_000.0).contains(n));
                     all.camera_speed =
                         speed.ok_or_else(|| wrong(item, name, "a number from 0.1 to 10000"))?;
+                }
+                "snap" => all.snap = switch()?,
+                "own-axes" => all.own_axes = switch()?,
+                "move-step" => {
+                    let step = number(item).filter(|n| (0.001..=1000.0).contains(n));
+                    all.move_step =
+                        step.ok_or_else(|| wrong(item, name, "a number from 0.001 to 1000"))?;
+                }
+                "turn-step" => {
+                    let step = number(item).filter(|n| (0.01..=180.0).contains(n));
+                    all.turn_step =
+                        step.ok_or_else(|| wrong(item, name, "a number from 0.01 to 180"))?;
                 }
                 "interfaces" => all.interfaces = switch()?,
                 "every-service" => all.every_service = switch()?,
@@ -144,6 +167,10 @@ impl Preferences {
         set("light-theme", self.light_theme.as_str().into());
         set("dark-theme", self.dark_theme.as_str().into());
         set("camera-speed", short(self.camera_speed).into());
+        set("snap", self.snap.into());
+        set("move-step", short(self.move_step).into());
+        set("turn-step", short(self.turn_step).into());
+        set("own-axes", self.own_axes.into());
         set("interfaces", self.interfaces.into());
         set("every-service", self.every_service.into());
         let recent = self.recent.iter().map(|path| path.to_string_lossy());
@@ -265,6 +292,8 @@ mod tests {
         let mut all = Preferences {
             theme: Some("Mine".to_owned()),
             camera_speed: 12.3,
+            move_step: 0.2,
+            own_axes: true,
             interfaces: false,
             ..Preferences::default()
         };

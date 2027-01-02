@@ -11,6 +11,7 @@ use placewright_core::{InstanceId, Value};
 use placewright_render::Camera;
 use placewright_view::FlyCamera;
 
+use crate::building::Clipboard;
 use crate::commands::{self, Edit};
 use crate::document::{self, name_of, Document};
 use crate::explorer::Explorer;
@@ -105,6 +106,14 @@ pub struct State {
     pub surfaces: Surfaces,
     pub(crate) typing: Option<Typing>,
     pub picking: Option<Picking>,
+    /// What was copied, to be pasted.
+    pub clipboard: Option<Clipboard>,
+    /// The words the computer's clipboard is given: the names of what was copied.
+    pub(crate) copied: Option<String>,
+    /// What a class to insert is looked for by, while the list of them is open.
+    pub inserting: Option<String>,
+    /// Where in the window something new is put down, if not in the middle of the view.
+    pub aimed: Option<Pos2>,
     /// What a tool keeps while the pointer holds something. It is gone when the pointer lets
     /// go, or what was done is called off.
     pub held: Option<Box<dyn Any>>,
@@ -143,6 +152,10 @@ impl State {
             surfaces: Surfaces::default(),
             typing: None,
             picking: None,
+            clipboard: None,
+            copied: None,
+            inserting: None,
+            aimed: None,
             held: None,
             looking: false,
             cursor_held: false,
@@ -299,9 +312,12 @@ impl State {
         self.typing.is_some()
     }
 
-    /// Calls off what is being done: what the pointer holds, or the property that waits for
-    /// an instance. Returns whether there was anything.
+    /// Calls off what is being done: the list of classes, what the pointer holds, or the
+    /// property that waits for an instance. Returns whether there was anything.
     pub fn call_off(&mut self) -> bool {
+        if self.inserting.take().is_some() {
+            return true;
+        }
         let carried = !std::mem::take(&mut self.explorer.carried).is_empty();
         let held = self.held.take().is_some();
         if self.is_changing() {
@@ -324,6 +340,20 @@ impl State {
         }
         document.begin(name, self.selection.ids());
         true
+    }
+
+    /// Does the step that was begun anew: what was done in it so far is taken back first. A
+    /// drag goes from where things were at its start each time, so that it ends just where
+    /// it would have in one go.
+    pub fn edit_anew<R>(
+        &mut self,
+        name: &str,
+        does: impl FnOnce(&mut Edit<'_>) -> Result<R, String>,
+    ) -> Option<R> {
+        if let Some(document) = &mut self.document {
+            document.start_over();
+        }
+        self.edit(name, does)
     }
 
     /// Ends the step that was begun.
@@ -519,6 +549,11 @@ impl State {
 
     pub fn take_ask(&mut self) -> Option<Ask> {
         self.asks.pop_front()
+    }
+
+    /// Gives the computer's clipboard words.
+    pub fn give_clipboard(&mut self, words: Option<String>) {
+        self.copied = words.or(self.copied.take());
     }
 
     /// Whether the window is to hold the cursor where it is and hide it: while the mouse

@@ -5,10 +5,12 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use egui::{CornerRadius, PointerButton, Pos2, Rect, Stroke, StrokeKind};
+use placewright_core::value::vector::{add as plus, dot, scale, sub};
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::building::Group;
 use crate::icons::Icon;
-use crate::pick;
+use crate::pick::{self, Ray};
 use crate::registry::{Adding, ViewTool};
 use crate::selection::{parts_of, Pick};
 use crate::state::State;
@@ -22,12 +24,114 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     to.tool(ViewTool {
         id: "select".to_owned(),
         name: "Select".to_owned(),
-        about: "Click a model, or with Alt a part of one, or drag a box round several. Ctrl or \
+        about:
+            "Click a model, or with Alt a part of one, and drag it where it is to be; or drag a \
+                box round several. Ctrl or \
                 Shift adds to what is selected"
-            .to_owned(),
+                .to_owned(),
         icon: Icon::Arrow,
         run: Rc::new(run),
     })
+}
+
+/// What is dragged over what is under the pointer.
+struct Carried {
+    group: Group,
+    /// Where on them the pointer took hold.
+    grabbed: [f32; 3],
+    ray: Ray,
+    to: Option<[f32; 3]>,
+}
+
+/// Drags the part under the pointer, with what else is selected if it is, over the surfaces
+/// of the rest. Returns whether it does.
+fn carry(view: &ViewInput<'_>, state: &mut State, alone: bool, more: bool) -> bool {
+    let response = view.response;
+    let pointer = |of: fn(&egui::PointerState) -> Option<Pos2>| view.ui.input(|i| of(&i.pointer));
+    if response.drag_started_by(PointerButton::Primary) && state.can_change() {
+        let from = pointer(egui::PointerState::press_origin);
+        let part = from.and_then(|from| state.part_under(&view.shown, from));
+        if let Some((from, part)) = from.zip(part) {
+            take_hold(view, state, from, part, alone, more);
+        }
+    }
+    let Some(held) = state.held.take() else {
+        return false;
+    };
+    let mut carried = match held.downcast::<Carried>() {
+        Ok(carried) => carried,
+        Err(other) => {
+            state.held = Some(other);
+            return false;
+        }
+    };
+    if !state.is_changing() {
+        return false;
+    }
+    let at = pointer(egui::PointerState::latest_pos);
+    let other = view.ui.input(|input| input.modifiers.shift);
+    let [step, _] = state.steps(other);
+    let ray = at.and_then(|at| view.shown.ray(at));
+    let ray = ray.filter(|ray| *ray != carried.ray);
+    if let Some((ray, document)) = ray.zip(state.document.as_ref()) {
+        carried.ray = ray;
+        let passes = |id: InstanceId| carried.group.parts.contains(&id);
+        let hit = pick::first_at(document.model(), &state.surfaces, ray, &passes);
+        if let Some(hit) = hit {
+            // Where the middle would be over, with the pointer still at what it took hold of.
+            let from = carried.group.middle;
+            let held = sub(carried.grabbed, from);
+            let beside = sub(held, scale(hit.faces, dot(held, hit.faces)));
+            let on = sub(hit.at, beside);
+            let to = carried.group.resting(on, hit.faces, from, step);
+            if carried.to != Some(to) {
+                carried.to = Some(to);
+                let by = sub(to, from);
+                state.edit_anew("Move", |edit| carried.group.move_by(edit, by));
+            }
+        }
+    }
+    view.ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    state.held = Some(carried);
+    true
+}
+
+/// Selects what is dragged, if it is not, and takes hold of all that is.
+fn take_hold(
+    view: &ViewInput<'_>,
+    state: &mut State,
+    from: Pos2,
+    part: InstanceId,
+    alone: bool,
+    more: bool,
+) {
+    let Some(document) = &state.document else {
+        return;
+    };
+    let id = pick::picked(document.model(), part, alone);
+    if !state.selection.contains(id) {
+        let pick = if more { Pick::Toggle } else { Pick::Only };
+        state.select_in_view(id, pick);
+    }
+    let Some(document) = &state.document else {
+        return;
+    };
+    let model = document.model();
+    let Some(ray) = view.shown.ray(from) else {
+        return;
+    };
+    let hit = pick::part_at(model, &state.surfaces, ray);
+    let Some(((_, away), group)) = hit.zip(Group::of(model, state.selection.ids())) else {
+        return;
+    };
+    if state.begin("Move") {
+        state.held = Some(Box::new(Carried {
+            group,
+            grabbed: plus(ray.0, scale(ray.1, away)),
+            ray,
+            to: None,
+        }));
+    }
 }
 
 /// A box being drawn round what is to be selected.
@@ -101,11 +205,12 @@ fn select_within(view: &ViewInput<'_>, state: &mut State, area: Rect, alone: boo
     state.reveal_selected();
 }
 
-fn run(view: &ViewInput<'_>, state: &mut State) {
+/// Selects by clicks, by a box and by taking hold, and marks what is selected.
+pub fn run(view: &ViewInput<'_>, state: &mut State) {
     let (alone, more) = view
         .ui
         .input(|i| (i.modifiers.alt, i.modifiers.command || i.modifiers.shift));
-    let drawing = draw_box(view, state, alone, more);
+    let drawing = carry(view, state, alone, more) || draw_box(view, state, alone, more);
     let Some(document) = &state.document else {
         return;
     };

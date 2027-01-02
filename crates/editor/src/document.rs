@@ -120,6 +120,10 @@ impl Document {
         self.history.cancel(&mut self.model)
     }
 
+    pub(crate) fn start_over(&mut self) {
+        self.history.start_over(&mut self.model);
+    }
+
     pub(crate) fn edit<R>(
         &mut self,
         does: impl FnOnce(&mut Edit<'_>) -> Result<R, String>,

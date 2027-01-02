@@ -5,11 +5,13 @@
 //! it out with `egui`, which needs no window, and the [window](shell) is the one part that
 //! a test cannot have. Every tool is an entry in the [`registry`], the editor's own too.
 
+pub mod building;
 mod built_in;
 pub mod canvas;
 pub mod commands;
 pub mod document;
 pub mod explorer;
+pub mod handles;
 pub mod icons;
 pub mod output;
 pub mod pick;
@@ -127,6 +129,9 @@ impl Editor {
         self.settle(ui);
         while let Some(action) = self.state.take_action() {
             self.act(&action);
+        }
+        if let Some(text) = self.state.copied.take() {
+            ui.ctx().copy_text(text);
         }
     }
 

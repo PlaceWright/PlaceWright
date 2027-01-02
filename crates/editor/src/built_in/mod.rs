@@ -2,6 +2,8 @@
 //! [`State`] has for anyone: nothing here has a way in of its own.
 
 mod actions;
+mod arrange;
+mod build;
 mod explorer;
 mod fields;
 mod output;
@@ -15,7 +17,10 @@ use crate::registry::{Adding, Panel, Side};
 /// Puts all of them in the lists.
 pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     actions::add(to)?;
+    arrange::add(to)?;
     select::add(to)?;
+    build::add(to)?;
+    actions::tools(to)?;
     fields::add(to)?;
     to.panel(Panel {
         id: "explorer".to_owned(),

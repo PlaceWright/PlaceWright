@@ -124,14 +124,16 @@ pub fn search(ui: &mut Ui, state: &State, text: &mut String, hint: &str) -> Resp
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
         Icon::Search.paint(ui.painter(), rect.shrink(2.5), state.colour(Use::TextFaint));
-        let room = ui.available_width() - if text.is_empty() { 0.0 } else { 24.0 };
+        // The cross comes with the next picture, as there was no room left for it in this one.
+        let empty = text.is_empty();
+        let room = ui.available_width() - if empty { 0.0 } else { 24.0 };
         let typed = egui::TextEdit::singleline(text)
             .hint_text(hint)
             .desired_width(room);
         let response = ui.add(typed);
         let named = || WidgetInfo::labeled(Role::TextInput, true, hint);
         response.widget_info(named);
-        if !text.is_empty() && cross(ui, state, "Clear").clicked() {
+        if !empty && cross(ui, state, "Clear").clicked() {
             text.clear();
         }
         response

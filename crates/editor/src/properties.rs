@@ -214,6 +214,10 @@ struct Listed {
     can_change: bool,
 }
 
+/// What a part's `CFrame` is shown as besides itself, as Studio shows it. The class data says
+/// of the first that editors hide it.
+const OF_THE_FRAME: [&str; 2] = ["Position", "Orientation"];
+
 /// The properties of a class that are shown, by name.
 fn listed(model: &DataModel, class: &str) -> Vec<(String, Listed)> {
     let classes = model.class_db();
@@ -222,7 +226,10 @@ fn listed(model: &DataModel, class: &str) -> Vec<(String, Listed)> {
     while let Some(info) = at {
         for property in info.own_properties() {
             let tags = property.tags;
-            if tags.hidden || tags.deprecated || tags.not_scriptable {
+            let of_part = &**info.name() == "BasePart";
+            let of_the_frame = of_part && OF_THE_FRAME.contains(&&*property.name);
+            let hidden = tags.hidden || of_part && &*property.name == "Rotation";
+            if hidden && !of_the_frame || tags.deprecated || tags.not_scriptable {
                 continue;
             }
             let Some((_, Declared::Property(known))) = declared(class, &property.name) else {
@@ -234,7 +241,11 @@ fn listed(model: &DataModel, class: &str) -> Vec<(String, Listed)> {
             let is_instance = property.value_type == ValueType::Instance;
             let wants = known.kind.detail.filter(|_| is_instance);
             let listed = || Listed {
-                group: known.category,
+                group: if of_the_frame {
+                    "Transform"
+                } else {
+                    known.category
+                },
                 value_type: property.value_type.clone(),
                 wants: wants.map(str::to_owned),
                 can_change: !tags.read_only && withheld(known.write).is_none(),

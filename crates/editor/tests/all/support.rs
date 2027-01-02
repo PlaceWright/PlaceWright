@@ -106,6 +106,13 @@ impl Screen {
         Pos2::new(x as f32, y as f32) / 2.0
     }
 
+    /// The name of what the keys go to.
+    pub fn focused(&self) -> Option<String> {
+        let told = self.told.as_ref()?;
+        let node = told.nodes.iter().find(|(id, _)| *id == told.focus);
+        node.and_then(|(_, node)| node.label().map(str::to_owned))
+    }
+
     /// Clicks what is in the window by that name.
     #[track_caller]
     pub fn press(&mut self, role: Role, name: &str) {

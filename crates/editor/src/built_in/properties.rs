@@ -180,7 +180,7 @@ fn new_name(ui: &mut Ui, text: &mut String, hint: &str, faint: egui::Color32) ->
 /// The groups of what is selected, made again when it is another or was changed. `None` with
 /// nothing selected.
 fn groups(ui: &Ui, document: &Document, selection: &Selection) -> Option<Rc<Vec<Group>>> {
-    type Made = ((u64, u64, u64), Rc<Vec<Group>>);
+    type Made = ([u64; 4], Rc<Vec<Group>>);
     if selection.is_empty() {
         return None;
     }
@@ -189,13 +189,15 @@ fn groups(ui: &Ui, document: &Document, selection: &Selection) -> Option<Rc<Vec<
         .ids()
         .iter()
         .filter_map(|id| model.settings_revision(*id).ok());
-    let key = (
+    let key = [
         document.serial(),
         selection.revision(),
+        // Where a part is does not count as one of its settings.
+        document.history().revision(),
         changes.fold(0, |all: u64, change| {
             all.wrapping_mul(31).wrapping_add(change)
         }),
-    );
+    ];
     let id = ui.scope_id().with("groups");
     // Not `Send`, as instances are not, so it is kept on this thread.
     thread_local! {

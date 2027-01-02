@@ -294,6 +294,11 @@ pub fn first_at(
     }
 }
 
+/// The point of a ray so many studs away.
+pub fn ahead((from, way): Ray, far: f32) -> [f32; 3] {
+    add(from, scale(direction(way).unwrap_or([0.0; 3]), far))
+}
+
 /// The first part along a ray that can be selected by pointing at it, and how many times the
 /// ray's direction away it is. A locked part is passed through, and the terrain hides what is
 /// behind it.

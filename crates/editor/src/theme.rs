@@ -71,6 +71,10 @@ uses! {
     MarkSelected = "mark_selected",
     /// The box round what a click would select.
     MarkHovered = "mark_hovered",
+    /// The handles in the view, each with its letter.
+    AxisX = "axis_x",
+    AxisY = "axis_y",
+    AxisZ = "axis_z",
     /// Behind words written over the world.
     MarkGround = "mark_ground",
 }

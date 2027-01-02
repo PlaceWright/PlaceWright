@@ -325,6 +325,15 @@ impl History {
         done
     }
 
+    /// Takes back all that was done in the step that is open, which goes on.
+    pub(crate) fn start_over(&mut self, model: &mut DataModel) {
+        if let Some(open) = &mut self.open {
+            take_back(model, &std::mem::take(&mut open.changes).all);
+            self.first.names += 1;
+            self.revision += 1;
+        }
+    }
+
     /// Takes back the last step, and gives what was selected before it.
     pub(crate) fn undo(
         &mut self,
@@ -458,6 +467,20 @@ impl Edit<'_> {
         self.model.copy_from(other, id).map_err(words)
     }
 
+    /// Has copies name one another, as what they were copied from did: whose property, which
+    /// one, and what it is to name.
+    pub(crate) fn join(
+        &mut self,
+        all: Vec<(InstanceId, Rc<str>, InstanceId)>,
+    ) -> Result<(), String> {
+        for (id, stored, to) in all {
+            self.writing(id, std::slice::from_ref(&stored), |model| {
+                model.put_back(id, &stored, Some(to.into()))
+            })?;
+        }
+        Ok(())
+    }
+
     /// Puts an instance in another, after all that is in it.
     pub fn set_parent(&mut self, id: InstanceId, parent: InstanceId) -> Result<(), String> {
         if parent == self.model.root() {
@@ -491,7 +514,8 @@ impl Edit<'_> {
         to: placewright_core::value::CFrame,
     ) -> Result<(), String> {
         let all = self.with_all_in(id);
-        let only = ["CFrame", placewright_core::model::WORLD_PIVOT];
+        // The second is what a model's `WorldPivot` is stored as.
+        let only = ["CFrame", "WorldPivotData"];
         self.watching(&all, Some(&only), |model| {
             placewright_core::model::pivot_to(model, id, to)
         })

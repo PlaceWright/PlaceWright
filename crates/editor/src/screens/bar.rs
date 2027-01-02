@@ -1,7 +1,7 @@
 //! The bar on top: the menus, the buttons and the view's tools, and the shortcuts to all of
 //! them.
 
-use egui::{Button, Event, Key, KeyboardShortcut, Modifiers, Ui};
+use egui::{Button, Event, Key, KeyboardShortcut, Modifiers, Role, Ui, WidgetInfo};
 
 use super::parts;
 use crate::registry::{Action, MenuItem, Registry};
@@ -102,8 +102,9 @@ fn action_entry(ui: &mut Ui, state: &mut State, registry: &Registry, action: &Ac
                 .inner
         }
         None => {
-            let button = Button::new(name).shortcut_text(keys);
-            ui.add_enabled(enabled, button).clicked()
+            let drawn = ui.add_enabled(enabled, Button::new(name.as_str()).shortcut_text(keys));
+            drawn.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name.as_str()));
+            drawn.clicked()
         }
     };
     if clicked {
