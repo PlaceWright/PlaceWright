@@ -58,6 +58,7 @@ The core only runs links; it names no class. The classdata crate registers them:
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
 | `BasePart` | `Color` | `BrickColor`, the palette colour nearest it | `Color`, `BrickColor` |
 | `TextLabel`, `TextButton`, `TextBox` | `FontFace` | `Font`, the item with that face, or `Unknown` | `FontFace`, `Font` |
+| `TextLabel`, `TextButton`, `TextBox` | `TextWrapped` | `TextWrap`, which tells of no change, as in Studio | `TextWrapped` |
 | `Model` | `WorldPivotData` | `WorldPivot` | `WorldPivot` |
 | `ScreenGui` | `ScreenInsets` | `IgnoreGuiInset` | `ScreenInsets`, `IgnoreGuiInset` |
 | Any class with a content-id property that files store as a `Content` | The `Content` property (`TextureContent`, `SkyboxBackContent`) | The content id, as a string (`Texture`, `SkyboxBk`) | The `Content` property, then the content id |
@@ -70,6 +71,13 @@ The content pairs come from the migrations in the reflection database, which is 
 - A view has no default; it reads the stored property's default.
 
 A **spread** is a property that stands for several stored ones: setting it sets each, reading it reads the first, and it changes when the first does. `UICorner.CornerRadius` is one, over `TopLeftRadius`, `TopRightRadius`, `BottomRightRadius` and `BottomLeftRadius`.
+
+A link may also **pull** another property along: when its stored property takes a certain value, the other is set to one too, after the first's signals are queued. `TextScaled` set to true pulls `TextWrapped` to true, and `TextWrapped` set to false pulls `TextScaled` to false; the other two ways pull nothing, and neither does setting what is already so.
+
+- So no instance has `TextScaled` without `TextWrapped`, however it was set: by a script, a tween, a copy, a file or the server. What a server sent may be applied in any order and comes to the same, and each signal fires once.
+- Where events are heard at once, a listener of the first finds the other as it was, as in Studio: a script's assignment and a tween go through `signal::set`, which flushes between the two. A change from the server is made whole, so there the listener finds both as they will be.
+- A file's properties have no order once read, and are set by name: one that states `TextScaled` true and `TextWrapped` false has neither, as in Studio, whose own files have them in that order. A project laid over a place file sets what its own properties pull along over the place's.
+- A style sheet pulls nothing, as in Studio: a rule may say `TextScaled` alone, and `GetStyled` gives each as it is.
 
 A place file that stores an older name (`Font`, `IgnoreGuiInset`, `CornerRadius`) loads to the newer one: the file readers migrate some, and the links take the rest.
 

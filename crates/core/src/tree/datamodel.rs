@@ -21,7 +21,7 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 
 use crate::classes::value_objects;
-use crate::tree::classdb::{ClassDb, ClassInfo, Member};
+use crate::tree::classdb::{ClassDb, ClassInfo, Member, Pull};
 use crate::tree::placed::{Marks, Places};
 use crate::tree::tags::{self, TagIndex};
 use crate::value::{CFrame, Value, ValueType};
@@ -695,13 +695,27 @@ impl DataModel {
     ///
     /// A property the class data links to others (see [`PropertyLink`](crate::tree::classdb::PropertyLink)) changes the
     /// one stored value, whichever of them is set, and queues the two signals for each
-    /// property the link names, in its order.
+    /// property the link names, in its order. Where the link has the new value
+    /// [pull](crate::tree::classdb::Pull) another property along, that one is set too.
     pub fn set(&mut self, id: InstanceId, property: &str, value: Value) -> Result<(), Error> {
+        let pulled = self.set_first(id, property, value)?;
+        self.pull(id, pulled)
+    }
+
+    /// Sets a property as [`set`](Self::set) does, but for what it pulls along, which it
+    /// returns for [`pull`](Self::pull). For a host that delivers events at once: a
+    /// listener of the first change, run between the two, finds the other as it was.
+    pub fn set_first(
+        &mut self,
+        id: InstanceId,
+        property: &str,
+        value: Value,
+    ) -> Result<Option<Pull>, Error> {
         let instance = self.inst(id)?;
         match property {
             "Name" => {
                 let Value::String(name) = coerce(property, &ValueType::String, value)? else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 if instance.name != name {
                     let parent = instance.parent;
@@ -716,11 +730,11 @@ impl DataModel {
                         self.fire_named(parent, CHILD_RENAMED, &[Value::Instance(Some(id))]);
                     }
                 }
-                Ok(())
+                Ok(None)
             }
             "Parent" => match value {
-                Value::Nil => self.set_parent(id, None),
-                Value::Instance(parent) => self.set_parent(id, parent),
+                Value::Nil => self.set_parent(id, None).map(|()| None),
+                Value::Instance(parent) => self.set_parent(id, parent).map(|()| None),
                 other => Err(wrong_type(property, &ValueType::Instance, &other)),
             },
             "ClassName" => Err(Error::ReadOnly {
@@ -743,6 +757,14 @@ impl DataModel {
                 }
                 self.assign(id, name, value, false)
             }
+        }
+    }
+
+    /// Sets what a property that was set pulls along with it.
+    pub fn pull(&mut self, id: InstanceId, pulled: Option<Pull>) -> Result<(), Error> {
+        match pulled {
+            Some(Pull { name, to, .. }) => self.set_unchecked(id, &name, to),
+            None => Ok(()),
         }
     }
 
@@ -821,7 +843,10 @@ impl DataModel {
     ) -> Result<(), Error> {
         match property {
             "Name" | "Parent" | "ClassName" => self.set(id, property, value),
-            _ => self.assign(id, property.into(), value, true),
+            _ => {
+                let pulled = self.assign(id, property.into(), value, true)?;
+                self.pull(id, pulled)
+            }
         }
     }
 
@@ -837,14 +862,15 @@ impl DataModel {
     }
 
     /// Stores a value that has passed the checks, through the property's link if it
-    /// has one. `lenient` keeps a value the link turns down, as it was given.
+    /// has one. `lenient` keeps a value the link turns down, as it was given. Returns what
+    /// the change pulls along.
     fn assign(
         &mut self,
         id: InstanceId,
         property: Rc<str>,
         value: Value,
         lenient: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Pull>, Error> {
         let instance = self.inst(id)?;
         let info = instance.info.clone();
         let member = info
@@ -855,21 +881,24 @@ impl DataModel {
                 for name in &spread.over {
                     self.assign(id, name.clone(), value.clone(), lenient)?;
                 }
-                return Ok(());
+                return Ok(None);
             }
-            return match member.and_then(|member| member.read_by.as_ref()) {
+            match member.and_then(|member| member.read_by.as_ref()) {
                 Some(spread) => {
                     let fires = [property.clone(), spread.name.clone()];
-                    self.store(id, property, value, &fires)
+                    self.store(id, property, value, &fires)?;
                 }
-                None => self.store(id, property.clone(), value, &[property]),
-            };
+                None => {
+                    self.store(id, property.clone(), value, &[property])?;
+                }
+            }
+            return Ok(None);
         };
         let converted = match link.view(&property) {
             Some(view) => {
                 let now = self.stored(instance, &link.stored);
                 if (view.get)(&now) == value {
-                    return Ok(());
+                    return Ok(None);
                 }
                 (view.set)(&now, value.clone())
             }
@@ -879,21 +908,29 @@ impl DataModel {
             },
         };
         match converted {
-            Some(converted) => self.store(id, link.stored.clone(), converted, &link.fires),
-            None if lenient => self.store(id, property.clone(), value, &[property]),
-            None => Ok(()),
+            Some(converted) => {
+                let pull = link.pulls.iter().find(|pull| pull.when == converted);
+                let changed = self.store(id, link.stored.clone(), converted, &link.fires)?;
+                Ok(pull.filter(|_| changed).cloned())
+            }
+            None => {
+                if lenient {
+                    self.store(id, property.clone(), value, &[property])?;
+                }
+                Ok(None)
+            }
         }
     }
 
     /// Stores the value under exactly that name and, if that changed it, queues the
-    /// change signals of each property in `fires`.
+    /// change signals of each property in `fires`. Returns whether it did.
     fn store(
         &mut self,
         id: InstanceId,
         property: Rc<str>,
         value: Value,
         fires: &[Rc<str>],
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let instance = self.inst(id)?;
         let unchanged = match instance.properties.get(&property) {
             Some(stored) => *stored == value,
@@ -916,7 +953,7 @@ impl DataModel {
                 // Tags are told of through their own signals, never as a property.
                 let before = instance.properties.insert(property, value.clone());
                 self.retag(id, before.as_ref(), &value);
-                return Ok(());
+                return Ok(true);
             }
             let named = matches!(value, Value::Instance(Some(_))).then(|| value.clone());
             let before = instance.properties.insert(property, value);
@@ -931,7 +968,7 @@ impl DataModel {
                 self.queue_changed(id, name);
             }
         }
-        Ok(())
+        Ok(!unchanged)
     }
 
     /// Puts a property back to its class's default.

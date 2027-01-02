@@ -39,6 +39,7 @@ placewright-cli help                      # every command and option
 | `dev <project or place>` | [Plays your game while you write it](#play-while-you-write): in a window, started again each time you save |
 | `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
 | `export <project> <file>` | Writes such a folder as [one place file](#make-a-place-file-from-a-folder) |
+| `merge-file <common> <ours> <theirs>` | Joins two people's changes to one world file. [Git can run it for you](#merge-worlds-in-git) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
 
 `<place>` is a `.rbxl` or `.rbxlx` file, or a [Rojo project](project-file.md#a-place-that-is-a-folder): its `.project.json` or its folder. A project that a `placewright.toml` beside or above it gives a [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) is opened over that.
@@ -158,6 +159,49 @@ You can give your `placewright.toml` in place of the `.project.json` file. It th
 A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file is written with that world. `export` does not write over that place file: give another name.
 
 It warns you of what a `.rbxl` file has no room for, such as the `CurrentCamera` of a `ViewportFrame`. A `.rbxlx` file keeps it.
+
+## Merge worlds in git
+
+Git merges text by lines. In a world file, two people who change one part in different ways then get a conflict, though their changes fit together. `placewright-cli merge-file` joins the files part by part and property by property instead, and terrain by area. Git can run it for you.
+
+Put these lines in a file called `.gitattributes` at the top of your repository, and commit it:
+
+```
+*.model.json    merge=placewright
+*.meta.json     merge=placewright
+*.project.json  merge=placewright
+*.rbxm          merge=placewright
+*.rbxmx         merge=placewright
+```
+
+Then run these two lines once on each computer, as git takes a command only from a computer's own settings:
+
+```sh
+git config --global merge.placewright.name "PlaceWright"
+git config --global merge.placewright.driver "placewright-cli merge-file --path %P %O %A %B"
+```
+
+`placewright-cli` must be on your `PATH`. If it is not, write its full path there, with `/` between the folders.
+
+`git merge`, `git pull` and `git rebase` now use it. Where both sides changed the same thing, such as where one part stands, git reports a conflict and you read what clashes:
+
+```
+placewright: `world/Bridge.model.json` is not joined, and ours is as it was. Both changed:
+  Bridge.Deck (Part): CFrame is at 7, 9, 0 in ours and at 0, 1, 0 in theirs, and was at 0, 5, 0
+```
+
+The file then holds your version alone, **with no conflict marks in it**: nothing of theirs is in it yet. Put in by hand what you want of theirs, or take their whole file with `git checkout --theirs <file>`. Then run `git add <file>`. In a rebase, "ours" is the branch you rebase onto.
+
+- It may also tell you where two people's terrain meets, so that you can look for a step in the ground there.
+- A merge made on a hosting site's page, such as GitHub's, does not use it. Merge on your computer and push.
+- Scripts are merged by git as before.
+- A `.rbxmx` file that Studio saved is written anew when both sides changed it, so git may show more changed lines than anyone changed.
+
+To join three files yourself, name the one both began from, yours and theirs. The result is written over yours:
+
+```sh
+placewright-cli merge-file before.rbxm mine.rbxm theirs.rbxm
+```
 
 ## Upload to Google Play
 

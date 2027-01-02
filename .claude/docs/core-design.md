@@ -14,6 +14,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [parallel-luau.md](design/parallel-luau.md) | Working on `Actor`, the parallel phase, thread safety, messages between actors or `SharedTable` |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
+| [joining-files.md](design/joining-files.md) | Joining three versions of a file of instances, as after a git merge: which instances are one, what is asked, and how the result is written |
 | [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder; the inspector and how a built game is kept free of it; several players, and lag |
 | [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
@@ -85,7 +86,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
 | `placewright-script` | core, classdata, rig, gui, interact, chat, text, players, roles, sound, terrain, mesh, solid, path, pack, `mlua` with the `luau` feature, `mlua-sys` with `luau-codegen` but for `wasm32`, `cc` to build with, `rbx_types`, `base64`, `blake2`, `blake3`, `md-5`, `sha1`, `sha2`, `unicode-normalization`, `unicode-segmentation`, `zstd` | Yes |
 | `placewright-place` | core, classdata, rig, replication, mesh, solid, pack, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
-| `placewright-project` | core, classdata, place, `rbx_types`, `rbx_dom_weak`, `rbx_reflection`, `serde_json`, `toml_edit`, `globset`, `csv`, `sha2` | No |
+| `placewright-project` | core, classdata, place, terrain, `rbx_types`, `rbx_dom_weak`, `rbx_reflection`, `serde_json`, `toml_edit`, `globset`, `csv`, `sha2` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
 | `placewright-render` | mesh, `wgpu`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |

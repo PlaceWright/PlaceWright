@@ -12,7 +12,7 @@ use rbx_types::{Attributes, Variant};
 
 use super::disk;
 use super::edit::{self, Edit};
-use super::print::Out;
+use super::print::{Out, Style};
 use super::values::{attribute, attributes, is_nothing, plain, property, Defaults};
 use crate::json::{parse, Json, Node};
 use crate::reader::{ID, TARGET};
@@ -59,7 +59,7 @@ const ORDER: [&str; 7] = [
     "children",
 ];
 
-fn rank(field: &str) -> Option<usize> {
+pub(crate) fn rank(field: &str) -> Option<usize> {
     let field = field.trim_start_matches('$');
     let same = |known: &str| known.eq_ignore_ascii_case(field);
     ORDER.iter().position(|known| same(known))
@@ -200,7 +200,7 @@ impl<'a> Changes<'a> {
         let new = typed.or_else(|| property(class, name, &value, false));
         let new = new.ok_or_else(|| formless(&file, name))?;
         let mut edits = Vec::new();
-        edit::replace(&text, &old, &new, &mut edits);
+        edit::replace(&text, &old, &new, &Style::of(&text), &mut edits);
         self.edit(&file, &text, edits);
         Ok(())
     }
@@ -226,7 +226,7 @@ impl<'a> Changes<'a> {
             };
             let read = |node| values::attribute(name, node).ok();
             if read(old) != read(new) {
-                edit::replace(text, old, new, &mut edits);
+                edit::replace(text, old, new, &Style::of(text), &mut edits);
             }
         }
         self.edit(file, text, edits);
@@ -298,7 +298,7 @@ impl<'a> Changes<'a> {
                     ));
                 } else {
                     let new = Node::new(Json::String(name.to_owned()));
-                    edit::replace(&text, old, &new, &mut edits);
+                    edit::replace(&text, old, &new, &Style::of(&text), &mut edits);
                 }
                 self.edit(&file, &text, edits);
                 Ok(())
@@ -575,7 +575,7 @@ impl<'a> Changes<'a> {
                     Some(old) => {
                         let mut edits = Vec::new();
                         if let Out::Value(new) = &out {
-                            edit::replace(&text, old, new, &mut edits);
+                            edit::replace(&text, old, new, &Style::of(&text), &mut edits);
                         }
                         self.edit(&home.file, &text, edits);
                         continue;

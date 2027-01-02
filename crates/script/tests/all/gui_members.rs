@@ -695,3 +695,74 @@ fn a_place_that_gives_the_cursor_has_the_select_button_show_it() {
     world.run(ask);
     assert_eq!(world.lines(), ["true nil", "false nil"]);
 }
+
+/// What a script hears as scaled text and wrapped text change together, as in Studio: at
+/// once, a listener of the first change finds the other as it was.
+#[test]
+fn scaled_and_wrapped_text_change_together() {
+    const WATCH: &str = r#"
+        local label = Instance.new("TextLabel")
+        local function is() return `{label.TextScaled} {label.TextWrapped}` end
+        label.Changed:Connect(function(name) print(name, is()) end)
+        label:GetPropertyChangedSignal("TextWrapped"):Connect(function() print("wrapped", is()) end)
+    "#;
+    let set = format!("{WATCH} label.TextScaled = true task.wait() label.TextWrapped = false");
+    World::real_with("Immediate").prints_in(
+        3,
+        &set,
+        &[
+            "TextScaled true false",
+            "TextWrapped true true",
+            "wrapped true true",
+            "TextWrapped true false",
+            "wrapped true false",
+            "TextScaled false false",
+        ],
+    );
+    let deferred = World::real_with("Deferred");
+    deferred.prints_in(
+        3,
+        &set,
+        &[
+            "TextScaled true true",
+            "TextWrapped true true",
+            "wrapped true true",
+            "TextWrapped false false",
+            "wrapped false false",
+            "TextScaled false false",
+        ],
+    );
+    // A listener that clears what is not yet set has no say; one that is gone pulls nothing.
+    World::real_with("Immediate").prints(
+        r#"
+        local label = Instance.new("TextLabel")
+        label:GetPropertyChangedSignal("TextScaled"):Connect(function() label.TextWrapped = false end)
+        label.TextScaled = true
+        print(label.TextScaled, label.TextWrapped)
+        local gone = Instance.new("TextLabel")
+        gone.Changed:Connect(function() gone:Destroy() end)
+        gone.TextScaled = true
+        print("went on")
+        "#,
+        &["true true", "went on"],
+    );
+}
+
+#[test]
+fn a_tween_of_scaled_text_wraps_it() {
+    for (goal, is) in [
+        ("TextScaled = true", "true true"),
+        ("TextScaled = true, TextWrapped = false", "false false"),
+    ] {
+        let source = format!(
+            r#"
+            local label = Instance.new("TextLabel")
+            local info = TweenInfo.new(0.05)
+            game:GetService("TweenService"):Create(label, info, {{ {goal} }}):Play()
+            task.wait(0.2)
+            print(label.TextScaled, label.TextWrapped)
+            "#
+        );
+        World::real_with("Immediate").prints_in(30, &source, &[is]);
+    }
+}

@@ -167,7 +167,18 @@ Positions a script is given, `InputObject.Position` and the numbers of the mouse
 
 ## Dragging
 
-`drag.rs` moves what has a `UIDragDetector`, or `Draggable` set. A press takes hold of the uppermost object it reaches that can be dragged, so one under a clear frame is dragged through it; the object then follows the pointer wherever it goes until it is let go.
+`drag.rs` moves what has a `UIDragDetector`, or `Draggable` set. A press takes hold of the uppermost object under it that can be dragged and that nothing keeps it from; the object then follows the pointer wherever it goes until it is let go. What keeps a press from it is not what [sinks the press](#input), and is as in Studio:
+
+| Over what is dragged, beside it or in it | The mouse | A finger |
+|---|---|---|
+| A button or a `TextBox`, `Active` | Stopped | Stopped |
+| The same with `Active` off, `Modal` or not | Stopped | Drags |
+| Anything else, `Active` | Drags; stopped if it is in a layer above | Stopped |
+| Anything else with `Active` off | Drags | Drags |
+| Anything with `Interactable` off | Drags | Drags |
+
+- `InputSink` stops no drag. An object with `Interactable` off is not dragged itself, and `Draggable` does nothing on one whose `Active` is off.
+- The press is sunk once something is dragged. `InputBegan` still goes only as far as the press reaches.
 
 - `DragStyle` is a plane, a line along `DragAxis`, a turn about the object's middle, or a script's. `DragSpace` and `ReferenceUIInstance` say in which axes, and `ResponseStyle` whether the pixels or the scale of `Position` change, or nothing but `DragUDim2` and `DragRotation`, for a script to use.
 - `BoundingUI` keeps the object in another: all of it, or the point it is held by, as `BoundingBehavior` says. `Automatic` is all of it once it has been wholly inside.

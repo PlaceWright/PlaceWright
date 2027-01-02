@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): reading and writing a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
 
-`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does.
+`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does. Three versions of one of its files are [joined](joining-files.md) after a git merge.
 
 ## The interface
 

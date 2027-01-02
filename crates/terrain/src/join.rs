@@ -275,6 +275,16 @@ impl Join {
         self.slot_answers[index] = Some(side);
     }
 
+    /// The answer about an area, if it has one.
+    pub fn area_answer(&self, index: usize) -> Option<Side> {
+        self.area_answers[index]
+    }
+
+    /// The answer about a slot, if it has one.
+    pub fn slot_answer(&self, index: usize) -> Option<Side> {
+        self.slot_answers[index]
+    }
+
     /// How many questions have no answer yet.
     pub fn open(&self) -> usize {
         let answers = self.area_answers.iter().chain(&self.slot_answers);
