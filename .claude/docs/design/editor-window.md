@@ -39,8 +39,9 @@ It rests when nothing happens. It draws again for input, for what is still to co
 | `shell` | The window itself, the one part no test has |
 | `document::open` | The one way in for a place, whatever it is kept as |
 | `commands` | [Changing a place](editor-changes.md), and taking changes back |
+| `saving` | [Writing the changes](editor-saving.md) to the project's files |
 
-What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`.
+What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`. A dialog is waited for on a thread, one at a time, and the window says that one is coming and goes on being drawn: a busy computer may take seconds to show it.
 
 ## The lists
 

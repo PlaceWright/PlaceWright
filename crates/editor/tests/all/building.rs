@@ -57,10 +57,6 @@ fn button(at: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
 }
 
 /// Drags from one point to another with these keys held.
-pub fn drag(screen: &mut Screen, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    drag_and(screen, from, to, modifiers, |_| {});
-}
-
 fn drag_and(
     screen: &mut Screen,
     from: Pos2,
@@ -92,6 +88,17 @@ pub fn on_screen(screen: &Screen, at: [f32; 3]) -> Pos2 {
 
 /// Pulls a handle by its name so many studs the way it goes.
 pub fn pull(screen: &mut Screen, handle: &str, by: [f32; 3], modifiers: Modifiers) {
+    pull_and(screen, handle, by, modifiers, |_| {});
+}
+
+/// The same, with something done before the handle is let go.
+pub fn pull_and(
+    screen: &mut Screen,
+    handle: &str,
+    by: [f32; 3],
+    modifiers: Modifiers,
+    before_end: impl FnOnce(&mut Screen),
+) {
     let from = screen.at(Role::Button, handle);
     let state = &screen.editor.state;
     let model = state.document.as_ref().unwrap().model();
@@ -105,7 +112,7 @@ pub fn pull(screen: &mut Screen, handle: &str, by: [f32; 3], modifiers: Modifier
     let along = placewright_editor::handles::along_line(ray, middle, way).unwrap();
     let to = [0, 1, 2].map(|axis| middle[axis] + way[axis] * (along + far));
     let to = on_screen(screen, to);
-    drag(screen, from, to, modifiers);
+    drag_and(screen, from, to, modifiers, before_end);
 }
 
 pub fn select(screen: &mut Screen, name: &str) {

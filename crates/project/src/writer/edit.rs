@@ -11,12 +11,83 @@ pub(crate) type Edit = (Range<usize>, String);
 
 /// The text with the edits made. None of them overlap.
 pub(crate) fn apply(text: &str, mut edits: Vec<Edit>) -> String {
-    edits.sort_by_key(|(range, _)| range.start);
-    let mut made = text.to_owned();
-    for (range, new) in edits.into_iter().rev() {
-        made.replace_range(range, &new);
+    // What is put in where something is taken out comes before that.
+    edits.sort_by_key(|(range, _)| (range.start, range.end));
+    let mut made = String::with_capacity(text.len());
+    let mut from = 0;
+    for (range, new) in edits {
+        made.push_str(&text[from..range.start]);
+        made.push_str(&new);
+        from = range.end;
     }
+    made.push_str(&text[from..]);
     made
+}
+
+/// Puts an item at the end of a list.
+pub(crate) fn append(text: &str, list: &Node, out: &Out) -> Edit {
+    let style = Style::of(text);
+    let items = items(list);
+    let start = list.span.start + 1;
+    let Some((first, last)) = items.first().zip(items.last()) else {
+        let outer = indent(text, list.span.start);
+        let inner = format!("{outer}{}", style.unit);
+        let item = printed(out, &inner, &style);
+        let end = style.line_end;
+        return (
+            start..list.span.end - 1,
+            format!("{end}{inner}{item}{end}{outer}"),
+        );
+    };
+    let inner = indent(text, first.span.start);
+    let between = match text[start..first.span.start].contains('\n') {
+        true => format!("{}{inner}", style.line_end),
+        false => " ".to_owned(),
+    };
+    let item = printed(out, inner, &style);
+    let end = last.span.end;
+    (end..end, format!(",{between}{item}"))
+}
+
+/// The items of a list, or none of anything else.
+pub(crate) fn items(node: &Node) -> &[Node] {
+    match &node.value {
+        Json::Array(items) => items,
+        _ => &[],
+    }
+}
+
+/// Takes items out of a list, by their numbers.
+pub(crate) fn take_out(list: &Node, is_out: impl Fn(usize) -> bool, edits: &mut Vec<Edit>) {
+    let items = items(list);
+    let spans = items.iter().map(|item| item.span.clone());
+    let spans: Vec<(Range<usize>, bool)> = spans
+        .enumerate()
+        .map(|(n, span)| (span, is_out(n)))
+        .collect();
+    remove_spans(&spans, list.span.start + 1..list.span.end - 1, edits);
+}
+
+/// Takes out those that are marked of what follows each other with commas between.
+fn remove_spans(spans: &[(Range<usize>, bool)], all: Range<usize>, edits: &mut Vec<Edit>) {
+    let mut last_kept: Option<usize> = None;
+    let mut index = 0;
+    while let Some((span, is_out)) = spans.get(index) {
+        if !is_out {
+            last_kept = Some(span.end);
+            index += 1;
+            continue;
+        }
+        let rest = &spans[index..];
+        let count = rest.iter().take_while(|(_, is_out)| *is_out).count();
+        let range = match (last_kept, spans.get(index + count)) {
+            (Some(before), _) => before..rest[count - 1].0.end,
+            (None, Some((next, _))) => span.start..next.start,
+            (None, None) => all.clone(),
+        };
+        edits.push((range, String::new()));
+        index += count;
+    }
 }
 
 /// The fields of an object, or none of anything else.
@@ -146,23 +217,9 @@ pub(crate) fn insert(
 
 /// Takes fields out of an object.
 pub(crate) fn remove(object: &Node, is_out: impl Fn(&str) -> bool, edits: &mut Vec<Edit>) {
-    let fields = fields(object);
-    let mut last_kept: Option<&Node> = None;
-    let mut index = 0;
-    while let Some((name, node)) = fields.get(index) {
-        if !is_out(name) {
-            last_kept = Some(node);
-            index += 1;
-            continue;
-        }
-        let rest = &fields[index..];
-        let count = rest.iter().take_while(|(name, _)| is_out(name)).count();
-        let range = match (last_kept, fields.get(index + count)) {
-            (Some(before), _) => before.span.end..rest[count - 1].1.span.end,
-            (None, Some((_, next))) => node.from..next.from,
-            (None, None) => object.span.start + 1..object.span.end - 1,
-        };
-        edits.push((range, String::new()));
-        index += count;
-    }
+    let fields = fields(object).iter();
+    let spans: Vec<(Range<usize>, bool)> = fields
+        .map(|(name, node)| (node.from..node.span.end, is_out(name)))
+        .collect();
+    remove_spans(&spans, object.span.start + 1..object.span.end - 1, edits);
 }

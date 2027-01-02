@@ -34,8 +34,20 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
             .about("Make a folder of this place file in the project, to change it here")
             .can(can_bring),
     )?;
+    to.action(
+        Action::new("save", "Save", State::save_now)
+            .about("Write what was changed to the project's files")
+            .can(|state| state.document.as_ref().is_some_and(|it| !it.is_saved())),
+    )?;
+    to.action(
+        Action::new("auto-save", "Save by itself", |state| {
+            state.preferences.auto_save = !state.preferences.auto_save;
+        })
+        .about("Write each change to the project's files as it is made")
+        .on(|state| state.preferences.auto_save),
+    )?;
     to.action(Action::new("close", "Close", State::close).can(|state| state.document.is_some()))?;
-    to.action(Action::new("quit", "Quit", |state| state.ask(Ask::Quit)))?;
+    to.action(Action::new("quit", "Quit", State::quit))?;
     to.action(
         Action::new("focus", "Look at the selection", State::look_at_selected)
             .about("Bring the camera to what is selected")
@@ -128,6 +140,8 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         ("File", "place", "import", of("import")),
         ("File", "place", "bring-in", of("bring-in")),
         ("File", "place", "close", of("close")),
+        ("File", "save", "save", of("save")),
+        ("File", "save", "auto-save", of("auto-save")),
         ("File", "leave", "quit", of("quit")),
         ("Edit", "history", "undo", of("undo")),
         ("Edit", "history", "redo", of("redo")),
@@ -151,6 +165,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     for (modifiers, key, action) in [
         (Modifiers::COMMAND, Key::N, "new"),
         (Modifiers::COMMAND, Key::O, "open"),
+        (Modifiers::COMMAND, Key::S, "save"),
         (Modifiers::COMMAND, Key::Q, "quit"),
         (Modifiers::COMMAND, Key::Z, "undo"),
         (Modifiers::COMMAND, Key::Y, "redo"),

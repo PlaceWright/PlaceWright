@@ -82,6 +82,13 @@ impl Screen {
         }
     }
 
+    /// Some time in which nothing happens, longer than saving waits.
+    pub fn wait(&mut self) {
+        self.step(Vec::new());
+        self.time += 2.0;
+        self.rest();
+    }
+
     /// Opens a place as it is, to look at.
     pub fn open(&mut self, place: &Path) {
         self.editor.state.look(place);

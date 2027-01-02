@@ -18,6 +18,7 @@ pub mod output;
 pub mod pick;
 pub mod properties;
 pub mod registry;
+mod saving;
 mod screens;
 pub mod selection;
 pub mod settings;
@@ -36,6 +37,7 @@ use egui::Ui;
 pub use registry::Registry;
 pub use state::{Ask, State};
 
+use document::Document;
 use output::Level;
 use settings::{Preferences, Settings};
 use theme::Theme;
@@ -85,8 +87,9 @@ impl Editor {
     /// folder and keeps the preferences. `now` is in seconds on any clock that goes forward.
     /// Returns whether there is something new to show for it.
     pub fn tick(&mut self, now: f64) -> bool {
-        let before = (self.state.theme().clone(), self.state.output.said());
+        let before = self.seen();
         self.state.finish_opening();
+        self.state.save_if_due(now);
         for (level, words) in self.state.themes.look(now) {
             self.state.output.say(level, words);
         }
@@ -94,7 +97,14 @@ impl Editor {
             self.saved = now;
             self.save();
         }
-        before != (self.state.theme().clone(), self.state.output.said())
+        before != self.seen()
+    }
+
+    /// What may be another after a tick, and is then to be drawn.
+    fn seen(&self) -> (Theme, u64, bool) {
+        let document = self.state.document.as_ref();
+        let saved = document.is_none_or(Document::is_saved);
+        (self.state.theme().clone(), self.state.output.said(), saved)
     }
 
     /// Writes the preferences, if they changed.

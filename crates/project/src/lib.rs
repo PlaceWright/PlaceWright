@@ -38,7 +38,7 @@ pub use open::{
 };
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
-pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
+pub use writer::{Changed, Changes, Files, Folder, Options, Plan, Recovered, LOOSE_PARTS};
 
 /// A project folder, read.
 pub struct Project {
@@ -76,6 +76,13 @@ pub struct Loaded {
     /// in the project, `warnings` says it.
     pub skipped: Vec<Skipped>,
     pub files: BTreeSet<PathBuf>,
+    pub stated: Stated,
+}
+
+/// A project's instances as its files state them, with what the tree has no use for.
+pub struct Stated {
+    pub(crate) dom: WeakDom,
+    pub(crate) instances: HashMap<InstanceId, Ref>,
 }
 
 /// Reads a project: a `.project.json` file, or a folder with a `default.project.json`.
@@ -166,6 +173,11 @@ impl Project {
                 sources.entry(*id).or_default().join(source);
             }
         }
+        let instances = loaded.instances.iter().map(|(from, id)| (*id, *from));
+        let stated = Stated {
+            instances: instances.collect(),
+            dom: self.dom,
+        };
         let root = loaded
             .holder
             .and_then(|holder| loaded.model.children(holder).ok()?.first().copied());
@@ -176,6 +188,7 @@ impl Project {
             warnings: self.warnings,
             skipped: of_world.into_iter().map(|(_, left)| left).collect(),
             files: self.files,
+            stated,
         })
     }
 }

@@ -12,7 +12,7 @@ use toml_edit::{DocumentMut, Item, Table};
 use crate::reader::{without_prefix, DEFAULT_PROJECTS};
 use crate::rules::{by_ending, Kind};
 use crate::source::Source;
-use crate::{over, read, Problem, Project};
+use crate::{over, read, Problem, Project, Stated};
 
 /// The file that says what a whole game is.
 pub(crate) const GAME_FILE: &str = "placewright.toml";
@@ -52,6 +52,8 @@ pub struct Opened {
     /// Every file and folder that was read, as absolute paths.
     pub files: BTreeSet<PathBuf>,
     pub stated_id: Option<StatedId>,
+    /// What [`Files`](crate::Files) saves a project by. None for a place file by itself.
+    pub stated: Option<Stated>,
 }
 
 /// Opens a place: a `.rbxl` or `.rbxlx` file, a `.project.json` file, or a folder with a
@@ -92,6 +94,7 @@ pub fn open_over(
         warnings: Vec::new(),
         files: [absolute(path)].into(),
         stated_id: None,
+        stated: None,
     })
 }
 
@@ -138,6 +141,7 @@ fn open_project(
         warnings: loaded.warnings,
         files: loaded.files,
         stated_id,
+        stated: Some(loaded.stated),
     })
 }
 

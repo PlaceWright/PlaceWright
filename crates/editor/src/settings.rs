@@ -57,6 +57,8 @@ pub struct Preferences {
     /// Whether the place's own interfaces are shown over its world.
     pub interfaces: bool,
     pub every_service: bool,
+    /// Whether changes are written to the project's files as they are made.
+    pub auto_save: bool,
     /// By the panel's id. One not here is as it is registered.
     pub panels: BTreeMap<String, PanelPrefers>,
     /// The folders of the projects opened lately, the last first.
@@ -76,6 +78,7 @@ impl Default for Preferences {
             own_axes: false,
             interfaces: true,
             every_service: false,
+            auto_save: true,
             panels: BTreeMap::new(),
             recent: Vec::new(),
         }
@@ -127,6 +130,7 @@ impl Preferences {
                 }
                 "interfaces" => all.interfaces = switch()?,
                 "every-service" => all.every_service = switch()?,
+                "auto-save" => all.auto_save = switch()?,
                 "recent" => {
                     let list = item.as_array().map(|list| {
                         let paths = list.iter().filter_map(|path| path.as_str());
@@ -177,6 +181,7 @@ impl Preferences {
         set("own-axes", self.own_axes.into());
         set("interfaces", self.interfaces.into());
         set("every-service", self.every_service.into());
+        set("auto-save", self.auto_save.into());
         let recent = self.recent.iter().map(|path| path.to_string_lossy());
         let mut recent: Array = recent.map(|path| path.into_owned()).collect();
         for path in recent.iter_mut() {

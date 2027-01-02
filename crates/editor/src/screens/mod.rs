@@ -6,6 +6,7 @@ mod first;
 mod insert;
 mod making;
 pub mod parts;
+mod question;
 pub mod style;
 mod world;
 
@@ -27,12 +28,14 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .frame(bar)
         .show(ui, |ui| bar::show(ui, state, registry));
     // Before any tool of the view or a list hears the keys, and none while something is asked.
-    if state.making.is_none() {
+    if state.making.is_none() && state.question.is_none() {
         bar::shortcuts(ui, state, registry);
     }
     if state.document.is_none() {
         first::show(ui, state);
         making::show(ui, state);
+        question::show(ui, state);
+        first::show_choosing(ui, state);
         return;
     }
     for side in [Side::Left, Side::Right, Side::Below] {
@@ -44,7 +47,9 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .show(ui, |ui| world::show(ui, state, registry));
     insert::show(ui, state);
     making::show(ui, state);
+    question::show(ui, state);
     first::show_opening(ui, state);
+    first::show_choosing(ui, state);
 }
 
 /// The panels of one side, each a tab where there are several.

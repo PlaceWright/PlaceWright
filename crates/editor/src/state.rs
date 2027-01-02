@@ -20,6 +20,7 @@ use crate::output::{Level, Output};
 use crate::pick::{self, Surfaces};
 use crate::properties::{Kind, Property};
 use crate::registry::{Action, Panel};
+use crate::saving::{Saved, Unsaved};
 use crate::selection::{Pick, Selection};
 use crate::settings::{PanelPrefers, Preferences};
 use crate::theme::{Theme, Use};
@@ -47,7 +48,30 @@ pub enum Ask {
     Quit,
 }
 
+/// Something the person is asked, over the window. It can always be cancelled.
+pub struct Question {
+    pub heading: String,
+    pub words: String,
+    /// What it is about, a line for each.
+    pub list: Vec<String>,
+    /// Why what was answered before could not be done.
+    pub failed: Option<String>,
+    /// The answers, the one most wanted first, with what each does.
+    pub answers: Vec<(String, Answer)>,
+}
+
+pub type Answer = Rc<dyn Fn(&mut State)>;
+
+/// What the place that is open is let go of for.
+#[derive(Clone)]
+enum Leave {
+    Close,
+    Quit,
+    Open(Opening),
+}
+
 /// A place on its way to being open.
+#[derive(Clone)]
 struct Opening {
     name: String,
     does: Opens,
@@ -56,6 +80,7 @@ struct Opening {
 }
 
 /// What is read, and what is done first.
+#[derive(Clone)]
 enum Opens {
     /// A project, or what one is to be made of once that was asked.
     Given(PathBuf),
@@ -64,6 +89,11 @@ enum Opens {
     Made(Making),
     /// The place file of a project, which is first made a folder there.
     BroughtIn {
+        game: PathBuf,
+        place: PathBuf,
+    },
+    /// A place of a project, of which nothing more is asked.
+    Place {
         game: PathBuf,
         place: PathBuf,
     },
@@ -148,6 +178,11 @@ pub struct State {
     pub making: Option<Making>,
     /// Why the last one was not made.
     pub(crate) making_failed: Option<String>,
+    /// What the person is asked.
+    pub question: Option<Question>,
+    /// Whether a dialog of the system's was asked for and is not closed. It may be seconds
+    /// before it is there, so the window says so.
+    pub choosing: bool,
     asks: VecDeque<Ask>,
     actions: VecDeque<String>,
     /// Whether the computer is set to dark.
@@ -187,6 +222,8 @@ impl State {
             opening: None,
             making: None,
             making_failed: None,
+            question: None,
+            choosing: false,
             asks: VecDeque::new(),
             actions: VecDeque::new(),
             dark: false,
@@ -250,11 +287,112 @@ impl State {
     fn start_opening(&mut self, name: String, does: Opens) {
         self.making = None;
         self.making_failed = None;
-        self.opening = Some(Opening {
-            name,
-            does,
-            told: false,
+        let told = false;
+        self.leave(Leave::Open(Opening { name, does, told }));
+    }
+
+    /// Lets go of the place that is open and goes on, once its changes are saved or the
+    /// person does without them.
+    fn leave(&mut self, then: Leave) {
+        self.end_typing(false);
+        self.finish();
+        let is_saved = |state: &State| state.document.as_ref().is_none_or(Document::is_saved);
+        if !is_saved(self) && self.preferences.auto_save {
+            self.save();
+        }
+        if is_saved(self) {
+            return self.go_on(then);
+        }
+        self.ask_to_save(then, None);
+    }
+
+    fn ask_to_save(&mut self, then: Leave, failed: Option<String>) {
+        let name = self.document.as_ref().map_or(String::new(), Document::name);
+        let (one, other) = (then.clone(), then);
+        let save = move |state: &mut State| match state.save() {
+            true => state.go_on(one.clone()),
+            false => {
+                let why = state.output.lines().last().map(|line| line.words.clone());
+                state.ask_to_save(one.clone(), why);
+            }
+        };
+        let leave = move |state: &mut State| {
+            if let Some(document) = &mut state.document {
+                document.forget_changes();
+            }
+            state.go_on(other.clone());
+        };
+        self.question = Some(Question {
+            heading: format!("Save the changes to {name}?"),
+            words: "What was changed is not in the project's files yet.".to_owned(),
+            list: Vec::new(),
+            failed,
+            answers: vec![
+                ("Save".to_owned(), Rc::new(save)),
+                ("Do not save".to_owned(), Rc::new(leave)),
+            ],
         });
+    }
+
+    fn go_on(&mut self, then: Leave) {
+        match then {
+            Leave::Close => self.let_go(),
+            Leave::Quit => self.ask(Ask::Quit),
+            Leave::Open(opening) => self.opening = Some(opening),
+        }
+    }
+
+    /// Wants the editor closed.
+    pub fn quit(&mut self) {
+        self.leave(Leave::Quit);
+    }
+
+    /// Writes what was changed to the project's files. Returns whether all of it is there.
+    pub fn save(&mut self) -> bool {
+        self.finish();
+        let Some(document) = &mut self.document else {
+            return true;
+        };
+        let done = document.save();
+        self.say_saved(done);
+        self.document.as_ref().is_none_or(Document::is_saved)
+    }
+
+    /// Saves because the person wants it, and says what was written.
+    pub fn save_now(&mut self) {
+        self.finish();
+        if let Some(document) = &mut self.document {
+            let done = document.save();
+            if let Ok(saved) = &done {
+                let words = match saved.files.len() {
+                    1 => "saved 1 file".to_owned(),
+                    count => format!("saved {count} files"),
+                };
+                self.output.say(Level::Plain, words);
+            }
+            self.say_saved(done);
+        }
+    }
+
+    /// Saves what was changed if that is due.
+    pub(crate) fn save_if_due(&mut self, now: f64) {
+        let auto = self.preferences.auto_save;
+        let document = self.document.as_mut();
+        if let Some(done) = document.and_then(|document| document.save_if_due(auto, now)) {
+            self.say_saved(done);
+        }
+    }
+
+    fn say_saved(&mut self, done: Result<Saved, String>) {
+        match done {
+            Ok(saved) => {
+                for problem in saved.problems {
+                    let words = format!("not saved: {problem}");
+                    self.output.say(Level::Warning, words);
+                }
+            }
+            Err(why) => self.output.say(Level::Error, format!("not saved: {why}")),
+        }
     }
 
     /// What is being opened, for the window to say. It is read after this.
@@ -277,13 +415,14 @@ impl State {
         match opening.does {
             Opens::Look(path) => self.read(None, &whole(&path)),
             Opens::Given(path) => match making::opens(&whole(&path)) {
-                Ok(making::Opens::Place { game, place }) => self.read(Some(&game), &place),
+                Ok(making::Opens::Place { game, place }) => self.recover(game, place),
                 Ok(making::Opens::Asks(making)) => self.making = Some(making),
                 Err(why) => {
                     self.preferences.recent.retain(|other| *other != path);
                     self.output.say(Level::Error, why);
                 }
             },
+            Opens::Place { game, place } => self.read(Some(&game), &place),
             Opens::Made(making) => match making.make() {
                 Ok(made) => {
                     self.read(Some(&made.game), &made.place);
@@ -306,6 +445,65 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Reads a place of a project, or asks first what to do with changes to it that were
+    /// never saved.
+    fn recover(&mut self, game: PathBuf, place: PathBuf) {
+        match Unsaved::of(&game, &place) {
+            Ok(None) => self.read(Some(&game), &place),
+            Ok(Some(unsaved)) => self.ask_to_recover(game, place, Rc::new(unsaved), None),
+            Err(why) => {
+                self.read(Some(&game), &place);
+                self.output.say(Level::Error, why);
+            }
+        }
+    }
+
+    fn ask_to_recover(
+        &mut self,
+        game: PathBuf,
+        place: PathBuf,
+        unsaved: Rc<Unsaved>,
+        failed: Option<String>,
+    ) {
+        let name = name_of(&place);
+        let root = game.parent().unwrap_or(Path::new(""));
+        let list = unsaved.files().into_iter().map(|file| {
+            let file = file.strip_prefix(root).unwrap_or(file);
+            file.display().to_string()
+        });
+        let list = list.collect();
+        let does = Opens::Place {
+            game: game.clone(),
+            place: place.clone(),
+        };
+        let (opening, other) = (does.clone(), unsaved.clone());
+        let called = name.clone();
+        let save = move |state: &mut State| match unsaved.save() {
+            Ok(()) => state.start_opening(called.clone(), opening.clone()),
+            Err(why) => {
+                state.ask_to_recover(game.clone(), place.clone(), unsaved.clone(), Some(why));
+            }
+        };
+        let called = name.clone();
+        let leave = move |state: &mut State| {
+            if let Err(why) = other.forget() {
+                state.output.say(Level::Error, why);
+            }
+            state.start_opening(called.clone(), does.clone());
+        };
+        self.question = Some(Question {
+            heading: format!("Changes to {name} were not saved"),
+            words: "The editor ended before they were. They can be put into the project's files:"
+                .to_owned(),
+            list,
+            failed,
+            answers: vec![
+                ("Put them back".to_owned(), Rc::new(save)),
+                ("Do without them".to_owned(), Rc::new(leave)),
+            ],
+        });
     }
 
     fn say_notes(&mut self, notes: Vec<String>) {
@@ -353,8 +551,12 @@ impl State {
         self.document = Some(document);
     }
 
-    /// Lets go of the place that is open.
+    /// Wants the place that is open let go of.
     pub fn close(&mut self) {
+        self.leave(Leave::Close);
+    }
+
+    fn let_go(&mut self) {
         self.document = None;
         self.forget_place();
         self.explorer = Explorer::default();

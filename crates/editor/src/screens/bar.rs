@@ -56,6 +56,11 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                     let button = Button::new("Bring into the project").frame(true);
                     brings = ui.add(button.fill(state.colour(Use::Button))).clicked();
                 }
+                if !document.is_saved() {
+                    let words = egui::RichText::new("not saved");
+                    ui.label(words.color(state.colour(Use::TextFaint)))
+                        .on_hover_text("Ctrl+S writes what was changed to the project's files");
+                }
                 if let Some(why) = document.only_looked_at() {
                     let words = egui::RichText::new("only to look at");
                     ui.label(words.color(state.colour(Use::Warning)))

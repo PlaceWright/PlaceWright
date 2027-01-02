@@ -1,6 +1,5 @@
 //! The place that is open, and how it is opened.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,9 +10,10 @@ use placewright_native::loose::{mesh_unions, Around};
 use placewright_place::{SkipReason, Unions};
 use placewright_project::game::{game_name, start_place};
 pub use placewright_project::name_of;
-use placewright_project::{Alone, Form, Source};
+use placewright_project::{Alone, Form};
 
 use crate::commands::{Edit, History};
+use crate::saving::{Saved, Saving};
 
 /// The file that says what a whole game is.
 const GAME: &str = "placewright.toml";
@@ -39,8 +39,8 @@ pub struct Document {
     only_looked_at: Option<String>,
     /// What its unions were made into.
     unions: Arc<Unions>,
-    /// Where each instance came from, for a project.
-    sources: HashMap<InstanceId, Source>,
+    /// What keeps its changes, for a place of a project.
+    saving: Option<Saving>,
     /// What the game it is of has for it. `None` for a tree that no file was opened for.
     alone: Option<Alone>,
     /// The file of the project it is open as a part of.
@@ -63,7 +63,7 @@ impl Document {
             history: History::default(),
             only_looked_at: None,
             unions: Arc::default(),
-            sources: HashMap::new(),
+            saving: None,
             alone: None,
             game: None,
             is_file: false,
@@ -137,6 +137,47 @@ impl Document {
         })
     }
 
+    /// Whether all that was changed is in its files. True for one that is not saved at all.
+    pub fn is_saved(&self) -> bool {
+        let saving = self.saving.as_ref();
+        saving.is_none_or(|saving| saving.is_saved(&self.history))
+    }
+
+    /// Whether its changes can be saved, as those of a place of a project can.
+    pub fn can_be_saved(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// Writes its changes to its files.
+    pub(crate) fn save(&mut self) -> Result<Saved, String> {
+        match &mut self.saving {
+            Some(saving) => saving.save(&self.model, &self.history),
+            None => Ok(Saved::default()),
+        }
+    }
+
+    /// Saves it if that is due and `auto` is on, and until then keeps its changes for the next
+    /// time if it is never saved.
+    pub(crate) fn save_if_due(&mut self, auto: bool, now: f64) -> Option<Result<Saved, String>> {
+        let saving = self.saving.as_mut()?;
+        if auto && saving.is_due(&self.history, now) {
+            return Some(saving.save(&self.model, &self.history));
+        }
+        if saving.is_to_keep(&self.history, now) {
+            let kept = saving.keep(&self.model, &self.history);
+            return kept.err().map(Err);
+        }
+        None
+    }
+
+    /// Lets go of what was kept of changes that are not wanted.
+    pub(crate) fn forget_changes(&mut self) {
+        if let Some(saving) = &mut self.saving {
+            // It is found at the next opening, and asked about.
+            let _ = saving.forget();
+        }
+    }
+
     pub(crate) fn begin(&mut self, name: &str, selected: &[InstanceId]) {
         self.history.begin(name, selected);
     }
@@ -202,7 +243,10 @@ pub fn open(path: &Path, game: Option<&Path>) -> Result<(Document, Vec<String>),
     warnings.extend(opened.warnings.iter().map(ToString::to_string));
     let boxes = unions.boxes.iter();
     warnings.extend(boxes.map(|(name, why)| format!("{name} is shown as its box: {why}")));
-    let mut document = Document::new(path.to_owned(), opened.model);
+    let mut document = Document::new(
+        path.to_owned(),
+        std::mem::replace(&mut opened.model, DataModel::new(classes)),
+    );
     if let Some(game) = game.map(game_name).filter(|game| *game != document.name) {
         document.title = format!("{game}: {}", document.name);
     }
@@ -217,7 +261,9 @@ pub fn open(path: &Path, game: Option<&Path>) -> Result<(Document, Vec<String>),
         )),
         (false, None, _) => None,
     };
-    document.sources = opened.sources;
+    if let Some(game) = game.filter(|_| document.only_looked_at.is_none()) {
+        document.saving = Saving::new(game, path, &mut opened);
+    }
     document.alone = Some(alone);
     document.unions = Arc::new(unions);
     Ok((document, warnings))

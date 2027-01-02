@@ -1,7 +1,9 @@
 //! Files on disk: each is replaced whole.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 
 use crate::Problem;
@@ -53,8 +55,36 @@ pub(crate) fn read(path: &Path) -> Result<Option<Vec<u8>>, Problem> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(why) if why.kind() == ErrorKind::NotFound => Ok(None),
+        // A folder is where the file is to be, or a file where its folder is to be.
+        Err(why) if why.kind() == ErrorKind::NotADirectory || path.is_dir() => Ok(None),
         Err(why) => Err(unreadable(path, &why)),
     }
+}
+
+/// A path in small letters, which Windows takes for the same one.
+pub(crate) fn small(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+/// Puts files in the order they can be written in, none standing for one to remove. What is
+/// in the way of a new one goes before it: one of its name in other letters, a file where
+/// it needs a folder, and what is in a folder where the file is to be.
+pub(crate) fn in_order<P: AsRef<Path>, B>(files: &mut [(P, B)], is_new: impl Fn(&B) -> bool) {
+    let new: BTreeSet<PathBuf> = files
+        .iter()
+        .filter(|(_, bytes)| is_new(bytes))
+        .map(|(path, _)| small(path.as_ref()).into())
+        .collect();
+    files.sort_by_cached_key(|(path, bytes)| {
+        let path = PathBuf::from(small(path.as_ref()));
+        let mut within = new.range::<Path, _>((Bound::Included(path.as_path()), Bound::Unbounded));
+        match is_new(bytes) {
+            true => 1,
+            false if path.ancestors().any(|above| new.contains(above)) => 0,
+            false if within.next().is_some_and(|next| next.starts_with(&path)) => 0,
+            false => 2,
+        }
+    });
 }
 
 fn unreadable(path: &Path, why: &io::Error) -> Problem {

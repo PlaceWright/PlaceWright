@@ -111,6 +111,20 @@ fn opening(ui: &Ui, state: &State, name: &str) {
     ui.ctx().request_repaint();
 }
 
+/// Says that a dialog of the system's is waited for.
+pub fn show_choosing(ui: &Ui, state: &State) {
+    if !state.choosing {
+        return;
+    }
+    let popup = Frame::popup(ui.style()).inner_margin(Margin::symmetric(16, 10));
+    egui::Area::new(egui::Id::unique("choosing"))
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -24.0])
+        .order(egui::Order::Tooltip)
+        .show(ui.ctx(), |ui| {
+            popup.show(ui, |ui| ui.label("Opening a window to choose in\u{2026}"));
+        });
+}
+
 /// The same over a place that is open still.
 pub fn show_opening(ui: &mut Ui, state: &mut State) {
     let Some(name) = state.tell_opening() else {

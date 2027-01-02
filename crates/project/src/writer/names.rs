@@ -41,7 +41,7 @@ fn is_special(name: &str) -> bool {
 
 /// Whether a file can have the name of an instance, on every system. `ending` is what
 /// follows the name, or nothing for a folder.
-fn can_be(name: &str, ending: &str) -> bool {
+pub(crate) fn can_be(name: &str, ending: &str) -> bool {
     name.chars().count() <= LONGEST
         && !name.is_empty()
         && !name.starts_with('.')
@@ -91,9 +91,9 @@ pub(crate) struct Stem {
 
 /// Names the files of one folder, from each instance's name and its file's ending. Those of
 /// one name are told apart by `~2`, `~3` and so on, in their order, which is also the order
-/// the files are read in.
-pub(crate) fn stems(children: &[(&str, &str)]) -> Vec<Stem> {
-    let (mut taken, mut changed) = (HashSet::new(), HashSet::new());
+/// the files are read in. The names of `taken`, in small letters, are of what is there.
+pub(crate) fn stems_beside(children: &[(&str, &str)], mut taken: HashSet<String>) -> Vec<Stem> {
+    let mut changed = HashSet::new();
     let mut is_own = |name: &str, ending: &str| {
         let key = name.to_lowercase();
         // Once one of a name is changed, so are those after it, to stay in order.
@@ -147,6 +147,10 @@ pub(crate) fn stems(children: &[(&str, &str)]) -> Vec<Stem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stems(children: &[(&str, &str)]) -> Vec<Stem> {
+        stems_beside(children, HashSet::new())
+    }
 
     fn named(names: &[&str], ending: &str) -> Vec<String> {
         let children: Vec<_> = names.iter().map(|name| (*name, ending)).collect();

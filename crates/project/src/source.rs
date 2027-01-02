@@ -117,6 +117,11 @@ impl Source {
         self.origins.push(Origin { file, place });
     }
 
+    /// The names of the properties that are stated, where that is told apart.
+    pub(crate) fn stated(&self) -> impl Iterator<Item = &str> {
+        self.said.keys().map(|name| &**name)
+    }
+
     /// Whether the last origin states the property.
     pub(crate) fn just_said(&self, property: &str) -> bool {
         let said = self.said.get(property);
