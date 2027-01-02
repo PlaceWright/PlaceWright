@@ -6,7 +6,7 @@ use crate::common;
 
 use std::path::{Path, PathBuf};
 
-use common::{bake, load, load_all, BUILD};
+use common::{bake, bake_whole, load, load_all, BUILD};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::ids::Form;
 use placewright_pack::{Kind, Pack, Side};
@@ -279,7 +279,7 @@ fn the_games_translations_are_a_table_in_each_place() {
 #[test]
 fn a_build_for_players_is_a_quick_bake_made_smaller_and_ready() {
     let mut project = project_for(&test_place("small"), "small");
-    let quick = bake(&project);
+    let quick = bake_whole(&project);
     let plain = placewright_packager::build(&project, BUILD, &mut |_| {}).unwrap();
     assert!(plain.android.is_none());
     project.outputs.standalone_android = true;
@@ -512,7 +512,7 @@ fn a_reference_nothing_stands_for_is_reported() {
 
 #[test]
 fn the_server_pack_has_no_images_or_sounds_and_the_client_pack_no_server_scripts() {
-    let built = bake(&project_for(&test_place("sides"), "sides"));
+    let built = bake_whole(&project_for(&test_place("sides"), "sides"));
     let kinds =
         |pack: &Pack| -> Vec<Kind> { pack.index.assets.values().map(|asset| asset.kind).collect() };
     let server = kinds(&built.server);

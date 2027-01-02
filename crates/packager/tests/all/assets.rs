@@ -473,7 +473,7 @@ fn a_projects_own_fonts_for_the_characters_others_lack_are_packed_with_a_list_of
     let project = common::project_in(&folder, PLACE, "", more);
     assert!(project.notes.is_empty(), "{:?}", project.notes);
     assert!(project.to_toml().contains(more.trim()), "kept as it was");
-    let built = build(&project).unwrap();
+    let built = common::bake_whole(&project);
 
     // The client lays words out with what the pack has, and asks for no more than it needs.
     let mut drawn = Fonts::new();
