@@ -32,9 +32,9 @@ const OURS: &str = "an instance the reader made";
 
 const DEFAULT_PROJECTS: [&str; 2] = ["default.project.json", "default.project.jsonc"];
 /// An attribute that gives its instance an id, as an `id` does.
-const ID: &str = "Rojo_Id";
+pub(crate) const ID: &str = "Rojo_Id";
 /// What begins the name of an attribute that says which id a reference is to.
-const TARGET: &str = "Rojo_Target_";
+pub(crate) const TARGET: &str = "Rojo_Target_";
 
 /// What holds in a project: it is another in each project within it, but for the files
 /// left out, where the inner project's patterns are added to the outer's.
@@ -157,7 +157,7 @@ fn without_prefix(path: PathBuf) -> PathBuf {
 
 /// The class a name stands for where neither a class nor a path is given: a service, and
 /// the few others that a place has one of in a set spot.
-fn inferred(name: &str, parent: Option<&str>) -> Option<&'static str> {
+pub(crate) fn inferred(name: &str, parent: Option<&str>) -> Option<&'static str> {
     let known = match parent? {
         "DataModel" => {
             let class = database().classes.get(name)?;

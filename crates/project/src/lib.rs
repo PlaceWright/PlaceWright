@@ -1,5 +1,6 @@
-//! Reads a project folder in Rojo's format into the tree a place file loads as, and knows
-//! for each instance which files it came from and where in them.
+//! Reads a project folder in Rojo's format into the tree a place file loads as, knows for
+//! each instance which files it came from and where in them, and writes: a whole tree as a
+//! new folder ([`Folder`]), or a change back to the file it came from ([`Changes`]).
 //!
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
@@ -15,6 +16,7 @@ mod reader;
 mod rules;
 mod source;
 mod values;
+mod writer;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -27,6 +29,7 @@ use rbx_types::Ref;
 
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
 
 /// A project folder, read.
 pub struct Project {

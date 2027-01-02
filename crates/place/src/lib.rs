@@ -11,6 +11,7 @@ mod fidelity;
 mod model;
 mod supply;
 mod unions;
+mod write;
 
 pub use animation::{
     animation_flag, pack_animation, read_animation, read_animation_file, read_animation_names,
@@ -21,6 +22,7 @@ pub use model::{ModelFile, StandsFor};
 pub use placewright_classdata::attributes;
 pub use supply::{family_faces, supply, FamilyFace, FONT_FAMILY};
 pub use unions::{make_unions, may_hold_unions, needed_by_union, needed_by_unions, Needed, Unions};
+pub use write::write_dom;
 
 use std::collections::HashMap;
 use std::fmt;

@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
+placewright-project.workspace = true
 placewright-simulation.workspace = true
 placewright-roles.workspace = true
 placewright-pack.workspace = true

@@ -5,6 +5,7 @@
 //! and add one arm to the match in [`run`].
 
 mod flags;
+mod folder;
 mod pack;
 mod project;
 mod run;
@@ -38,6 +39,14 @@ commands:
                                 and the place as a client is first shown it, as
                                 a pack: a folder, or one .pwpack file with
                                 --bundle. --side keeps what one side carries
+  import <place> <folder> [--group-loose-parts] [--over] [--list]
+                                write a place file out as a project folder in
+                                Rojo's format, which must be new or empty.
+                                --over writes over the files of one that is not,
+                                and removes none. --list names the files that
+                                would be written and writes nothing.
+                                --group-loose-parts puts the parts directly in
+                                Workspace in one model
   check <placewright.toml | place>
                                 read a project file and its places, or a place
                                 file alone, and say what they hold: services,
@@ -140,6 +149,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "tree" => tree::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
+        "import" => folder::import(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),

@@ -4372,6 +4372,7 @@ dependencies = [
  "placewright-packager",
  "placewright-payments",
  "placewright-place",
+ "placewright-project",
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
@@ -4756,6 +4757,7 @@ dependencies = [
  "rbx_reflection",
  "rbx_types",
  "serde_json",
+ "sha2",
  "toml_edit",
 ]
 

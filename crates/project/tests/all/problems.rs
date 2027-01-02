@@ -13,7 +13,7 @@ use placewright_testkit::text::{at, get};
 use crate::samples::{fixtures, sample};
 
 /// A project of a test's own: each file, by its path, and what is in it.
-fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+pub fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = folder(env!("CARGO_TARGET_TMPDIR"), "projects", name);
     for (path, text) in files {
         let path = dir.join(path);
@@ -206,7 +206,7 @@ fn an_error_in_a_project_file_names_its_line() {
             "no `use`",
         ),
         (
-            "nothing",
+            "nothing-at-top",
             "{\"tree\": {\"$path\": {\"optional\": \"x\"}}}",
             Some(1),
             "is nothing",

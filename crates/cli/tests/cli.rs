@@ -157,6 +157,42 @@ fn the_tree_of_a_small_place_with_properties() {
 }
 
 /// The Baseplate fixture.
+/// A folder for a test that is not there yet.
+fn no_folder(name: &str) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&path);
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_place_is_imported_into_a_folder_that_is_empty() {
+    let mut text = SMALL_PLACE.to_owned();
+    let part = r#"<Item class="Part" referent="P"><Properties/></Item>"#;
+    let at = text.find("  </Item>\n  <Item class=\"Folder\"").unwrap();
+    text.insert_str(at, &part.repeat(201));
+    let place = temp_file("import.rbxlx", text.as_bytes());
+    let folder = no_folder("imported");
+    let listed = run(&["import", &place, &folder, "--list"]);
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    assert_eq!(stdout(&listed).lines().count(), 203);
+    assert!(!Path::new(&folder).exists());
+    let imported = run(&["import", &place, &folder]);
+    assert_eq!(stdout(&imported), format!("wrote 203 files in {folder}\n"));
+    let said = stderr(&imported);
+    assert!(said.contains("Stray is left out"), "{said}");
+    assert!(
+        said.contains("202 parts") && said.contains("--group-loose-parts"),
+        "{said}"
+    );
+    let again = run(&["import", &place, &folder]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("not empty"));
+    let over = run(&["import", &place, &folder, "--over", "--group-loose-parts"]);
+    assert!(over.status.success());
+    assert!(stderr(&over).contains("part of the project still"));
+    assert_eq!(run(&["import", &place]).status.code(), Some(2));
+}
+
 #[test]
 fn the_tree_of_the_baseplate() {
     let path = places::path(BASEPLATE);
