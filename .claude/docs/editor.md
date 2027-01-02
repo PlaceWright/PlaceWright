@@ -113,7 +113,7 @@ places/lobby/world/
 
 - **A folder in the tree is a folder on disk, and a model in it is one file.** A builder decides how the world is split by how they arrange it.
 - **Never a file for each part of a model.** Tens of thousands of small files are slow to open, on Windows above all. A big world should be hundreds of files.
-- **A file that grows too large is named**, with an offer to split it. The size is set by [measurement](#m13-project-folders-m).
+- **A file that grows too large is named**, with an offer to split it. **Proposed:** that is 1 MB, about 3,000 plain parts, by [measurement](#large-worlds-measured).
 - **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions, whose shapes are long runs of bytes that nobody could read or join as text. Git keeps these files but cannot merge them; [the editor can](#joining-terrain).
 - **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, or the attribute `Rojo_Id` where it is a child in a model's file, since Rojo [reads an `id` only at the top of one](design/project-folders.md#what-rojo-does-that-its-documentation-does-not-say); and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
 - **Names.** Siblings may share a name in a tree and not on disk, and some names cannot be file names. The file's name is then changed, as in `Coin~2`, and the real one is the `name` of [a small project file](design/project-folders.md#names), which Rojo reads alike.
@@ -179,7 +179,7 @@ The folder is the truth, and the cache is a fast copy that may be deleted at any
 - **The index:** the same file answers where a prefab, a class, a tag or an id is used, across every place, without loading them.
 - **Safe:** source files are written first. An entry of another format version is thrown away. A test opens each sample with and without the cache and wants the same tree, and `--no-cache` rules it out when something looks wrong.
 
-It is built only when it is shown to be needed: for speed if [M13's measurements](#m13-project-folders-m) call for it, and for search when the editor needs that.
+It is built only when it is shown to be needed: for speed if [measurements](#large-worlds-measured) call for it, and for search when the editor needs that. **Proposed:** speed does not call for it now.
 
 ## The dev runner
 
@@ -377,8 +377,30 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 4. **The writer and `import`.** References, names, terrain and unions. **Check:** every fixture place, imported and read again, is the same tree; importing twice gives the same bytes; moving one part changes only that part's lines.
 5. **`export`.** **Check:** an imported fixture, exported, loads as the same tree here and opens in Studio.
 6. **Measuring.** A made world of 50,000 parts as `.rbxlx`, as `.rbxl` and as folders split at several sizes: opening, saving one change, and reading one changed file. **Check:** the numbers are in this doc, and from them the size at which a file is called too large, and whether the cache is built now.
-- **Progress:** slice 1 is built: [the reader](design/project-folders.md), in `placewright-project`, gives the tree of the place Rojo builds for the six samples in `fixtures/projects`, and tells for every instance and property the file it came from and where in it. Slice 2 is built: [every program opens a place by one function](design/project-folders.md#opening-a-place), and the sample game `fixtures/projects/two-places` is built into every output from its folders and teleported through. Slice 3 is built: [a project is laid over its world's place file](design/project-folders.md#a-world-in-a-place-file), as the sample `code-only` is over the Baseplate. Its check against a sync in Studio was not made; the steps are there. Slices 4 and 5 are built, but for opening an exported place in Studio, which is [to verify](design/to-verify.md). [The writer](design/project-folders.md#writing-a-tree-as-a-folder) makes a folder of every fixture place that is the same tree when it is read again, and when Rojo builds it, and writes a changed property, reference or name back to its file. `placewright-cli import` is the writer's command. [`placewright-cli export`](design/project-folders.md#writing-a-project-as-a-place-file) writes a folder as a `.rbxl` or `.rbxlx`, and every fixture place that was imported loads from it as the same tree, but for one that a `.rbxl` cannot hold.
+- **Progress:** slice 1 is built: [the reader](design/project-folders.md), in `placewright-project`, gives the tree of the place Rojo builds for the six samples in `fixtures/projects`, and tells for every instance and property the file it came from and where in it. Slice 2 is built: [every program opens a place by one function](design/project-folders.md#opening-a-place), and the sample game `fixtures/projects/two-places` is built into every output from its folders and teleported through. Slice 3 is built: [a project is laid over its world's place file](design/project-folders.md#a-world-in-a-place-file), as the sample `code-only` is over the Baseplate. Its check against a sync in Studio was not made; the steps are there. Slices 4 and 5 are built, but for opening an exported place in Studio, which is [to verify](design/to-verify.md). [The writer](design/project-folders.md#writing-a-tree-as-a-folder) makes a folder of every fixture place that is the same tree when it is read again, and when Rojo builds it, and writes a changed property, reference or name back to its file. `placewright-cli import` is the writer's command. [`placewright-cli export`](design/project-folders.md#writing-a-project-as-a-place-file) writes a folder as a `.rbxl` or `.rbxlx`, and every fixture place that was imported loads from it as the same tree, but for one that a `.rbxl` cannot hold. Slice 6 is done: [large worlds, measured](#large-worlds-measured).
 - **Exit test:** on a machine without Rojo, a game of two places is built from its folders and a player teleports from one to the other.
+
+#### Large worlds, measured
+
+A made world of 50,000 plain parts in models, in milliseconds. Each number is the middle of the middles of three runs, each of three times, and in brackets the least and the most of all nine.
+
+| The world as | Files | Size | Open | Save one moved part | Read one changed file |
+|---|---|---|---|---|---|
+| `.rbxlx` | 1 | 207 MB | 8,302 (8,027 to 8,984) | 1,667 (1,586 to 2,235) | The same as open |
+| `.rbxl` | 1 | 1.1 MB | 2,476 (2,022 to 2,853) | 219 (174 to 251) | The same as open |
+| Folder, 10 parts a file | 5,001 | 17 MB | 1,365 (1,208 to 1,744) | 4 (4 to 11) | 1 (0.5 to 2) |
+| Folder, 100 a file | 501 | 17 MB | 838 (820 to 1,391) | 12 (4 to 13) | 2 (1.5 to 9) |
+| Folder, 1,000 a file | 51 | 17 MB, 0.33 MB a file | 862 (814 to 916) | 19 (10 to 22) | 20 (15 to 26) |
+| Folder, 3,000 a file | 18 | 17 MB, 1.0 MB a file | 862 (821 to 911) | 35 (29 to 40) | 56 (51 to 69) |
+| Folder, 10,000 a file | 6 | 17 MB, 3.3 MB a file | 858 (806 to 913) | 102 (94 to 111) | 186 (183 to 227) |
+| Folder, one file | 2 | 17 MB | 906 (879 to 955) | 485 (443 to 505) | 1,123 (971 to 1,164) |
+
+- **How:** `cargo run --profile dist -p placewright-project --example measure -- <an empty folder>` makes the world and takes about a minute and a half. These are of the `dist` profile on Windows, on a fast desktop computer that had other builds going. A run with more going on gave up to 1.8 times as much. The system had just written the files, so a first opening after the computer starts is slower, and was not measured.
+- **What is opened** is the tree, with nothing drawn or run. Of a folder's time about two thirds is reading the files, and the rest is making the tree.
+- **The place files state every property of each part,** as Studio's do, and the folders only what is not the default. That is why a folder opens faster than a `.rbxl`. The parts are more alike than a real world's, so a real `.rbxl` is larger.
+- **Saving** a part in a folder reads its file, changes its line, and writes the file whole. A place file is written whole from a tree in memory.
+- **Proposed: a file is too large above 1 MB.** There a save and the reading after it take about a tenth of a second together, which a slower computer makes two or three. At 3.3 MB they take 0.3 seconds here.
+- **Proposed: no cache now.** How a world is split hardly changes how long it takes to open, until there are thousands of files, and 50,000 parts are open in about a second. The most a cache could save of that is the two thirds, and it would have its own reading to do. Ask again for a world of several hundred thousand parts.
 
 ### M14: Dev runner (L)
 
@@ -439,7 +461,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 | Something in a place is lost on its way through a folder | Nobody trusts the editor | The round trip of every fixture place is M13's test, before there is an editor |
 | Rojo's format changes, or differs from its documentation | The same folder gives two different places | The sample projects are built with each new Rojo release and compared |
 | Diffs are large or noisy | The reason for the folder is gone | Writing changes only what changed; the check in M13 slice 4 |
-| Large worlds are slow to open | Builders stay in Studio | Measured in M13, with the cache ready as the answer |
+| Large worlds are slow to open | Builders stay in Studio | [Measured](#large-worlds-measured): 50,000 parts open in about a second. The cache is the answer if larger ones are slow |
 | A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
 | Two versions of a part are not known to be the same one, as when one side renamed it | A merge makes a copy or loses a change | An instance with an id is matched by it, others by name and place in the tree; what cannot be matched is asked about |
 | A beginner is lost between two programs | They give up at their first script | Opening a script always lands on the right file and line; a saved script is seen in the game at once; M15 slice 10 is tested with such a person |
@@ -451,5 +473,5 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 1. What is it called? "Studio" alone invites confusion with Roblox's.
 2. Does the editor replace the wizard's window, or open it? This plan opens it.
-3. Is copying a prefab out in full right for a world with thousands of copies? M13's measurements will help to tell.
+3. Is copying a prefab out in full right for a world with thousands of copies? In size and speed [it is](#large-worlds-measured): 50,000 parts written out are 17 MB and open in about a second. What is left is how a change to a prefab reads in git.
 4. Is the editor free and open, as the runtime and the packager are? This plan takes it that it is.
