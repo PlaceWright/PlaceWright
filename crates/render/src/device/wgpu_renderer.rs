@@ -306,11 +306,17 @@ impl Renderer for WgpuRenderer {
         if width == 0 || height == 0 {
             return;
         }
+        // The window around a part is as it was, and so is its picture that was waited for: one
+        // let go of unshown is never given back, and the next wait for one takes a second.
+        let part = self.around.is_some();
+        if part && [self.config.width, self.config.height] == [width, height] {
+            return;
+        }
         self.config.width = width;
         self.config.height = height;
-        // One of the old size is let go of before the surface is set up again.
-        self.acquired = None;
-        if self.around.is_none() {
+        if !part {
+            // One of the old size is let go of before the surface is set up again.
+            self.acquired = None;
             self.configure_surface();
         }
         self.remake_targets(self.targets.resolution);

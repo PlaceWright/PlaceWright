@@ -12,7 +12,7 @@ use egui_winit::accesskit_winit;
 use placewright_render::{Attached, Gpu, Graphics, Instance, Present, Presented, Renderer};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{StartCause, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Icon, Window, WindowId};
 
@@ -86,7 +86,7 @@ struct Shell {
     options: Options,
     open: Option<Open>,
     started: Instant,
-    /// When the window is next drawn if nothing happens before.
+    /// When the window is next drawn: at once after an event that changes it.
     next: Option<Instant>,
     failed: Option<String>,
 }
@@ -204,6 +204,11 @@ impl Shell {
         while let Some(ask) = self.editor.state.take_ask() {
             self.answer(events, ask);
         }
+        // The display is waited for before the input that has come meanwhile is taken, so
+        // that the next picture shows the newest of it.
+        if let Some(open) = self.open.as_mut().filter(|_| !unseen && !events.exiting()) {
+            open.canvas.renderer.acquire();
+        }
     }
 
     /// Makes the device again if the system took it away, as when a driver is replaced.
@@ -297,21 +302,6 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         self.draw(events);
     }
 
-    fn new_events(&mut self, events: &ActiveEventLoop, cause: StartCause) {
-        if !matches!(cause, StartCause::ResumeTimeReached { .. }) {
-            return;
-        }
-        if self.next.is_some_and(|next| next <= Instant::now()) {
-            self.next = None;
-            return self.draw(events);
-        }
-        // Between pictures a theme may have been saved, or the preferences be due.
-        let now = self.started.elapsed().as_secs_f64();
-        if self.editor.tick(now) {
-            self.draw(events);
-        }
-    }
-
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.open else {
             return;
@@ -324,11 +314,14 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
                 let size = open.window.inner_size();
                 let scale = open.window.scale_factor() as f32;
                 open.canvas.resize([size.width, size.height], scale);
+                // While the window's edge is dragged, the system may run the loop itself,
+                // and then draws by this alone.
+                open.window.request_redraw();
             }
             _ => {}
         }
         if open.input.on_window_event(&open.window, &event).repaint {
-            open.window.request_redraw();
+            self.next = Some(Instant::now());
         }
     }
 
@@ -347,10 +340,23 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
                 open.canvas.ctx.disable_accesskit();
             }
         }
-        open.window.request_redraw();
+        self.next = Some(Instant::now());
     }
 
+    /// Every picture but those the system asks for is drawn from here, once all the input
+    /// that has come is taken: one picture for all of it. Each waits for the display, so that
+    /// drawing for every event, or both here and for a repaint asked for, would show the same
+    /// picture twice and leave the camera behind the hand. A repaint asked for is also held
+    /// back for as long as a moving mouse keeps input coming.
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.open.is_none() || events.exiting() {
+            return;
+        }
+        let due = self.next.is_some_and(|next| next <= Instant::now());
+        // Between pictures a theme may have been saved, or the preferences be due.
+        if due || self.editor.tick(self.started.elapsed().as_secs_f64()) {
+            self.draw(events);
+        }
         let look = Instant::now() + Duration::from_secs_f64(LOOK_EVERY);
         let until = self.next.map_or(look, |next| next.min(look));
         events.set_control_flow(ControlFlow::WaitUntil(until));
