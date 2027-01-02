@@ -16,7 +16,7 @@ const MODULES: &str = "node_modules";
 /// The scopes whose packages roblox-ts games use, whatever `tsconfig.json` says.
 const SCOPES: [&str; 2] = ["@rbxts", "@rbxts-js"];
 
-pub(super) struct Target {
+pub(crate) struct Target {
     pub alone: Alone,
     /// The names that lead from the game to the instance whose tests are run.
     pub root: Vec<String>,
@@ -36,10 +36,15 @@ impl Drop for Made {
 impl Target {
     /// What a path names: a `placewright.toml`, a place, a `package.json`, or a folder with
     /// one of them. With none, the current folder.
-    pub(super) fn find(path: Option<&str>, place: Option<u64>) -> Result<Target, CliError> {
+    /// `command` is the one that asks.
+    pub(crate) fn find(
+        command: &str,
+        path: Option<&str>,
+        place: Option<u64>,
+    ) -> Result<Target, CliError> {
         let given = PathBuf::from(path.unwrap_or("."));
         let path = if given.is_dir() {
-            in_folder(&given)?
+            in_folder(command, &given)?
         } else {
             given
         };
@@ -47,9 +52,9 @@ impl Target {
             return Ok(Target::of_place(place_of(&path, place)?));
         }
         if place.is_some() {
-            return Err(CliError::usage(
-                "test: --place is for a placewright.toml, which has several places",
-            ));
+            return Err(CliError::usage(format!(
+                "{command}: --place is for a placewright.toml, which has several places"
+            )));
         }
         if path.file_name().is_some_and(|name| name == PACKAGE) {
             return Target::of_package(&path);
@@ -157,7 +162,7 @@ impl Target {
     }
 }
 
-fn in_folder(folder: &Path) -> Result<PathBuf, CliError> {
+fn in_folder(command: &str, folder: &Path) -> Result<PathBuf, CliError> {
     let game = folder.join(GAME);
     if game.is_file() {
         return Ok(game);
@@ -178,7 +183,7 @@ fn in_folder(folder: &Path) -> Result<PathBuf, CliError> {
         return Ok(package);
     }
     Err(CliError::usage(format!(
-        "test: `{}` has no {GAME}, default.project.json or {PACKAGE}",
+        "{command}: `{}` has no {GAME}, default.project.json or {PACKAGE}",
         folder.display()
     )))
 }

@@ -132,10 +132,13 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
         let _ = writeln!(text, "  {asset}");
     }
     for name in &files.unnamed {
-        let _ = writeln!(text, "  {name}: not named for an asset, so not used");
+        let _ = writeln!(text, "  {name}: not a file an asset can be, so not used");
+    }
+    for note in files.notes() {
+        let _ = writeln!(text, "warning: {note}");
     }
     for made in files.made() {
-        let _ = writeln!(text, "asset id made as the script runs: {made}");
+        let _ = writeln!(text, "{}: {made}", made.what());
     }
     for number in files.refused() {
         let _ = writeln!(text, "not taken as an asset id: {number}");

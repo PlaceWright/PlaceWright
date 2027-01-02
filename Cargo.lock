@@ -4433,10 +4433,12 @@ name = "placewright-cli"
 version = "0.2.0"
 dependencies = [
  "ctrlc",
+ "getrandom 0.4.4",
  "notify",
  "placewright-assets",
  "placewright-classdata",
  "placewright-core",
+ "placewright-download",
  "placewright-native",
  "placewright-pack",
  "placewright-packager",
@@ -4446,9 +4448,11 @@ dependencies = [
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
+ "placewright-stories",
  "placewright-testkeys",
  "placewright-testkit",
  "placewright-unify",
+ "placewright-upload",
  "serde_json",
 ]
 
@@ -4503,6 +4507,7 @@ name = "placewright-download"
 version = "0.2.0"
 dependencies = [
  "flate2",
+ "keyring",
  "placewright-native",
  "placewright-pack",
  "placewright-roles",
@@ -4603,6 +4608,32 @@ dependencies = [
  "serde_json",
  "sha2",
  "ureq",
+]
+
+[[package]]
+name = "placewright-inspect"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "getrandom 0.4.4",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-native",
+ "placewright-player",
+ "placewright-project",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-script",
+ "placewright-server",
+ "placewright-simulation",
+ "placewright-starter",
+ "placewright-testkit",
+ "placewright-ticket",
+ "placewright-transport",
+ "placewright-unify",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5137,6 +5168,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-stories"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "egui-winit",
+ "placewright-assets",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-gui",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-project",
+ "placewright-render",
+ "placewright-roles",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-testkit",
+ "placewright-unify",
+ "placewright-view",
+ "pollster",
+ "serde_json",
+ "winit",
+]
+
+[[package]]
 name = "placewright-terrain"
 version = "0.2.0"
 dependencies = [
@@ -5316,6 +5374,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-upload"
+version = "0.2.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-download",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-packager",
+ "placewright-place",
+ "placewright-project",
+ "placewright-sound",
+ "placewright-testkit",
+ "placewright-unify",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "placewright-video"
 version = "0.2.0"
 dependencies = [
@@ -5377,7 +5454,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
- "keyring",
  "modern-egui",
  "placewright-apk",
  "placewright-download",

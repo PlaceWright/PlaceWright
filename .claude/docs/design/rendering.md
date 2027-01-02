@@ -172,6 +172,8 @@ The world may be drawn at a share of the window's width and height, in steps of 
 
 **The picture as part of a window.** An editor has panels round its picture, on the same device. `WgpuRenderer::set_window` says how large the window is, and `resize` from then on how large the picture is. The frame is drawn to a texture of that size exactly as it is to a whole window; the overlay then covers the window and shows the picture where a mesh of it names `Overlay::PICTURE`. What is seen through there is mixed in sRGB, as what lays out such a window means it to be; a player's overlay is mixed in linear light. `show_window(None)` draws the overlay anew over the picture as it was, for when only the panels changed, and `capture_window` gives the whole window's pixels with no window open. A renderer never told of a window draws as it always has.
 
+**Several pictures in one window.** `WgpuRenderer::beside` gives a further renderer on the same device, with letters, images and a size of its own. It draws off screen with `draw_beside`, and the window's renderer shows its picture as an overlay image by `show_beside`, which is called again when the picture has another size. [Interface stories](tests-and-stories.md#placewright-cli-stories) are shown so, one for each size.
+
 ### Layers in the world
 
 `gui_world.wgsl` draws a layer in the world, with the globals of the picture. In linear light:

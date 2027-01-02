@@ -18,6 +18,7 @@ pub mod connection;
 pub mod control;
 pub mod frame;
 pub mod inbox;
+pub mod lag;
 pub mod loopback;
 pub mod mux;
 pub mod routes;
@@ -36,6 +37,7 @@ pub use control::Control;
 pub use frame::{decode, encode, frame_len, FrameError, Message, Reader, Writer};
 pub use frame::{FRAME_OVERHEAD, HEADER_LEN, MAX_PAYLOAD, PROTOCOL_VERSION};
 pub use inbox::{Inbox, Room};
+pub use lag::Lagging;
 pub use loopback::LOOPBACK_MAX_DATAGRAM;
 pub use loopback::{LoopbackConnection, LoopbackConnector, LoopbackListener, LoopbackNetwork};
 

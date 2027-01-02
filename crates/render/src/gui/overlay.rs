@@ -61,6 +61,8 @@ const VERTEX_BYTES: usize = 20;
 struct Held {
     texture: wgpu::Texture,
     group: wgpu::BindGroup,
+    /// Whether it is a picture, whose alpha means nothing.
+    solid: bool,
 }
 
 /// Draws the overlay with `wgpu`, in a pass of its own over the finished picture.
@@ -165,7 +167,7 @@ impl OverlayPainter {
                 wgpu::TextureFormat::Rgba8Unorm,
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             );
-            self.hold(device, id, texture, None);
+            self.hold(device, id, texture, None, false);
         }
         let Some(held) = self.images.get(&id) else {
             return;
@@ -187,13 +189,15 @@ impl OverlayPainter {
         );
     }
 
-    /// Holds a texture as overlay image `id`, read as `format` or as its own.
-    fn hold(
+    /// Holds a texture as overlay image `id`, read as `format` or as its own, and as a
+    /// picture if `solid`.
+    pub(crate) fn hold(
         &mut self,
         device: &wgpu::Device,
         id: u64,
         texture: wgpu::Texture,
         format: Option<wgpu::TextureFormat>,
+        solid: bool,
     ) {
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             format,
@@ -201,7 +205,12 @@ impl OverlayPainter {
         });
         let (layout, sampler) = (&self.image_layout, &self.sampler);
         let group = bind_image(device, "overlay image", layout, &view, sampler);
-        self.images.insert(id, Held { texture, group });
+        let held = Held {
+            texture,
+            group,
+            solid,
+        };
+        self.images.insert(id, held);
     }
 
     /// Shows `picture` as [`Overlay::PICTURE`], read as `flat`, which gives its sRGB numbers.
@@ -211,7 +220,12 @@ impl OverlayPainter {
         picture: wgpu::Texture,
         flat: wgpu::TextureFormat,
     ) {
-        self.hold(device, Overlay::PICTURE, picture, Some(flat));
+        self.hold(device, Overlay::PICTURE, picture, Some(flat), true);
+    }
+
+    /// Lets go of overlay image `id`.
+    pub(crate) fn forget(&mut self, id: u64) {
+        self.images.remove(&id);
     }
 
     /// Why a pipeline could not be made, if one could not.
@@ -316,9 +330,9 @@ impl OverlayPainter {
                 continue;
             };
             // Made when first asked for, which a player never does.
-            let made = match mesh.image {
-                Overlay::PICTURE => self.solid.now(),
-                _ => Some(pipeline),
+            let made = match self.images[&mesh.image].solid {
+                true => self.solid.now(),
+                false => Some(pipeline),
             };
             let Some(made) = made else {
                 continue;

@@ -11,7 +11,8 @@ env:
   WASI_SDK_VERSION: "34"
   # A test that needs a graphics adapter fails for want of one, and is not skipped.
   PLACEWRIGHT_REQUIRE_GRAPHICS: "1"
-  # The runners' images have Node, which the relay's tests run in; one without it fails.
+  # The runners' images have Node and npm, for the tests of the relay and of the VS Code
+  # extension; one without them fails.
   REQUIRE_NODE: "1"
   # What the Linux job needs beyond the runner's image: the ALSA and udev
   # headers the native player is built with, for its sound through `cpal` and its

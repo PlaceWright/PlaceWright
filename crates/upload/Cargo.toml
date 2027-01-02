@@ -1,0 +1,28 @@
+[package]
+name = "placewright-upload"
+description = "Uploads a project's own assets to Roblox with the developer's key, and puts the ids in place of their paths."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-download.workspace = true
+placewright-native.workspace = true
+placewright-pack.workspace = true
+placewright-packager.workspace = true
+placewright-place.workspace = true
+placewright-sound.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+placewright-project.workspace = true
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+
+[lints]
+workspace = true

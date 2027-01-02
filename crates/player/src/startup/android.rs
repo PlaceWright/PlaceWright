@@ -28,7 +28,7 @@ fn android_main(app: AndroidApp) {
     );
     match parse(&arguments(&app)) {
         Ok(options) => {
-            crate::play(&options, &Program(app), false);
+            crate::play(&options, &Program(app), Default::default(), false);
         }
         Err(error) => log::say(&format!("{error}\n\n{USAGE}")),
     }

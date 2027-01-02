@@ -12,7 +12,7 @@ use placewright_native::loose;
 use placewright_native::work::runner;
 use placewright_pack::{MemoryFetch, PackBuilder, Side};
 use placewright_place::Unions;
-use placewright_render::{Camera, Frame, Left, Renderer, TerrainChunk};
+use placewright_render::{Automatic, Camera, Detail, Frame, Left, Renderer, TerrainChunk};
 use placewright_roles::BUILD_ID;
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
@@ -221,6 +221,24 @@ impl Stage {
             || self.fonts.as_ref().is_some_and(|fonts| fonts.pending() > 0)
             || self.scenery.terrain_waiting() > 0
             || self.left.total() > 0
+    }
+
+    /// Has the world drawn in this much detail.
+    pub fn set_detail(&mut self, detail: &Detail) {
+        self.scenery.set_detail(detail);
+    }
+
+    /// Has the world drawn in as much detail as pictures so long apart, in seconds, leave
+    /// time for, where `worked` of it went before the last was drawn.
+    pub fn pick_detail(
+        &mut self,
+        automatic: &mut Automatic,
+        renderer: &mut dyn Renderer,
+        interval: f64,
+        worked: f64,
+    ) {
+        self.scenery
+            .pick_detail(automatic, renderer, interval, worked);
     }
 
     /// Whether something in the last picture moves by itself.

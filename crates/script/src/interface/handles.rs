@@ -237,7 +237,7 @@ fn solid_before(shared: &Shared, model: &DataModel, (from, way): Sight) -> f32 {
 /// Whether the interface takes what is pressed where the pointer is.
 fn is_covered(shared: &Shared) -> bool {
     let at = shared.input.position.get();
-    super::gui::with(shared, |gui, _, blocked| gui.pressed_at(at, blocked).1)
+    super::gui::with(shared, |gui, _, blocked| gui.is_taken_at(at, blocked))
 }
 
 /// Tells what the pointer left and what it came onto. One that is pulled stays the one the

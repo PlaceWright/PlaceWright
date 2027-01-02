@@ -75,3 +75,36 @@ fn a_part_of_a_window_is_the_picture_a_whole_window_has() {
         }
     }
 }
+
+#[test]
+fn a_window_shows_the_pictures_of_renderers_beside_its_own() {
+    for encodes in [true, false] {
+        let Some(mut plain) = renderer(200, 120, encodes) else {
+            return;
+        };
+        let Some(mut window) = renderer(400, 300, encodes) else {
+            return;
+        };
+        let paper = Image::from_fn(8, 8, |_, _| [200, 40, 40, 255]);
+        plain.set_image("drawn", &paper);
+        window.set_window(400, 300);
+        let mut beside = window.beside(200, 120);
+        beside.set_image("drawn", &paper);
+        beside.draw_beside(&frame());
+        window.show_beside(7, &beside);
+        window.set_overlay(Overlay {
+            meshes: vec![quad(7, [50.0, 60.0, 250.0, 180.0], [255; 4])],
+        });
+        let wanted = plain.capture(&frame()).unwrap();
+        // What the window draws of its own shows nowhere, as nothing names it.
+        let shown = window.capture_window(&frame()).unwrap();
+        close(rgb(&shown, 20, 20), [0, 0, 0], 1);
+        for (x, y) in (0..200).flat_map(|x| (0..120).map(move |y| (x, y))) {
+            close(rgb(&shown, x + 50, y + 60), rgb(&wanted, x, y), 1);
+        }
+
+        window.forget_overlay_image(7);
+        let gone = window.capture_window(&frame()).unwrap();
+        close(rgb(&gone, 100, 100), [0, 0, 0], 1);
+    }
+}

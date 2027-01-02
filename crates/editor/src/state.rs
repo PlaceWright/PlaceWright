@@ -16,6 +16,7 @@ use crate::pick;
 use crate::registry::{Action, Panel};
 use crate::selection::{Pick, Selection};
 use crate::settings::{PanelPrefers, Preferences};
+use crate::steady::Steady;
 use crate::theme::{Theme, Use};
 use crate::themes::Themes;
 use crate::view::Shown;
@@ -71,6 +72,12 @@ pub struct State {
     pub tabs: Vec<String>,
     /// Where the world is in the window, as it was last laid out.
     pub shown: Option<Shown>,
+    /// Whether the camera is being turned or moved sideways by the mouse, for which the window
+    /// holds the cursor where it is.
+    pub(crate) looking: bool,
+    /// Whether the window does hold it. Then the camera goes by the mouse's own movement.
+    pub(crate) cursor_held: bool,
+    pub(crate) steady: Steady,
     over: Option<Over>,
     opening: Option<Opening>,
     asks: VecDeque<Ask>,
@@ -96,6 +103,9 @@ impl State {
             tool: String::new(),
             tabs: Vec::new(),
             shown: None,
+            looking: false,
+            cursor_held: false,
+            steady: Steady::default(),
             over: None,
             opening: None,
             asks: VecDeque::new(),
@@ -272,6 +282,18 @@ impl State {
 
     pub fn take_ask(&mut self) -> Option<Ask> {
         self.asks.pop_front()
+    }
+
+    /// Whether the window is to hold the cursor where it is and hide it: while the mouse
+    /// turns the camera, which would else stop where the screen ends.
+    pub fn wants_cursor_held(&self) -> bool {
+        self.looking
+    }
+
+    /// Hears whether the cursor is held. While it is, the mouse is to be told of by
+    /// [`egui::Event::MouseMoved`].
+    pub fn set_cursor_held(&mut self, held: bool) {
+        self.cursor_held = held;
     }
 
     /// Has an action done once what is being drawn is, by its id.

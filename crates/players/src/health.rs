@@ -94,11 +94,13 @@ impl Health {
         let kill_height = model.read(workspace).any_number("FallenPartsDestroyHeight");
 
         for humanoid in humanoids {
+            // One a client's own script made is no copy of a server's.
+            let follows = self.follows && model.is_held_by_host(humanoid);
             let mut root = humanoid::root_part(model, humanoid);
 
             // A character that fell off the world loses its parts, all at once: they
             // are one assembly.
-            let fallen = (!self.follows).then_some(kill_height).flatten();
+            let fallen = (!follows).then_some(kill_height).flatten();
             if let (Some((character, part)), Some(kill_height)) = (root, fallen) {
                 let anchored = model.read(part).flag("Anchored", false);
                 let at = model.read(part).cframe("CFrame");
@@ -133,7 +135,7 @@ impl Health {
             known.had_neck |= neck;
             let headless = known.had_neck
                 && !neck
-                && !self.follows
+                && !follows
                 && model.read(humanoid).flag("RequiresNeck", true);
             if heals.contains(&humanoid) && health > 0.0 && health < max {
                 known.healing += dt;
@@ -185,7 +187,7 @@ impl Health {
                 // A copy hears of the joints breaking, and where the parts go, from
                 // the server.
                 let breaks = model.read(humanoid).flag("BreakJointsOnDeath", true);
-                if self.follows {
+                if follows {
                     continue;
                 }
                 if breaks {

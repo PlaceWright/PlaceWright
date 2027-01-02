@@ -17,7 +17,12 @@ The window is `winit`'s and its layout `egui`'s, and the engine's renderer draws
 
 The world is drawn from the tree with no client: `placewright-view`'s `Scenery` reads the tree into a frame as it does for a player, so the two pictures are the same. `StarterGui` is shown as a player would be given it, until it is switched off. Assets are read from the place's project on a thread, and the window answers meanwhile.
 
-It rests when nothing happens. It draws again for input, for what is still to come, and, while it has the focus, for what moves by itself: water, clouds, particles.
+The window opens maximised. It rests when nothing happens. It draws again for input, for what is still to come, and for what moves by itself: water, clouds, particles. It does so behind other windows too, and only minimised does it stand still. All the input that has come goes into one picture, but a picture waits no more than 4 ms for more: a fast mouse sends it without end, and `winit` calls `about_to_wait` only when there is none. While the mouse turns the camera each refresh of the display is drawn, as the mouse keeps another pace.
+
+It is to stay usable on a busy machine and a slow one, as a game is built and compiled beside it:
+
+- **Clumps.** A busy system hands over the mouse's movement in clumps: one picture gets none of it and the next twice as much, so that a turning camera stops and leaps. `steady.rs` shows what comes over up to 50 ms, for as long as it comes unevenly, and at once otherwise. On two recordings of a real mouse at 1,000 reports a second, the speed of one picture and the next differed by 0.89 and 0.81 of their mean while tests ran beside the editor, and by 0.32 and 0.28 once steadied, for 17 ms of delay; on a machine at rest the delay is 0.5 ms. **Proposed:** its numbers.
+- **Detail.** The world is drawn in as much [detail](rendering.md#quality-levels) as the machine has time for, picked by `Automatic` as for a game. Drawn in software, 1280 by 720 of the driving place goes from 3 pictures a second to 10. Only pictures that follow one another count. What was picked stays while the editor rests, so a slow machine's still picture is coarser too. A hidden run and `--picture` draw all there is.
 
 ## How it is laid out in code
 
@@ -51,7 +56,7 @@ The explorer's search takes words, all of which a name must hold, and `is:<class
 
 ## Camera
 
-The keys are Studio's: the right button looks about, the middle one moves sideways, the wheel goes ahead and back, W A S D Q E fly, Shift slowly, and F brings the camera to the selection. It is the [free camera](rendering.md) the player has, and starts at the camera the place was saved with.
+The keys are Studio's: the right button looks about, the middle one moves sideways, the wheel goes ahead and back, W A S D Q E fly, Shift slowly, and F brings the camera to the selection. While the mouse moves the camera the window holds the cursor where it is, hidden, and the camera goes by the mouse's own movement, so that no edge of the screen stops it; where a system refuses that, it goes by the cursor. A hidden window never holds it. It is the [free camera](rendering.md) the player has, and starts at the camera the place was saved with.
 
 ## Themes and preferences
 

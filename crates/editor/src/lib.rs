@@ -20,6 +20,7 @@ pub mod settings;
 pub mod shell;
 pub mod stage;
 pub mod state;
+mod steady;
 pub mod theme;
 pub mod themes;
 pub mod view;

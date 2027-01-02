@@ -1,0 +1,10 @@
+[game]
+name = "Stories"
+
+[[places]]
+id = 1
+file = "default.project.json"
+start = true
+
+[outputs]
+standalone = true

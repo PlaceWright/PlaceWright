@@ -63,6 +63,10 @@ A game server also shares its turn out. It takes at most 2048 messages and 1 MiB
 
 An honest client meets none of this. It sends a few messages a frame; a server that stands still for seconds, or in a debugger, has what came meanwhile waiting, the last of the datagrams included, and a client that is held back loses nothing.
 
+## Lag
+
+`Lagging::between(listener, lag, clock)` wraps a listener of any transport, so that what its connections carry takes `lag` longer there and back, half each way and in order, and the round trip it tells the server has it too. It is for [`placewright-cli dev --lag`](dev-runner.md#lag); a hosted game never has it.
+
 ## The checks every transport passes
 
 `placewright_transport::conformance` holds them; `transport_conformance!(fresh pair)` makes a test of each, where a `Pair` is a listener and both open ends of one connection it accepted. The transport crate runs them on the loopback; a crate with another transport turns on the `conformance` feature for its tests and runs them too. They wait for a message by polling with a short sleep, which only a test may do.

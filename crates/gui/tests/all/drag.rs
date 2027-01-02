@@ -556,10 +556,10 @@ fn what_keeps_an_object_itself_from_being_dragged() {
     assert_eq!(w.lies(frame)[..2], [100.0, 100.0]);
 }
 
-/// An `Active` frame still takes the press itself: the world does not get it, and it and
-/// not what is under it is told, whether or not what is under it is dragged.
+/// An `Active` frame keeps the press from the world, and what is under it is told of it
+/// too, whether or not it is dragged.
 #[test]
-fn an_active_frame_over_what_is_dragged_still_takes_the_press() {
+fn an_active_frame_over_what_is_dragged_keeps_the_press_from_the_world() {
     let mut w = World::new();
     let screen = w.screen;
     handle(&mut w, screen, &[]);
@@ -580,7 +580,8 @@ fn an_active_frame_over_what_is_dragged_still_takes_the_press() {
         assert!(told.sunk);
         let fires = w.told(&told.fires);
         assert!(fires.contains(&"Cover.InputBegan".to_owned()), "{fires:?}");
-        assert!(!fires.contains(&"F.InputBegan".to_owned()), "{fires:?}");
+        let under = fires.contains(&"F.InputBegan".to_owned());
+        assert_eq!(under, drags, "{fires:?}");
         assert_eq!(
             fires.contains(&"D.DragStart".to_owned()),
             drags,

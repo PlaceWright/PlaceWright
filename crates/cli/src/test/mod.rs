@@ -18,7 +18,7 @@ use placewright_script::DEFAULT_SCRIPT_TIMEOUT;
 use crate::{flags, CliError};
 use report::{Json, Report, Text};
 use suite::{Suite, Wanted};
-use target::Target;
+pub(crate) use target::Target;
 
 /// How many seconds of the game's time a test may take when `--test-timeout` is not given.
 const TEST_TIMEOUT: f64 = 30.0;
@@ -105,7 +105,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         CliError::Failed(why) => CliError::Untested(why),
         other => other,
     };
-    let target = Target::find(given.path, given.place).map_err(untested)?;
+    let target = Target::find("test", given.path, given.place).map_err(untested)?;
     let mut report: Box<dyn Report> = if given.json {
         Box::new(Json)
     } else {

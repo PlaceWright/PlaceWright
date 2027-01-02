@@ -1,0 +1,1 @@
+return { story = function() end }

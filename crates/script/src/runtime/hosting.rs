@@ -126,6 +126,14 @@ impl Runtime {
         first + started
     }
 
+    /// Makes the interface in `player`'s `PlayerGui` the one that is laid out, drawn and
+    /// pointed at, and starts none of the player's scripts: for a host that shows a piece of
+    /// an interface by itself.
+    pub fn show_interface(&self, player: InstanceId) {
+        crate::interface::gui::attach(&self.shared, player);
+        self.resumption_point();
+    }
+
     /// Gives a game server's runtime the roles behind `DataStoreService`,
     /// `MemoryStoreService` and `MessagingService`. The host does it at startup,
     /// before the place's scripts start. Each [`step`](Self::step) then polls them

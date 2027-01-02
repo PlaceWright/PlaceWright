@@ -147,3 +147,58 @@ fn the_cost_of_showing_what_moves() {
         println!("{what}: a frame with a step {step:.3} ms, one between steps {between:.3} ms");
     }
 }
+
+/// Not a check: prints what a client's frame costs in a place of 2,000 parts that stand
+/// still and 200 the server moves, with no part of the client's own, and with as many bits
+/// of rubble as it says, falling, lying and lying asleep. Run it with `cargo test -p
+/// placewright-player --release -- --ignored --nocapture rubble`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_cost_of_rubble() {
+    let world = r#"
+        for index = 0, 1999 do
+            local part = Instance.new("Part")
+            part.Size = Vector3.one
+            part.Anchored = true
+            part.Position = Vector3.new(index % 50 * 3 - 75, 0.5, index // 50 * 3 + 120)
+            part.Parent = workspace
+        end
+        for index = 0, 199 do
+            local part = Instance.new("Part")
+            part.Size = Vector3.one
+            part.CanCollide = false
+            part.Position = Vector3.new(index % 50 * 3 - 75, 30 + index // 50 * 3, 60)
+            part.Parent = workspace
+            part:SetNetworkOwner(nil)
+            local hold = Instance.new("BodyVelocity")
+            hold.MaxForce = Vector3.one * 1e6
+            hold.Velocity = Vector3.new(0, 1, 2)
+            hold.Parent = part
+        end
+    "#;
+    for count in [0, 100, 300, 600] {
+        let (mut server, mut client) = joined(place());
+        client.start_scripts(Wanted::ALL).unwrap();
+        server.run_source("world", world);
+        frame_costs(&mut server, &mut client, 120);
+        let rubble = format!(
+            r#"
+            for index = 0, {count} - 1 do
+                local part = Instance.new("Part")
+                part.Size = Vector3.new(1, 1, 1)
+                part.Position = Vector3.new(index % 10 * 1.5 - 7, 5 + index // 100 * 1.5, index // 10 % 10 * 1.5 - 30)
+                part.Parent = workspace
+            end
+        "#
+        );
+        client.runtime.run_source("rubble", &rubble);
+        for (when, rounds) in [("at first", 60), ("then", 240), ("at last", 300)] {
+            // The middle one of them all: others work on the machine too.
+            let costs = (0..rounds).map(|_| frame_costs(&mut server, &mut client, 1)[0]);
+            let mut costs: Vec<f64> = costs.collect();
+            costs.sort_by(f64::total_cmp);
+            let [quick, middle] = [costs.len() / 10, costs.len() / 2].map(|at| costs[at]);
+            println!("{count} bits, {when}: a frame with a step {middle:.3} ms, a quick one {quick:.3} ms");
+        }
+    }
+}

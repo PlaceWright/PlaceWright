@@ -343,6 +343,13 @@ pub trait PhysicsWorld {
     /// touches it is carried along and it stays. Zero for both stops it.
     fn set_belt(&mut self, id: BodyId, linear: [f32; 3], angular: [f32; 3]);
 
+    /// Has a fixed body go from `from` to where it is in the coming `seconds`, and push and
+    /// carry what it meets on its way, until it is to [`land`](Self::land).
+    fn glide(&mut self, id: BodyId, from: CFrame, seconds: f32);
+
+    /// Has a body that [glides](Self::glide) stand still where it was to go.
+    fn land(&mut self, id: BodyId);
+
     /// The parts that touched in the last [`step`](Self::step), of those pairs `wanted`
     /// says yes to one of.
     fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact>;

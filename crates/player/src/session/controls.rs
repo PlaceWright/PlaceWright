@@ -21,10 +21,16 @@ use crate::window::view::View;
 use placewright_view::Control;
 
 impl Game {
-    /// Tells the game of an input, unless the core menu takes it.
+    /// Tells the game of an input, unless the core menu or a tool beside the game takes it.
     pub fn hear(&self, menu: &mut Option<Menu>, event: InputEvent) {
         let runtime = &self.client.runtime;
         let (at, typing) = (self.mouse.at(), runtime.is_typing());
+        let menu_open = menu.as_ref().is_some_and(Menu::is_open);
+        if let Some(tool) = self.tool.as_ref().filter(|_| !menu_open) {
+            if tool.borrow_mut().takes(&event, at) {
+                return;
+            }
+        }
         if !menu
             .as_mut()
             .is_some_and(|menu| menu.takes(&event, at, typing))
@@ -176,8 +182,9 @@ impl Game {
     /// the camera's own frame; the real one is put back under it every frame, and what
     /// the mouse did in between still arrives as movement of the device.
     pub fn apply_pointer_mode(&mut self, view: &View, focused: bool) -> Option<Pointer> {
-        // The core menu is pressed with a free pointer, whatever the game made of it.
-        let free = self.menu_open;
+        // The core menu and a tool are pressed with a free pointer, whatever the game made of it.
+        let tool = self.tool.as_ref();
+        let free = self.menu_open || tool.is_some_and(|tool| tool.borrow().has_pointer());
         let runtime = &self.client.runtime;
         let shown = free || runtime.mouse_icon_enabled();
         let icon = if free {

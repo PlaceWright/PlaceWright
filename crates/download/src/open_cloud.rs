@@ -58,8 +58,8 @@ const LARGEST_ANSWER: u64 = 1024 * 1024;
 
 /// The asset delivery endpoint.
 pub struct OpenCloud {
-    agent: Agent,
-    service: String,
+    pub(crate) agent: Agent,
+    pub(crate) service: String,
 }
 
 impl Default for OpenCloud {
@@ -101,7 +101,7 @@ impl OpenCloud {
     }
 
     /// Asks the service itself, with the key, for a path's JSON.
-    fn ask(&self, path: &str, key: &ApiKey) -> Result<serde_json::Value, Failure> {
+    pub(crate) fn ask(&self, path: &str, key: &ApiKey) -> Result<serde_json::Value, Failure> {
         let mut answer = self
             .agent
             .get(format!("{}{path}", self.service))
@@ -114,18 +114,23 @@ impl OpenCloud {
             .map_err(|error| network(&error))?;
         let status = answer.status();
         let wait = asked_wait(&answer);
+        let json = self.json_of(&mut answer);
+        // An answer that lists errors is a refusal, whatever its status.
+        if status == StatusCode::OK && json["errors"].is_null() {
+            return Ok(json);
+        }
+        Err(failure(status, wait, &said(&json, key)))
+    }
+
+    /// What an answer holds, where that is JSON.
+    pub(crate) fn json_of(&self, answer: &mut Response<Body>) -> serde_json::Value {
         let text = answer
             .body_mut()
             .with_config()
             .limit(LARGEST_ANSWER)
             .read_to_string()
             .unwrap_or_default();
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        // An answer that lists errors is a refusal, whatever its status.
-        if status == StatusCode::OK && json["errors"].is_null() {
-            return Ok(json);
-        }
-        Err(failure(status, wait, &said(&json, key)))
+        serde_json::from_str(&text).unwrap_or_default()
     }
 
     /// Where the asset's content is.
@@ -173,7 +178,7 @@ impl OpenCloud {
 }
 
 /// An id in JSON, which the service writes as a number or as text.
-fn id_in(json: &serde_json::Value) -> Option<u64> {
+pub(crate) fn id_in(json: &serde_json::Value) -> Option<u64> {
     json.as_u64()
         .or_else(|| json.as_str()?.parse().ok())
         .filter(|&id| id > 0)
@@ -262,7 +267,7 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn network(error: &ureq::Error) -> Failure {
+pub(crate) fn network(error: &ureq::Error) -> Failure {
     Failure::Network(match error {
         ureq::Error::HostNotFound => "the service's address was not found".to_owned(),
         ureq::Error::Timeout(_) => "it took too long".to_owned(),
@@ -276,7 +281,7 @@ fn network(error: &ureq::Error) -> Failure {
 
 /// How long the answer asks to be left alone: `retry-after`, or `x-ratelimit-reset`
 /// where nothing remains, in seconds.
-fn asked_wait(answer: &Response<Body>) -> Option<Duration> {
+pub(crate) fn asked_wait(answer: &Response<Body>) -> Option<Duration> {
     let seconds = |name: &str| {
         let text = answer.headers().get(name)?.to_str().ok()?;
         text.trim().parse().ok().map(Duration::from_secs)
@@ -285,13 +290,31 @@ fn asked_wait(answer: &Response<Body>) -> Option<Duration> {
 }
 
 /// What a refusal says, in one short line, with nothing of the key in it.
-fn said(json: &serde_json::Value, key: &ApiKey) -> String {
-    let error = &json["errors"][0];
-    let text = [&error["message"], &json["message"], &json["error"]]
-        .into_iter()
-        .find_map(|text| text.as_str())
-        .unwrap_or_default()
-        .replace(key.expose(), "(key)");
+pub(crate) fn said(json: &serde_json::Value, key: &ApiKey) -> String {
+    // `errors` is a list of refusals, or what is wrong with each field of a form.
+    let errors = &json["errors"];
+    let field = errors.as_object().and_then(|of| of.values().next());
+    let field = field.map_or(&serde_json::Value::Null, |why| &why[0]);
+    let text = [
+        &errors[0]["message"],
+        field,
+        &json["message"],
+        &json["error"]["message"],
+        &json["error"],
+        &json["title"],
+    ]
+    .into_iter()
+    .find_map(|text| text.as_str())
+    .unwrap_or_default();
+    // The code says what the words may not.
+    let code = [&json["code"], &errors[0]["code"]].into_iter();
+    let code = code.filter_map(|code| code.as_str()).next();
+    let code = code.filter(|code| !text.contains(code));
+    let text = match code {
+        Some(code) => format!("{text} [{code}]"),
+        None => text.to_owned(),
+    };
+    let text = text.replace(key.expose(), "(key)");
     text.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -300,7 +323,7 @@ fn said(json: &serde_json::Value, key: &ApiKey) -> String {
         .collect()
 }
 
-fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
+pub(crate) fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
     let lower = said.to_ascii_lowercase();
     let code = status.as_u16();
     match code {
@@ -310,7 +333,9 @@ fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
         // these words: it is the key that is refused and not the asset.
         _ if lower.contains("community api key") => Failure::KeyRefused,
         // The key is known and lacks the scope: every asset would be refused alike.
-        _ if lower.contains("scope not authorized") => Failure::MissingScope,
+        _ if lower.contains("scope not authorized") || lower.contains("insufficient_scope") => {
+            Failure::MissingScope
+        }
         408 | 500..=599 => Failure::Network(format!("the service answered {status}")),
         _ if lower.contains("moderat") || lower.contains("archiv") => Failure::Moderated,
         403 => Failure::NotPermitted(None),

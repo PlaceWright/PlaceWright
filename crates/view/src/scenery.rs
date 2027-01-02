@@ -4,7 +4,9 @@
 use placewright_core::adorn::{Handle, Wires};
 use placewright_core::effects::EffectCommand;
 use placewright_core::DataModel;
-use placewright_render::{Camera, Color, Detail, Frame, Lighting, Post, Renderer, Runner};
+use placewright_render::{
+    Automatic, Camera, Color, Detail, Frame, FrameTimes, Lighting, Post, Renderer, Runner,
+};
 use placewright_scene::{Adornments, EffectsCache, TerrainCache};
 use placewright_text::Fonts;
 
@@ -90,6 +92,37 @@ impl Scenery {
     pub fn set_detail(&mut self, detail: &Detail) {
         self.terrain.set_detail(detail);
         self.effects.set_detail(detail);
+    }
+
+    /// Tells `automatic`, which picks the quality level and the resolution, of a frame
+    /// that was shown: `interval` seconds after the one before it, for which the host
+    /// worked `work` seconds before drawing it. When it picks others the renderer and
+    /// this draw as that says. Returns the new detail then, and words to log of it.
+    pub fn pick_detail(
+        &mut self,
+        automatic: &mut Automatic,
+        renderer: &mut dyn Renderer,
+        interval: f64,
+        work: f64,
+    ) -> Option<(Detail, String)> {
+        let change = automatic.frame(FrameTimes {
+            interval,
+            work,
+            device: renderer.device_time(),
+            done_within: renderer.done_within(),
+        })?;
+        let detail = automatic.detail();
+        renderer.set_detail(detail);
+        self.set_detail(&detail);
+        let words = format!(
+            "quality level {} at {:.0}% of the size to {} at {:.0}%: a frame took {:.1} ms to draw",
+            change.from.level.number(),
+            change.from.resolution * 100.0,
+            change.to.level.number(),
+            change.to.resolution * 100.0,
+            change.took * 1000.0
+        );
+        Some((detail, words))
     }
 }
 

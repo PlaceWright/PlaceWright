@@ -1,0 +1,76 @@
+{
+  "name": "placewright",
+  "displayName": "PlaceWright",
+  "description": "Play and test your PlaceWright game while you write its scripts.",
+  "version": "0.0.0",
+  "publisher": "placewright",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "homepage": "https://placewright.dev/vscode.html",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PlaceWright/PlaceWright.git",
+    "directory": "vscode"
+  },
+  "icon": "icon.png",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Testing", "Other"],
+  "main": "./out/src/extension.js",
+  "extensionKind": ["workspace"],
+  "activationEvents": ["workspaceContains:placewright.toml", "workspaceContains:*/placewright.toml"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "A game's scripts are run to play and to test it, so nothing is started until you trust its folder."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "A game is played from files on this computer."
+    }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "placewright.play", "category": "PlaceWright", "title": "Play", "icon": "$(play)", "enablement": "placewright.project" },
+      { "command": "placewright.restart", "category": "PlaceWright", "title": "Restart the Game", "icon": "$(debug-restart)", "enablement": "placewright.playing" },
+      { "command": "placewright.stop", "category": "PlaceWright", "title": "Stop the Game", "icon": "$(debug-stop)", "enablement": "placewright.playing" },
+      { "command": "placewright.choosePlace", "category": "PlaceWright", "title": "Choose the Place to Work On", "enablement": "placewright.project" },
+      { "command": "placewright.writeSourceMap", "category": "PlaceWright", "title": "Write the Source Map", "enablement": "placewright.project" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "placewright.play", "when": "placewright.project && resourceExtname =~ /^\\.(luau|lua|ts|tsx|toml)$/", "group": "navigation" }
+      ]
+    },
+    "taskDefinitions": [
+      { "type": "placewright", "properties": {} }
+    ],
+    "configuration": {
+      "title": "PlaceWright",
+      "properties": {
+        "placewright.command": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The whole path of `placewright-cli`. Empty looks for it on your `PATH`, and then where PlaceWright's installer puts it."
+        },
+        "placewright.sourceMap": {
+          "type": "string",
+          "enum": ["ask", "on", "off"],
+          "default": "ask",
+          "scope": "resource",
+          "enumDescriptions": [
+            "Ask once in each folder, when the Luau language server's extension is installed",
+            "Keep sourcemap.json up to date",
+            "Leave it to another program, such as Rojo"
+          ],
+          "markdownDescription": "Whether PlaceWright keeps `sourcemap.json` up to date, by which the Luau language server completes what is in the tree."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.90.0",
+    "typescript": "7.1.2"
+  }
+}

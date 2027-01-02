@@ -26,5 +26,6 @@ The games and servers you make run on 64-bit Linux from about 2019 on: Ubuntu 20
 |---|---|
 | `PlaceWright.exe` | The [wizard](wizard.md), a window that makes your game |
 | `placewright-cli.exe` | The [command](command-line.md), for terminals and scripts |
+| `placewright-vscode.vsix` | The [extension for VS Code](vscode.md) |
 | `runtimes` | The programs your games are made from |
 | `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD-PARTY-NOTICES.txt` | The [licences](licence.md) |

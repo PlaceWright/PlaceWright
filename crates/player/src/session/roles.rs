@@ -25,7 +25,7 @@
 //! listening for QUIC on the network. It then joins that coordinator as any friend
 //! does.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -58,7 +58,7 @@ use placewright_simulation::{
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::routes::{Route, RouteChoice, RouteMemory, RoutedConnector};
-use placewright_transport::{Connector, Listener, LoopbackNetwork};
+use placewright_transport::{Connector, Lagging, Listener, LoopbackNetwork};
 use placewright_web::Settings;
 use placewright_websocket::WebSocketConnector;
 
@@ -68,7 +68,9 @@ use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
 use crate::renewing::{self, Renewing};
 use crate::server::Door;
+use crate::session::source::Source;
 use crate::teleports::Replies;
+use crate::tool::{ServerTool, Started};
 
 pub use placewright_view::join::Target;
 #[cfg(test)]
@@ -85,8 +87,9 @@ const POLL_EVERY: Duration = Duration::from_millis(20);
 /// Where a game server's place comes from.
 #[derive(Clone)]
 pub enum PlaceFrom {
-    /// A place file, read when the server starts.
-    File(String),
+    /// The places of a game played from its source, each read when a server of it starts, and
+    /// what looks at the servers, which those of no other game have.
+    Source(Source, Option<ServerTool>),
     /// A baked place, and a name for it in messages: a test's.
     #[cfg(test)]
     Baked { name: String, bytes: Arc<Vec<u8>> },
@@ -131,6 +134,16 @@ impl Places {
             player_list: index.is_none_or(|index| index.options.player_list),
             logins: index.map_or_else(Logins::default, |index| index.logins.clone()),
             player_keys: index.map_or_else(Vec::new, |index| index.player_keys.clone()),
+        }
+    }
+
+    /// The places of a game played from its source.
+    pub fn of_source(source: &Source) -> Places {
+        let all = source.places().iter();
+        Places {
+            target: source.target(),
+            all: all.map(|place| (place.id, place.most)).collect(),
+            ..Places::of(None)
         }
     }
 
@@ -184,6 +197,8 @@ pub struct ServerSetup {
     pub outside: Settings,
     /// Set when a script of the server writes an error, or the server fails.
     pub failed: Arc<AtomicBool>,
+    /// How much longer a message takes to a player and back.
+    pub lag: Duration,
 }
 
 pub struct Roles {
@@ -486,6 +501,24 @@ impl Roles {
         save: &Path,
         ip: IpAddr,
     ) -> Result<(Roles, Hosting), String> {
+        let hosting = Hosting::start(setup, save, ip, &GameClock::default())?;
+        let client = HttpsClient::pinned(
+            hosting.code.url.clone(),
+            Some(KeyPin::Fingerprint(hosting.code.fingerprint)),
+        )?;
+        let roles = Roles::joining_through(client, save, JoinWays::default())?;
+        Ok((roles, hosting))
+    }
+}
+
+impl Hosting {
+    /// The same with no player of its own, by `clock`.
+    pub fn start(
+        setup: ServerSetup,
+        save: &Path,
+        ip: IpAddr,
+        clock: &GameClock,
+    ) -> Result<Hosting, String> {
         let (key, _) = GameKey::load_or_make(save)?;
         let public = key.public().clone();
         let (certificate, private) = key.certificate()?;
@@ -500,10 +533,13 @@ impl Roles {
         let (ready, readied) = mpsc::channel();
         let thread = {
             let (save, stop) = (save.to_owned(), Arc::clone(&stop));
+            let clock = clock.clone();
             std::thread::Builder::new()
                 .name("coordinator".to_owned())
                 .spawn(move || {
-                    if let Err(error) = coordinate(setup, &save, ip, listener, tls, &stop, &ready) {
+                    if let Err(error) =
+                        coordinate(setup, &save, &clock, ip, listener, tls, &stop, &ready)
+                    {
                         // Before it was ready, the error is told there; after, here.
                         if ready.send(Err(error.clone())).is_err() {
                             eprintln!("error: the game for friends stopped: {error}");
@@ -527,9 +563,7 @@ impl Roles {
         readied
             .recv()
             .map_err(|_| "the coordinator stopped as it started".to_owned())??;
-        let client = HttpsClient::pinned(hosting.code.url.clone(), Some(KeyPin::Key(public)))?;
-        let roles = Roles::joining_through(client, save, JoinWays::default())?;
-        Ok((roles, hosting))
+        Ok(hosting)
     }
 }
 
@@ -734,9 +768,11 @@ pub fn local_network_address() -> Option<IpAddr> {
 /// The coordinator friends join, on the thread [`Roles::hosting`] starts: it says it
 /// is ready on `ready`, then answers the API's requests and looks at its servers
 /// until `stop` is set.
+#[allow(clippy::too_many_arguments)]
 fn coordinate(
     setup: ServerSetup,
     save: &Path,
+    clock: &GameClock,
     ip: IpAddr,
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
@@ -745,7 +781,7 @@ fn coordinate(
 ) -> Result<(), String> {
     let (tell, notices) = mpsc::channel();
     let places = setup.places.clone();
-    let servers = Servers::new(setup, save, tell, &GameClock::default());
+    let servers = Servers::new(setup, save, tell, clock);
     let launcher = InProcessLauncher::new(move |spec| {
         let identity = ServerIdentity::generate()?;
         let at = SocketAddr::new(ip, 0).to_string();
@@ -797,9 +833,9 @@ fn coordinate(
     Ok(())
 }
 
-/// What the servers of a place played with no pack read of the files beside it, once the
+/// What the servers of each place played with no pack read of the files beside it, once the
 /// first has read them: they can be large, and each teleport starts a server.
-type BesidePlace = Arc<Mutex<Option<loose::Beside>>>;
+type BesidePlace = Arc<Mutex<HashMap<PlaceId, loose::Beside>>>;
 
 /// What every game server a launcher of this process starts is given.
 struct Servers {
@@ -904,28 +940,32 @@ fn start_server(
     let classes = Rc::new(placewright_classdata::class_db());
     // The place, and what the server reads of its content while it runs: the meshes its
     // parts collide as, the game's own animations, and how long its sounds are.
+    let mut sources = HashMap::new();
+    let mut there = HashSet::new();
     let (model, loader): (_, Loaders) = match &setup.place {
-        PlaceFrom::File(path) => {
-            let alone = placewright_project::alone(path.as_ref());
+        PlaceFrom::Source(source, _) => {
+            let alone = &source.place(spec.place)?.alone;
             let opened = alone.open(&classes).map_err(|why| why.to_string())?;
             for warning in &opened.warnings {
                 eprintln!("placewright-player: warning: {warning}");
             }
+            sources = opened.sources;
             let mut model = opened.model;
+            if matches!(setup.place, PlaceFrom::Source(_, Some(_))) {
+                there = model.instances().collect();
+            }
             let unions = loose::mesh_unions(&mut model, &alone.assets);
             for (name, why) in &unions.boxes {
                 eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
             }
             let mut known = hubs.beside.lock().map_err(|error| error.to_string())?;
-            let beside = match &*known {
+            let beside = match known.get(&spec.place) {
                 Some(beside) => beside.clone(),
-                None => known
-                    .insert(loose::beside(
-                        &crate::session::pack::around(&alone),
-                        &unions,
-                        BUILD_ID,
-                    )?)
-                    .clone(),
+                None => {
+                    let around = crate::session::pack::around(alone);
+                    let beside = loose::beside_of(&around, &source.named(), &unions, BUILD_ID)?;
+                    known.entry(spec.place).or_insert(beside).clone()
+                }
             };
             drop(known);
             (model, Box::new(move || Ok(Some(beside.loader()))))
@@ -982,14 +1022,28 @@ fn start_server(
     };
     let failed = Arc::clone(&setup.failed);
     let sink = terminal_output(move || failed.store(true, Ordering::Relaxed));
-    let listener = Box::new(listener);
+    let listener = Lagging::between(Box::new(listener), setup.lag, {
+        let clock = clock.clone();
+        Rc::new(move || clock.seconds())
+    });
     let scripts = &setup.scripts;
     let mut served = Served::start(model, listener, door, stores, sink, scripts, clock, || {
         setup.failed.store(true, Ordering::Relaxed)
     })?;
+    if let PlaceFrom::Source(source, Some(tool)) = &setup.place {
+        let alone = &source.place(spec.place)?.alone;
+        let is_file = !placewright_project::is_project(&alone.place);
+        served.beside = Some(tool(Started {
+            place: spec.place,
+            alone,
+            file: is_file.then_some((alone.place.as_path(), there)),
+            sources,
+            clock,
+        }));
+    }
     // A place played from its file is one being made: what it sells is bought at once and
     // costs nothing. A game from its pack sells as that says, or else nothing.
-    if let PlaceFrom::File(_) = &setup.place {
+    if let PlaceFrom::Source(..) = &setup.place {
         served
             .server
             .runtime()
