@@ -369,6 +369,7 @@ impl RapierWorld {
         }
         self.pushed.remove(&id);
         self.belts.remove(&id);
+        self.gliding.remove(&id);
         self.bodies_changed = true;
         let key = entry.body.into_raw_parts();
         let borne = self.borne.get_mut(&key);

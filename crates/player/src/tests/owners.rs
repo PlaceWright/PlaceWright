@@ -237,7 +237,7 @@ fn what_cannot_be_owned_says_why() {
         "client",
         "print(pcall(function() workspace.Near:SetNetworkOwner(nil) end))",
     );
-    let refused = "false client:1: Network Ownership API can only be called from the Server";
+    let refused = "false client:1: Network Ownership API can only be called from the Server.";
     assert_eq!(pair.printed(), [refused]);
 }
 
@@ -380,4 +380,68 @@ fn a_client_hears_of_a_push_on_a_body_the_server_moves_once_it_matters() {
         workspace.Hover:SetNetworkOwner(game.Players.Ada)",
     );
     assert_eq!(told(&mut pair, 8), ["1 1500.75"]);
+}
+
+/// Roblox has a part go on as fast as its client said when it is let go of.
+#[test]
+fn an_anchor_takes_the_speed_a_client_gave_a_part_and_leaves_what_the_server_gave() {
+    let mut pair = pair();
+    pair.on_server(
+        r#"
+        local function block(name, at)
+            local part = workspace.Near:Clone()
+            part.Name, part.Position, part.Parent = name, at, workspace
+            return part
+        end
+        block("Alone", Vector3.new(-12, 10, 0))
+        block("Welded", Vector3.new(0, 10, 14))
+        block("Scripted", Vector3.new(0, 10, -14))
+        local post = Instance.new("Part")
+        post.Name, post.Anchored = "Post", true
+        post.Size, post.Position = Vector3.new(8, 8, 8), Vector3.new(0, 300, 14)
+        post.Parent = workspace
+        "#,
+    );
+    pair.frames(150);
+    let each = |what: &str| {
+        format!(
+            "for _, name in {{'Alone', 'Welded', 'Scripted'}} do
+                local part = workspace[name] {what}
+            end"
+        )
+    };
+    let owners = each("print(part:GetNetworkOwner())");
+    assert_eq!(pair.on_server(&owners), ["Ada"; 3]);
+    let throw = each(
+        "part.AssemblyLinearVelocity = Vector3.new(0, 300, 0)
+         part.AssemblyAngularVelocity = Vector3.new(0, 20, 0)",
+    );
+    pair.client.runtime.run_source("throw", &throw);
+    pair.frames(8);
+    let fast =
+        each("print(part.AssemblyLinearVelocity.Y > 200, part.AssemblyAngularVelocity.Y > 5)");
+    assert_eq!(pair.on_server(&fast), ["true true"; 3]);
+
+    // Held by its own anchor, by a weld to what is anchored, and with a script's speed.
+    pair.on_server(
+        r#"
+        workspace.Alone.Anchored = true
+        local weld = Instance.new("WeldConstraint")
+        weld.Name, weld.Part0, weld.Part1 = "Hold", workspace.Post, workspace.Welded
+        weld.Parent = workspace
+        workspace.Scripted.Anchored = true
+        workspace.Scripted.AssemblyLinearVelocity = Vector3.new(0, 50, 0)
+        "#,
+    );
+    // Before the owners are next decided, and after.
+    let speeds = each("print(part.AssemblyLinearVelocity.Y, part.AssemblyAngularVelocity.Y)");
+    for frames in [1, 40] {
+        pair.frames(frames);
+        assert_eq!(pair.on_server(&speeds), ["0 0", "0 0", "50 0"], "{frames}");
+    }
+    let let_go = each("_G[name] = part.Position.Y part.Anchored = false");
+    pair.on_server(&format!("{let_go} workspace.Hold:Destroy()"));
+    pair.frames(10);
+    let rose = each("print(part.Position.Y > _G[name])");
+    assert_eq!(pair.on_server(&rose), ["false", "false", "true"]);
 }

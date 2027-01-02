@@ -44,7 +44,8 @@ pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool +
 pub type World = Rc<RefCell<Physics>>;
 
 /// As [`attach`], for a client: the unanchored parts are the server's to move until it
-/// gives the client some, and are held where it puts them, and the states its own character enters are kept
+/// gives the client some, and are held where it puts them, but for those the client's own
+/// scripts made, which are its own, and the states its own character enters are kept
 /// for it to tell the server. Returns the states, and the world, which the client
 /// may build the terrain's body in itself, between steps. Nothing moves while `held` is
 /// set.
@@ -55,6 +56,7 @@ pub fn attach_client(
 ) -> (Entered, World) {
     let mut physics = Physics::new();
     physics.follow_unanchored();
+    physics.simulate_local(|model, id| !model.is_held_by_host(id));
     let entered = Entered::default();
     let world = attach_with(runtime, physics, mine, Some(Rc::clone(&entered)), held);
     (entered, world)

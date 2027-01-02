@@ -24,7 +24,7 @@ use rapier3d::prelude::{
     ContactModificationContext, GenericJoint, Group, ImpulseJointHandle, InteractionGroups,
     InteractionTestMode, JointAxesMask, JointLimits, JointMotor, LockedAxes, MassProperties,
     MotorModel, PairContacts, PairFilterContext, PhysicsHooks, QueryFilter, Ray, RigidBody,
-    RigidBodyBuilder, RigidBodyHandle, SolverFlags,
+    RigidBodyBuilder, RigidBodyHandle, RigidBodyType, SolverFlags,
 };
 
 pub(crate) use self::convert::{array, cframe, pose, vector};
@@ -131,6 +131,8 @@ pub struct RapierWorld {
     groups: [u32; 32],
     /// How the surfaces of fixed bodies move.
     belts: BTreeMap<BodyId, [Vector; 2]>,
+    /// Where each fixed body that is on its way is going.
+    gliding: BTreeMap<BodyId, Pose>,
     /// The solids bodies carry besides their own.
     limbs: BTreeMap<BodyId, Vec<Limb>>,
     /// What each of those solids is carried by.
@@ -209,6 +211,7 @@ impl RapierWorld {
             hulls: Rc::default(),
             groups: [u32::MAX; 32],
             belts: BTreeMap::new(),
+            gliding: BTreeMap::new(),
             limbs: BTreeMap::new(),
             carried: BTreeMap::new(),
             borne: BTreeMap::new(),

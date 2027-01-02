@@ -65,6 +65,12 @@ pub(crate) struct Streamed {
     pub(crate) changed: bool,
 }
 
+/// How far round which points a local part is simulated.
+pub(crate) fn reaches(areas: &[Area]) -> Vec<([f32; 3], f32)> {
+    let reach = |area: &Area| (area.centre, area.radius + SLACK);
+    areas.iter().map(reach).collect()
+}
+
 fn apart(one: [f32; 3], two: [f32; 3]) -> f32 {
     let by = [0, 1, 2].map(|axis| one[axis] - two[axis]);
     by.iter().map(|by| by * by).sum::<f32>().sqrt()

@@ -7,7 +7,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, CapsuleDesc, Physics, PhysicsWorld, RapierWorld};
 use placewright_testkit::places::classes;
-use placewright_testkit::tree::position;
+use placewright_testkit::tree::{self, position};
 
 use crate::support::steps;
 
@@ -436,4 +436,50 @@ fn the_interface_is_usable_as_a_trait_object() {
     assert!(world.linear_velocity(CAPSULE).unwrap()[1] < 0.0);
     assert!(world.remove(CAPSULE));
     assert!(world.is_empty());
+}
+
+/// A client's own parts beside its server's: they alone fall, and what the server's word
+/// moves takes along what lies on it, without being moved itself.
+#[test]
+fn a_client_simulates_its_own_parts_and_rides_them_on_the_servers() {
+    let mut model = tree::model();
+    let workspace = model.create_service("Workspace").unwrap();
+    let mut part = |at: [f32; 3], size: [f32; 3], held: bool| {
+        let part = tree::child(&mut model, "Part", workspace);
+        let at = Value::CFrame(CFrame::from_position(at));
+        model.set(part, "CFrame", at).unwrap();
+        model.set(part, "Size", Value::Vector3(size)).unwrap();
+        if held {
+            model.hold(part);
+        }
+        part
+    };
+    let platform = part([0.0; 3], [10.0, 2.0, 10.0], true);
+    let hung = part([30.0, 9.0, 0.0], [2.0; 3], true);
+    let rider = part([0.0, 4.0, 0.0], [2.0; 3], false);
+    let falls = part([60.0, 0.0, 0.0], [2.0; 3], false);
+    let mut physics = Physics::new();
+    physics.follow_unanchored();
+    physics.simulate_local(|model, id| !model.is_held_by_host(id));
+    steps(&mut physics, &mut model, 60);
+    assert_eq!(tree::position(&model, hung), [30.0, 9.0, 0.0]);
+    assert!((tree::position(&model, rider)[1] - 2.0).abs() < 0.05);
+    assert!(tree::position(&model, falls)[1] < -50.0);
+
+    for turn in 1..=120 {
+        let x = turn as f32 / 6.0;
+        let at = Value::CFrame(CFrame::from_position([x, 0.0, 0.0]));
+        model.set(platform, "CFrame", at).unwrap();
+        steps(&mut physics, &mut model, 1);
+        assert_eq!(tree::position(&model, platform), [x, 0.0, 0.0]);
+    }
+    let at = tree::position(&model, rider);
+    assert!(at[0] > 17.0 && (at[1] - 2.0).abs() < 0.05, "{at:?}");
+
+    // Put elsewhere, it takes nothing along.
+    let away = Value::CFrame(CFrame::from_position([500.0, 0.0, 0.0]));
+    model.set(platform, "CFrame", away).unwrap();
+    steps(&mut physics, &mut model, 60);
+    let at = tree::position(&model, rider);
+    assert!(at[0] < 40.0 && at[1] < -50.0, "{at:?}");
 }
