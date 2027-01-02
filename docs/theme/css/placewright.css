@@ -88,7 +88,7 @@ html {
     height: var(--menu-bar-height);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 24px;
     padding: 0 190px 0 24px;
     background: var(--bg);
     border-bottom: 1px solid var(--pw-line);
@@ -97,6 +97,7 @@ html {
     display: flex;
     align-items: center;
     gap: 9px;
+    margin-right: auto;
     color: var(--pw-strong);
     font-size: 1.8rem;
     font-weight: 700;
