@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use placewright_client::Client;
 use placewright_render::{
-    Automatic, Camera, Detail, Frame, FrameTimes, Image, Left, Pointer, Quality, Renderer, Runner,
-    Transform,
+    Automatic, Camera, Detail, Frame, Image, Left, Pointer, Quality, Renderer, Runner, Transform,
 };
 use placewright_scene::cursors::{ARROW, HAND};
 use placewright_scene::gui::GuiPainter;
@@ -420,24 +419,8 @@ impl WorldView {
         interval: f64,
         work: f64,
     ) -> Option<(Detail, String)> {
-        let change = automatic.frame(FrameTimes {
-            interval,
-            work,
-            device: renderer.device_time(),
-            done_within: renderer.done_within(),
-        })?;
-        let detail = automatic.detail();
-        renderer.set_detail(detail);
-        self.set_detail(&detail);
-        let words = format!(
-            "quality level {} at {:.0}% of the size to {} at {:.0}%: a frame took {:.1} ms to draw",
-            change.from.level.number(),
-            change.from.resolution * 100.0,
-            change.to.level.number(),
-            change.to.resolution * 100.0,
-            change.took * 1000.0
-        );
-        Some((detail, words))
+        self.scenery
+            .pick_detail(automatic, renderer, interval, work)
     }
 
     /// Whether the client held its steps as the last frame began.
