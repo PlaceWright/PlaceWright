@@ -164,6 +164,8 @@ fn tidy(locale: &str) -> Option<String> {
 /// Says which locale the machine is set to.
 pub(crate) fn set_system(shared: &Shared, locale: &str) {
     if let Some(id) = tidy(locale) {
+        // By it the fonts tell how characters look that several languages share.
+        shared.gui.gui.borrow_mut().fonts.set_language(&id);
         *shared.localization.system.borrow_mut() = id.into();
     }
 }

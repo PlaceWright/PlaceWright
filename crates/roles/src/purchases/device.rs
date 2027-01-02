@@ -11,6 +11,8 @@ pub struct StoreSale {
     /// The game's name for the order. The store must keep both with the purchase, where the
     /// server finds them when it asks the store about it.
     pub order: String,
+    /// Whether it is paid each month until it is cancelled, and not once.
+    pub monthly: bool,
 }
 
 /// What a device's store has to say.
@@ -49,15 +51,16 @@ pub enum StoreSaid {
 /// The store of the device a client runs on. Nothing it says is believed by the server,
 /// which asks the store itself. No call waits: the answers come from [`poll`](Self::poll).
 pub trait DeviceStore {
-    /// Asks what a product costs. Answered with [`StoreSaid::Price`], [`StoreSaid::NoStore`]
+    /// Asks what a product costs, once or each month as `monthly` says. Answered with [`StoreSaid::Price`], [`StoreSaid::NoStore`]
     /// or [`StoreSaid::NotReached`].
-    fn price(&mut self, product: &str);
+    fn price(&mut self, product: &str, monthly: bool);
 
     /// Opens the store's own screen. Answered with [`StoreSaid::Purchase`],
     /// [`StoreSaid::Closed`] or [`StoreSaid::Failed`].
     fn buy(&mut self, sale: &StoreSale);
 
-    /// Asks for every purchase that is not finished, whenever it was made. Answered with a
+    /// Asks for every purchase that is not finished, whenever it was made. A subscription is
+    /// finished once the game's server has acknowledged it with the store. Answered with a
     /// [`StoreSaid::Purchase`] for each. It is asked once by each client, as it joins.
     fn unfinished(&mut self);
 

@@ -20,6 +20,9 @@ pub(crate) struct Stop {
     pub x: f32,
     pub width: f32,
     pub right_to_left: bool,
+    /// Where the characters in it end, from the first to the last not included, among
+    /// [`TextLayout::shares`]. None where each is as wide as another.
+    pub shares: (u32, u32),
 }
 
 impl Stop {
@@ -34,14 +37,17 @@ impl Stop {
     }
 
     /// Each place a caret can stand in the cluster but its end, with its share.
-    fn places<'a>(&'a self, content: &'a str) -> impl Iterator<Item = (usize, f32)> + 'a {
-        let graphemes = content[self.start..self.end].graphemes(true);
+    fn places<'a>(&'a self, layout: &'a TextLayout) -> impl Iterator<Item = (usize, f32)> + 'a {
+        let shares = &layout.shares[self.shares.0 as usize..self.shares.1 as usize];
+        let graphemes = layout.content[self.start..self.end].graphemes(true);
         let count = graphemes.clone().count().max(1) as f32;
         let mut at = self.start;
         graphemes.enumerate().map(move |(index, grapheme)| {
             let place = at;
             at += grapheme.len();
-            (place, index as f32 / count)
+            let even = index as f32 / count;
+            let before = index.checked_sub(1).and_then(|before| shares.get(before));
+            (place, before.copied().unwrap_or(even))
         })
     }
 }
@@ -60,7 +66,7 @@ impl TextLayout {
             None => stops.first().map_or(line.x, |stop| stop.at(0.0)),
             Some(stop) if offset >= stop.end => stop.at(1.0),
             Some(stop) => stop
-                .places(&self.content)
+                .places(self)
                 .take_while(|(place, _)| *place <= offset)
                 .last()
                 .map_or(stop.x, |(_, share)| stop.at(share)),
@@ -90,7 +96,7 @@ impl TextLayout {
             }
         };
         for stop in stops {
-            for (offset, share) in stop.places(&self.content) {
+            for (offset, share) in stop.places(self) {
                 offer(offset, stop.at(share));
             }
         }

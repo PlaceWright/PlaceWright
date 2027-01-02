@@ -163,6 +163,8 @@ impl App {
         if let Some(emoji) = emoji::drawn() {
             client.runtime.gui().fonts.draw_emoji_with(emoji);
         }
+        let system = placewright_native::system_fonts::finder();
+        (client.runtime.gui().fonts).find_system_fonts_with(system);
         // Before any script asks where the top bar begins.
         if self.menu.is_some() {
             client.runtime.take_of_bar(TAKEN_BY_MENU);

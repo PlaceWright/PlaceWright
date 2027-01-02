@@ -131,7 +131,7 @@ pub(super) struct ServerState {
     /// What each player's client runs on, by its own word.
     pub(super) platforms: RefCell<HashMap<InstanceId, Platform>>,
     handed: RefCell<Vec<Handed>>,
-    refused: RefCell<HashMap<InstanceId, u32>>,
+    pub(super) refused: RefCell<HashMap<InstanceId, u32>>,
     last: Cell<u64>,
 }
 
@@ -547,7 +547,14 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Wo
         words::LISTS => listing::answer(shared, lua, player, said),
         words::MEMBER => answer_member(shared, lua, player, said),
         words::OWNS => answer_owns(shared, lua, player, said),
-        words::HANDS => hand_in(shared, player, said.details.text(0), said.details.text(1)),
+        words::HANDS => {
+            let (order, token) = (said.details.text(0), said.details.text(1));
+            if may_hand_in(shared, player, token)
+                && !subscriptions::hand_in(shared, lua, player, order, purchase_of(token))
+            {
+                hand_in(shared, player, order, token);
+            }
+        }
         words::LEFT => left_store(shared, player, said.details.text(0)),
         words::FINISHED => finished_in_store(shared, player, said.details.text(0)),
         _ => {}
@@ -1002,6 +1009,15 @@ pub(super) fn step(shared: &Rc<Shared>, lua: &Lua) {
 
 // ----- What the store of a player's device gave -----
 
+/// Whether what a player's client hands in may be a word of a store's at all, and it has not
+/// handed in too much that was none.
+fn may_hand_in(shared: &Shared, player: InstanceId, token: &str) -> bool {
+    let refused = shared.market.server.refused.borrow();
+    (1..=LONGEST_TOKEN).contains(&token.len())
+        && token.bytes().all(|byte| byte.is_ascii_graphic())
+        && refused.get(&player).copied().unwrap_or(0) < MOST_REFUSED
+}
+
 /// Keeps what a player's client handed in for an order, to be written to it. It is only
 /// what the provider is asked after: anything at all may be handed in.
 fn hand_in(shared: &Shared, player: InstanceId, unique: &str, token: &str) {
@@ -1011,10 +1027,7 @@ fn hand_in(shared: &Shared, player: InstanceId, unique: &str, token: &str) {
         shared.stores.game().0,
         user_of(shared, player)
     );
-    let is_word = (1..=LONGEST_TOKEN).contains(&token.len())
-        && token.bytes().all(|byte| byte.is_ascii_graphic());
-    let refused = state.refused.borrow().get(&player).copied().unwrap_or(0);
-    let Some(id) = OrderId::parse(&id).filter(|_| is_word && refused < MOST_REFUSED) else {
+    let Some(id) = OrderId::parse(&id) else {
         return;
     };
     let mut handed = state.handed.borrow_mut();

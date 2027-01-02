@@ -262,6 +262,7 @@ fn all_subscriptions_are_cancelled_only_when_that_is_confirmed() {
         failed: false,
         was_paid: true,
         next_ms: None,
+        lasts_ms: None,
         heard_ms: now,
         payments: Vec::new(),
     };

@@ -367,14 +367,27 @@ fn payments(page: &mut Page, uses: &Uses) {
         });
     }
     if uses.paid_monthly {
-        let titles = uses.paid_online.iter().filter(|one| !one.is_google());
-        let titles: Vec<_> = titles.map(|one| escaped(one.title)).collect();
-        let title = titles.join(" or ");
+        let named = |all: Vec<&Seller>| {
+            let titles: Vec<_> = all.iter().map(|one| escaped(one.title)).collect();
+            titles.join(" or ")
+        };
+        let title = named(uses.paid_online.iter().collect());
+        // Google is given none, but for the scrambled form above.
+        let told = named(
+            uses.paid_online
+                .iter()
+                .filter(|one| !one.is_google())
+                .collect(),
+        );
+        let number = match told.is_empty() {
+            true => String::new(),
+            false => format!(" We give {told} your player number with the order."),
+        };
         page.text(&format!(
-            "If you subscribe to something, we have {title} take the price each month until you \
-             cancel, and give {title} your player number with the order. We ask {title} now and \
-             then whether the subscription goes on, and keep that and your payments with what \
-             you bought. You cancel it in the game or with {title}."
+            "If you subscribe to something, {title} takes the price each month until you \
+             cancel.{number} We ask {title} now and then whether the subscription goes on, and \
+             keep that and your payments with what you bought. You cancel it in the game or with \
+             {title}."
         ));
     }
     let online =

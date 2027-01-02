@@ -2,7 +2,7 @@
 //!
 //! This crate is native only and not client-safe: it uses threads and files, so no
 //! crate the browser client links may depend on it. It touches only the files and
-//! folders it is given.
+//! folders it is given, and the system's fonts.
 //!
 //! - [`asset_folder`] names a project's asset files and puts one in their folder.
 //! - [`clock`] is the clock of a game played here, which can stand still.
@@ -11,6 +11,7 @@
 //! - [`loose`] takes the assets folder beside a place played with no pack.
 //! - [`machine`] says how busy this machine is.
 //! - [`stderr`] takes what this process writes to standard error.
+//! - [`system_fonts`] finds fonts of the system's for the characters ours lack.
 //! - [`work`] runs work on threads of its own for the crates that start none.
 //! - [`worker`] is a store's or the user records' thread, and the caller's side of it.
 //!
@@ -24,5 +25,6 @@ pub mod loose;
 pub mod machine;
 pub mod sounds;
 pub mod stderr;
+pub mod system_fonts;
 pub mod work;
 pub mod worker;

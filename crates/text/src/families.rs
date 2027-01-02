@@ -91,6 +91,10 @@ files! {
 pub(crate) enum FontRef {
     Ours(File),
     Game(u32),
+    /// One of the system's own, by its place among those found.
+    System(u16),
+    /// None: text that the system draws itself.
+    Drawn,
     /// None: an emoji, which the system draws.
     Emoji,
 }
@@ -398,6 +402,25 @@ pub(crate) fn choose(address: &str, weight: u16, italic: bool) -> Choice {
         slant: italic && !has_italic,
         bold: weight >= BOLD && clamp(cut) < BOLD,
         line: family.line,
+    }
+}
+
+/// What draws a character another font lacks, with one of the engine's files: its nearest
+/// weight.
+pub(crate) fn stand_in(file: File, weight: u16, italic: bool) -> Choice {
+    let mut cuts = FAMILIES.iter().flat_map(|family| family.cuts);
+    let (lightest, heaviest, is_italic) = cuts
+        .find(|cut| cut.file == file)
+        .map_or((400, 400, false), |cut| {
+            (cut.weights.0, cut.weights.1, cut.italic)
+        });
+    Choice {
+        file: FontRef::Ours(file),
+        weight: weight.clamp(lightest, heaviest),
+        width: 100,
+        slant: italic && !is_italic,
+        bold: weight >= BOLD && heaviest < BOLD,
+        line: None,
     }
 }
 

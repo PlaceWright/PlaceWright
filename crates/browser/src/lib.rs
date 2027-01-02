@@ -36,6 +36,7 @@ mod restoring;
 mod scene;
 mod storage;
 mod typing;
+mod words;
 mod worklet;
 
 use coordinator::FetchCoordinator;
@@ -358,6 +359,9 @@ fn client_of(
         let output = audio.map(|audio| Box::new(audio.clone()) as Box<dyn Output>);
         let open = || Ok::<_, JsError>(scene::loader(pack));
         client.set_pack(open, output, None)?;
+    }
+    if let Some(words) = words::drawn() {
+        client.runtime.gui().fonts.draw_text_with(words);
     }
     Ok(client)
 }

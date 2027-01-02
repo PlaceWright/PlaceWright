@@ -19,13 +19,13 @@ use super::purchases_place::{
 use super::*;
 
 const PAGE: &str = "https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=";
-const CLUB: &str = "EXP-2718281828";
+pub(super) const CLUB: &str = "EXP-2718281828";
 
-const NOT_JOINED: &str = "Club: not joined";
-const RENEWS: &str = "Club: joined, and renews";
-const ENDS: &str = "Club: joined, until the month is over";
+pub(super) const NOT_JOINED: &str = "Club: not joined";
+pub(super) const RENEWS: &str = "Club: joined, and renews";
+pub(super) const ENDS: &str = "Club: joined, until the month is over";
 
-fn at(time: &str) -> u64 {
+pub(super) fn at(time: &str) -> u64 {
     read_time(&format!("{time}:00Z")).unwrap()
 }
 
@@ -103,7 +103,7 @@ impl World {
 }
 
 /// Presses Subscribe, and gives PayPal's name for the subscription on the page that opens.
-fn go_to_agree(pair: &mut Pair) -> String {
+pub(super) fn go_to_agree(pair: &mut Pair) -> String {
     press(pair, "Buy");
     until(pair, "the page to agree on is there", |pair| {
         message(pair).contains("Agree on the page")
@@ -112,12 +112,12 @@ fn go_to_agree(pair: &mut Pair) -> String {
     page.strip_prefix(PAGE).expect(&page).to_owned()
 }
 
-fn told(pair: &Pair, word: &str) -> usize {
+pub(super) fn told(pair: &Pair, word: &str) -> usize {
     let told = pair.server_printed();
     told.iter().filter(|line| line.contains(word)).count()
 }
 
-const CHANGED: &str = "server: UserSubscriptionStatusChanged Ada EXP-2718281828";
+pub(super) const CHANGED: &str = "server: UserSubscriptionStatusChanged Ada EXP-2718281828";
 
 #[test]
 fn a_subscription_begins_once_the_player_agreed_and_renews_each_month() {
@@ -524,7 +524,7 @@ fn a_player_who_pays_keeps_it_while_paypal_cannot_be_reached() {
     prompt(&mut pair, "LeaveClub");
     press(&mut pair, "Buy");
     until(&mut pair, "the player is told", |pair| {
-        message(pair).contains("PayPal cannot be reached now")
+        message(pair).contains("could not be passed on to PayPal")
     });
     drop(pair);
     world.paypal.break_down(false);
@@ -536,7 +536,7 @@ fn a_player_who_pays_keeps_it_while_paypal_cannot_be_reached() {
 }
 
 /// A player who came with a key and no account.
-fn guest() -> User {
+pub(super) fn guest() -> User {
     User {
         name: "Guest77".to_owned(),
         display_name: "Guest77".to_owned(),
@@ -682,12 +682,12 @@ fn has(pair: &Pair, path: &str) -> bool {
 }
 
 /// What the panel the menu opens says of a subscription.
-fn listed(pair: &Pair, id: &str) -> [String; 3] {
+pub(super) fn listed(pair: &Pair, id: &str) -> [String; 3] {
     ["Item", "Price", "Stands"].map(|name| text(pair, &format!("{OWN}.List.{id}.{name}")))
 }
 
 /// Opens that panel from the menu.
-fn see(pair: &mut Pair) {
+pub(super) fn see(pair: &mut Pair) {
     open_menu(pair);
     assert!(pair.client.offers_subscriptions());
     pair.client.show_subscriptions();
@@ -695,7 +695,7 @@ fn see(pair: &mut Pair) {
 }
 
 /// Cancels the club in that panel, by the prompt it opens.
-fn cancel_in_the_menu(pair: &mut Pair) {
+pub(super) fn cancel_in_the_menu(pair: &mut Pair) {
     pair.click(&format!("{OWN}.List.{CLUB}.Cancel"));
     until(pair, "it is asked whether to cancel", |pair| {
         is_open(pair) && text(pair, &format!("{PANEL}.Title")) == "Cancel subscription"

@@ -117,8 +117,16 @@ pub(super) struct ClientState {
 const NO_STORE: &str = "Nothing can be bought on this device.";
 const NOT_REACHED: &str = "The store cannot be reached now. Try again later.";
 const NOT_SOLD: &str = "This item is not for sale.";
+const STORE_FAILED_EACH_MONTH: &str =
+    "The store could not sell this. One account of the store can have it for one player of this \
+     game alone. If it did charge you, what you paid for is yours.";
 const STORE_FAILED: &str =
     "The store could not sell this. If it did charge you, what you paid for is yours.";
+
+/// Whether a prompt is for something that is paid for each month.
+fn is_monthly(kind: Kind) -> bool {
+    matches!(kind, Kind::Subscription | Kind::Premium)
+}
 
 /// Asks the server whether a user owns a pass.
 pub(super) fn ask_owns(shared: &Shared, user: i64, pass: i64, thread: Thread) -> mlua::Result<()> {
@@ -175,7 +183,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
                 ("", "", _) => ShopState::Offered,
                 ("", _, None) => ShopState::Told(NO_STORE.to_owned()),
                 ("", _, Some(store)) => {
-                    store.price(product);
+                    store.price(product, is_monthly(kind));
                     ShopState::Pricing
                 }
                 (message, ..) => ShopState::Told(message.to_owned()),
@@ -233,6 +241,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
                     product: text(2).to_owned(),
                     account: text(3).to_owned(),
                     order: text(1).to_owned(),
+                    monthly: is_monthly(shown.kind),
                 };
                 shown.prompt.state = ShopState::Paying;
                 shown.order = Some(sale.order.clone());
@@ -353,7 +362,11 @@ pub(super) fn step(shared: &Shared) {
                 let why = format!("the store of this device could not sell: {why}");
                 shared.emit(OutputLevel::Warn, &why);
                 if let Some(shown) = shown.as_mut().filter(|shown| is_shown(shown, &order)) {
-                    shown.prompt.state = ShopState::Told(STORE_FAILED.to_owned());
+                    let told = match is_monthly(shown.kind) {
+                        true => STORE_FAILED_EACH_MONTH,
+                        false => STORE_FAILED,
+                    };
+                    shown.prompt.state = ShopState::Told(told.to_owned());
                 }
             }
         }
@@ -370,7 +383,10 @@ fn priced(shown: Option<&mut Shown>, product: &str, price: Result<String, &str>)
     match price {
         Ok(price) => {
             shown.prompt.state = ShopState::Offered;
-            shown.prompt.price = price;
+            shown.prompt.price = match is_monthly(shown.kind) {
+                true => format!("{price} each month"),
+                false => price,
+            };
         }
         Err(why) => shown.prompt.state = ShopState::Told(why.to_owned()),
     }

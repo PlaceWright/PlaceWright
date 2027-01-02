@@ -106,7 +106,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-assets` | core, classdata, mesh, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-payments` | roles, `toml_edit`, `serde_json`, `base64`, `getrandom`, `ed25519-dalek`, `ring`, `sha2`, `rustls`, `ureq` | No |
-| `placewright-native` | core, classdata, roles, payments, pack, place, players, sound, video, `serde_json`, `toml_edit`; on Windows, `windows-sys`; elsewhere, `rustix` | No |
+| `placewright-native` | core, classdata, roles, payments, pack, place, players, sound, text, video, `serde_json`, `toml_edit`, `memmap2`; on Windows, `windows-sys` and `windows`; elsewhere, `rustix`, and on Android `ndk-sys` | No |
 | `placewright-datasql` | roles | No |
 | `placewright-store` | datasql, native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | datasql, native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |

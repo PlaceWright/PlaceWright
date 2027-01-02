@@ -12,9 +12,9 @@ use std::rc::Rc;
 use mlua::{Lua, Thread, Value as LuaValue};
 use placewright_core::{InstanceId, Value};
 use placewright_roles::{
-    day_in_words, is_guest_name, subscription_text, Begun, Bill, DataError, DataReply, Expiry,
-    Goods, ListSubscriptions, Offer, OrderId, Platform, Renewal, Sale, Standing, Stands,
-    Subscription, SubscriptionId, Tend, Tended, UserId, Version, Went, UNPAID_MS,
+    day_in_words, is_guest_name, subscription_number, subscription_text, Begun, Bill, DataError,
+    DataReply, Expiry, Goods, ListSubscriptions, Offer, OrderId, Platform, Renewal, Sale, Standing,
+    Stands, Subscription, SubscriptionId, Tend, Tended, UserId, Version, Went, UNPAID_MS,
 };
 
 use super::server::{
@@ -68,7 +68,7 @@ const MEMBER: u32 = 4;
 const NOT_HERE: &str = "the player has left";
 
 const GUEST: &str = "Log in with an account to subscribe. You are playing as a guest, which is \
-                     only a key on this computer: if it were lost, you would still be charged.";
+                     only a key on this device: if it were lost, you would still be charged.";
 const CHANGED: &str = "Something changed meanwhile. You have not been charged. Try again.";
 const NONE: &str = "You do not have this subscription.";
 const TOO_LATE: &str = "You have not agreed yet. If you still do, it begins then.";
@@ -81,7 +81,7 @@ type Found = Result<Option<Subscription>, String>;
 type Then = Box<dyn FnOnce(&Rc<Shared>, &Lua, Found)>;
 
 /// What is to be done with a player's subscription.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Job {
     /// To read its record, and ask the provider where it has something to do or say, or has
     /// not been asked for so long.
@@ -90,6 +90,9 @@ enum Job {
     Know,
     /// To have it not renewed.
     Cancel,
+    /// To take in what the store of the player's device gave for the record that has this last
+    /// part of its order's id.
+    Take { unique: String, token: String },
 }
 
 /// What is being done.
@@ -215,13 +218,14 @@ fn run(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
         }
         let (job, then) = held.jobs.pop_front()?;
         let is_read = held.read_ms > 0 && now_ms < held.read_ms + READ_MS;
+        let is_known = job == Job::Know && is_read;
         held.doing = Some(Doing {
             job,
             then,
             tries: 0,
             asked: None,
         });
-        Some(job == Job::Know && is_read)
+        Some(is_known)
     });
     match begins.flatten() {
         Some(true) => go_on(shared, lua, id),
@@ -256,7 +260,7 @@ fn read(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
 fn go_on(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
     let now_ms = shared.stores.unix_ms();
     let found = with(shared, id, |held| {
-        let job = held.doing.as_ref().map(|doing| doing.job);
+        let job = held.doing.as_ref().map(|doing| doing.job.clone());
         (job, held.record.clone(), held.asked_ms)
     });
     let Some((Some(job), record, asked_ms)) = found else {
@@ -277,13 +281,39 @@ fn go_on(shared: &Rc<Shared>, lua: &Lua, id: &SubscriptionId) {
             return write(shared, lua, id, record, None);
         }
         Job::Cancel => None,
+        Job::Take { unique, token } => {
+            let is_known = record.token.as_ref() == Some(&token);
+            if is_known && (record.may_charge() || record.was_paid) {
+                // Handed in again, as by the next start of the app.
+                let rests = now_ms < asked_ms + ASKED_MS || !record.may_charge();
+                (!rests).then(|| record.owes())
+            } else if takes(&record, &unique, now_ms) {
+                // Written first: the thread that looks after the renewals goes on with it, if
+                // this server stops.
+                record.hand_in(token);
+                return write(shared, lua, id, record, Some(Tend::Begin));
+            } else {
+                let what = format!("user {} handed in a subscription to {}", id.user, id.item);
+                let why = match record.is_free(now_ms) {
+                    true => "it is not one they began here",
+                    false => "they have it already",
+                };
+                let why = format!(
+                    "{why}. It is not acknowledged, so the store of their device gives the money \
+                     back"
+                );
+                warn(shared, &what, why);
+                None
+            }
+        }
         Job::Look { stale_ms } => match record.standing {
             Standing::Pending => record.begun.is_some().then_some(Tend::Look),
             _ if record.owes() != Tend::Look => Some(record.owes()),
+            _ if record.is_due(now_ms) => Some(Tend::Look),
             _ if !record.may_charge() && !record.is_subscribed(now_ms) => None,
             _ => {
                 let is_stale = now_ms >= record.heard_ms.saturating_add(stale_ms);
-                (is_stale || record.is_due(now_ms)).then_some(Tend::Look)
+                is_stale.then_some(Tend::Look)
             }
         },
         Job::Know => {
@@ -336,7 +366,7 @@ pub(super) fn tended(
     let now_ms = shared.stores.unix_ms();
     let was = record.clone();
     if let Some(why) = record.take(said, now_ms) {
-        let name = record.begun.as_deref().unwrap_or("none");
+        let name = was.called();
         let what = match (record == was, asked) {
             (true, Tend::Cancel) => "is not cancelled yet, and is tried again",
             (true, _) => "cannot be asked after",
@@ -349,6 +379,15 @@ pub(super) fn tended(
         );
         if record == was {
             return finish(shared, lua, id, Ok(()));
+        }
+        if was.token.is_some() && !was.was_paid {
+            refused_one(shared, id);
+        }
+    }
+    if let Tended::Told(told) = said {
+        if told.is_test && !was.was_paid && record.was_paid {
+            let what = format!("the subscription {} of user {}", record.called(), id.user);
+            warn(shared, &what, "it is a test: nobody pays real money for it");
         }
     }
     let agreed = matches!(said, Tended::Told(told) if told.stands == Stands::Agreed);
@@ -385,6 +424,67 @@ fn write(
     }
     record.sales_written();
     store(shared, lua, id, record, next);
+}
+
+/// Whether what the store of a device gave is for a record. One of another order is too, while
+/// the player waits for one and nothing was given: they paid, and began again before the app
+/// said so. The provider says whether it is theirs at all.
+fn takes(record: &Subscription, unique: &str, now_ms: u64) -> bool {
+    let waits = record.standing == Standing::Pending && record.token.is_none();
+    record.is_in_store() && record.is_free(now_ms) && (record.unique == unique || waits)
+}
+
+/// Counts what a player's device handed in and is no purchase of theirs.
+fn refused_one(shared: &Shared, id: &SubscriptionId) {
+    let Some(player) = with(shared, id, |held| held.player) else {
+        return;
+    };
+    let mut refused = shared.market.server.refused.borrow_mut();
+    *refused.entry(player).or_default() += 1;
+}
+
+/// The order a device's store is given for a subscription: what it is to, and the record.
+fn order_of(item: i64, unique: &str) -> String {
+    format!("{}.{unique}", subscription_text(item))
+}
+
+/// Takes in what the store of a player's device gave, if it was for a subscription. The
+/// provider alone is believed about it.
+pub(super) fn hand_in(
+    shared: &Rc<Shared>,
+    lua: &Lua,
+    player: InstanceId,
+    order: &str,
+    token: &str,
+) -> bool {
+    let parts = order.split_once('.');
+    let Some((item, unique)) =
+        parts.and_then(|(item, unique)| Some((subscription_number(item)?, unique)))
+    else {
+        return false;
+    };
+    let id = id_of(shared, player, item);
+    if !has_data(shared) || is_one_more(shared, player, &id) {
+        return true;
+    }
+    let job = Job::Take {
+        unique: unique.to_owned(),
+        token: token.to_owned(),
+    };
+    ask(shared, lua, player, &id, job, |shared, _, went| {
+        // The device tells of it again the next time.
+        if let Err(why) = went {
+            warn(shared, "what a player bought could not be written", why);
+        }
+    });
+    true
+}
+
+/// Whether a player has as many subscriptions in mind here as they may, and not this one.
+fn is_one_more(shared: &Shared, player: InstanceId, id: &SubscriptionId) -> bool {
+    let held = state(shared).held.borrow();
+    let own = held.values().filter(|one| one.player == player).count();
+    own >= MOST_HELD && !held.contains_key(id)
 }
 
 fn write_lines(
@@ -606,12 +706,7 @@ pub(super) fn prompted(
         });
     }
     let id = id_of(shared, player, item);
-    let is_more = {
-        let held = state(shared).held.borrow();
-        let own = held.values().filter(|one| one.player == player).count();
-        own >= MOST_HELD && !held.contains_key(&id)
-    };
-    if is_more {
+    if is_one_more(shared, player, &id) {
         // A client may ask for any id there could be.
         return told(NOT_SOLD);
     }
@@ -661,8 +756,8 @@ fn set_wanted(shared: &Shared, player: InstanceId, number: u64, wanted: Wanted) 
 }
 
 /// How one that the player has stands, in words, and whether there is anything to cancel.
-fn stands_as(record: &Subscription, now_ms: u64) -> (String, bool) {
-    let each = record.amount.map(|amount| format!(" for {amount}"));
+fn stands_as(record: &Subscription, now_ms: u64, who: &str) -> (String, bool) {
+    let each = record.price().map(|amount| format!(" for {amount}"));
     let each = each.unwrap_or_default();
     let until = record.paid_until_ms().map(day_in_words);
     let until = until.unwrap_or_default();
@@ -670,6 +765,10 @@ fn stands_as(record: &Subscription, now_ms: u64) -> (String, bool) {
         Renewal::WillRenew => {
             format!("You have this. It renews each month{each}, next on {until}.")
         }
+        Renewal::Pending if record.failed => format!(
+            "You have this until {until}. The last payment did not go through, and is tried again \
+             until then. See how you pay in {who}."
+        ),
         Renewal::Pending => {
             format!("You have this. It renews each month{each}; the payment of {until} is due.")
         }
@@ -682,6 +781,10 @@ fn stands_as(record: &Subscription, now_ms: u64) -> (String, bool) {
         Renewal::WillNotRenew => format!(
             "You have this until {until}. It does not renew. You can subscribe again after that."
         ),
+        _ if is_paused(record) => format!(
+            "It is paused in {who}, so you do not have this now. It goes on, and is paid again, \
+             when the pause is over. To end the pause, go to {who}."
+        ),
         _ if record.may_charge() && !record.was_paid => {
             "You have asked for this, and the payment is on its way.".to_owned()
         }
@@ -690,6 +793,28 @@ fn stands_as(record: &Subscription, now_ms: u64) -> (String, bool) {
             .to_owned(),
     };
     (message, record.may_charge() && !record.to_cancel)
+}
+
+/// Whether the player has it rest for a time, which a store of their device lets them.
+pub(super) fn is_paused(record: &Subscription) -> bool {
+    record.standing == Standing::Suspended && record.lasts_ms.is_some() && !record.failed
+}
+
+/// What a player's client runs on.
+fn platform_of(shared: &Shared, player: InstanceId) -> Platform {
+    let platforms = shared.market.server.platforms.borrow();
+    platforms.get(&player).copied().unwrap_or(Platform::Desktop)
+}
+
+/// Where a subscription is paid, in words. An app from a device's store may not lead its
+/// player to another way to pay, so one of those is not named there.
+pub(super) fn who(shared: &Shared, player: InstanceId, record: &Subscription) -> String {
+    let platform = platform_of(shared, player);
+    let is_named = platform != Platform::Android || record.is_in_store();
+    match is_named {
+        true => title(shared, &record.through),
+        false => "the place where you pay for it".to_owned(),
+    }
 }
 
 fn show_offer(
@@ -703,7 +828,7 @@ fn show_offer(
     let now_ms = shared.stores.unix_ms();
     let name = found.as_ref().map(|found| found.name.clone());
     if let Some(record) = record.filter(|record| !record.is_free(now_ms)) {
-        let (message, can_cancel) = stands_as(&record, now_ms);
+        let (message, can_cancel) = stands_as(&record, now_ms, &who(shared, player, &record));
         let shows = Shows {
             name: &name.unwrap_or(record.name),
             message: &message,
@@ -713,10 +838,7 @@ fn show_offer(
         return show_words(shared, player, number, shows);
     }
     let name = name.unwrap_or_default();
-    let platform = {
-        let platforms = shared.market.server.platforms.borrow();
-        platforms.get(&player).copied().unwrap_or(Platform::Desktop)
-    };
+    let platform = platform_of(shared, player);
     let (offer, wants_account, is_test) = {
         let checkout = shared.market.server.checkout.borrow();
         let Some(checkout) = checkout.as_ref() else {
@@ -742,19 +864,29 @@ fn show_offer(
         }
         (Some((_, amount)), Ok(offer)) => (offer, amount),
     };
+    // The store of the player's device has a price of its own, which the client asks it for.
+    let product = offer.product.clone().unwrap_or_default();
+    let pays = match product.is_empty() {
+        true => amount.to_string(),
+        false => "this price".to_owned(),
+    };
     let note = format!(
-        "You pay {amount} now, and again each month by itself until you cancel. To cancel, open \
+        "You pay {pays} now, and again each month by itself until you cancel. To cancel, open \
          this again{}.",
         match is_test {
             true => String::new(),
             false => format!(", or use {}", title(shared, &offer.through)),
         }
     );
-    let price = format!("{amount} each month");
+    let price = match product.is_empty() {
+        true => format!("{amount} each month"),
+        false => String::new(),
+    };
     offers(shared, player, number, found, Some(offer));
     let shows = Shows {
         name: &name,
         price: &price,
+        product: &product,
         note: &note,
         is_test,
         ..Shows::default()
@@ -803,7 +935,7 @@ fn show_cancel(
     };
     let name = listed.unwrap_or_else(|| record.name.clone());
     if !record.may_charge() {
-        let (message, _) = stands_as(&record, now_ms);
+        let (message, _) = stands_as(&record, now_ms, &who(shared, player, &record));
         return tell_why(shared, player, number, &name, &message);
     }
     let note = match record.paid_until_ms().filter(|until| now_ms < *until) {
@@ -813,7 +945,7 @@ fn show_cancel(
         ),
         None => "You are not charged for it again.".to_owned(),
     };
-    let price = record.amount.map(|amount| format!("{amount} each month"));
+    let price = record.price().map(|amount| format!("{amount} each month"));
     offers(shared, player, number, found, None);
     let shows = Shows {
         name: &name,
@@ -881,9 +1013,9 @@ fn cancel(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, number: u64, id: &
                 true => (
                     false,
                     format!(
-                        "{} cannot be reached now. It is cancelled as soon as it can be: you need \
+                        "This could not be passed on to {} yet. It is cancelled as soon as it can be: you need \
                      not ask again.{keeps}",
-                        title(shared, &record.through)
+                        who(shared, player, &record)
                     ),
                 ),
             };
@@ -939,11 +1071,12 @@ fn subscribe(
             failed: false,
             was_paid: false,
             next_ms: None,
+            lasts_ms: None,
             heard_ms: 0,
             payments: wanted
                 .before
                 .take()
-                .map_or_else(Vec::new, |one| one.payments),
+                .map_or_else(Vec::new, |one| one.payments_before(shared.stores.unix_ms())),
         };
         let bill = Bill {
             through: offer.through,
@@ -1016,7 +1149,13 @@ pub(super) fn begun(
             record.begun = Some(payment);
             record.terms = Some(terms);
             record.standing = Standing::Pending;
-            Some(address)
+            Some(word(words::PAY, [number.to_string(), address], Vec::new()))
+        }
+        Ok(Begun::Store { product, account }) if record.is_in_store() => {
+            record.standing = Standing::Pending;
+            let order = order_of(id.item, &record.unique);
+            let texts = [number.to_string(), order, product, account];
+            Some(word(words::STORE, texts, Vec::new()))
         }
         Ok(Begun::Paid) => {
             record.standing = Standing::Active;
@@ -1049,8 +1188,7 @@ pub(super) fn begun(
         };
         let now = now(shared);
         if let Some(page) = page.filter(|_| is_open) {
-            let texts = [number.to_string(), page];
-            say(shared, player, word(words::PAY, texts, Vec::new()));
+            say(shared, player, page);
         }
         let look = Job::Look { stale_ms: 0 };
         ask(

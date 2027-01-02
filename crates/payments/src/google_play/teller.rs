@@ -1,6 +1,9 @@
-//! The purchases of a hosted game, which its server asks Google about and consumes.
+//! The purchases of a hosted game, which its server asks Google about and consumes. Its
+//! subscriptions are in [`subscriptions`](super::subscriptions).
 
-use placewright_roles::{Begun, Bill, Looked, Order, OrderId};
+use placewright_roles::{
+    Begun, Bill, Looked, Order, OrderId, Subscription, SubscriptionId, Tend, Tended,
+};
 use serde_json::Value;
 
 use super::service::{is_no_app, said, Google, Of};
@@ -9,8 +12,8 @@ use crate::asks::{Asks, Method};
 use crate::{Fault, Settings, Teller};
 
 pub(super) struct Hosted {
-    apps: Vec<String>,
-    google: Result<Google<Box<dyn Asks>>, Fault>,
+    pub(super) apps: Vec<String>,
+    pub(super) google: Result<Google<Box<dyn Asks>>, Fault>,
 }
 
 impl Hosted {
@@ -138,5 +141,16 @@ impl Teller for Hosted {
 
     fn look(&mut self, id: &OrderId, order: &Order) -> Looked {
         self.stands(id, order).unwrap_or_else(|stands| stands)
+    }
+
+    fn tend(
+        &mut self,
+        id: &SubscriptionId,
+        record: &Subscription,
+        what: Tend,
+        now_ms: u64,
+    ) -> Tended {
+        let tended = self.tended(id, record, what, now_ms);
+        tended.unwrap_or_else(Tended::Unknown)
     }
 }

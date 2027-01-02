@@ -17,6 +17,10 @@ public final class Purchase {
         return said.optString("purchaseToken");
     }
 
+    public boolean isAcknowledged() {
+        return false;
+    }
+
     public String getOriginalJson() {
         return json;
     }
