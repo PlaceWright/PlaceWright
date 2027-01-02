@@ -270,7 +270,7 @@ impl WgpuRenderer {
         let instance_room = 256;
         let instances = instance_buffer(&device, instance_room);
 
-        let overlay = OverlayPainter::new(&device, config.format, &faults);
+        let overlay = OverlayPainter::new(&device, config.format, flat, &faults);
         let gui = GuiPainter::new(
             &device,
             gui_painter::Setup {

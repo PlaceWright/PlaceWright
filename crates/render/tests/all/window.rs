@@ -48,6 +48,8 @@ fn a_part_of_a_window_is_the_picture_a_whole_window_has() {
                 quad(Overlay::PICTURE, [50.0, 60.0, right, bottom], [255; 4]),
                 // Something over the picture, as a menu is.
                 quad(1, [50.0, 60.0, 70.0, 80.0], [90, 200, 90, 255]),
+                // And something half seen through, mixed in sRGB as its layout has it.
+                quad(1, [0.0, 280.0, 20.0, 300.0], [128, 128, 128, 128]),
             ],
         };
         renderer.set_overlay(overlay(250.0, 180.0));
@@ -55,6 +57,7 @@ fn a_part_of_a_window_is_the_picture_a_whole_window_has() {
         assert_eq!([window.width(), window.height()], [400, 300]);
         close(rgb(&window, 20, 20), [10, 20, 30], 1);
         close(rgb(&window, 60, 70), [90, 200, 90], 1);
+        close(rgb(&window, 10, 290), [133, 138, 143], 1);
         for (x, y) in (0..200).flat_map(|x| (0..120).map(move |y| (x, y))) {
             if x >= 20 || y >= 20 {
                 close(rgb(&window, x + 50, y + 60), rgb(&wanted, x, y), 1);

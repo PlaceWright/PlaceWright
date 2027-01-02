@@ -12,6 +12,7 @@ use crate::device::make::{
 };
 use crate::device::pipeline::{each_corner, target, Recipe};
 use crate::device::shaders::OVERLAY_SOURCE;
+use crate::device::targets::is_srgb;
 use crate::Image;
 
 /// What is drawn over every frame until it is replaced. The default draws nothing.
@@ -66,7 +67,10 @@ struct Held {
 pub(crate) struct OverlayPainter {
     /// Made when an overlay is first drawn, which a browser's page never asks for.
     pipeline: Later<wgpu::RenderPipeline>,
-    /// The same for the picture itself, whose alpha means nothing.
+    /// The same into a window's sRGB numbers as they are, which is how the letters and the
+    /// colours of what lays out a window are meant to be mixed.
+    window: Later<wgpu::RenderPipeline>,
+    /// As that for the picture itself, whose alpha means nothing.
     solid: Later<wgpu::RenderPipeline>,
     screen: wgpu::Buffer,
     screen_group: wgpu::BindGroup,
@@ -76,12 +80,24 @@ pub(crate) struct OverlayPainter {
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
     overlay: Overlay,
+    /// Whether the flat format encodes sRGB itself, as where no other can be had.
+    flat_encodes: bool,
+}
+
+/// What the overlay is drawn over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ground {
+    /// The finished picture, and whether it encodes sRGB itself.
+    Picture { encodes: bool },
+    /// A whole window, seen as the flat format.
+    Window,
 }
 
 impl OverlayPainter {
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        flat: wgpu::TextureFormat,
         faults: &Faults,
     ) -> OverlayPainter {
         let screen = uniform_buffer(device, "overlay screen", 16);
@@ -97,7 +113,7 @@ impl OverlayPainter {
             ..Default::default()
         });
         let layout = pipeline_layout(device, "overlay", &[&screen_layout, &image_layout]);
-        let pipeline = |blend: Option<wgpu::BlendState>| {
+        let pipeline = |format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
             let (device, faults) = (device.clone(), std::sync::Arc::clone(faults));
             let layout = layout.clone();
             Later::new(Box::new(move || {
@@ -113,9 +129,11 @@ impl OverlayPainter {
                 .make(&device)
             }))
         };
+        let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         OverlayPainter {
-            pipeline: pipeline(Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
-            solid: pipeline(None),
+            pipeline: pipeline(format, over),
+            window: pipeline(flat, over),
+            solid: pipeline(flat, None),
             screen,
             screen_group,
             image_layout,
@@ -124,6 +142,7 @@ impl OverlayPainter {
             vertices: None,
             indices: None,
             overlay: Overlay::default(),
+            flat_encodes: is_srgb(flat),
         }
     }
 
@@ -197,15 +216,15 @@ impl OverlayPainter {
 
     /// Why a pipeline could not be made, if one could not.
     pub(crate) fn failed(&self) -> Option<&str> {
-        self.pipeline.failed().or_else(|| self.solid.failed())
+        let all = [&self.pipeline, &self.window, &self.solid];
+        all.into_iter().find_map(|pipeline| pipeline.failed())
     }
 
     pub(crate) fn set(&mut self, overlay: Overlay) {
         self.overlay = overlay;
     }
 
-    /// Draws the overlay over `target`, a picture of `size` pixels; `encodes` says
-    /// whether the target encodes sRGB itself.
+    /// Draws the overlay over `target`, which is `size` pixels of `ground`.
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -213,7 +232,7 @@ impl OverlayPainter {
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: [u32; 2],
-        encodes: bool,
+        ground: Ground,
     ) {
         if self.overlay.meshes.is_empty() {
             return;
@@ -266,8 +285,12 @@ impl OverlayPainter {
                 indices.len(),
             ));
         }
+        let (pipeline, encodes) = match ground {
+            Ground::Picture { encodes } => (&mut self.pipeline, encodes),
+            Ground::Window => (&mut self.window, self.flat_encodes),
+        };
         let (Some(pipeline), Some(vertex_buffer), Some(index_buffer)) =
-            (self.pipeline.now(), &self.vertices, &self.indices)
+            (pipeline.now(), &self.vertices, &self.indices)
         else {
             return;
         };

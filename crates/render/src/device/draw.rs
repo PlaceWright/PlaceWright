@@ -10,6 +10,7 @@ use crate::device::world_pass::World;
 use crate::frame::globals::{globals, GLOBALS_FLOATS};
 use crate::frame::plan::{self, Plan, INSTANCE_FLOATS};
 use crate::gui::gui_painter;
+use crate::gui::overlay::Ground;
 use crate::lighting::light::Lit;
 use crate::lighting::near_lights::NearLights;
 use crate::lighting::shadow::{self, CASCADES};
@@ -350,7 +351,7 @@ impl WgpuRenderer {
                 &mut encoder,
                 shown,
                 [self.config.width, self.config.height],
-                encodes,
+                Ground::Picture { encodes },
             );
         }
         if let Some(stamps) = &mut stamps {

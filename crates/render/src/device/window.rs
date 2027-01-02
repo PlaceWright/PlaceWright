@@ -3,8 +3,8 @@
 //! frame is drawn as it is for a whole window.
 
 use crate::device::make::picture_pass;
-use crate::device::targets::is_srgb;
 use crate::device::wgpu_renderer::WgpuRenderer;
+use crate::gui::overlay::Ground;
 use crate::{Frame, Image, Presented, RenderError};
 
 /// The window around the picture.
@@ -88,7 +88,10 @@ impl WgpuRenderer {
             self.draw(frame, &picture);
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let view = window.create_view(&Default::default());
+        let view = window.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(self.flat),
+            ..Default::default()
+        });
         drop(picture_pass(
             &mut encoder,
             "window",
@@ -96,7 +99,6 @@ impl WgpuRenderer {
             wgpu::LoadOp::Clear(wgpu::Color::BLACK),
             None,
         ));
-        let encodes = is_srgb(self.config.format);
         let size = [window.width(), window.height()];
         self.overlay.draw(
             &self.device,
@@ -104,7 +106,7 @@ impl WgpuRenderer {
             &mut encoder,
             &view,
             size,
-            encodes,
+            Ground::Window,
         );
         self.queue.submit([encoder.finish()]);
     }
