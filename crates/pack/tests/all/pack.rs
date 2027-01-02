@@ -1139,3 +1139,14 @@ fn a_reference_with_a_space_after_it_finds_an_image_held_in_blocks_alone() {
         );
     }
 }
+
+#[test]
+fn a_file_of_the_project_is_found_by_its_path_as_written() {
+    let mut builder = builder();
+    builder.alias("asset://images/Door.png", "placewright://textures/grid");
+    let index = builder.build("test", Sides::BOTH).unwrap().index;
+    let found = index.resolve("asset://images/Door.png");
+    assert!(found.is_some());
+    assert_eq!(index.resolve("ASSET://images/Door.png "), found);
+    assert_eq!(index.resolve("asset://images/door.png"), None);
+}

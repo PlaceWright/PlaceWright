@@ -38,7 +38,7 @@ if ! bash -c 'source scripts/wasm-env.sh' 2>/dev/null; then
     say "the WASI SDK is missing: the browser build of the script crate is skipped. See .claude/docs/spikes.md"
     missing=1
 fi
-command -v node >/dev/null || { say "node is missing: the relay's tests and the browser checks need it"; missing=1; }
+command -v node >/dev/null || { say "node is missing: the relay's tests, the VS Code extension and the browser checks need it"; missing=1; }
 command -v ffmpeg >/dev/null || { say "ffmpeg is missing: videos that are not WebM cannot be packed"; missing=1; }
 if ! android="$(bash scripts/android-tools.sh)"; then
     say "for the Android app, which is optional:"

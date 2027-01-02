@@ -5,8 +5,13 @@
 /// a script holds it as a Luau number, which is exact only to 2^53, about 9.0e15.
 pub const LARGEST_ID: u64 = 999_999_999_999_999;
 
+/// What a reference to a file of the project's own assets folder starts with, before the
+/// file's path there: `asset://images/door.png`.
+pub const PROJECT: &str = "asset://";
+
 /// The beginnings of a reference to an asset, compared without case.
-const SCHEMES: [&str; 5] = [
+const SCHEMES: [&str; 6] = [
+    PROJECT,
     "rbxassetid://",
     "rbxasset://",
     "rbxgameasset://",
@@ -90,12 +95,64 @@ pub fn references_to(id: u64) -> [String; 3] {
     ]
 }
 
+/// The path a reference to a file of the assets folder gives, as written: whether any file
+/// can have it is for [`wrong_path`] to say. `None` for any other reference.
+pub fn project_path(reference: &str) -> Option<&str> {
+    after(reference.trim(), PROJECT)
+}
+
+/// The reference a file of the assets folder is named by, from its path there.
+pub fn reference_to_path(path: &str) -> String {
+    format!("{PROJECT}{path}")
+}
+
+/// Why no file of the assets folder can be named by this path, if none can. What is taken is
+/// a name every system can have: a path is the same file on each of them, and never leads
+/// out of the folder.
+pub fn wrong_path(path: &str) -> Option<&'static str> {
+    /// The names Windows keeps for its devices, whatever follows a dot.
+    const DEVICES: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    if path.is_empty() {
+        return Some("it names no file");
+    }
+    if path.contains('\\') {
+        return Some("the parts of a path have `/` between them, not `\\`");
+    }
+    if path.contains(|c: char| c.is_control() || ":*?\"<>|".contains(c)) {
+        return Some("a path has none of `: * ? \" < > |` in it");
+    }
+    for part in path.split('/') {
+        if part.is_empty() {
+            return Some("a part of the path is empty");
+        }
+        if part == "." || part == ".." {
+            return Some("a path goes down from the assets folder, with no `.` or `..` in it");
+        }
+        if part.starts_with('.') {
+            return Some("a name that starts with a dot is of a hidden file");
+        }
+        if part.ends_with('.') || part.trim() != part {
+            return Some("a name neither starts nor ends with a space, nor ends with a dot");
+        }
+        let stem = part.split('.').next().unwrap_or(part).trim_end();
+        if DEVICES.iter().any(|name| stem.eq_ignore_ascii_case(name)) {
+            return Some("Windows keeps the name for a device");
+        }
+    }
+    None
+}
+
 /// The one name an asset is kept under, however it is written: `rbxassetid://123` for
-/// a reference that names an id, and any other text without the space round it.
+/// a reference that names an id, `asset://` and the path for a file of the project, and any
+/// other text without the space round it.
 pub fn canonical(reference: &str) -> String {
-    match asset_id(reference) {
-        Some(id) => reference_to(id),
-        None => reference.trim().to_owned(),
+    match (asset_id(reference), project_path(reference)) {
+        (Some(id), _) => reference_to(id),
+        (None, Some(path)) => reference_to_path(path),
+        (None, None) => reference.trim().to_owned(),
     }
 }
 
@@ -140,5 +197,54 @@ mod tests {
         assert!(is_reference("RBXASSET://textures/a.png"));
         assert!(is_reference("rbxgameasset://Images/My Potion"));
         assert!(!is_reference("https://example.com/asset"));
+    }
+
+    #[test]
+    fn a_path_is_kept_as_written_and_none_leads_out() {
+        assert!(is_reference(" ASSET://images/Door one.png "));
+        assert_eq!(
+            canonical(" ASSET://images/Door one.png "),
+            "asset://images/Door one.png"
+        );
+        assert_eq!(project_path("asset://a.png"), Some("a.png"));
+        assert_eq!(project_path("rbxassetid://1"), None);
+        assert_eq!(asset_id("asset://123.png"), None);
+        for path in [
+            "a",
+            "a.png",
+            "images/door (2).png",
+            "é/ü.png",
+            "50%25.png",
+            "a..b.png",
+        ] {
+            assert_eq!(wrong_path(path), None, "{path}");
+        }
+        for path in [
+            "",
+            "/a.png",
+            "a/",
+            "a//b",
+            "../a.png",
+            "a/../../b",
+            "./a",
+            "..",
+            "a\\b.png",
+            "C:/a.png",
+            "C:a.png",
+            "//host/a.png",
+            "a\n.png",
+            "a?.png",
+            "a*",
+            ".hidden",
+            "a/.git/x",
+            "a.",
+            "a /b",
+            " a",
+            "nul",
+            "images/CON.png",
+            "com1.x.png",
+        ] {
+            assert!(wrong_path(path).is_some(), "{path}");
+        }
     }
 }

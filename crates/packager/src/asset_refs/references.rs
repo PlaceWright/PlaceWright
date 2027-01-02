@@ -8,7 +8,7 @@
 use std::fmt;
 
 use placewright_assets::content::{REPLACEMENTS, SHIPPED};
-use placewright_core::value::asset::{after, id_digits, site_path};
+use placewright_core::value::asset::{after, id_digits, project_path, site_path, PROJECT};
 use placewright_pack::ids::{Thumbnail, PERSON};
 use placewright_rig::bundled;
 
@@ -101,7 +101,12 @@ pub(crate) fn is_shipped(text: &str) -> bool {
     after(text, "rbxasset://").is_some()
 }
 
-/// Where a reference in a text may start: at `rbx` or `http`.
+/// Whether a text names a file of the assets folder by its path, `asset://images/door.png`.
+pub(crate) fn is_by_path(text: &str) -> bool {
+    project_path(text).is_some()
+}
+
+/// Where a reference in a text may start: at `rbx`, `http` or `asset://`.
 pub(crate) fn starts(text: &str) -> impl Iterator<Item = usize> + '_ {
     let bytes = text.as_bytes();
     (0..bytes.len()).filter(|&at| {
@@ -110,7 +115,8 @@ pub(crate) fn starts(text: &str) -> impl Iterator<Item = usize> + '_ {
                 .get(at..at + word.len())
                 .is_some_and(|run| run.eq_ignore_ascii_case(word))
         };
-        (at == 0 || !bytes[at - 1].is_ascii_alphanumeric()) && (starts(b"rbx") || starts(b"http"))
+        (at == 0 || !bytes[at - 1].is_ascii_alphanumeric())
+            && (starts(b"rbx") || starts(b"http") || starts(PROJECT.as_bytes()))
     })
 }
 

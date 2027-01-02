@@ -21,6 +21,7 @@ mod session;
 mod startup;
 #[cfg(test)]
 mod tests;
+pub mod tool;
 mod window;
 
 // The game server and what both sides share, from the crate the server executable
@@ -47,8 +48,14 @@ static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// The program on a computer: reads the command line and plays the game it asks for.
 #[cfg(not(target_os = "android"))]
 pub fn main() -> ExitCode {
+    main_with(std::env::args().skip(1).collect(), tool::Tools::default())
+}
+
+/// The same for a program of these arguments that has `tools` beside a game it plays from its
+/// source.
+#[cfg(not(target_os = "android"))]
+pub fn main_with(args: Vec<String>, tools: tool::Tools) -> ExitCode {
     notice::attach_console();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
@@ -69,12 +76,40 @@ pub fn main() -> ExitCode {
     log::start();
     // A game started with no arguments was opened by a player, who may see no console:
     // words the window could not show are shown in a box.
-    play(&options, &Program, args.is_empty())
+    play(&options, &Program, tools, args.is_empty())
+}
+
+/// The servers of the game that these arguments name, with no window, until this program's
+/// input ends: `tool` has a look at each, a message takes `lag` longer to a player and back,
+/// and `clock` is what they run by. `ready` is given
+/// the code that a player on this computer joins with.
+#[cfg(not(target_os = "android"))]
+pub fn serve_with(
+    args: &[String],
+    tool: tool::ServerTool,
+    lag: std::time::Duration,
+    clock: &placewright_native::clock::GameClock,
+    ready: impl FnOnce(String) -> Result<(), String>,
+) -> ExitCode {
+    notice::attach_console();
+    let served = parse(args).and_then(|options| {
+        machine::life::end_with_input()?;
+        startup::serve::serve(&options, Some(tool), lag, clock, ready)
+    });
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        // Whoever reads what the scripts say has been told.
+        Err(_) if machine::life::said() == machine::life::Said::Over => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("placewright-player: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Plays the game to its end, and says how it ended: in a box too, if `shows` is set and
 /// the window could not.
-fn play(options: &Options, program: &Program, shows: bool) -> ExitCode {
+fn play(options: &Options, program: &Program, tools: tool::Tools, shows: bool) -> ExitCode {
     let show = |words: &str| {
         if shows {
             let (caption, text) = log::told(words);
@@ -82,7 +117,8 @@ fn play(options: &Options, program: &Program, shows: bool) -> ExitCode {
         }
     };
     // What a panic said is in the log by now, and printed.
-    let Ok(ran) = std::panic::catch_unwind(AssertUnwindSafe(|| run(options, program))) else {
+    let Ok(ran) = std::panic::catch_unwind(AssertUnwindSafe(|| run(options, program, tools)))
+    else {
         let said = log::panicked().unwrap_or_default();
         show(&format!("Something in the game went wrong: {said}"));
         return ExitCode::from(101);

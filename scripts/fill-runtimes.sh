@@ -9,6 +9,8 @@
 #                                    old system's image by linux-build.sh, so that they run
 #                                    on old and new distributions; needs Docker. On Linux
 #                                    without it, built here, for systems as new as this one
+#   placewright-dev-player           beside the two built here: the player of `dev`, which has
+#                                    the inspector, and which the packager puts in no game
 #   web/                             with --web, the browser client's files (build-web.sh)
 #   android/placewright-player.zip   with --android, the template of the Android player: the
 #                                    app that android-build.sh makes, by android-template.py;
@@ -58,9 +60,10 @@ if [[ "$dist" == 1 ]]; then
     # shellcheck disable=SC2086 # Options, parted by spaces.
     bash scripts/dist.sh ${DIST_ARGS:-}
     built="$target/dist-programs"
-    cargo build --release -p placewright-cli
+    cargo build --release -p placewright-cli -p placewright-inspect
 else
-    cargo build --release -p placewright-player -p placewright-server -p placewright-cli
+    cargo build --release -p placewright-player -p placewright-server -p placewright-cli \
+        -p placewright-inspect
 fi
 mkdir -p "$out"
 rm -f "$out/THIRD-PARTY-NOTICES.txt"
@@ -84,19 +87,20 @@ echo "$id" > "$out/build"
 if [[ "$here" == windows ]]; then
     mkdir -p "$out/windows-x86_64"
     cp "$built/placewright-player.exe" "$built/placewright-server.exe" \
-        "$out/windows-x86_64/"
+        "$target/release/placewright-dev-player.exe" "$out/windows-x86_64/"
 else
     mkdir -p "$out/linux-x86_64"
-    cp "$built/placewright-player" "$built/placewright-server" "$out/linux-x86_64/"
+    cp "$built/placewright-player" "$built/placewright-server" \
+        "$target/release/placewright-dev-player" "$out/linux-x86_64/"
 fi
 
 if [[ "$linux" == 1 ]]; then
     profile=release
     [[ "$dist" == 1 ]] && profile=dist
     bash scripts/linux-build.sh programs "$profile" "$out/linux-x86_64"
-    "$python" scripts/linux-needs.py "$out"/linux-x86_64/placewright-*
+    "$python" scripts/linux-needs.py "$out"/linux-x86_64/placewright-{player,server}
 elif [[ "$here" == linux ]] &&
-    ! "$python" scripts/linux-needs.py "$out"/linux-x86_64/placewright-* 2>/dev/null; then
+    ! "$python" scripts/linux-needs.py "$out"/linux-x86_64/placewright-{player,server} 2>/dev/null; then
     echo "fill-runtimes: the Linux programs run on systems as new as this one, and may not start" \
         "on older ones: give --linux to build them for those too" >&2
 fi

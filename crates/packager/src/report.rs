@@ -132,6 +132,18 @@ pub struct MadeId {
     pub why: String,
     /// Whether some of the ids it makes were found all the same.
     pub some: bool,
+    /// Whether it makes the path of a file of the assets folder, which needs no id.
+    pub path: bool,
+}
+
+impl MadeId {
+    /// What is made, to come before where it is.
+    pub fn what(&self) -> &'static str {
+        match self.path {
+            true => "asset path made as the script runs",
+            false => "asset id made as the script runs",
+        }
+    }
 }
 
 impl fmt::Display for MadeId {
@@ -443,6 +455,7 @@ fn find_uses(
         at: format!("{}:{}", full_name(made.script), made.line),
         why: made.why,
         some: made.some,
+        path: made.path,
     });
     let refused = scan.refused.iter().map(|refused| {
         let line = refused.spot.line.map(|line| format!(":{line}"));
@@ -583,9 +596,9 @@ impl fmt::Display for PlaceReport {
             writeln!(f, "  {}", crate::player_keys::WHAT_TO_DO)?;
         }
         for at in &self.made {
-            writeln!(f, "asset id made as the script runs: {at}")?;
+            writeln!(f, "{}: {at}", at.what())?;
         }
-        if !self.made.is_empty() {
+        if self.made.iter().any(|made| !made.path) {
             writeln!(
                 f,
                 "  give the ids these make in the project file, as extra-ids = [123] under [assets]"

@@ -45,6 +45,7 @@ mod languages;
 mod left_out;
 mod life;
 mod loading;
+mod local_parts;
 mod login;
 mod looks;
 mod meshes;
@@ -99,6 +100,11 @@ fn place() -> DataModel {
         tree::named(&mut model, class, name, service);
     }
     model
+}
+
+/// A place by itself, as it is played from its file.
+fn source(place: &str) -> crate::session::source::Source {
+    crate::session::source::Source::read(place.as_ref(), None).unwrap()
 }
 
 fn quiet(_: OutputLevel, _: &str) {}

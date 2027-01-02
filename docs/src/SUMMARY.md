@@ -8,6 +8,7 @@
 - [Install](install.md)
 - [Use the wizard](wizard.md)
 - [Use the command line](command-line.md)
+- [Write scripts in VS Code](vscode.md)
 
 # Your game
 

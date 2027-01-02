@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use placewright_download::NamedKey;
+use crate::NamedKey;
 
 /// Somewhere API keys are remembered, each under its name.
 pub trait KeyStore {
@@ -21,7 +21,7 @@ pub trait KeyStore {
 }
 
 /// Puts a key in a list, in place of one of the same name.
-pub(crate) fn put(keys: &mut Vec<NamedKey>, key: &NamedKey) {
+pub fn put(keys: &mut Vec<NamedKey>, key: &NamedKey) {
     match keys.iter_mut().find(|old| old.name == key.name) {
         Some(old) => *old = key.clone(),
         None => keys.push(key.clone()),

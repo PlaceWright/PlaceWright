@@ -167,7 +167,11 @@ impl Client {
                     let model = self.runtime.model().borrow();
                     Made::of(&model).told(&model, &name, bytes);
                 }
-                Ok(ToClient::Areas(areas)) => self.streamed.told(areas),
+                Ok(ToClient::Areas(areas)) => {
+                    let mut world = self.world.borrow_mut();
+                    world.keep_within(crate::streaming::reaches(&areas));
+                    self.streamed.told(areas);
+                }
                 Ok(ToClient::Distant { model, parts }) => self.streamed.stand_in(model, parts),
                 Ok(ToClient::StreamedAround(number)) => self.streamed.answered(number),
                 Ok(ToClient::PersistentLoaded) => {
@@ -198,7 +202,9 @@ impl Client {
         applied |= self.pose_remotes(now);
         {
             let mut model = self.runtime.model().borrow_mut();
-            applied |= self.smooth.pose(&mut model, &self.mirror, now);
+            let world = self.world.borrow();
+            let taken = |part| world.is_taken(part);
+            applied |= (self.smooth).pose(&mut model, &self.mirror, now, &taken);
         }
         self.carry_joined();
         applied |= self.look_at_streaming();
@@ -396,8 +402,9 @@ impl Client {
             let root = self.world.borrow_mut().root_of(model, part)?;
             Some((root, parts))
         };
+        let taken = |part| self.world.borrow().is_taken(part);
         self.smooth
-            .finish(&mut tree.borrow_mut(), &self.mirror, now, &body);
+            .finish(&mut tree.borrow_mut(), &self.mirror, now, &body, &taken);
         later
     }
 }

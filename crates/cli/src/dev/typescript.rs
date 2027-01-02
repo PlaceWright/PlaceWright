@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// A roblox-ts project's folders.
+#[derive(Clone)]
 pub(super) struct TypeScript {
     /// Of the TypeScript, and of what is made of it.
     from: PathBuf,

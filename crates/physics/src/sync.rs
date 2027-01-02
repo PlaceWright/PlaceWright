@@ -15,6 +15,7 @@ use crate::assembly::{self, Assembly, Part};
 use crate::constraint::Constraints;
 use crate::controllers::Drive;
 use crate::load::Load;
+use crate::local::Locals;
 use crate::movers::Movers;
 use crate::rapier::RapierWorld;
 use crate::solids::touch::Touches;
@@ -94,6 +95,15 @@ pub(crate) struct Arranged {
     group_of: BTreeMap<InstanceId, InstanceId>,
     /// The parts motors hold or hold to.
     turned: BTreeSet<InstanceId>,
+    /// The parts that welds connect to a local one, those themselves too.
+    mixed: BTreeSet<InstanceId>,
+}
+
+impl Arranged {
+    /// The root of the body a part is in, itself for one on its own.
+    pub(crate) fn root_of(&self, part: InstanceId) -> InstanceId {
+        self.group_of.get(&part).copied().unwrap_or(part)
+    }
 }
 
 /// A physics world kept in step with one `DataModel`.
@@ -169,6 +179,8 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     pub(crate) seen_contacts: Vec<PartContact>,
     /// The unanchored parts held where the tree puts them.
     pub(crate) follows: Followed,
+    /// The parts no other side knows of.
+    pub(crate) locals: Locals,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
     pub(crate) host_builds_terrain: bool,
     /// The chunks of the terrain's body made away from the steps.
@@ -239,6 +251,7 @@ impl<W: PhysicsWorld> Physics<W> {
             watched: BTreeSet::new(),
             seen_contacts: Vec::new(),
             follows: Followed::None,
+            locals: Locals::default(),
             host_builds_terrain: false,
             making: Making::default(),
             pass: 0,
@@ -299,7 +312,8 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// As [`follow_unanchored`](Self::follow_unanchored), but for the parts the game
     /// server gave this client to simulate. Those move as a server's do, welded and
-    /// constrained to each other alone, but are not destroyed for falling.
+    /// constrained to each other alone, but are not destroyed for falling. So do the
+    /// [local](Self::simulate_local) ones, which are.
     pub fn follow_all_but(&mut self, own: BTreeSet<InstanceId>) {
         self.follow(Followed::AllBut(own));
     }
@@ -323,6 +337,7 @@ impl<W: PhysicsWorld> Physics<W> {
             _ => self.arranged = None,
         }
         self.follows = follows;
+        self.locals.look_again();
     }
 
     /// Lets go of a part's box, if it has one.
@@ -357,8 +372,13 @@ impl<W: PhysicsWorld> Physics<W> {
         if let Some(workspace) = model.service("Workspace") {
             self.world.set_gravity(gravity(model));
             self.sync_parts(model, workspace);
-            self.constraints
-                .read(model, workspace, &mut self.world, &self.claimed);
+            self.constraints.read(
+                model,
+                workspace,
+                &mut self.world,
+                &self.claimed,
+                &self.locals,
+            );
             self.movers.read(
                 model,
                 workspace,
@@ -407,6 +427,7 @@ impl<W: PhysicsWorld> Physics<W> {
             .welds
             .refresh(model, workspace, leaves_the_rest, &self.reseated);
         let Fresh { parts, remade } = self.solids.take_fresh();
+        self.note_locals(model, &remade);
         let mut stirred = std::mem::take(&mut self.stirred);
         // The parts that what is welded to what is to be found again for.
         let mut unsure = stirred.clone();
@@ -432,7 +453,8 @@ impl<W: PhysicsWorld> Physics<W> {
                 let idle = |weld: &assembly::Weld| {
                     leaves_the_rest
                         && weld.parts.iter().any(|part| self.follows.has(*part))
-                        && !weld.parts.iter().any(|part| last.led.contains(part))
+                        && !(weld.parts.iter())
+                            .any(|part| last.led.contains(part) || last.mixed.contains(part))
                 };
                 let turned = turned.iter().filter(|weld| !limb(weld) && !idle(weld));
                 unsure.extend(turned.flat_map(|weld| weld.parts));
@@ -455,7 +477,10 @@ impl<W: PhysicsWorld> Physics<W> {
             let (parts, welds) = self.welds.around(unsure);
             self.arrange(&mut arranged, &parts, welds);
             stirred.extend(parts);
+            // Another part may lead what is tied to another side's.
+            self.locals.look_again();
         }
+        stirred.extend(self.hold_still(model, &arranged));
         let groups: BTreeSet<InstanceId> = stirred
             .iter()
             .filter_map(|id| arranged.group_of.get(id).copied())
@@ -488,6 +513,7 @@ impl<W: PhysicsWorld> Physics<W> {
         for part in those {
             arranged.led.remove(part);
             arranged.turned.remove(part);
+            arranged.mixed.remove(part);
             if let Some(root) = arranged.group_of.remove(part) {
                 arranged.groups.remove(&root);
             }
@@ -506,10 +532,22 @@ impl<W: PhysicsWorld> Physics<W> {
         led.extend(&claimed);
         led.extend(hanging.iter().map(|(_, part, _)| *part));
         self.hanging.extend(hanging);
-        // Where the server puts each part, a client leaves it: it welds only its own.
+        // Where the server puts each part, a client leaves it: it welds only its own, and
+        // what its scripts joined to others.
         let welds: Vec<_> = if self.follows.leaves_the_rest() {
-            let own = |weld: &assembly::Weld| !weld.parts.iter().any(|id| self.follows.has(*id));
-            welds.into_iter().filter(own).collect()
+            let local = welds.iter().filter(|weld| weld.local);
+            let mut mixed: BTreeSet<InstanceId> = local.flat_map(|weld| weld.parts).collect();
+            mixed.extend(of(&self.locals.parts));
+            if !mixed.is_empty() {
+                let joined = assembly::followers(&mixed, &BTreeSet::new(), &welds);
+                mixed.extend(joined.into_iter().map(|(_, part, _)| part));
+            }
+            let own = |weld: &assembly::Weld| {
+                mixed.contains(&weld.parts[0]) || !weld.parts.iter().any(|id| self.follows.has(*id))
+            };
+            let welds = welds.into_iter().filter(own).collect();
+            arranged.mixed.extend(mixed);
+            welds
         } else {
             welds
         };

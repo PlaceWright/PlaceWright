@@ -19,9 +19,15 @@ placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-native.workspace = true
 placewright-packager.workspace = true
+placewright-download.workspace = true
+placewright-upload.workspace = true
 placewright-payments.workspace = true
-# Watches a project's files and hears Ctrl-C, and reads a package.json, for `dev`.
+# The window of `stories`, and its pictures.
+placewright-stories.workspace = true
+# Watches a project's files, hears Ctrl-C, makes the secret of its link and reads a package.json,
+# for `dev`.
 ctrlc.workspace = true
+getrandom.workspace = true
 notify.workspace = true
 serde_json.workspace = true
 

@@ -61,6 +61,10 @@ pub(crate) struct Hearing<'a> {
     pub(crate) step: u64,
 }
 
+/// Says whether a part is in a body that goes by a part of the client's own scripts: the
+/// server's word of it is kept, and moves it once it no longer is.
+pub(crate) type Taken<'a> = &'a dyn Fn(InstanceId) -> bool;
+
 /// Gives the root part of the body a part is welded into, and the parts of it.
 pub(crate) type BodyOf<'a> =
     &'a dyn Fn(&DataModel, InstanceId) -> Option<(InstanceId, Vec<InstanceId>)>;
@@ -158,6 +162,7 @@ impl Smooth {
         mirror: &Mirror,
         now: f64,
         body: BodyOf,
+        taken: Taken,
     ) {
         let Some(time) = self.time.take() else {
             return;
@@ -213,7 +218,7 @@ impl Smooth {
             let cframe = word.cframe.unwrap_or(before);
             let velocity = word.velocity.unwrap_or(velocity);
             let far = length(sub(cframe.position, before.position));
-            if far.is_nan() || far > FURTHEST_STEP {
+            if (far.is_nan() || far > FURTHEST_STEP) && !taken(part) {
                 self.parts.remove(&name);
                 // What is welded to it goes too.
                 let shown = model.read(part).cframe("CFrame").unwrap_or(before);
@@ -269,7 +274,14 @@ impl Smooth {
 
     /// Puts each part on its way where it is at the client's clock `now`, and is done
     /// with those that have arrived. Returns whether any was put.
-    pub(crate) fn pose(&mut self, model: &mut DataModel, mirror: &Mirror, now: f64) -> bool {
+    /// A `taken` one stays where it is, and goes there later.
+    pub(crate) fn pose(
+        &mut self,
+        model: &mut DataModel,
+        mirror: &Mirror,
+        now: f64,
+        taken: Taken,
+    ) -> bool {
         let any = !self.parts.is_empty();
         self.parts.retain(|name, moving| {
             let Some(part) = mirror.instance(*name) else {
@@ -277,6 +289,9 @@ impl Smooth {
             };
             if now - moving.came >= REST_AFTER {
                 moving.rest();
+            }
+            if taken(part) {
+                return true;
             }
             // Its last word has been shown, or it was anchored where that word says.
             let shown = moving.last.rest && now - moving.came > INTERPOLATION_DELAY * 2.0;

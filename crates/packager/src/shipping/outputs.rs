@@ -84,6 +84,9 @@ pub const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 /// The player's runtime, the server's, without `.exe`.
 pub const PLAYER: &str = "placewright-player";
 pub const SERVER: &str = "placewright-server";
+/// The player that `dev` runs a game with, which has the inspector. It is for the machine the
+/// game is made on, and is in no output.
+pub const DEV_PLAYER: &str = "placewright-dev-player";
 /// What a Linux runtime's name ends with in the outputs, so that it is told from the
 /// Windows one beside it: `placewright-server-linux`, `<Game>-linux`.
 pub const LINUX_SUFFIX: &str = "-linux";
@@ -188,6 +191,12 @@ impl Runtimes {
     pub fn player(&self) -> Option<PathBuf> {
         let here = if cfg!(windows) { WINDOWS } else { LINUX };
         self.program(here, PLAYER)
+    }
+
+    /// The player with the inspector that runs on this machine, if it is there.
+    pub fn dev_player(&self) -> Option<PathBuf> {
+        let here = if cfg!(windows) { WINDOWS } else { LINUX };
+        self.program(here, DEV_PLAYER)
     }
 
     /// A runtime's program for a platform, if it is there.

@@ -11,10 +11,10 @@ use egui::ViewportId;
 use egui_winit::accesskit_winit;
 use placewright_render::{Attached, Gpu, Graphics, Instance, Present, Presented, Renderer};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::WindowEvent;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{Icon, Window, WindowId};
+use winit::window::{CursorGrabMode, Icon, Window, WindowId};
 
 use crate::canvas::Canvas;
 use crate::output::Level;
@@ -28,6 +28,9 @@ const ICON: &[u8] = include_bytes!("../../wizard/icon/placewright.png");
 /// How long a picture no display waits for is at the least: a hidden window's, and a
 /// minimised one's.
 const UNSEEN: Duration = Duration::from_millis(15);
+
+/// How long a picture that is due waits for more input at the most.
+const LATE: Duration = Duration::from_millis(4);
 
 /// How the window is opened.
 #[derive(Clone, Debug, Default)]
@@ -77,6 +80,32 @@ struct Open {
     title: String,
     shown: bool,
     focused: bool,
+    /// Where the cursor is held, if it is.
+    held: Option<PhysicalPosition<f64>>,
+    /// Where the cursor was last, in the window.
+    cursor: PhysicalPosition<f64>,
+}
+
+impl Open {
+    /// Holds the cursor where it is and hides it, or gives it back where it was. Returns
+    /// whether it is held: a system may refuse, and then it is as if nobody asked.
+    fn hold_cursor(&mut self, hold: bool) -> bool {
+        if hold == self.held.is_some() {
+            return hold;
+        }
+        if hold {
+            if self.window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
+                return false;
+            }
+            self.held = Some(self.cursor);
+        } else if let Some(at) = self.held.take() {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+            // Some systems hold it in the middle of the window.
+            let _ = self.window.set_cursor_position(at);
+        }
+        self.window.set_cursor_visible(!hold);
+        hold
+    }
 }
 
 struct Shell {
@@ -101,6 +130,9 @@ impl Shell {
             .with_window_icon(icon)
             .with_inner_size(LogicalSize::new(1400.0, 860.0))
             .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+            // The size above is what it goes back to. A hidden one keeps it, so that its
+            // picture is the same on every display.
+            .with_maximized(!self.options.hidden)
             // Until its first picture is drawn: it would be a white box.
             .with_visible(false);
         let window = events.create_window(attributes);
@@ -117,6 +149,7 @@ impl Shell {
             window.theme(),
             None,
         );
+        let focused = window.has_focus();
         // Before the window is ever shown, as it has to be.
         input.init_accesskit(events, &window, self.proxy.clone());
         Ok(Open {
@@ -125,7 +158,9 @@ impl Shell {
             input,
             title,
             shown: false,
-            focused: true,
+            focused,
+            held: None,
+            cursor: PhysicalPosition::default(),
         })
     }
 
@@ -152,6 +187,20 @@ impl Shell {
         .map_err(|error| error.to_string())
     }
 
+    /// Has the window drawn as soon as the input that has come is taken.
+    fn ask_for_picture(&mut self) {
+        let now = Instant::now();
+        self.next = Some(self.next.map_or(now, |next| next.min(now)));
+    }
+
+    /// Draws a picture that is late, though more input waits: a mouse may send it faster than
+    /// it is taken, and [`about_to_wait`](ApplicationHandler::about_to_wait) then never comes.
+    fn draw_if_late(&mut self, events: &ActiveEventLoop) {
+        if self.next.is_some_and(|next| next.elapsed() > LATE) && !events.exiting() {
+            self.draw(events);
+        }
+    }
+
     fn fail(&mut self, events: &ActiveEventLoop, why: String) {
         self.failed = Some(why);
         events.exit();
@@ -168,11 +217,16 @@ impl Shell {
         let Some(open) = &mut self.open else {
             return;
         };
-        let moving = open.focused || self.options.hidden;
+        // Behind another window it goes on as it does in front.
+        let moving = open.window.is_minimized() != Some(true);
         let input = open.input.take_egui_input(&open.window);
         let laid = open.canvas.lay_out(&mut self.editor, input);
         open.input
             .handle_platform_output(&open.window, laid.platform);
+        // A window nobody sees leaves the cursor of whoever is at the machine alone.
+        let hold = self.editor.state.wants_cursor_held() && open.focused && !self.options.hidden;
+        let held = open.hold_cursor(hold);
+        self.editor.state.set_cursor_held(held);
         let started = self.started;
         let clock = move || started.elapsed().as_secs_f64();
         let shown = open.canvas.show(&mut self.editor, &clock, moving);
@@ -208,6 +262,9 @@ impl Shell {
         // that the next picture shows the newest of it.
         if let Some(open) = self.open.as_mut().filter(|_| !unseen && !events.exiting()) {
             open.canvas.renderer.acquire();
+            // It is not late for that wait: what came meanwhile is still to be taken.
+            let now = Instant::now();
+            self.next = self.next.map(|next| next.max(now));
         }
     }
 
@@ -255,7 +312,7 @@ impl Shell {
                 }
             }
         }
-        self.next = Some(Instant::now());
+        self.ask_for_picture();
     }
 
     fn write_picture(&mut self, events: &ActiveEventLoop) {
@@ -309,7 +366,16 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         match &event {
             WindowEvent::CloseRequested => return events.exit(),
             WindowEvent::RedrawRequested => return self.draw(events),
-            WindowEvent::Focused(focused) => open.focused = *focused,
+            WindowEvent::Focused(focused) => {
+                open.focused = *focused;
+                if !open.focused {
+                    open.hold_cursor(false);
+                    self.editor.state.set_cursor_held(false);
+                }
+            }
+            // Where the system puts it while it is held is nowhere it was moved to.
+            WindowEvent::CursorMoved { .. } if open.held.is_some() => return,
+            WindowEvent::CursorMoved { position, .. } => open.cursor = *position,
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 let size = open.window.inner_size();
                 let scale = open.window.scale_factor() as f32;
@@ -321,8 +387,21 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
             _ => {}
         }
         if open.input.on_window_event(&open.window, &event).repaint {
-            self.next = Some(Instant::now());
+            self.ask_for_picture();
         }
+        self.draw_if_late(events);
+    }
+
+    fn device_event(&mut self, events: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let Some(open) = self.open.as_mut().filter(|open| open.held.is_some()) else {
+            return;
+        };
+        if let DeviceEvent::MouseMotion { delta } = event {
+            if open.input.on_mouse_motion(delta) {
+                self.ask_for_picture();
+            }
+        }
+        self.draw_if_late(events);
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: accesskit_winit::Event) {
@@ -340,12 +419,12 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
                 open.canvas.ctx.disable_accesskit();
             }
         }
-        self.next = Some(Instant::now());
+        self.ask_for_picture();
     }
 
-    /// Every picture but those the system asks for is drawn from here, once all the input
-    /// that has come is taken: one picture for all of it. Each waits for the display, so that
-    /// drawing for every event, or both here and for a repaint asked for, would show the same
+    /// Every picture but late ones and those the system asks for is drawn from here, once all
+    /// the input that has come is taken: one picture for all of it. Each waits for the
+    /// display, so that drawing for every event, or both here and for a repaint asked for, would show the same
     /// picture twice and leave the camera behind the hand. A repaint asked for is also held
     /// back for as long as a moving mouse keeps input coming.
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {

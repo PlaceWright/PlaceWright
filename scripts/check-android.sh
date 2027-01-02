@@ -9,6 +9,8 @@
 # Needs what scripts/android-env.sh finds, and Rust's target aarch64-linux-android.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Whoever works at the machine goes first.
+. scripts/low.sh
 source scripts/android-env.sh
 
 # With the quick build's settings, so that the lint and the build share Luau's C++ and all

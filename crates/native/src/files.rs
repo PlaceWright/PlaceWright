@@ -11,6 +11,21 @@ pub fn make_folder(folder: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))
 }
 
+/// The folder of a project's that holds what is this computer's own.
+pub const OWN_FOLDER: &str = ".placewright";
+
+/// Makes [`OWN_FOLDER`] in a project's folder, if it is not there, with an ignore file that
+/// has git leave all of it alone, whatever the project's own says: a secret may be in it.
+pub fn own_folder(project: &Path) -> Result<PathBuf, String> {
+    let folder = project.join(OWN_FOLDER);
+    make_folder(&folder)?;
+    let ignore = folder.join(".gitignore");
+    if !ignore.exists() {
+        write(&ignore, b"*\n")?;
+    }
+    Ok(folder)
+}
+
 /// Writes a file whole, in a folder that is there.
 pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
     let path = path.as_ref();
@@ -118,6 +133,23 @@ pub fn keep_secret(path: &Path, bytes: &[u8]) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_projects_own_folder_is_kept_from_git_whoever_made_it() {
+        let name = format!("placewright-own-folder-{}", std::process::id());
+        let project = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&project);
+        // One that was there without an ignore file gets one.
+        make_folder(&project.join(OWN_FOLDER)).unwrap();
+        let folder = own_folder(&project).unwrap();
+        let ignore = folder.join(".gitignore");
+        assert_eq!(std::fs::read(&ignore).unwrap(), b"*\n");
+        // What somebody wrote there is theirs.
+        write(&ignore, b"*\n!notes\n").unwrap();
+        assert_eq!(own_folder(&project).unwrap(), folder);
+        assert_eq!(std::fs::read(&ignore).unwrap(), b"*\n!notes\n");
+        std::fs::remove_dir_all(&project).unwrap();
+    }
 
     #[test]
     fn the_first_secret_kept_stays_and_is_the_owners_alone() {

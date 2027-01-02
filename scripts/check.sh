@@ -6,6 +6,8 @@
 # Needs cargo-nextest: cargo install cargo-nextest --locked
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Whoever works at the machine goes first.
+. scripts/low.sh
 
 MODE="${1:-}"
 case "$MODE" in
@@ -60,14 +62,16 @@ else
 fi
 
 # The relay of single-player purchases is JavaScript, as its hosts run it. Needs Node 20 or
-# later; REQUIRE_NODE=1 (set in CI) makes a missing one an error instead of a skip.
+# later; REQUIRE_NODE=1 (set in CI) makes a missing one an error instead of a skip. So is
+# the VS Code extension, which needs npm too.
 if command -v node >/dev/null; then
     node --test crates/payments/relay/tests/*.test.mjs
+    bash scripts/vscode.sh --test
 elif [[ "${REQUIRE_NODE:-0}" == 1 ]]; then
-    echo "check: Node missing, which the relay's tests need" >&2
+    echo "check: Node missing, which the tests of the relay and the VS Code extension need" >&2
     exit 1
 else
-    echo "check: Node missing, skipping the relay's tests" >&2
+    echo "check: Node missing, skipping the tests of the relay and the VS Code extension" >&2
 fi
 
 # --quick is the loop while working on native code: format, lint and tests, with no

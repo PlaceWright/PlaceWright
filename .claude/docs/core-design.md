@@ -15,8 +15,11 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
 | [joining-files.md](design/joining-files.md) | Joining three versions of a file of instances, as after a git merge: which instances are one, what is asked, and how the result is written |
-| [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder |
-| [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
+| [project-assets.md](design/project-assets.md) | Working on assets named by their path in the project, `asset://`, on finding those names in scripts, or on renaming a file with what names it |
+| [asset-uploads.md](design/asset-uploads.md) | Working on uploading a project's assets to Roblox, the record of them, or a place written out with their ids |
+| [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder; the inspector and how a built game is kept free of it; several players, and lag |
+| [vscode.md](design/vscode.md) | Working on the VS Code extension in `vscode/`, on the link between a running game and a code editor, or on `placewright-cli sourcemap` |
+| [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and how the `stories` command shows a story, at which sizes and with what kept |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
 | [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
@@ -123,10 +126,12 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-packager` | apk, core, classdata, place, project, rig, script, pack, assets, native, roles, payments, sound, video, mesh, physics, render, simulation, http1, http, `serde_json`, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe`, `intel_tex_2`, `ctt-astcenc`, `vorbis_rs` | No |
 | `placewright-admin` | roles, native, http, `axum`, `tokio`, `tokio-rustls`, `rustls`, `sqlx` with SQLite, `serde`, `serde_json`, `argon2`, `getrandom`, `sha2`, `url` | No |
 | `placewright-apk` | native, pack, `base64`, `crc32fast`, `getrandom`, `miniz_oxide`, `rcgen`, `ring`, `rsa`, `rustls` | No |
-| `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json` | No |
-| `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
+| `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json`; on Windows and macOS, `keyring` | No |
+| `placewright-upload` | packager, place, pack, download, native, sound, core, `sha2`, `serde_json` | No |
+| `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui` | No |
 | `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
-| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, `ctrlc`, `notify`, `serde_json` | No |
+| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, stories, `ctrlc`, `notify`, `serde_json` | No |
+| `placewright-stories` | core, classdata, script, project, simulation, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `pollster`, `serde_json` | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `webpki-roots`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |
@@ -135,6 +140,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-browser` | core, client, view, gui, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, character, simulation, starter, transport, replication, roles, pack, native, project, payments, store, netstore, web, ticket, quic, websocket, http, login, identity, admin, `axum`, `hyper`, `hyper-util`, `tokio`, `tokio-rustls`, `tokio-tungstenite`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`, `rpassword`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
 | `placewright-player` | core, classdata, script, place, project, render, scene, rig, starter, transport, replication, roles, store, web, ticket, server, client, view, gui, text, quic, websocket, http, login, identity, pack, assets, native, payments, simulation, sound, `winit`, `cpal`, `arboard`, `gilrs`, `egui`, `pollster`, `rustls`, `toml_edit`, `getrandom`; on Windows, `windows` and `windows-sys` | No |
+| `placewright-inspect` | core, classdata, script, project, replication, server, client, simulation, native, player, `egui`, `getrandom`, `serde`, `serde_json`; nothing depends on it, as [a built game has no inspector](design/dev-runner.md#a-built-game-has-none) | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
 | `placewright-testkit` | core, classdata, place, pack, transport, `rbx_binary`, `rbx_dom_weak`, `rbx_reflection_database`, `rbx_types`; `placewright-testworld` beside it has the world with a simulation, on script, physics and character, and `placewright-testkeys` the RSA keys. `placewright-unify` has no code: it [turns on the features](../../scripts/unify-features.py) of other people's crates that the whole workspace does. Dev-dependencies only: nothing that ships links it | No |
 

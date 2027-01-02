@@ -70,6 +70,7 @@ impl<W: PhysicsWorld> Physics<W> {
         self.read_controllers(model);
         self.heard = touch::listened(model);
         self.seen_contacts.clear();
+        let going = self.go_ways(dt as f32);
         let part = (dt / f64::from(SUBSTEPS)) as f32;
         for substep in 0..SUBSTEPS {
             self.constraints.solve(&mut self.world, part);
@@ -79,6 +80,9 @@ impl<W: PhysicsWorld> Physics<W> {
             self.blow(part);
             self.world.step(part);
             self.note_contacts(f64::from(substep + 1) * f64::from(part));
+        }
+        for root in going {
+            self.world.land(root.into());
         }
         self.loads.clear();
         self.movers.tell(model, &self.world);
@@ -107,7 +111,8 @@ impl<W: PhysicsWorld> Physics<W> {
                 if !now.position.iter().all(|n| n.is_finite()) {
                     continue;
                 }
-                if !leaves_the_rest && floor.is_some_and(|floor| now.position[1] < floor) {
+                let falls_here = !leaves_the_rest || self.locals.has(*id);
+                if falls_here && floor.is_some_and(|floor| now.position[1] < floor) {
                     fallen.push(*id);
                     continue;
                 }
@@ -161,7 +166,10 @@ impl<W: PhysicsWorld> Physics<W> {
         }
         for id in fallen {
             self.untrack(id);
-            destroy_fallen(model, id);
+            // A client leaves its server's models to it.
+            let may_go =
+                |model: &DataModel, above| !leaves_the_rest || self.locals.is_own(model, above);
+            destroy_fallen(model, id, &may_go);
         }
         self.place_hanging(model);
     }
@@ -227,13 +235,18 @@ impl<W: PhysicsWorld> Physics<W> {
     }
 }
 
-/// Destroys a part that fell out of the world, and each model it leaves with no part.
-fn destroy_fallen(model: &mut DataModel, id: InstanceId) {
+/// Destroys a part that fell out of the world, and each model it leaves with no part that
+/// `may_go`.
+fn destroy_fallen(
+    model: &mut DataModel,
+    id: InstanceId,
+    may_go: &dyn Fn(&DataModel, InstanceId) -> bool,
+) {
     let mut holder = model.parent(id).ok().flatten();
     // Fails only for an instance already gone, which needs nothing more.
     let _ = model.destroy(id);
     while let Some(above) = holder {
-        if model.class_name(above).ok().as_deref() != Some("Model") {
+        if model.class_name(above).ok().as_deref() != Some("Model") || !may_go(model, above) {
             return;
         }
         let below = model.descendants(above).unwrap_or_default();

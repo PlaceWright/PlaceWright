@@ -14,6 +14,7 @@ use placewright_native::leash::{self, Leashed};
 use placewright_native::trust::Trusted;
 use placewright_project::Alone;
 
+use super::link::{By, Link};
 use super::player::hand_on;
 use super::{say, Event};
 use crate::CliError;
@@ -43,6 +44,7 @@ pub(super) fn of(
     alone: &Alone,
     trusts: bool,
     events: &Sender<Event>,
+    link: &Link,
 ) -> Result<Option<Compiler>, CliError> {
     let Some(folder) = project_of(alone) else {
         return Ok(None);
@@ -74,12 +76,16 @@ pub(super) fn of(
     let coloured = placewright_native::stderr::shows_colour();
     let child = program.child();
     if let Some(out) = child.stdout.take() {
-        let events = events.clone();
+        let (events, link, folder) = (events.clone(), link.clone(), folder.clone());
         hand_on(out, move |line| {
             let line = String::from_utf8_lossy(line);
             let plain = without_colour(&line);
             pass_on(if coloured { &line } else { &plain });
+            link.compiler(&folder, &plain);
             if let Some(heard) = heard(&plain) {
+                if heard == Heard::Working {
+                    link.clear(By::Compiler);
+                }
                 let _ = events.send(Event::Compiler(heard));
             }
         });

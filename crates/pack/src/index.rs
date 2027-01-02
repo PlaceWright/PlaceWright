@@ -36,7 +36,7 @@ use std::fmt::{self, Write as _};
 use placewright_roles::{Logins, PlayerKeys};
 
 use crate::hash::Hash;
-use crate::ids::{Form, Thumbnail};
+use crate::ids::{of_project, Form, Thumbnail};
 
 /// The version of the index this build reads. An index of another is refused with
 /// [`IndexError::Newer`] or [`IndexError::Older`].
@@ -534,7 +534,8 @@ impl Index {
     /// [`Form`] names that form, or in a pack without it the asset itself. An image a pack
     /// holds [in blocks alone](Self::images_in_blocks_alone) is named by its own id too,
     /// and its blocks are what is given. Spaces after a reference are let pass where nothing
-    /// has it as written, as Studio does; space before it is not.
+    /// has it as written, as Studio does; space before it is not. So is the case of
+    /// `asset://`, and that of the path after it is not.
     pub fn resolve<'a>(&'a self, id: &'a str) -> Option<(&'a str, &'a Asset)> {
         self.resolve_exact(id).or_else(|| {
             let trimmed = id.trim_end_matches(' ');
@@ -552,6 +553,9 @@ impl Index {
             return self.named(&form.of(file)).or(Some(own));
         }
         self.image(id).or_else(|| {
+            if let Some(as_kept) = of_project(id) {
+                return self.image(&as_kept);
+            }
             let thumbnail = Thumbnail::read(id)?;
             self.image(&thumbnail.reference()).or_else(|| {
                 let of = thumbnail.stands_for()?;

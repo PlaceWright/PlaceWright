@@ -8,7 +8,7 @@
 use placewright_character::Follower;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_replication::{close, ClientView, MovementLimits, Replicator};
+use placewright_replication::{close, ClientView, MovementLimits, NetId, Replicator};
 use placewright_roles::{NoticeSink, UserId, UserRecord};
 use placewright_script::{
     ExitReason, Outcome, OutputSink, Runtime, Stores, DEFAULT_SCRIPT_TIMEOUT,
@@ -302,6 +302,23 @@ impl GameServer {
     pub fn pump_at_most(&mut self, now: f64, most: u32) {
         let steps = self.pace.steps_due_at_most(now, most);
         self.turn(1, steps);
+    }
+
+    /// As [`pump`](Self::pump), running one step whatever is due.
+    pub fn pump_one(&mut self, now: f64) {
+        self.pace.steps_due(now);
+        self.turn(1, 1);
+    }
+
+    /// The name an instance has on the wire, which a client knows its own copy by. `None` for
+    /// one that no client was ever told of.
+    pub fn net_name(&self, id: InstanceId) -> Option<NetId> {
+        self.replicator.known_name(id)
+    }
+
+    /// The instance that has this name on the wire.
+    pub fn named(&self, name: NetId) -> Option<InstanceId> {
+        self.replicator.instance(name)
     }
 
     /// How long, in seconds, until the next step is due.
