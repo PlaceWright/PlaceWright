@@ -1,7 +1,7 @@
 //! `IKControl`s on the default rig. The numbers marked as Studio's are what Roblox Studio
 //! gave for the same rig, target and control.
 
-use placewright_core::value::vector::{length, sub};
+use placewright_core::value::vector::{dot, length, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{InstanceId, Value};
 use placewright_rig::ik::{chain, Controls};
@@ -52,6 +52,27 @@ impl Posing {
         self.set(part, "Anchored", Value::Bool(true));
         self.set(part, "CFrame", Value::CFrame(place));
         part
+    }
+
+    /// The default rig as a player's character is, which has a surface for clothes on each
+    /// limb.
+    fn own() -> Posing {
+        let mut posing = Posing::new();
+        let rig = bundled::default_rig().unwrap();
+        for part in rig.parts.iter().filter(|part| part.name != rig.root) {
+            let limb = posing.stage.part(&part.name);
+            let wrap = child(&mut posing.stage.model, "WrapTarget", "Cage", limb);
+            let cage = Value::Content(Some(bundled::LIMB_CAGE.into()));
+            posing.set(wrap, "CageMeshContent", cage);
+        }
+        posing
+    }
+
+    /// Poses the joint that moves a part, as an animation would.
+    fn turn(&mut self, part: &str, turned: CFrame) {
+        let part = self.stage.part(part);
+        let joint = self.stage.model.find_first_child_of_class(part, "Motor6D");
+        self.set(joint.unwrap().unwrap(), "Transform", Value::CFrame(turned));
     }
 
     fn humanoid(&self) -> InstanceId {
@@ -188,8 +209,18 @@ fn half_a_weight_goes_half_of_the_way() {
 fn a_position_leaves_the_wrist_and_a_rotation_the_place() {
     let mut posing = Posing::new();
     let control = posing.solved("Position", ARM, reach());
+    // Studio's. It aims as the hand was turned before, so the hand comes to rest at the
+    // target once its pose is its own.
     let hand = posing.stage.cframe("LeftHand");
-    assert!(close(hand.position, [-1.2, 3.6, -1.2], 1e-3), "{hand:?}");
+    assert!(
+        close(hand.position, [-1.167, 3.788, -1.315], 2e-3),
+        "{hand:?}"
+    );
+    for _ in 0..20 {
+        posing.step();
+    }
+    let hand = posing.stage.cframe("LeftHand");
+    assert!(close(hand.position, [-1.2, 3.6, -1.2], 2e-3), "{hand:?}");
     let wrist = chain(&posing.stage.model, control)[2][1];
     assert_turned(wrist, CFrame::IDENTITY, 0.05);
 
@@ -285,20 +316,80 @@ fn a_chain_bends_towards_its_pole() {
     }
 }
 
+/// How far the middle joint of a chain of three is ahead of the line between its ends.
+fn ahead(posing: &Posing, control: InstanceId) -> f32 {
+    let [start, middle, end] = [1, 2, 3].map(|index| posing.joint(control, index).position);
+    let line = sub(end, start);
+    let share = dot(sub(middle, start), line) / dot(line, line);
+    start[2] + share * line[2] - middle[2]
+}
+
 #[test]
-fn a_knee_with_no_pole_goes_forwards() {
+fn a_knee_with_no_pole_and_no_limits_stays_on_the_side_it_is_on() {
     for target in [at(-0.5, 1.2, -0.8), at(-0.5, 0.9, 0.0), at(-0.5, 0.8, 0.6)] {
-        let mut posing = Posing::new();
-        let control = posing.solved("Transform", LEG, target);
-        let foot = posing.stage.cframe("LeftFoot");
-        assert!(close(foot.position, target.position, 1e-3), "{foot:?}");
-        let [hip, knee, ankle] = [1, 2, 3].map(|index| posing.joint(control, index).position);
-        let middle = [0, 1, 2].map(|i| (hip[i] + ankle[i]) / 2.0);
-        assert!(
-            knee[2] < middle[2] - 0.05,
-            "{knee:?} of {hip:?} and {ankle:?}"
-        );
+        for bent in [-20.0_f32, 20.0] {
+            let mut posing = Posing::new();
+            let control = posing.control("Transform", LEG, target);
+            // So far that the line to the target does not go past the knee.
+            posing.turn("LeftUpperLeg", degrees(-4.0 * f64::from(bent), 0.0, 0.0));
+            posing.turn("LeftLowerLeg", degrees(5.0 * f64::from(bent), 0.0, 0.0));
+            posing.step();
+            let foot = posing.stage.cframe("LeftFoot");
+            assert!(close(foot.position, target.position, 2e-3), "{foot:?}");
+            let knee = ahead(&posing, control);
+            assert!(knee * bent < -2.0, "{bent}: {knee} ahead for {target:?}");
+        }
     }
+    // Studio's: a leg that hangs straight has its knee go back for a foot put ahead.
+    let mut posing = Posing::new();
+    let control = posing.solved("Transform", LEG, at(-0.5, 1.2, -0.8));
+    assert!(ahead(&posing, control) < -0.4);
+    // And one straight in line with its target stays so.
+    let mut posing = Posing::new();
+    let control = posing.solved("Transform", LEG, at(-0.498, 0.9, 0.0));
+    assert!(ahead(&posing, control).abs() < 1e-3);
+}
+
+#[test]
+fn a_knee_of_our_own_character_goes_forwards_and_its_elbow_out_or_up() {
+    for target in [at(-0.5, 1.2, -0.8), at(-0.5, 0.9, 0.0), at(-0.5, 0.8, 0.6)] {
+        for bent in [0.0, 3.0, 20.0] {
+            let mut posing = Posing::own();
+            let control = posing.control("Transform", LEG, target);
+            posing.turn("LeftLowerLeg", degrees(bent, 0.0, 0.0));
+            posing.step();
+            let knee = ahead(&posing, control);
+            assert!(knee > 0.03, "{bent}: {knee} ahead for {target:?}");
+            let (axis, angle) = chain(&posing.stage.model, control)[1][1].to_axis_angle();
+            let angle = -angle.to_degrees() * f64::from(axis[0]);
+            assert!((4.9..120.1).contains(&angle), "{angle}");
+        }
+    }
+    let mut posing = Posing::own();
+    let control = posing.solved("Transform", ARM, reach());
+    let [shoulder, elbow, wrist] = [1, 2, 3].map(|index| posing.joint(control, index).position);
+    let level = (shoulder[1] + wrist[1]) / 2.0;
+    assert!(elbow[1] > level + 0.05, "{elbow:?} is not over {level}");
+
+    // A constraint of the game's own on the joint counts in place of ours, and the place
+    // can have none count.
+    let mut posing = Posing::own();
+    let range = [
+        ("LimitsEnabled", Value::Bool(true)),
+        ("LowerAngle", Value::Number(0.0)),
+        ("UpperAngle", Value::Number(120.0)),
+    ];
+    posing.limit("HingeConstraint", "LeftLowerLeg", CFrame::IDENTITY, &range);
+    let control = posing.solved("Transform", LEG, at(-0.5, 1.2, -0.2));
+    assert!(ahead(&posing, control) < 0.0);
+    let mut posing = Posing::own();
+    let workspace = posing.stage.model.service("Workspace").unwrap();
+    let off = Value::enum_item("IKControlConstraintSupport", 1);
+    let name = "IKControlConstraintSupport";
+    let model = &mut posing.stage.model;
+    model.set_unchecked(workspace, name, off).unwrap();
+    let control = posing.solved("Transform", LEG, at(-0.5, 1.2, -0.8));
+    assert!(ahead(&posing, control) < -0.4);
 }
 
 #[test]
@@ -332,9 +423,43 @@ fn a_smoothed_target_is_neared_as_a_damped_spring_nears_it() {
     let mut posing = Posing::new();
     let control = posing.control("Transform", ARM, reach());
     posing.set(control, "SmoothTime", Value::Number(0.5));
-    let start = posing.joint(control, 3).position;
+    // As in Studio, a new one sets out from the joint above the chain: here the waist.
+    let waist = [0.0, 2.591, 0.0];
+    assert_neared(&mut posing, control, waist);
+    // One that is switched on again sets out from where the animation has the hand.
+    posing.set(control, "Enabled", Value::Bool(false));
+    posing.step();
+    for part in ["LeftUpperArm", "LeftLowerArm", "LeftHand"] {
+        posing.turn(part, CFrame::IDENTITY);
+    }
+    posing.set(control, "Enabled", Value::Bool(true));
+    let wrist = posing.joint(control, 3).position;
+    assert_neared(&mut posing, control, wrist);
+    // One that lacks its target for a while goes on from where it was.
+    let target = posing.stage.model.read(control).instance("Target");
+    posing.set(control, "Target", Value::Instance(None));
+    posing.step();
+    posing.set(control, "Target", Value::Instance(target));
+    posing.step();
+    let [raw, now] = posing.controls.aimed(control).unwrap();
+    assert!(close(now.position, raw.position, 0.01), "{now:?}");
+
+    // So does one whose chain hangs from what no joint moves.
+    let mut posing = Posing::new();
+    let whole = ["LowerTorso", "LeftHand"];
+    let control = posing.control("Transform", whole, reach());
+    posing.set(control, "SmoothTime", Value::Number(0.5));
+    let wrist = [-1.473, 2.457, 0.0];
+    posing.step();
+    let [_, now] = posing.controls.aimed(control).unwrap();
+    assert!(close(now.position, wrist, 0.01), "{now:?}");
+}
+
+/// Steps until a smoothed target is at rest, and checks that it goes there from a place as
+/// a damped spring does.
+fn assert_neared(posing: &mut Posing, control: InstanceId, start: [f32; 3]) {
     let mut before = 0.0;
-    for step in 1..=120 {
+    for step in 1..=150 {
         posing.step();
         // A real animation would put the arm back; the target does not depend on it here.
         let [raw, now] = posing.controls.aimed(control).unwrap();
@@ -389,7 +514,8 @@ fn a_joint_keeps_to_its_hinge_and_to_its_cone() {
     assert!(axis[0] < -0.999, "{axis:?}");
     assert!((angle.to_degrees() - 103.75).abs() < 0.5, "{angle}");
 
-    // An elbow that may bend 40 degrees leaves the hand short, as near as it comes.
+    // An elbow that may bend 40 degrees leaves the hand short. In Studio too one that hangs
+    // straight hardly bends.
     let mut posing = Posing::new();
     let range = [
         ("LimitsEnabled", Value::Bool(true)),
@@ -400,9 +526,14 @@ fn a_joint_keeps_to_its_hinge_and_to_its_cone() {
     let control = posing.solved("Position", ARM, at(-1.2, 3.6, -0.6));
     let (axis, angle) = chain(&posing.stage.model, control)[1][1].to_axis_angle();
     assert!(
-        axis[0] > 0.999 && (angle.to_degrees() - 40.0).abs() < 0.1,
+        (angle < 1e-3 || axis[0] > 0.999) && angle.to_degrees() < 40.1,
         "{axis:?} {angle}"
     );
+    let short = length(sub(
+        posing.stage.cframe("LeftHand").position,
+        [-1.2, 3.6, -0.6],
+    ));
+    assert!(short > 0.3, "{short}");
 
     // A neck, in Studio: 5 degrees aside and from -10 to 30 about the vertical.
     let cone = [
@@ -508,7 +639,7 @@ fn tower(class: &str) -> (Posing, Vec<InstanceId>) {
     }
     let control = child(model, "IKControl", "IK", controller);
     for (name, value) in [
-        ("Type", Value::enum_item("IKControlType", 1)),
+        ("Type", Value::enum_item("IKControlType", 0)),
         ("ChainRoot", Value::Instance(Some(pieces[0]))),
         ("EndEffector", Value::Instance(Some(pieces[4]))),
         ("SmoothTime", Value::Number(0.0)),
@@ -533,6 +664,11 @@ fn a_long_chain_of_joints_constraints_or_bones_reaches_from_standing_straight() 
             // A bone's end is the bone; a part's is the middle of it, past its joint.
             let past = if class == "Bone" { 0.0 } else { 0.5 };
             let end = nodes[4][0].point_to_world([0.0, past, 0.0]);
+            if goal[0] == 0.0 {
+                // In line with its goal it stays straight, as in Studio.
+                assert!(end[0].abs() + end[2].abs() < 1e-3, "{class}: {end:?}");
+                continue;
+            }
             assert!(close(end, goal, 2e-3), "{class}: {end:?} is not {goal:?}");
             for two in nodes.windows(2) {
                 let bone = length(sub(two[1][0].position, two[0][0].position));
@@ -572,9 +708,9 @@ fn what_is_held_in_a_hand_can_be_the_end_or_the_target() {
     let tip = child(&mut posing.stage.model, "Attachment", "Tip", handle);
     posing.set(tip, "CFrame", Value::CFrame(at(0.0, 0.0, -0.5)));
     let right = ["RightUpperArm", "RightHand"];
-    let aim = posing.control("Position", right, at(-0.4, 3.4, -1.4));
+    let aim = posing.control("Transform", right, at(-0.4, 3.4, -1.4));
     posing.set(aim, "EndEffector", Value::Instance(Some(tip)));
-    let other = posing.control("Position", ARM, CFrame::IDENTITY);
+    let other = posing.control("Transform", ARM, CFrame::IDENTITY);
     posing.set(other, "Target", Value::Instance(Some(handle)));
     posing.step();
     let carried = posing.stage.cframe("RightHand") * at(0.0, 0.0, -1.0);

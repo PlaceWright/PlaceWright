@@ -144,7 +144,7 @@ How it is solved is in [the design](../design/rig-and-animation.md#inverse-kinem
 | `GetRawFinalTarget`, `GetSmoothedFinalTarget` | Built | |
 | `Solve` | Platform only | Refused to a game's scripts, as on Roblox |
 | `Motor6D`s, `AnimationConstraint`s and `Bone`s as joints | Built | |
-| `HingeConstraint` and `BallSocketConstraint` as limits, `Workspace.IKControlConstraintSupport` | Partial | A limb whose wrist or ankle has a limit does not turn its other joints to help it |
+| `HingeConstraint` and `BallSocketConstraint` as limits, `Workspace.IKControlConstraintSupport` | Partial | Bends to the same side as on Roblox, but the pose is not exactly the same. The limits of a player's own character are not instances |
 | Seen on every side | Built | The control crosses, and each side solves its own copy |
 
 ## The classes behind them

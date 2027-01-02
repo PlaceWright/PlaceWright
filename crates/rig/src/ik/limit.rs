@@ -1,6 +1,8 @@
 //! How far a joint of a chain may turn: what a `HingeConstraint` or a
 //! `BallSocketConstraint` between the same two parts lets it.
 
+use std::f64::consts::{FRAC_PI_2, PI};
+
 use placewright_core::value::CFrame;
 use placewright_core::{constraint, DataModel, InstanceId};
 
@@ -156,16 +158,60 @@ impl Limit {
         self.unseen(&kept)
     }
 
-    /// The axis the joint bends about, in its frame on the part it hangs from, if the
-    /// constraint says how it may turn about it.
-    pub(super) fn axle(&self) -> Option<[f32; 3]> {
-        let bends = match self.kind {
-            Kind::Hinge(_) => true,
-            Kind::Ball { twist, .. } => twist.is_some(),
+    /// A turn a little further about X than another, to the side with more room.
+    pub(super) fn bent(&self, turn: &CFrame) -> CFrame {
+        /// In radians.
+        const LITTLE: f64 = 0.1;
+        let seen = self.seen(turn);
+        let range = match self.kind {
+            Kind::Hinge(range) => range.unwrap_or([-PI, PI]),
+            Kind::Ball { twist, .. } => twist.unwrap_or([0.0; 2]),
         };
-        // The second attachment's X axis is the first's, but for the cone.
-        let end = if self.swapped { 1 } else { 0 };
-        bends.then(|| self.ends[end].right_vector())
+        let twist = twist_of(&seen);
+        let [below, above] = [twist - range[0], range[1] - twist];
+        let more = if below > above {
+            -LITTLE.min(below)
+        } else {
+            LITTLE.min(above.max(0.0))
+        };
+        self.unseen(&(seen * about_x(more)))
+    }
+
+    /// The limit that the joint of one of our own characters has which moves the limb of
+    /// that name: how far a standard R15 character's joint turns on Roblox.
+    pub(super) fn of_limb(name: &str) -> Option<Limit> {
+        let (side, limb) = match name.strip_prefix("Left") {
+            Some(limb) => (-1.0, limb),
+            None => (1.0, name.strip_prefix("Right").unwrap_or(name)),
+        };
+        let [cone, low, high] = match limb {
+            "UpperTorso" => [20.0, -40.0, 20.0],
+            "Head" => [45.0, -40.0, 40.0],
+            "UpperArm" => [110.0, -85.0, 85.0],
+            "LowerArm" => [20.0, 5.0, 120.0],
+            "Hand" => [30.0, -10.0, 10.0],
+            "UpperLeg" => [40.0, -5.0, 80.0],
+            "LowerLeg" => [5.0, -120.0, -5.0],
+            "Foot" => [10.0, -10.0, 10.0],
+            _ => return None,
+        }
+        .map(f64::to_radians);
+        // A shoulder's cone is about the way out from the body, and its twist is the arm's own.
+        let ends = if limb == "UpperArm" {
+            let quarter = CFrame::from_axis_angle([0.0, 0.0, 1.0], -FRAC_PI_2);
+            let about = CFrame::from_axis_angle([0.0, 1.0, 0.0], if side < 0.0 { PI } else { 0.0 });
+            [about, about * quarter]
+        } else {
+            [CFrame::IDENTITY; 2]
+        };
+        Some(Limit {
+            kind: Kind::Ball {
+                cone,
+                twist: Some([low, high]),
+            },
+            ends,
+            swapped: false,
+        })
     }
 }
 
