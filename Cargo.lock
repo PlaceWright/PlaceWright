@@ -4794,6 +4794,7 @@ dependencies = [
  "placewright-core",
  "placewright-place",
  "placewright-testkit",
+ "placewright-unify",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection",
@@ -5125,6 +5126,7 @@ name = "placewright-unify"
 version = "0.2.0"
 dependencies = [
  "ahash",
+ "aho-corasick",
  "arboard",
  "arrayvec",
  "base64 0.22.1",
@@ -5156,7 +5158,6 @@ dependencies = [
  "icu_provider",
  "image",
  "indexmap",
- "libc",
  "litemap",
  "lock_api",
  "log",
@@ -5169,6 +5170,8 @@ dependencies = [
  "profiling",
  "rand",
  "rcgen",
+ "regex-automata",
+ "regex-syntax",
  "rsa",
  "rustls",
  "serde_core",

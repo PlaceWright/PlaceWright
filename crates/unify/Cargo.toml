@@ -19,6 +19,7 @@ syn-3-0-10 = { package = "syn", version = "3.0.10", default-features = false, fe
 
 [dependencies]
 ahash = { version = "0.8.17", default-features = false, features = ["default", "getrandom", "no-rng", "runtime-rng", "std"] }
+aho-corasick = { version = "1.1.5", default-features = false, features = ["default", "perf-literal", "std"] }
 arrayvec = { version = "0.7.9", default-features = false, features = ["std"] }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc", "default", "std"] }
 block-buffer = { version = "0.12.3", default-features = false, features = ["zeroize"] }
@@ -48,7 +49,6 @@ icu_locale_core = { version = "2.4.0", default-features = false, features = ["al
 icu_provider = { version = "2.4.0", default-features = false, features = ["alloc", "baked"] }
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "png", "tga", "webp"] }
 indexmap = { version = "2.15.0", default-features = false, features = ["default", "serde", "std"] }
-libc = { version = "0.2.191", default-features = false, features = ["default", "std"] }
 litemap = { version = "0.8.3", default-features = false, features = ["alloc"] }
 lock_api = { version = "0.4.14", default-features = false, features = ["arc_lock", "atomic_usize", "default"] }
 log = { version = "0.4.35", default-features = false, features = ["alloc", "std"] }
@@ -61,6 +61,8 @@ potential_utf = { version = "0.1.6", default-features = false, features = ["allo
 profiling = { version = "1.0.18", default-features = false, features = ["default", "procmacros", "profiling-procmacros"] }
 rand = { version = "0.10.5", default-features = false, features = ["alloc", "default", "std", "std_rng", "sys_rng", "thread_rng"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
+regex-automata = { version = "0.4.19", default-features = false, features = ["alloc", "dfa-onepass", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
+regex-syntax = { version = "0.8.12", default-features = false, features = ["default", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 rsa = { version = "0.10.0", default-features = false, features = ["encoding", "pkcs1v15"] }
 rustls = { version = "0.23.49", default-features = false, features = ["log", "logging", "ring", "std", "tls12"] }
 serde_core = { version = "1.0.230", default-features = false, features = ["alloc", "default", "result", "std"] }
