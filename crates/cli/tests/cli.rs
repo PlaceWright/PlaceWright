@@ -967,3 +967,139 @@ fn a_folder_that_takes_its_world_from_a_place_file_is_exported_with_it() {
     assert!(stderr(&refused).contains("takes its world from"));
     assert_eq!(tree(&format!("{folder}/b.rbxlx")), whole);
 }
+
+/// A program that ends at once, in the place of a player.
+fn ends_at_once() -> std::path::PathBuf {
+    if cfg!(windows) {
+        placewright_testkit::process::small_program(std::env::var_os("SystemRoot"))
+    } else {
+        "/bin/true".into()
+    }
+}
+
+#[test]
+fn dev_says_where_a_place_is_wrong_and_starts_it_once_it_is_right() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let game = placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "dev", "wrong");
+    let project = game.join("default.project.json");
+    std::fs::write(&project, "{\n  \"tree\": {\n    nothing\n  }\n}\n").unwrap();
+    let mut dev = Command::new(env!("CARGO_BIN_EXE_placewright-cli"))
+        .args(["dev", project.to_str().unwrap(), "--player"])
+        .arg(ends_at_once())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = BufReader::new(dev.stderr.take().unwrap()).lines();
+    let mut waits_for = |words: &str| {
+        let found = said.by_ref().any(|line| line.unwrap().contains(words));
+        assert!(found, "it ended and did not say: {words}");
+    };
+    waits_for("default.project.json:3: ");
+    waits_for("The game starts once that is put right");
+    std::fs::write(&project, r#"{ "tree": { "$className": "DataModel" } }"#).unwrap();
+    if cfg!(windows) {
+        // What is run there takes no arguments, so it fails, and the files are watched still.
+        waits_for("the game ended for what is said above. It starts again when");
+        dev.kill().unwrap();
+        dev.wait().unwrap();
+    } else {
+        assert!(dev.wait().unwrap().success());
+    }
+}
+
+#[test]
+fn dev_runs_no_program_of_a_folder_that_is_not_trusted() {
+    let game = placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "dev", "trust");
+    let package = game.join("node_modules/roblox-ts");
+    std::fs::create_dir_all(&package).unwrap();
+    for (file, text) in [
+        (
+            "default.project.json",
+            r#"{ "tree": { "$className": "DataModel" } }"#,
+        ),
+        (
+            "package.json",
+            r#"{ "devDependencies": { "roblox-ts": "1" } }"#,
+        ),
+        ("tsconfig.json", "{}"),
+        (
+            "node_modules/roblox-ts/package.json",
+            r#"{ "bin": { "rbxtsc": "run.js" } }"#,
+        ),
+        (
+            "node_modules/roblox-ts/run.js",
+            "require('fs').writeFileSync('ran', process.argv.slice(2).join(' '))",
+        ),
+    ] {
+        std::fs::write(game.join(file), text).unwrap();
+    }
+    let settings = game.join("settings");
+    let dev = |more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_placewright-cli"))
+            .arg("dev")
+            .arg(&game)
+            .arg("--player")
+            .arg(ends_at_once())
+            .args(more)
+            .env("APPDATA", &settings)
+            .env("XDG_CONFIG_HOME", &settings)
+            .env("HOME", &settings)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+    // Nobody is there to ask.
+    let output = dev(&[]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("Give --trust if you do"));
+    assert!(!game.join("ran").exists());
+    // This compiler ends at once, if there is a Node to run it with.
+    let output = dev(&["--trust"]);
+    assert_eq!(output.status.code(), Some(1));
+    if stderr(&output).contains("Install it from") {
+        return;
+    }
+    let words = "the roblox-ts compiler ended before it had compiled the game";
+    assert!(stderr(&output).contains(words), "{}", stderr(&output));
+    let ran = std::fs::read_to_string(game.join("ran")).unwrap();
+    assert!(
+        ran.starts_with("-w --rojo ") && ran.ends_with("default.project.json"),
+        "{ran}"
+    );
+    // It is asked for once.
+    let output = dev(&[]);
+    assert!(stderr(&output).contains(words), "{}", stderr(&output));
+}
+
+/// The player is told a place's folder alone, so `dev` plays no place whose folder another
+/// place of the game has with a world of its own.
+#[test]
+fn dev_does_not_play_a_folder_with_the_wrong_world() {
+    let folder = no_folder("one-folder-two-worlds");
+    std::fs::create_dir_all(format!("{folder}/code")).unwrap();
+    let project = "{ \"name\": \"Code\", \"tree\": { \"$className\": \"DataModel\" } }";
+    std::fs::write(format!("{folder}/code/default.project.json"), project).unwrap();
+    for world in ["one", "two"] {
+        std::fs::write(format!("{folder}/{world}.rbxlx"), SMALL_PLACE).unwrap();
+    }
+    let game = format!("{folder}/placewright.toml");
+    std::fs::write(
+        &game,
+        "[game]\nname = \"Two\"\nid = 7\n\n\
+         [[places]]\nid = 11\nfile = \"code\"\nworld = \"one.rbxlx\"\nstart = true\n\n\
+         [[places]]\nid = 12\nfile = \"code\"\nworld = \"two.rbxlx\"\n",
+    )
+    .unwrap();
+    // A program that is there and is no player: nothing is to get as far as starting it.
+    let player = env!("CARGO_BIN_EXE_placewright-cli");
+    let refused = run(&["dev", &game, "--place", "12", "--player", player]);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert!(
+        stderr(&refused).contains("two places with different worlds"),
+        "{}",
+        stderr(&refused)
+    );
+}

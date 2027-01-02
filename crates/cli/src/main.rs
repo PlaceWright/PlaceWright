@@ -4,6 +4,7 @@
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod dev;
 mod flags;
 mod folder;
 mod headless;
@@ -53,6 +54,18 @@ commands:
                                 --junit a file for build servers. A test may take
                                 30 seconds of the game's time unless
                                 --test-timeout says otherwise
+  dev [<placewright.toml | place>] [--place <id>] [--player <file>]
+      [--trust | --no-compile] [-- <player options>]
+                                play a game from its source in a window, and
+                                start it again when a file it is made of is
+                                saved (default: the placewright.toml here). A
+                                roblox-ts project is compiled as it is saved, by
+                                its own compiler, once you trust its folder:
+                                --trust says so without being asked, and
+                                --no-compile leaves it to a compiler that you run
+                                yourself. What comes
+                                after -- is for placewright-player; --player
+                                names another one to run
   pack <out> [--place <place>] [--side client|server] [--bundle]
                                 write the engine's own images, rig and clips,
                                 and the place as a client is first shown it, as
@@ -184,6 +197,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
     match command.as_str() {
         "run" => run::command(rest),
         "test" => test::command(rest),
+        "dev" => dev::command(rest),
         "tree" => tree::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),

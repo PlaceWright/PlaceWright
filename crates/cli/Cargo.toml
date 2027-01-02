@@ -20,6 +20,9 @@ placewright-assets.workspace = true
 placewright-native.workspace = true
 placewright-packager.workspace = true
 placewright-payments.workspace = true
+# Watches a project's files and hears Ctrl-C, and reads a package.json, for `dev`.
+ctrlc.workspace = true
+notify.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

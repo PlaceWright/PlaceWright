@@ -16,6 +16,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use super::app::{App, Phase};
 use super::away::UNSEEN_FRAME;
+use super::kept::Kept;
 use super::view::{picture_size, Cursor, View};
 use crate::machine::graphics;
 use crate::machine::hand::Press;
@@ -265,6 +266,11 @@ impl ApplicationHandler for App {
             }
             None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
         };
+        let kept = self.setup.keep_window.as_deref().and_then(Kept::read);
+        let attributes = match kept {
+            Some(kept) => kept.laid_on(attributes, event_loop),
+            None => attributes,
+        };
         let fills = self.setup.fullscreen && !self.setup.hidden;
         let attributes = attributes.with_fullscreen(fills.then_some(Fullscreen::Borderless(None)));
         match event_loop.create_window(attributes) {
@@ -476,6 +482,11 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
         // A game that stands still is left as any is, with what its scripts do as it ends.
         self.go_on();
+        if let (Some(file), Some(view)) = (&self.setup.keep_window, &self.view) {
+            if let Err(error) = Kept::of(&view.window).map_or(Ok(()), |kept| kept.write(file)) {
+                eprintln!("placewright-player: {error}");
+            }
+        }
         // Let go of the renderer and the window while the event loop is still alive.
         self.view = None;
     }

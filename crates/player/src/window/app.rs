@@ -53,6 +53,8 @@ pub struct Setup {
     pub name: String,
     /// The window's title.
     pub title: String,
+    /// The file the window's place on the screen is kept in, for the next run.
+    pub keep_window: Option<PathBuf>,
     /// The pack the game's images come from, if not the engine's own.
     pub found: Option<pack::Found>,
     /// The folder the player's saves are in here.
