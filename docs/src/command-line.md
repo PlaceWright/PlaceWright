@@ -75,7 +75,7 @@ This writes the folder as one place file, to open in Roblox Studio. End the name
 
 You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`.
 
-A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file cannot be exported yet: `export` stops and says so.
+A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file is written with that world. `export` does not write over that place file: give another name.
 
 It warns you of what a `.rbxl` file has no room for, such as the `CurrentCamera` of a `ViewportFrame`. A `.rbxlx` file keeps it.
 

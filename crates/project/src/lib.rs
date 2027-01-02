@@ -20,6 +20,7 @@ mod reader;
 mod rules;
 mod source;
 mod values;
+mod views;
 mod writer;
 
 use std::collections::{BTreeSet, HashMap};
@@ -27,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel, InstanceId};
-use placewright_place::{load_dom, load_dom_model, SkipReason};
+use placewright_place::{load_dom, load_dom_model, SkipReason, Skipped};
 use rbx_dom_weak::WeakDom;
 use rbx_types::Ref;
 
@@ -55,6 +56,9 @@ pub struct Project {
     pub files: BTreeSet<PathBuf>,
     /// The `placeId` the project's own file states, and its line.
     pub place_id: Option<(u64, usize)>,
+    /// Where each instance came from that is in the world's place file, for a project that
+    /// was laid over one.
+    pub(crate) of_world: HashMap<Ref, Source>,
 }
 
 /// The tree made from a project.
@@ -67,6 +71,9 @@ pub struct Loaded {
     /// the origins of both.
     pub sources: HashMap<InstanceId, Source>,
     pub warnings: Vec<Problem>,
+    /// What was left out of the world's place file, for a project laid over one. Of what is
+    /// in the project, `warnings` says it.
+    pub skipped: Vec<Skipped>,
     pub files: BTreeSet<PathBuf>,
 }
 
@@ -89,13 +96,13 @@ impl Project {
         let root = self.dom.get_by_ref(self.root);
         let top = root.map(|root| root.children().to_vec());
         let loaded = load_dom(&self.dom, &top.unwrap_or_default(), classes);
-        self.finish(loaded, HashMap::new())
+        self.finish(loaded)
     }
 
     /// The tree as a model, as [`placewright_place::load_model`] makes one from a file.
     pub fn into_model(self, classes: &Rc<ClassDb>) -> Result<Loaded, Problem> {
         let loaded = load_dom_model(&self.dom, &[self.root], classes);
-        self.finish(loaded, HashMap::new())
+        self.finish(loaded)
     }
 
     fn wants_place(&self) -> Result<(), Problem> {
@@ -115,17 +122,16 @@ impl Project {
 
     /// The file that had the last word on an instance.
     fn file_of(&self, id: Ref) -> &Path {
-        let origins = self.sources.get(&id).map(Source::origins);
+        let source = self.sources.get(&id).or_else(|| self.of_world.get(&id));
+        let origins = source.map(Source::origins);
         origins
             .and_then(|origins| origins.last())
             .map_or(Path::new(""), |origin| &origin.file)
     }
 
-    /// `sources` has where what was in the tree before the project came from.
     fn finish(
         mut self,
         loaded: Result<placewright_place::Loaded, placewright_place::Error>,
-        mut sources: HashMap<InstanceId, Source>,
     ) -> Result<Loaded, Problem> {
         let loaded = loaded.map_err(|why| {
             self.at_root(
@@ -133,7 +139,11 @@ impl Project {
                 "Correct what it names in the project's files",
             )
         })?;
-        for (id, left) in &loaded.skipped {
+        let (of_world, skipped): (Vec<_>, Vec<_>) = loaded
+            .skipped
+            .into_iter()
+            .partition(|(id, _)| self.of_world.contains_key(id));
+        for (id, left) in &skipped {
             let (class, name) = (&left.class, &left.name);
             let (what, fix) = match left.reason {
                 SkipReason::NotAService => (
@@ -148,8 +158,10 @@ impl Project {
             let warning = Problem::new(self.file_of(*id), None, what, fix);
             self.warnings.push(warning);
         }
+        let mut sources: HashMap<InstanceId, Source> = HashMap::new();
         for (from, id) in &loaded.instances {
-            if let Some(source) = self.sources.remove(from) {
+            let source = self.sources.remove(from);
+            if let Some(source) = source.or_else(|| self.of_world.remove(from)) {
                 sources.entry(*id).or_default().join(source);
             }
         }
@@ -161,6 +173,7 @@ impl Project {
             root,
             sources,
             warnings: self.warnings,
+            skipped: of_world.into_iter().map(|(_, left)| left).collect(),
             files: self.files,
         })
     }

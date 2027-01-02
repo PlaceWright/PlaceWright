@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use placewright_classdata::{class_db, other_variant};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_place::{load, read_dom, Format};
-use placewright_project::{read, Folder, Loaded, Options};
+use placewright_project::{read, Folder, Loaded, Options, Project};
 use placewright_testkit::places::{self, classes};
 use placewright_testkit::process::folder;
 use placewright_testkit::text::{self, describe, lines};
@@ -176,8 +176,7 @@ const WRONG_TYPE: &str = "Expected AudioGate.Threshold to be of type NumberRange
 
 /// How the place files made of a project differ from the tree read from it. Not compared
 /// are references to nothing, and the sign of a zero.
-pub fn exported(project: &Path, tree: &DataModel) -> Vec<String> {
-    let mut project = read(project).unwrap();
+pub fn exported(mut project: Project, tree: &DataModel) -> Vec<String> {
     let before = project.warnings.len();
     let mut found = Vec::new();
     for format in [Format::Binary, Format::Xml] {
@@ -217,8 +216,8 @@ pub fn exported(project: &Path, tree: &DataModel) -> Vec<String> {
     found
 }
 
-#[test]
-fn every_fixture_place_is_the_same_tree_again() {
+/// Checks every fixture place, and wants nothing found in any.
+pub fn on_every_fixture(check: impl Fn(&str, usize) -> Vec<String> + Sync) {
     let fixtures = fixtures();
     assert!(fixtures.len() > 50);
     // Each place takes a while, and none needs another.
@@ -230,28 +229,36 @@ fn every_fixture_place_is_the_same_tree_again() {
             scope.spawn(|| loop {
                 let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(file) = fixtures.get(at) else { break };
-                let bytes = places::bytes(file);
-                let folder = laid_out(&bytes, &options("Place"));
-                let again = laid_out(&bytes, &options("Place"));
-                let same = folder.files().eq(again.files());
-                let to = empty(&format!("place-{at}"));
-                folder.write(&to, false).unwrap();
-                let place = load(&bytes, &classes()).unwrap();
-                let loaded = read_back(&to);
-                let mut different = differences(&place, &loaded);
-                different.extend(exported(&to, &loaded.model));
-                if !same {
-                    different.push("the second time other files".to_owned());
-                }
-                let count = different.len();
-                different.truncate(12);
+                let mut found = check(file, at);
+                let count = found.len();
+                found.truncate(12);
                 if count > 0 {
                     let mut wrong = wrong.lock().unwrap();
-                    wrong.push(format!("{file}: {count}\n  {}", different.join("\n  ")));
+                    wrong.push(format!("{file}: {count}\n  {}", found.join("\n  ")));
                 }
             });
         }
     });
     let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_fixture_place_is_the_same_tree_again() {
+    on_every_fixture(|file, at| {
+        let bytes = places::bytes(file);
+        let folder = laid_out(&bytes, &options("Place"));
+        let again = laid_out(&bytes, &options("Place"));
+        let same = folder.files().eq(again.files());
+        let to = empty(&format!("place-{at}"));
+        folder.write(&to, false).unwrap();
+        let place = load(&bytes, &classes()).unwrap();
+        let loaded = read_back(&to);
+        let mut different = differences(&place, &loaded);
+        different.extend(exported(read(&to).unwrap(), &loaded.model));
+        if !same {
+            different.push("the second time other files".to_owned());
+        }
+        different
+    });
 }

@@ -5,11 +5,10 @@
 //! writes a project folder as a place file.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::path::Path;
 
 use placewright_packager::project;
-use placewright_project::{Folder, Options, LOOSE_PARTS};
+use placewright_project::{Alone, Folder, Options, LOOSE_PARTS};
 
 use crate::{flags, CliError};
 
@@ -92,31 +91,34 @@ pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
             "export: give a project file and the place file to write",
         ));
     };
-    let mut place = PathBuf::from(from);
-    if has_ending(&place, "toml") {
-        place = place_of(&place, id)?;
+    let from = Path::new(from);
+    let alone = if has_ending(from, "toml") {
+        place_of(from, id)?
     } else if id.is_some() {
         return Err(CliError::usage(
             "export: --place is for a placewright.toml, which has several places",
         ));
-    }
-    if has_ending(&place, "rbxl") || has_ending(&place, "rbxlx") {
+    } else {
+        placewright_project::alone(from)
+    };
+    let place = &alone.place;
+    if has_ending(place, "rbxl") || has_ending(place, "rbxlx") {
         let place = place.display();
         return Err(CliError::failed(format!(
             "`{place}` is a place file already, and no project folder"
         )));
     }
-    // The folder alone would be a place without its world, which nobody means to open.
-    if let Some(world) = placewright_project::alone(&place).world {
+    let whole = |path: &Path| path.canonicalize().ok();
+    let world = alone.world.as_deref().and_then(whole);
+    if world.is_some() && world == whole(Path::new(file)) {
         return Err(CliError::failed(format!(
-            "`{}` takes its world from `{}`, and the two cannot be exported as one place yet",
-            place.display(),
-            world.display()
+            "`{file}` is the place file that the place takes its world from, and would be \
+             written over. Give another name"
         )));
     }
     let failed = |why: placewright_project::Problem| CliError::failed(why.to_string());
-    let mut project = placewright_project::read(&place).map_err(failed)?;
-    let classes = Rc::new(placewright_classdata::class_db());
+    let classes = placewright_classdata::class_db();
+    let mut project = alone.read(&classes).map_err(failed)?;
     let written = project.write_place(&classes, Path::new(file));
     for warning in &project.warnings {
         eprintln!("placewright: warning: {warning}");
@@ -130,8 +132,8 @@ fn has_ending(path: &Path, ending: &str) -> bool {
         .is_some_and(|its| its.eq_ignore_ascii_case(ending))
 }
 
-/// Where a game's place of this id is, or its start place.
-fn place_of(game: &Path, id: Option<u64>) -> Result<PathBuf, CliError> {
+/// A game's place of this id, or its start place.
+fn place_of(game: &Path, id: Option<u64>) -> Result<Alone, CliError> {
     let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
     let entry = game
         .places
@@ -145,5 +147,8 @@ fn place_of(game: &Path, id: Option<u64>) -> Result<PathBuf, CliError> {
             None => format!("the game has no start place. Give --place one of {ids}"),
         })
     })?;
-    Ok(game.place_path(entry))
+    let mut alone = placewright_project::alone(&game.place_path(entry));
+    // Another place of the game may be of the same folder.
+    alone.world = game.world_path(entry);
+    Ok(alone)
 }

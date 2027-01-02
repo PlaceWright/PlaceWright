@@ -1,45 +1,22 @@
 //! A project as one place file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::rc::Rc;
 
 use placewright_classdata::convert;
 use placewright_classdata::names::{data_type, is_saved};
-use placewright_core::{ClassDb, Value};
-use placewright_place::{load_dom, write_dom, Format};
+use placewright_core::ClassDb;
+use placewright_place::{write_dom, Format};
 use rbx_dom_weak::Instance;
 use rbx_reflection::DataType;
-use rbx_types::{CFrame, Enum, Matrix3, Ref, Variant, VariantType, Vector3};
+use rbx_types::{Ref, Variant, VariantType};
 
 use super::disk;
+use crate::views::hold;
 use crate::{Problem, Project};
 
 /// The item of `CollisionFidelity`.
 const BOX: u32 = 2;
-
-/// A value as a file holds it in the property `name` of `class`, for the types of those
-/// that have a view files do not hold.
-fn held(class: &str, name: &str, value: &Value) -> Option<Variant> {
-    let vector = |v: [f32; 3]| Vector3::new(v[0], v[1], v[2]);
-    let kind = match data_type(class, name) {
-        Some(DataType::Value(kind)) => Some(*kind),
-        _ => None,
-    };
-    Some(match value {
-        Value::Bool(on) => (*on).into(),
-        Value::Number(number) if kind == Some(VariantType::Float64) => (*number).into(),
-        Value::Number(number) => (*number as f32).into(),
-        Value::String(text) => text.to_string().into(),
-        Value::Vector3(v) => vector(*v).into(),
-        Value::CFrame(frame) => {
-            let [x, y, z] = frame.rotation.map(vector);
-            CFrame::new(vector(frame.position), Matrix3::new(x, y, z)).into()
-        }
-        Value::Enum(item) => Enum::from_u32(item.value).into(),
-        _ => return None,
-    })
-}
 
 /// Whether the loader gives an instance this value though the file does not hold it: as
 /// the default, or as how closely a part collides, which it tells by the part's shape.
@@ -93,17 +70,12 @@ impl Project {
     /// What files do not hold is written as what they do: the `CFrame` of a part whose
     /// `Position` a model states. What they hold in no way is left out of a binary file,
     /// with a warning in `warnings`.
-    pub fn place_file(
-        &mut self,
-        classes: &Rc<ClassDb>,
-        format: Format,
-    ) -> Result<Vec<u8>, Problem> {
+    pub fn place_file(&mut self, classes: &ClassDb, format: Format) -> Result<Vec<u8>, Problem> {
         self.wants_place()?;
         let root = self.dom.get_by_ref(self.root);
         let services = root.map(|root| root.children().to_vec());
         let services = services.unwrap_or_default();
-        self.state_what_is_held(&services, classes)?;
-        self.give_numbers_their_types();
+        self.make_ready(classes);
         if format == Format::Binary {
             self.warn_of_what_is_not_held(classes);
         }
@@ -117,7 +89,7 @@ impl Project {
 
     /// Writes the place as a place file, in the format that the file's ending says, in the
     /// place of any file there.
-    pub fn write_place(&mut self, classes: &Rc<ClassDb>, file: &Path) -> Result<(), Problem> {
+    pub fn write_place(&mut self, classes: &ClassDb, file: &Path) -> Result<(), Problem> {
         let ending = file.extension().unwrap_or_default();
         let format = if ending.eq_ignore_ascii_case("rbxl") {
             Format::Binary
@@ -153,48 +125,13 @@ impl Project {
         found
     }
 
-    /// Puts the property that a file holds in the place of each that is a view of it, with
-    /// the value the loader gives it.
-    fn state_what_is_held(
-        &mut self,
-        services: &[Ref],
-        classes: &Rc<ClassDb>,
-    ) -> Result<(), Problem> {
-        let mut views = Vec::new();
-        for (id, name) in self.not_held() {
-            let class = self.dom.get_by_ref(id).map(|it| it.class);
-            let link = class.and_then(|class| classes.link(&class, &name));
-            if let Some(link) = link.filter(|link| link.view(&name).is_some()) {
-                views.push((id, name, link.stored.to_string()));
-            }
-        }
-        if views.is_empty() {
-            return Ok(());
-        }
-        let loaded = load_dom(&self.dom, services, classes).map_err(|why| {
-            self.at_root(
-                &format!("the project's tree could not be made: {why}"),
-                "Correct what it names in the project's files",
-            )
-        })?;
-        let made: HashMap<_, _> = loaded.instances.into_iter().collect();
-        for (id, view, stored) in views {
-            let value = made.get(&id).map(|made| loaded.model.get(*made, &stored));
-            let (Some(Ok(value)), Some(instance)) = (value, self.dom.get_by_ref_mut(id)) else {
-                continue;
-            };
-            if let Some(value) = held(&instance.class, &stored, &value) {
-                instance.properties.remove(&view.as_str().into());
-                instance.properties.insert(stored.as_str().into(), value);
-            }
-        }
-        Ok(())
-    }
-
-    fn give_numbers_their_types(&mut self) {
+    /// States each value as a file holds it: by the property that files have, and a number
+    /// as one of its type.
+    fn make_ready(&mut self, classes: &ClassDb) {
         let all: Vec<Ref> = self.dom.descendants().map(|it| it.referent()).collect();
         for id in all {
             if let Some(instance) = self.dom.get_by_ref_mut(id) {
+                hold(instance, classes);
                 for (name, value) in &mut instance.properties {
                     if let Some(right) = of_its_type(&instance.class, name, value) {
                         *value = right;

@@ -918,18 +918,52 @@ fn cancelling_subscriptions_says_what_it_lacks() {
     assert!(why.contains("put back the provider"), "{why}");
 }
 
-/// A folder whose world is in a place file is not exported without it.
+/// A folder whose world is in a place file is exported with it.
 #[test]
-fn a_folder_that_takes_its_world_from_a_place_file_is_not_exported_alone() {
-    let game = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/projects/code-only"
-    );
-    let to = format!("{}/half.rbxlx", env!("CARGO_TARGET_TMPDIR"));
-    for from in ["placewright.toml", "default.project.json"] {
-        let refused = run(&["export", &format!("{game}/{from}"), &to]);
-        assert!(!refused.status.success(), "{}", stdout(&refused));
-        assert!(stderr(&refused).contains("takes its world from"));
+fn a_folder_that_takes_its_world_from_a_place_file_is_exported_with_it() {
+    let folder = no_folder("exported-over");
+    let code = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/projects/code-only");
+    let code = code.canonicalize().unwrap();
+    let code = code
+        .to_str()
+        .unwrap()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "/");
+    let tree = |file: &str| {
+        let printed = run(&["tree", file, "--properties"]);
+        assert!(printed.status.success(), "{}", stderr(&printed));
+        stdout(&printed)
+    };
+    let whole = tree(&code);
+    assert!(whole.contains("[Part] Baseplate") && whole.contains("[Folder] Code"));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (from, to) in [
+        ("placewright.toml", "a.rbxl"),
+        ("default.project.json", "b.rbxlx"),
+    ] {
+        let to = format!("{folder}/{to}");
+        let exported = run(&["export", &format!("{code}/{from}"), &to]);
+        assert!(exported.status.success(), "{}", stderr(&exported));
+        assert_eq!(tree(&to), whole);
     }
-    assert!(!std::path::Path::new(&to).exists());
+
+    // Two places of one folder, named as a folder, each with its own world.
+    std::fs::write(format!("{folder}/Other.rbxlx"), SMALL_PLACE).unwrap();
+    let game = format!("{folder}/placewright.toml");
+    let text = format!(
+        "[game]\nname = \"Two\"\nid = 7\n\n\
+         [[places]]\nid = 11\nfile = \"{code}\"\nworld = \"b.rbxlx\"\nstart = true\n\n\
+         [[places]]\nid = 12\nfile = \"{code}\"\nworld = \"Other.rbxlx\"\n"
+    );
+    std::fs::write(&game, text).unwrap();
+    let other = format!("{folder}/c.rbxl");
+    let exported = run(&["export", &game, "--place", "12", &other]);
+    assert!(exported.status.success(), "{}", stderr(&exported));
+    let other = tree(&other);
+    assert!(other.contains("[Folder] Code") && !other.contains("[SpawnLocation]"));
+
+    let refused = run(&["export", &game, &format!("{folder}/b.rbxlx")]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stderr(&refused).contains("takes its world from"));
+    assert_eq!(tree(&format!("{folder}/b.rbxlx")), whole);
 }
