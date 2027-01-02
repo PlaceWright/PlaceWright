@@ -145,23 +145,40 @@ Images come through the same `ImageFeed` as a part's. A layer that shows an imag
 
 ## Input
 
-Each event goes to the interface first. The objects under the pointer are found from the uppermost down, through what is not `Active`; the first `Active` one **sinks** the event. A sunk event still reaches `UserInputService`, with `gameProcessedEvent` true.
+Each event goes to the interface first, to the objects under the pointer from the uppermost down. How far it goes, and whether the game still gets it, is as measured in Studio, and differs between the mouse and a finger. What the interface takes is **sunk**: it still reaches `UserInputService`, with `gameProcessedEvent` true, and presses nothing in the world.
 
+| The uppermost object | The first mouse button | The other buttons | A finger |
+|---|---|---|---|
+| A button, `Active` | Stops | Stops | Stops |
+| A button, `Active` off, `Modal` or not | Stops | Stops | Goes on |
+| A `TextBox`, `Active` | Stops | Shuts | Stops |
+| A `TextBox`, `Active` off | Stops | Goes on | Goes on |
+| Anything else, `Active` | Shuts | Shuts | Stops |
+| Anything else, `Active` off | Goes on | Goes on | Goes on |
+
+- **Stops:** the object is told, and nothing under it. Sunk.
+- **Shuts:** what is under it in the same layer is told too, and a button there is clicked or a `TextBox` typed in; the layers below are not. Sunk. So an `Active` backdrop of a dialog keeps clicks from the world and from other `ScreenGui`s, and not from the buttons behind it in its own.
+- **Goes on:** to what is under it, in any layer, and to the game.
+- An object with `Interactable` off, and all in it, is as if it were not there, for every event.
 - A `ScrollingFrame`, a button and a `TextBox` are `Active` unless set otherwise; a frame, a label and an image are not.
-- `MouseEnter`, `MouseLeave`, `MouseMoved` and `InputChanged` reach every object under the pointer, covered or not. The pointer coming and going also fires `InputBegan` and `InputEnded` with `MouseMovement`.
-- A press fires `InputBegan` down to the object that sinks it. The first button takes the click: `MouseButton1Down`, `MouseButton1Up`, and `MouseButton1Click` and `Activated` if it came up on the button it went down on. A button with `Active` off fires `MouseButton1Click` and not `Activated`, and does not sink.
-- `InputEnded` for a button goes to what is under the pointer when it comes up.
-- A button with `Interactable` off takes no press.
-- The wheel scrolls the uppermost `ScrollingFrame` that has room, by 100 pixels a notch, down before across, or else turns a `UIPageLayout`. The thumb can be dragged.
+- On a `SurfaceGui` what would shut a layer takes nothing: a press on an `Active` frame there is the world's too. A `BillboardGui` is as a `ScreenGui`.
+
+What is told:
+
+- Movement shuts at what is `Active`, and at the `TextBox` being typed in, and stops at nothing. `MouseEnter`, `MouseLeave`, `MouseMoved` and `InputChanged` reach all it comes to. The pointer coming and going also fires `InputBegan` and `InputEnded` with `MouseMovement`.
+- A press fires `MouseButton1Down`, then `InputBegan` on all it comes to. Coming up on the same button, it fires `MouseButton1Click`, `MouseButton1Up` and, if the button is `Active`, `Activated`; then `InputEnded`. The second button fires `MouseButton2Click`, `SecondaryActivated` and `MouseButton2Up`, whatever `Active`.
+- `InputEnded` for a button goes to what was told of the press, wherever the pointer is by then, or to what is under the pointer if nothing was. Whether the release is sunk goes by where it is, so a press on a button let go of over the world ends with `gameProcessedEvent` false. The end of a drag, of a hold on a scroll bar and of a press on the engine's own interface is always sunk (**Proposed** for the last, which was not measured).
+- The wheel stops at the uppermost `ScrollingFrame` with `ScrollingEnabled`, and goes through buttons and text boxes to it. One with no room leaves it to what it is in, and not to what is under it. It scrolls by 100 pixels a notch, down before across. It turns a `UIPageLayout` too. Anything `Active` shuts. The thumb can be dragged.
 - A press on a layer in the world goes along the camera's ray. What physics holds hides it when it is nearer, unless `AlwaysOnTop`. Only a layer whose `Active` is on takes input.
-- **`InputSink`** says what of the input over an object stops at it: presses alone, or the wheel and movement too. An `Active` object takes all, whatever it says.
+- The engine's own interface, in `CoreGui`, is in layers above the game's, and its panels are `Active`: no press on them comes to the game's interface or to the world.
+- **`InputSink`** stops presses alone at an object, or the wheel and movement too. **Proposed:** it is built as its documentation says. In Studio it stopped nothing, neither in a new place nor in one saved with `InputSinkEnabled` 2.
 - Clicks on one button within half a second of each other are counted, for the second value of `Activated`.
-- The second mouse button, or holding a finger, fires `SecondaryActivated`.
+- Holding a finger fires `SecondaryActivated`.
 - With a tool in hand, a click on a `SurfaceGui` further from the character than its `ToolPunchThroughDistance` is the tool's.
 - After each frame the pointer is looked at again, so a dialog that opened under a pointer at rest is noticed.
 - While the camera holds the mouse, the interface has no pointer. A `Modal` button that shows frees it.
 
-- A finger presses, drags and lets go as the first mouse button does. One on a `ScrollingFrame` or a `UIPageLayout` that moves more than 10 pixels scrolls it instead and presses nothing, and the canvas glides on when it leaves. Where `ElasticBehavior` lets it, the canvas follows a finger past its end by less and less and springs back. Each finger is followed by itself.
+- A finger clicks every button it comes to, so one with `Active` off and the one under it both. `MouseButton1Down` and `MouseButton1Up` go to the uppermost button alone, through an `Active` frame in its layer and through any `TextBox`, as in Studio. One on a `ScrollingFrame` or a `UIPageLayout` that moves more than 10 pixels scrolls it instead and presses nothing, and the canvas glides on when it leaves. Where `ElasticBehavior` lets it, the canvas follows a finger past its end by less and less and springs back. Each finger is followed by itself.
 
 Positions a script is given, `InputObject.Position` and the numbers of the mouse signals, count from below the top bar, as `AbsolutePosition` does. `UserInputService:GetMouseLocation` counts from the window's corner.
 

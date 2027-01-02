@@ -180,6 +180,64 @@ impl PartWorld for Floor {
     }
 }
 
+/// As in Studio: whether the game gets the end of a click goes by where that is, and not by
+/// where the click began.
+#[test]
+fn the_game_gets_the_end_of_a_click_by_where_it_is() {
+    let world = World::played();
+    world.run(
+        r#"
+        local player = game:GetService("Players").LocalPlayer
+        local screen = Instance.new("ScreenGui")
+        local frame = Instance.new("Frame")
+        frame.Active = true
+        frame.Size = UDim2.fromOffset(200, 200)
+        frame.Parent = screen
+        screen.Parent = player.PlayerGui
+        frame.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                print("frame")
+            end
+        end)
+        local mouse = player:GetMouse()
+        for _, name in { "Button1Down", "Button1Up" } do
+            mouse[name]:Connect(function() print(name) end)
+        end
+        local service = game:GetService("UserInputService")
+        for _, name in { "InputBegan", "InputEnded" } do
+            service[name]:Connect(function(input, processed)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    print(name, processed)
+                end
+            end)
+        end
+        "#,
+    );
+    world.runtime.render_step(STEP);
+    let to = |x: f32| InputEvent::MouseMove {
+        position: [x, 100.0],
+        delta: [0.0; 2],
+    };
+    let down = InputEvent::MouseButtonDown(MouseButton::Left);
+    let up = InputEvent::MouseButtonUp(MouseButton::Left);
+    world.frame(&[to(100.0), down, to(500.0), up]);
+    let mut lines = world.lines();
+    lines.sort();
+    let began_on_it = ["Button1Up", "InputBegan true", "InputEnded false", "frame"];
+    assert_eq!(lines, began_on_it);
+    world.frame(&[down, to(100.0), up]);
+    let mut lines = world.lines().split_off(4);
+    lines.sort();
+    let ended_on_it = [
+        "Button1Down",
+        "InputBegan false",
+        "InputEnded true",
+        "frame",
+    ];
+    assert_eq!(lines, ended_on_it);
+    world.assert_no_errors();
+}
+
 #[test]
 fn the_mouse_says_what_it_points_at_and_what_is_done_with_it() {
     let world = World::played();

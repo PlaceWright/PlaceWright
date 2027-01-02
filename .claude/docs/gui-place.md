@@ -97,7 +97,7 @@ The three that lie over a page have `Enabled` off in the file, and a script show
 | `Typing` | `EchoBox` (`ClearTextOnFocus` on), `KeepBox` (off) and `NoteBox` (`MultiLine`) are echoed in `EchoLabel`, `KeepLabel` and `NoteLabel` as they are typed in; `FocusLabel` tells which lost the focus and whether by Enter |
 | `Tweens` | `TweenButton` plays tweens of position, size, colour, transparency and rotation, each with its own easing, there and back; `TweenState` tells |
 | `Tips` | The page's `Tooltip` follows the pointer over `TooltipTarget` |
-| `DialogCard` | `OpenDialogButton` shows the page's `DialogBackdrop`, whose `Dialog.DialogConfirm` and `Dialog.DialogCancel` close it; `DialogResult` tells how |
+| `DialogCard` | `OpenDialogButton` shows the page's `DialogBackdrop`, whose `Dialog.DialogConfirm` and `Dialog.DialogCancel` close it; `DialogResult` tells how. The mouse goes through the backdrop to the buttons behind it, and a finger does not |
 | `Absolute` | `AbsoluteLabel` tells the `AbsolutePosition`, `AbsoluteSize` and `AbsoluteRotation` of `AbsoluteArea.AbsoluteSample`; `TurnButton` turns it by 15 |
 | `Runtime` | Fills `RuntimeRow` with `Made1` to `Made6` through `Instance.new`, setting `Font` and `CornerRadius`. `CoreGuiLabel` tells whether `SetCoreGuiEnabled` worked, which turns off the player list, chat and backpack |
 
@@ -151,7 +151,6 @@ They are not on Roblox, so Studio shows none of them: a comparison of the Images
 - How wide each of the 42 families sets its line, which weights are drawn as another, and which families have an italic of their own.
 - How far a border, and a `UIStroke` in each mode and position, reaches past its frame.
 - `UITableLayout` with both fills on, and `UIFlexItem` ratios.
-- What `InputBegan` and `InputEnded` tell for the pointer entering, pressing and leaving.
 - Whether both slots and their overlays still agree in a window that makes the gallery shrink.
 - The scroll bars: their look, whether they take room from the canvas, and what the wheel does on `BothScroller`.
 - How bright GUIs in the world are, and which of two overlapping billboards is in front.
