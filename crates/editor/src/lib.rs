@@ -13,6 +13,7 @@ pub mod document;
 pub mod explorer;
 pub mod handles;
 pub mod icons;
+pub mod making;
 pub mod output;
 pub mod pick;
 pub mod properties;

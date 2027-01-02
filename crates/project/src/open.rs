@@ -15,7 +15,7 @@ use crate::source::Source;
 use crate::{over, read, Problem, Project};
 
 /// The file that says what a whole game is.
-const GAME_FILE: &str = "placewright.toml";
+pub(crate) const GAME_FILE: &str = "placewright.toml";
 
 /// Where a game's assets are when its file does not say, from that file's folder.
 const ASSETS: &str = "assets";
@@ -141,14 +141,14 @@ fn open_project(
     })
 }
 
-fn place_bytes(path: &Path) -> Result<Vec<u8>, Problem> {
+pub(crate) fn place_bytes(path: &Path) -> Result<Vec<u8>, Problem> {
     std::fs::read(path).map_err(|why| {
         let what = format!("the place file cannot be read: {why}");
         Problem::new(path, None, what, "Check its path")
     })
 }
 
-fn not_a_place(path: &Path, why: &placewright_place::Error) -> Problem {
+pub(crate) fn not_a_place(path: &Path, why: &placewright_place::Error) -> Problem {
     Problem::new(
         path,
         None,
@@ -210,7 +210,7 @@ pub fn name_of(path: &Path) -> String {
     })
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
 }
 
@@ -284,7 +284,7 @@ pub fn alone(place: &Path) -> Alone {
     found
 }
 
-fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
+pub(crate) fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
     let line = why.span().map(|span| {
         let before = text.as_bytes().iter().take(span.start);
         before.filter(|byte| **byte == b'\n').count() + 1
@@ -296,14 +296,25 @@ fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
     Problem::new(game, line, what, "Correct it there")
 }
 
+/// Whether two paths are of one place.
+pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
+    let whole = |path: &Path| {
+        let file = project_file(path);
+        file.canonicalize().unwrap_or(file)
+    };
+    whole(one) == whole(other)
+}
+
 /// What a game's file, in `folder`, says of this place, if it has it among its own.
-fn entry_of<'d>(document: &'d DocumentMut, folder: &Path, place: &Path) -> Option<&'d Table> {
-    let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let place = whole(place);
+pub(crate) fn entry_of<'d>(
+    document: &'d DocumentMut,
+    folder: &Path,
+    place: &Path,
+) -> Option<&'d Table> {
     let places = document.get("places").and_then(Item::as_array_of_tables);
     places.into_iter().flatten().find(|entry| {
         let file = entry.get("file").and_then(Item::as_str);
-        file.is_some_and(|file| whole(&project_file(&folder.join(file))) == place)
+        file.is_some_and(|file| is_same(&folder.join(file), place))
     })
 }
 

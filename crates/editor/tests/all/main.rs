@@ -12,6 +12,7 @@ mod building;
 mod changing;
 mod colours;
 mod course;
+mod making;
 mod places;
 mod player;
 mod program;

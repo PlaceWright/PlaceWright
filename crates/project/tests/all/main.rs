@@ -1,6 +1,7 @@
 //! Project folders read into the tree a place file loads as, and written.
 
 mod changes;
+mod games;
 mod open;
 mod over;
 mod problems;

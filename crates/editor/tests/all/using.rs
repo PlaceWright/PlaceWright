@@ -296,17 +296,17 @@ fn the_camera_is_brought_to_what_is_selected() {
 }
 
 #[test]
-fn with_no_place_there_is_a_way_to_open_one_and_those_opened_lately() {
+fn with_nothing_open_there_is_a_way_to_open_a_project_and_those_opened_lately() {
     let Some(mut screen) = screen() else {
         return;
     };
-    let lately = places::path(places::BASEPLATE);
-    screen.editor.state.preferences.recent =
-        vec![lately.clone(), lately.with_file_name("Gone.rbxlx")];
+    let lately = places::path("../projects/two-places");
+    let lately = std::path::absolute(lately).unwrap();
+    screen.editor.state.preferences.recent = vec![lately.clone(), lately.with_file_name("Gone")];
     screen.rest();
     keep(&screen.picture(), "first-dark.png");
-    screen.press(Role::Button, "Open a place\u{2026}");
-    assert_eq!(screen.editor.state.take_ask(), Some(Ask::ChoosePlace));
+    screen.press(Role::Button, "Open a project\u{2026}");
+    assert_eq!(screen.editor.state.take_ask(), Some(Ask::ChooseProject));
 
     // One that is gone is said to be, and is listed no more.
     screen.press(Role::Button, "Gone");
@@ -318,13 +318,16 @@ fn with_no_place_there_is_a_way_to_open_one_and_those_opened_lately() {
         std::slice::from_ref(&lately)
     );
 
-    screen.press(Role::Button, "Baseplate");
+    screen.press(Role::Button, "two-places");
     screen.rest();
     assert!(screen.editor.state.document.is_some());
-    assert_eq!(screen.editor.state.title(), "Baseplate - PlaceWright");
+    let title = screen.editor.state.title();
+    assert_eq!(title, "Two Places: lobby - PlaceWright");
     screen.editor.act("close");
     screen.rest();
-    assert!(screen.find(Role::Button, "Open a place\u{2026}").is_some());
+    assert!(screen
+        .find(Role::Button, "Open a project\u{2026}")
+        .is_some());
 }
 
 #[test]

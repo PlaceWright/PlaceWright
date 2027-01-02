@@ -32,7 +32,8 @@ const UNSEEN: Duration = Duration::from_millis(15);
 /// How the window is opened.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// The place to open at once.
+    /// What to open at once. With a picture to write or a window that is never shown, a place
+    /// is looked at as it is and nothing is asked.
     pub place: Option<PathBuf>,
     /// The window is never shown: for a check that runs by itself.
     pub hidden: bool,
@@ -44,8 +45,11 @@ pub struct Options {
 
 /// Opens the window and runs the editor in it until it is closed.
 pub fn run(mut editor: Editor, options: Options) -> Result<(), String> {
-    if let Some(place) = &options.place {
-        editor.state.open(place);
+    match &options.place {
+        // With nobody to answer, nothing is asked.
+        Some(place) if options.hidden || options.picture.is_some() => editor.state.look(place),
+        Some(place) => editor.state.open(place),
+        None => {}
     }
     let events = EventLoop::with_user_event()
         .build()
@@ -270,24 +274,43 @@ impl Shell {
                 }
             }
             // A dialog nobody sees would wait for ever.
-            Ask::ChoosePlace if self.options.hidden => {}
+            Ask::ChooseProject | Ask::ChoosePlace | Ask::ChooseFolder if self.options.hidden => {}
+            Ask::ChooseProject => {
+                let chosen = self.dialog("Open a project by its folder").pick_folder();
+                if let Some(folder) = chosen {
+                    self.editor.state.open(folder);
+                }
+            }
             Ask::ChoosePlace => {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title("Open a place")
-                    .add_filter("Places", &["rbxl", "rbxlx"]);
-                if let Some(open) = &self.open {
-                    dialog = dialog.set_parent(&*open.window);
-                }
-                let beside = self.editor.state.path().and_then(Path::parent);
-                if let Some(folder) = beside {
-                    dialog = dialog.set_directory(folder);
-                }
+                let dialog = self.dialog("Make a project of a place file");
+                let dialog = dialog.add_filter("Places", &["rbxl", "rbxlx"]);
                 if let Some(place) = dialog.pick_file() {
                     self.editor.state.open(place);
                 }
             }
+            Ask::ChooseFolder => {
+                let chosen = self.dialog("The folder for the project").pick_folder();
+                let making = self.editor.state.making.as_mut();
+                if let Some((making, folder)) = making.zip(chosen) {
+                    making.choose_folder(folder);
+                }
+            }
         }
         self.next = Some(Instant::now());
+    }
+
+    /// A dialog of the system's, which begins beside the project that is open.
+    fn dialog(&self, title: &str) -> rfd::FileDialog {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(open) = &self.open {
+            dialog = dialog.set_parent(&*open.window);
+        }
+        let document = self.editor.state.document.as_ref();
+        let project = document.and_then(|document| document.game()?.parent());
+        if let Some(folder) = project.and_then(Path::parent) {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog
     }
 
     fn write_picture(&mut self, events: &ActiveEventLoop) {

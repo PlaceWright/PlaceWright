@@ -44,19 +44,27 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                 }
             }
         }
+        let mut brings = false;
         if let Some(document) = &state.document {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let name = egui::RichText::new(document.name())
+                let name = egui::RichText::new(document.title())
                     .font(super::style::semibold(13.0))
                     .color(state.colour(Use::TextStrong));
                 ui.label(name)
                     .on_hover_text(document.path().display().to_string());
+                if document.can_be_brought_in() {
+                    let button = Button::new("Bring into the project").frame(true);
+                    brings = ui.add(button.fill(state.colour(Use::Button))).clicked();
+                }
                 if let Some(why) = document.only_looked_at() {
                     let words = egui::RichText::new("only to look at");
                     ui.label(words.color(state.colour(Use::Warning)))
                         .on_hover_text(why);
                 }
             });
+        }
+        if brings {
+            state.bring_in();
         }
     });
 }

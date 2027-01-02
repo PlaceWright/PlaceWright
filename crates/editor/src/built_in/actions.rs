@@ -5,15 +5,34 @@ use std::rc::Rc;
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
 use crate::commands::{may_leave, History};
-use crate::document::{name_of, Document};
+use crate::document::Document;
 use crate::icons::Icon;
+use crate::making::folder_name;
 use crate::registry::{Action, Adding, Button, MenuEntry, MenuItem, Registry, Shortcut};
 use crate::state::{Ask, State};
 
 pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     to.action(
-        Action::new("open", "Open\u{2026}", |state| state.ask(Ask::ChoosePlace))
-            .about("Open a place file"),
+        Action::new("open", "Open project\u{2026}", |state| {
+            state.ask(Ask::ChooseProject);
+        })
+        .about("Open a project by its folder"),
+    )?;
+    to.action(Action::new("new", "New project\u{2026}", State::start_new))?;
+    to.action(
+        Action::new("import", "Import a place file\u{2026}", |state| {
+            state.ask(Ask::ChoosePlace);
+        })
+        .about("Make a project of a .rbxl or .rbxlx file, which stays as it is"),
+    )?;
+    let can_bring = |state: &State| {
+        let document = state.document.as_ref();
+        document.is_some_and(Document::can_be_brought_in)
+    };
+    to.action(
+        Action::new("bring-in", "Bring into the project", State::bring_in)
+            .about("Make a folder of this place file in the project, to change it here")
+            .can(can_bring),
     )?;
     to.action(Action::new("close", "Close", State::close).can(|state| state.document.is_some()))?;
     to.action(Action::new("quit", "Quit", |state| state.ask(Ask::Quit)))?;
@@ -103,8 +122,11 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     let of = |id: &str| MenuItem::Action(id.to_owned());
     let drawn = |draw: fn(&mut Ui, &mut State, &Registry)| MenuItem::Drawn(Rc::new(draw));
     for (menu, group, id, item) in [
+        ("File", "place", "new", of("new")),
         ("File", "place", "open", of("open")),
         ("File", "place", "recent", drawn(recent)),
+        ("File", "place", "import", of("import")),
+        ("File", "place", "bring-in", of("bring-in")),
         ("File", "place", "close", of("close")),
         ("File", "leave", "quit", of("quit")),
         ("Edit", "history", "undo", of("undo")),
@@ -127,6 +149,7 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     }
 
     for (modifiers, key, action) in [
+        (Modifiers::COMMAND, Key::N, "new"),
         (Modifiers::COMMAND, Key::O, "open"),
         (Modifiers::COMMAND, Key::Q, "quit"),
         (Modifiers::COMMAND, Key::Z, "undo"),
@@ -200,7 +223,7 @@ fn recent(ui: &mut Ui, state: &mut State, _: &Registry) {
     ui.add_enabled_ui(!places.is_empty(), |ui| {
         ui.menu_button("Opened lately", |ui| {
             for path in places {
-                let entry = ui.button(name_of(&path));
+                let entry = ui.button(folder_name(&path));
                 if entry.on_hover_text(path.display().to_string()).clicked() {
                     state.open(path);
                     ui.close();

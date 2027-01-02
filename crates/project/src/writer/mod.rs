@@ -1,7 +1,7 @@
 //! Writing: a tree as a new folder, and a change back to the file it came from.
 
 mod changes;
-mod disk;
+pub(crate) mod disk;
 mod edit;
 mod file;
 mod folder;

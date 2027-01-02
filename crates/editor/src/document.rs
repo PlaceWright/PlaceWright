@@ -9,6 +9,7 @@ use std::sync::Arc;
 use placewright_core::{DataModel, InstanceId};
 use placewright_native::loose::{mesh_unions, Around};
 use placewright_place::{SkipReason, Unions};
+use placewright_project::game::{game_name, start_place};
 pub use placewright_project::name_of;
 use placewright_project::{Alone, Form, Source};
 
@@ -18,13 +19,18 @@ use crate::commands::{Edit, History};
 const GAME: &str = "placewright.toml";
 
 /// Why a place file is not changed here.
-const IN_A_FILE: &str = "This place is a file, and its world is changed in Studio. To change \
-                         it here, make a folder of it: placewright-cli import";
+const IN_A_FILE: &str = "This place is a file by itself, which is only looked at. Import it to \
+                         change it";
+
+/// The same of one that a project lists.
+const IN_A_PROJECT: &str = "This place is a file, and its world is changed in Studio. Bring it \
+                            into the project to change it here";
 
 /// A place that is open.
 pub struct Document {
     path: PathBuf,
     name: String,
+    title: String,
     model: DataModel,
     /// Another for every opening, so that what is kept of one is not taken for another's.
     serial: u64,
@@ -37,14 +43,20 @@ pub struct Document {
     sources: HashMap<InstanceId, Source>,
     /// What the game it is of has for it. `None` for a tree that no file was opened for.
     alone: Option<Alone>,
+    /// The file of the project it is open as a part of.
+    game: Option<PathBuf>,
+    /// Whether it is kept as a place file.
+    is_file: bool,
 }
 
 impl Document {
     /// A place that can be changed.
     pub fn new(path: PathBuf, model: DataModel) -> Document {
         static OPENED: AtomicU64 = AtomicU64::new(1);
+        let name = name_of(&path);
         Document {
-            name: name_of(&path),
+            title: name.clone(),
+            name,
             path,
             model,
             serial: OPENED.fetch_add(1, Ordering::Relaxed),
@@ -53,6 +65,8 @@ impl Document {
             unions: Arc::default(),
             sources: HashMap::new(),
             alone: None,
+            game: None,
+            is_file: false,
         }
     }
 
@@ -63,6 +77,21 @@ impl Document {
 
     pub fn name(&self) -> String {
         self.name.clone()
+    }
+
+    /// The name of its project, and its own where that is another.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The `placewright.toml` of the project it is open as a part of, if it is of one.
+    pub fn game(&self) -> Option<&Path> {
+        self.game.as_deref()
+    }
+
+    /// Whether it is a place file of a project, which can have it as a folder.
+    pub fn can_be_brought_in(&self) -> bool {
+        self.is_file && self.game.is_some()
     }
 
     pub fn serial(&self) -> u64 {
@@ -141,11 +170,19 @@ impl Document {
 }
 
 /// Opens a place, with a warning for each thing in it that is left out: a place file, a
-/// project folder, or the first place of a game by its `placewright.toml`. This is the one
-/// way in, whatever a place is kept as.
-pub fn open(path: &Path) -> Result<(Document, Vec<String>), String> {
-    if path.file_name().is_some_and(|name| name == GAME) {
-        return open(&first_place(path)?);
+/// project folder, or the first place of a game by its `placewright.toml` or its folder. This
+/// is the one way in, whatever a place is kept as. `game` is the file of the project it is
+/// opened as a part of, and only then can it be saved.
+pub fn open(path: &Path, game: Option<&Path>) -> Result<(Document, Vec<String>), String> {
+    let own = match path.file_name() {
+        Some(name) if name == GAME => path.to_owned(),
+        _ => path.join(GAME),
+    };
+    if own.is_file() {
+        let place = start_place(&own).map_err(|why| why.to_string())?;
+        // One in the same folder is named by its file, or this would go round.
+        let place = placewright_project::project_file(&place);
+        return open(&place, game);
     }
     let classes = Rc::new(placewright_classdata::class_db());
     let alone = placewright_project::alone(path);
@@ -166,29 +203,22 @@ pub fn open(path: &Path) -> Result<(Document, Vec<String>), String> {
     let boxes = unions.boxes.iter();
     warnings.extend(boxes.map(|(name, why)| format!("{name} is shown as its box: {why}")));
     let mut document = Document::new(path.to_owned(), opened.model);
-    if opened.form != Form::Project {
-        document.only_looked_at = Some(IN_A_FILE.to_owned());
+    if let Some(game) = game.map(game_name).filter(|game| *game != document.name) {
+        document.title = format!("{game}: {}", document.name);
     }
+    document.game = game.map(Path::to_owned);
+    document.is_file = opened.form != Form::Project;
+    document.only_looked_at = match (document.is_file, &alone.world, game) {
+        (true, _, None) => Some(IN_A_FILE.to_owned()),
+        (true, _, Some(_)) => Some(IN_A_PROJECT.to_owned()),
+        (false, Some(world), _) => Some(format!(
+            "The world of this place is in a place file, {}, and is changed in Studio",
+            world.display()
+        )),
+        (false, None, _) => None,
+    };
     document.sources = opened.sources;
     document.alone = Some(alone);
     document.unions = Arc::new(unions);
     Ok((document, warnings))
-}
-
-/// The place a game begins in, or its first.
-fn first_place(game: &Path) -> Result<PathBuf, String> {
-    let said = |why: String| format!("{}: {why}", game.display());
-    let text = std::fs::read_to_string(game).map_err(|why| said(why.to_string()))?;
-    let document: toml_edit::DocumentMut = text.parse().map_err(|why| said(format!("{why}")))?;
-    let places = document
-        .get("places")
-        .and_then(|all| all.as_array_of_tables());
-    let places: Vec<_> = places.into_iter().flatten().collect();
-    let starts = |place: &&&toml_edit::Table| {
-        place.get("start").and_then(toml_edit::Item::as_bool) == Some(true)
-    };
-    let first = places.iter().find(starts).or(places.first());
-    let file = first.and_then(|place| place.get("file")?.as_str());
-    let file = file.ok_or_else(|| said("it lists no place".to_owned()))?;
-    Ok(game.parent().unwrap_or(Path::new("")).join(file))
 }

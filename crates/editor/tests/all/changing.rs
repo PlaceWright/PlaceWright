@@ -164,8 +164,7 @@ fn a_place_that_is_a_file_is_only_looked_at() {
     assert!(!screen.editor.state.begin("Anything"));
     let said = screen.troubles();
     assert!(
-        said.iter()
-            .any(|line| line.contains("placewright-cli import")),
+        said.iter().any(|line| line.contains("Import it")),
         "{said:?}"
     );
 }

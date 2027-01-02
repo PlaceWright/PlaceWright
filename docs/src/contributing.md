@@ -56,7 +56,7 @@ cargo run -p placewright-player -- fixtures/places/01-baseplate/Baseplate.rbxlx
 
 The first build compiles everything and takes a while; later ones compile only what changed. A window opens with a character standing on the Baseplate. Any `.rbxl` or `.rbxlx` file or Rojo project of yours can go in its place, and `fixtures/places/` has one for most features. Add `--release` after `cargo run` for a player that runs at full speed.
 
-`cargo run -p placewright-editor -- <place>` opens the same place in the editor, which only looks at a place file. It can change a place kept as a folder in Rojo's format, with a `default.project.json`, but cannot save it yet. With no place it asks for one.
+`cargo run -p placewright-editor` opens the editor, which works on projects: folders with a `placewright.toml`. Give it a `.rbxl` or `.rbxlx` file or a Rojo project and it asks where the project is to be, and makes one; the place file itself is never changed. It can build in a world, but cannot save it yet.
 
 ### 3. Run the checks
 

@@ -15,6 +15,7 @@ use crate::building::Clipboard;
 use crate::commands::{self, Edit};
 use crate::document::{self, name_of, Document};
 use crate::explorer::Explorer;
+use crate::making::{self, Making};
 use crate::output::{Level, Output};
 use crate::pick::{self, Surfaces};
 use crate::properties::{Kind, Property};
@@ -35,8 +36,12 @@ const LEAST_BALL: f32 = 1.5;
 /// Something only the window can do, which whoever draws the editor is asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// The system's dialog to choose a place.
+    /// The system's dialog to choose a project's folder, to open it.
+    ChooseProject,
+    /// The one to choose a place file, to make a project of it.
     ChoosePlace,
+    /// The one to choose a folder for what is being [made](State::making).
+    ChooseFolder,
     /// A folder shown in the system's file manager.
     ShowFolder(PathBuf),
     Quit,
@@ -44,9 +49,24 @@ pub enum Ask {
 
 /// A place on its way to being open.
 struct Opening {
-    path: PathBuf,
+    name: String,
+    does: Opens,
     /// Whether the window has said so: reading a place stops it from being drawn.
     told: bool,
+}
+
+/// What is read, and what is done first.
+enum Opens {
+    /// A project, or what one is to be made of once that was asked.
+    Given(PathBuf),
+    /// A place as it is, to look at.
+    Look(PathBuf),
+    Made(Making),
+    /// The place file of a project, which is first made a folder there.
+    BroughtIn {
+        game: PathBuf,
+        place: PathBuf,
+    },
 }
 
 /// The part under the pointer, and for where the pointer and the camera were it is that.
@@ -124,6 +144,10 @@ pub struct State {
     pub(crate) cursor_held: bool,
     over: Option<Over>,
     opening: Option<Opening>,
+    /// The project being made, while the person is asked how.
+    pub making: Option<Making>,
+    /// Why the last one was not made.
+    pub(crate) making_failed: Option<String>,
     asks: VecDeque<Ask>,
     actions: VecDeque<String>,
     /// Whether the computer is set to dark.
@@ -161,6 +185,8 @@ impl State {
             cursor_held: false,
             over: None,
             opening: None,
+            making: None,
+            making_failed: None,
             asks: VecDeque::new(),
             actions: VecDeque::new(),
             dark: false,
@@ -182,50 +208,134 @@ impl State {
         self.dark = dark;
     }
 
-    /// Wants a place opened, in place of the one that is. It is read once the window has
-    /// said that it is being.
+    /// Wants something opened, in place of what is. A project is read once the window has said
+    /// that it is being; of anything else a project can be made, which is asked about first.
     pub fn open(&mut self, path: impl Into<PathBuf>) {
+        let path = path.into();
+        self.start_opening(name_of(&path), Opens::Given(path));
+    }
+
+    /// Wants a place opened as it is, with no question asked and no project round it: for a
+    /// check that runs by itself. What is changed in it is not saved.
+    pub fn look(&mut self, path: impl Into<PathBuf>) {
+        let path = path.into();
+        self.start_opening(name_of(&path), Opens::Look(path));
+    }
+
+    /// Makes a project the way that was chosen, and opens it.
+    pub fn make(&mut self, making: Making) {
+        self.start_opening(making.name(), Opens::Made(making));
+    }
+
+    /// Asks where a new project is to be.
+    pub fn start_new(&mut self) {
+        self.making = Some(Making::New { to: None });
+        self.making_failed = None;
+    }
+
+    /// Makes a folder in the project of the place file that is open, and opens that.
+    pub fn bring_in(&mut self) {
+        let Some(document) = self.document.as_ref().filter(|it| it.can_be_brought_in()) else {
+            return;
+        };
+        if let Some(game) = document.game() {
+            let does = Opens::BroughtIn {
+                game: game.to_owned(),
+                place: document.path().to_owned(),
+            };
+            self.start_opening(document.name(), does);
+        }
+    }
+
+    fn start_opening(&mut self, name: String, does: Opens) {
+        self.making = None;
+        self.making_failed = None;
         self.opening = Some(Opening {
-            path: path.into(),
+            name,
+            does,
             told: false,
         });
     }
 
-    /// The place being opened, for the window to say. It is read after this.
+    /// What is being opened, for the window to say. It is read after this.
     pub(crate) fn tell_opening(&mut self) -> Option<String> {
         let opening = self.opening.as_mut()?;
         opening.told = true;
-        Some(name_of(&opening.path))
+        Some(opening.name.clone())
     }
 
     pub fn is_opening(&self) -> bool {
         self.opening.is_some()
     }
 
-    /// Reads the place that is to be opened, once the window has said so.
+    /// Reads what is to be opened, once the window has said so.
     pub(crate) fn finish_opening(&mut self) {
         let Some(opening) = self.opening.take_if(|opening| opening.told) else {
             return;
         };
-        let given = opening.path;
-        let path = std::path::absolute(&given).unwrap_or_else(|_| given.clone());
-        match document::open(&path) {
+        let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        match opening.does {
+            Opens::Look(path) => self.read(None, &whole(&path)),
+            Opens::Given(path) => match making::opens(&whole(&path)) {
+                Ok(making::Opens::Place { game, place }) => self.read(Some(&game), &place),
+                Ok(making::Opens::Asks(making)) => self.making = Some(making),
+                Err(why) => {
+                    self.preferences.recent.retain(|other| *other != path);
+                    self.output.say(Level::Error, why);
+                }
+            },
+            Opens::Made(making) => match making.make() {
+                Ok(made) => {
+                    self.read(Some(&made.game), &made.place);
+                    self.say_notes(made.notes);
+                }
+                Err(why) => {
+                    self.output.say(Level::Error, &why);
+                    self.making_failed = Some(why);
+                    self.making = Some(making);
+                }
+            },
+            Opens::BroughtIn { game, place } => {
+                let classes = placewright_classdata::class_db();
+                match placewright_project::game::bring_in(&game, &place, &classes) {
+                    Ok((folder, notes)) => {
+                        self.read(Some(&game), &folder);
+                        self.say_notes(notes);
+                    }
+                    Err(why) => self.output.say(Level::Error, why.to_string()),
+                }
+            }
+        }
+    }
+
+    fn say_notes(&mut self, notes: Vec<String>) {
+        for note in notes {
+            self.output.say(Level::Plain, note);
+        }
+    }
+
+    /// Reads a place, of a project if it is of one, and shows it.
+    fn read(&mut self, game: Option<&Path>, place: &Path) {
+        let project = game.and_then(Path::parent);
+        match document::open(place, game) {
             Ok((document, warnings)) => {
                 if self.document.is_some() {
                     // What was said of the last place is not said of this one.
                     self.output.clear();
                 }
-                let name = path.display();
+                let name = place.display();
                 self.output.say(Level::Plain, format!("opened {name}"));
                 for warning in warnings {
                     self.output.say(Level::Warning, warning);
                 }
-                self.preferences.opened(&path);
+                if let Some(project) = project {
+                    self.preferences.opened(project);
+                }
                 self.show(document);
             }
             Err(error) => {
                 let recent = &mut self.preferences.recent;
-                recent.retain(|other| *other != path && *other != given);
+                recent.retain(|other| Some(other.as_path()) != project);
                 self.output.say(Level::Error, error);
             }
         }
@@ -585,7 +695,7 @@ impl State {
     /// What the window is called.
     pub fn title(&self) -> String {
         match &self.document {
-            Some(document) => format!("{} - PlaceWright", document.name()),
+            Some(document) => format!("{} - PlaceWright", document.title()),
             None => "PlaceWright".to_owned(),
         }
     }

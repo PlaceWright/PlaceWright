@@ -82,8 +82,9 @@ impl Screen {
         }
     }
 
+    /// Opens a place as it is, to look at.
     pub fn open(&mut self, place: &Path) {
-        self.editor.state.open(place);
+        self.editor.state.look(place);
         self.rest();
     }
 

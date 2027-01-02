@@ -223,6 +223,22 @@ It writes the project's own instances and not our tree, as `import` starts from 
 
 Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. So does a project laid over each of them. That it opens in Studio is [to verify](to-verify.md).
 
+## A game's folder
+
+`placewright_project::game` is for a program that works on [whole projects](../editor.md#opening-a-project), those with a `placewright.toml`, as the editor does.
+
+| Function | Does |
+|---|---|
+| `look_at(path)` | Tells what a path is of: a `Game` and the place to begin with, a `PlaceFile`, a Rojo project that is `Unlisted` in the game above it, a `Project` of no game, or a `Folder` with none of these |
+| `ways(project)` | How a game can be made round a Rojo project, the best first: `Above`, `Moved` into `places/`, or `Beside`. `Way::moves` lists what would be moved, and `Way::make` does it |
+| `add(game, project)` | Lists a Rojo project as one more place. Places without an id are given one, as a game of several needs them |
+| `import(place, assets, to)`, `begin(to)` | A game in an empty folder, of a place file or of ground and a `SpawnLocation` |
+| `bring_in(game, place)` | Writes a place file of the game as a folder in `places/`, and lists that |
+
+- A repository is told by `.git`, a folder or a file, and git is not run. At the top of one only `Beside` is offered: what moves there has to be told to git.
+- A move goes through `.placewright-moving` in the same folder, by renaming. If one rename fails, those before it are taken back.
+- What fails leaves nothing behind, and a place file is only ever read.
+
 ## The samples
 
 `fixtures/projects/` has a folder for each sample, all of our own making, and beside it the place Rojo built from it. The test wants the same tree from both: every instance in order, every property, and every reference to the same instance. After changing a sample, or for a new version of Rojo:

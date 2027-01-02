@@ -11,6 +11,7 @@
 //! The reader is our own, made from Rojo's public documentation and from what Rojo is seen
 //! to build. Where the two differ it does what Rojo does.
 
+pub mod game;
 mod json;
 mod luau;
 mod open;

@@ -3,13 +3,22 @@
 Part of the [headless core design](../core-design.md): `crates/editor`, the program `placewright-editor`. What the whole editor is to be is in [editor.md](../editor.md).
 
 ```sh
-cargo run -p placewright-editor                 # a first screen: open a place, or one opened lately
-cargo run -p placewright-editor -- <place>      # a project folder, its .project.json, or a .rbxl or .rbxlx
+cargo run -p placewright-editor                 # a first screen: open a project, make one, or one opened lately
+cargo run -p placewright-editor -- <path>       # a project's folder, a Rojo project, or a .rbxl or .rbxlx
 ```
 
-It shows a place's world, its tree and its properties, and runs no script. A project folder is changed in it; a place file is only looked at, since its world is changed in Studio. How a place is changed is in [changing a place](editor-changes.md). A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
+It shows a place's world, its tree and its properties, and runs no script. A project is changed in it, and [of anything else one is made](#opening) first. How a place is changed is in [changing a place](editor-changes.md). A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
 
-For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and `--gpu software` draws with no graphics card.
+For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and with either of them a place is looked at as it is and nothing is asked. `--gpu software` draws with no graphics card.
+
+## Opening
+
+What opens what is in [editor.md](../editor.md#opening-a-project). `State::open(path)` does it for the dialog, a dropped file and the command line alike: `placewright_project::game::look_at` tells what the path is of, and a project is opened at once. For anything else `State::making` holds the question, which `screens/making.rs` draws, and the answer is done by [`game`](project-folders.md#a-games-folder).
+
+- `State::look(path)` opens a place as it is, with no project: for the tests and for a check that runs by itself. It is never saved.
+- A project of several places opens at its start place, unless one of them was given.
+- A place file that a project lists is shown, and **Bring into the project** makes it a folder there. One whose `world` is a place file is shown too, and cannot be brought in yet.
+- What is opened lately is listed by the projects' folders.
 
 ## One device
 

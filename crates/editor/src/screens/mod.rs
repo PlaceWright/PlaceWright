@@ -4,6 +4,7 @@
 pub mod bar;
 mod first;
 mod insert;
+mod making;
 pub mod parts;
 pub mod style;
 mod world;
@@ -25,10 +26,13 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     egui::Panel::top("bar")
         .frame(bar)
         .show(ui, |ui| bar::show(ui, state, registry));
-    // Before any tool of the view or a list hears the keys.
-    bar::shortcuts(ui, state, registry);
+    // Before any tool of the view or a list hears the keys, and none while something is asked.
+    if state.making.is_none() {
+        bar::shortcuts(ui, state, registry);
+    }
     if state.document.is_none() {
         first::show(ui, state);
+        making::show(ui, state);
         return;
     }
     for side in [Side::Left, Side::Right, Side::Below] {
@@ -39,6 +43,7 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .frame(around)
         .show(ui, |ui| world::show(ui, state, registry));
     insert::show(ui, state);
+    making::show(ui, state);
     first::show_opening(ui, state);
 }
 
