@@ -70,6 +70,39 @@ pub fn script_name(class: &str, stored: &str) -> Option<&'static str> {
     matches.first().copied()
 }
 
+/// The type of the property stored or named `name` on `class`, or none where the database
+/// does not know it.
+pub fn data_type(class: &str, name: &str) -> Option<&'static DataType<'static>> {
+    descriptor(class, name).map(|property| &property.data_type)
+}
+
+/// The type a file stores the property `name` of `class` as, where that is another than
+/// scripts see: a part's colour is stored in bytes.
+pub fn stored_type(class: &str, name: &str) -> Option<VariantType> {
+    let property = descriptor(class, script_name(class, name)?)?;
+    let PropertyKind::Canonical {
+        serialization: PropertySerialization::SerializesAs(key),
+    } = &property.kind
+    else {
+        return None;
+    };
+    match data_type(class, key)? {
+        DataType::Value(kind) => Some(*kind),
+        _ => None,
+    }
+}
+
+/// The newer properties that files store in place of `name` on `class`: `TextureContent`
+/// for a decal's `Texture`. Most properties have none.
+pub fn replaced_by(class: &str, name: &str) -> Vec<&'static str> {
+    match descriptor(class, name).map(|property| &property.kind) {
+        Some(PropertyKind::Canonical {
+            serialization: PropertySerialization::Migrate(migration),
+        }) => migration.new_property_names().to_vec(),
+        _ => Vec::new(),
+    }
+}
+
 /// Whether the migration turns a content id into a `Content`. The database does not
 /// expose which operation a migration is, so this asks it to migrate a content id.
 fn is_content_id_migration(migration: &PropertyMigration<'_>) -> bool {

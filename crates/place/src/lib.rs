@@ -1,7 +1,8 @@
 //! Loads place files into the core instance tree, and reads animations saved as model
 //! files into clips (see [`read_animation`]).
 //!
-//! Takes bytes, not paths: reading the disk is the caller's job. Nothing here reads
+//! Takes bytes, not paths: reading the disk is the caller's job. Instances that came
+//! another way, as from a project folder, go in by [`load_dom`]. Nothing here reads
 //! the disk or the environment: both readers are given the bundled reflection
 //! database, never one found on the machine.
 
@@ -31,7 +32,7 @@ use placewright_classdata::{convert, names, opaque, other_variant, script_name};
 use placewright_core::tags::Tags;
 use placewright_core::{ClassDb, DataModel, InstanceId, Value, ValueType};
 use rbx_dom_weak::{Instance, WeakDom};
-use rbx_types::{Ref, Variant};
+use rbx_types::{Attributes, BinaryString, Color3uint8, MaterialColors, Ref, Variant, VariantType};
 
 /// Per-instance bookkeeping that is never loaded, by script name.
 const DROPPED: [&str; 6] = [
@@ -167,9 +168,7 @@ pub fn load(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Error> {
 /// there is, which ends the process. Do not load binary places from strangers until
 /// that is closed.
 pub fn load_with_report(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<(DataModel, Report), Error> {
-    let mut model = DataModel::new(classes.clone());
-    let report = load_into(bytes, classes, &mut model, None)?;
-    Ok((model, report))
+    load_into(bytes, classes, DataModel::new(classes.clone()), None)
 }
 
 /// Loads a model file, binary or XML, into a new tree, and says what was left out.
@@ -182,8 +181,47 @@ pub fn load_model(
 ) -> Result<(DataModel, InstanceId, Report), Error> {
     let mut model = DataModel::new(classes.clone());
     let holder = model.create("Folder")?;
-    let report = load_into(bytes, classes, &mut model, Some(holder))?;
+    let (model, report) = load_into(bytes, classes, model, Some(holder))?;
     Ok((model, holder, report))
+}
+
+/// A tree made from a [`WeakDom`]: see [`load_dom`].
+pub struct Loaded {
+    /// The tree.
+    pub model: DataModel,
+    /// What holds the top instances, where they were loaded as a model.
+    pub holder: Option<InstanceId>,
+    /// Each instance that was loaded with the one made for it, parents before children.
+    /// Two services of one class have one instance between them.
+    pub instances: Vec<(Ref, InstanceId)>,
+    /// The instances left out, with everything under them.
+    pub skipped: Vec<(Ref, Skipped)>,
+}
+
+/// Loads instances that did not come from a place file's bytes: those of `top` and all
+/// that is under them.
+///
+/// They go through the conversion a file's do, and what a file would have rounded is
+/// rounded, so the tree is the one [`load_with_report`] makes from the same instances
+/// saved as a place in the XML format.
+pub fn load_dom(dom: &WeakDom, top: &[Ref], classes: &Rc<ClassDb>) -> Result<Loaded, Error> {
+    let model = DataModel::new(classes.clone());
+    convert_dom(dom, top, classes, model, None, true)
+}
+
+/// Loads instances as [`load_dom`] does, as [`load_model`] loads a model file: they need
+/// not be services, and are in a `Folder` with no parent, the [`Loaded::holder`].
+pub fn load_dom_model(dom: &WeakDom, top: &[Ref], classes: &Rc<ClassDb>) -> Result<Loaded, Error> {
+    let mut model = DataModel::new(classes.clone());
+    let holder = model.create("Folder")?;
+    convert_dom(dom, top, classes, model, Some(holder), true)
+}
+
+/// Reads a place or model file, binary or XML, into the tree the file's reader makes,
+/// with nothing converted. For [`load_dom`], and for what is made of several files.
+pub fn read_dom(bytes: &[u8]) -> Result<WeakDom, Error> {
+    let format = detect(bytes).ok_or(Error::UnknownFormat)?;
+    read(bytes, format).map_err(|message| Error::Malformed { format, message })
 }
 
 /// Loads a file's instances into a tree: under `holder`, or as services where there is
@@ -191,26 +229,69 @@ pub fn load_model(
 fn load_into(
     bytes: &[u8],
     classes: &Rc<ClassDb>,
-    model: &mut DataModel,
+    model: DataModel,
     holder: Option<InstanceId>,
-) -> Result<Report, Error> {
+) -> Result<(DataModel, Report), Error> {
     let format = detect(bytes).ok_or(Error::UnknownFormat)?;
     let dom = read(bytes, format).map_err(|message| Error::Malformed { format, message })?;
+    let top = dom.root().children();
+    let loaded = convert_dom(&dom, top, classes, model, holder, false)?;
+    let skipped = loaded.skipped.into_iter().map(|(_, left)| left).collect();
+    Ok((loaded.model, Report { format, skipped }))
+}
 
-    let mut report = Report {
-        format,
-        skipped: Vec::new(),
-    };
-    let created = create_instances(&dom, classes, model, holder, &mut report)?;
-    let ids: HashMap<Ref, InstanceId> = created.iter().copied().collect();
-    for (referent, id) in &created {
+/// The one conversion, for a file's instances and for any others. `round` is for those
+/// that were not in a file: what a file stores less exactly is made so.
+fn convert_dom(
+    dom: &WeakDom,
+    top: &[Ref],
+    classes: &Rc<ClassDb>,
+    mut model: DataModel,
+    holder: Option<InstanceId>,
+    round: bool,
+) -> Result<Loaded, Error> {
+    let (instances, skipped) = create_instances(dom, top, classes, &mut model, holder)?;
+    let ids: HashMap<Ref, InstanceId> = instances.iter().copied().collect();
+    for (referent, id) in &instances {
         if let Some(instance) = dom.get_by_ref(*referent) {
-            set_properties(instance, *id, classes, &ids, model)?;
+            set_properties(instance, *id, classes, &ids, &mut model, round)?;
         }
     }
     // Nothing is connected yet, but leave no events behind for the first listener.
     model.take_pending();
-    Ok(report)
+    Ok(Loaded {
+        model,
+        holder,
+        instances,
+        skipped,
+    })
+}
+
+/// The value as a file gives it back, where that is not as it was put in: a part's colour
+/// is in bytes, an attribute's text is bytes too, and the colours of terrain are there for
+/// every material.
+fn rounded(class: &str, name: &str, variant: &Variant) -> Option<Variant> {
+    match variant {
+        Variant::Color3(color)
+            if names::stored_type(class, name) == Some(VariantType::Color3uint8) =>
+        {
+            Some(Color3uint8::from(*color).into())
+        }
+        Variant::MaterialColors(colors) => MaterialColors::decode(&colors.encode())
+            .ok()
+            .map(Into::into),
+        Variant::Attributes(attributes) => {
+            let stored = attributes.iter().map(|(name, value)| {
+                let value = match value {
+                    Variant::String(text) => BinaryString::from(text.as_bytes()).into(),
+                    other => other.clone(),
+                };
+                (name.clone(), value)
+            });
+            Some(stored.collect::<Attributes>().into())
+        }
+        _ => None,
+    }
 }
 
 /// Reads the file into the reader's own tree, or says why not.
@@ -321,31 +402,29 @@ fn check_binary_framing(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Creates every instance that is kept, parents before children and in file order,
-/// and returns each file reference with the instance made for it.
+/// and returns each reference with the instance made for it, and what was left out.
+#[allow(clippy::type_complexity)]
 fn create_instances(
     dom: &WeakDom,
+    top: &[Ref],
     classes: &ClassDb,
     model: &mut DataModel,
     holder: Option<InstanceId>,
-    report: &mut Report,
-) -> Result<Vec<(Ref, InstanceId)>, Error> {
+) -> Result<(Vec<(Ref, InstanceId)>, Vec<(Ref, Skipped)>), Error> {
+    let mut skipped = Vec::new();
     let mut skip = |instance: &Instance, reason| {
-        report.skipped.push(Skipped {
+        let left = Skipped {
             class: instance.class.to_string(),
             name: instance.name.clone(),
             reason,
-        });
+        };
+        skipped.push((instance.referent(), left));
     };
     let mut created = Vec::new();
     // Instances still to make, each with its parent; `None` marks a service. A
     // stack, not recursion, so that a deep file cannot overflow ours.
-    let mut pending: Vec<(Ref, Option<InstanceId>)> = dom
-        .root()
-        .children()
-        .iter()
-        .rev()
-        .map(|child| (*child, holder))
-        .collect();
+    let mut pending: Vec<(Ref, Option<InstanceId>)> =
+        top.iter().rev().map(|child| (*child, holder)).collect();
     while let Some((referent, parent)) = pending.pop() {
         let Some(instance) = dom.get_by_ref(referent) else {
             continue;
@@ -379,7 +458,7 @@ fn create_instances(
                 .map(|child| (*child, Some(id))),
         );
     }
-    Ok(created)
+    Ok((created, skipped))
 }
 
 /// Whether the value is an empty tag list or an empty attribute map.
@@ -400,6 +479,7 @@ fn set_properties(
     classes: &ClassDb,
     ids: &HashMap<Ref, InstanceId>,
     model: &mut DataModel,
+    round: bool,
 ) -> Result<(), Error> {
     let class = instance.class.as_str();
     let resolve = |referent: Ref| ids.get(&referent).copied();
@@ -433,7 +513,8 @@ fn set_properties(
                 continue;
             }
         }
-        let value = convert(variant, kind.as_ref(), &resolve);
+        let stored = round.then(|| rounded(class, name, variant)).flatten();
+        let value = convert(stored.as_ref().unwrap_or(variant), kind.as_ref(), &resolve);
         if is_empty_collection(&value) {
             continue;
         }
