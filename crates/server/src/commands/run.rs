@@ -54,6 +54,7 @@ use crate::commands::panel_seen::Seen;
 use crate::commands::place::{from_env, read_till, DATA_URL_VAR, PAYMENTS_VAR, REDIS_URL_VAR};
 use crate::commands::start::{self, AdminPanel, Serving};
 use crate::commands::stop::Stop;
+use crate::commands::version::version;
 use crate::commands::{flags, pack};
 use crate::launcher::child::{self, ChildSetup};
 use crate::launcher::ports::{PortPool, PortRange};
@@ -1050,14 +1051,10 @@ fn payments(options: &Options) -> Result<Option<String>, String> {
     Ok(Some(file.clone()))
 }
 
-/// Says which PlaceWright this is and which build it serves: the first line of each start,
+/// Says which PlaceWright this is and which build of the game it serves: the first line of each start,
 /// once the log is kept, so that the log has it too.
 fn say_version() {
-    eprintln!(
-        "placewright-server: PlaceWright {}, build {}",
-        env!("CARGO_PKG_VERSION"),
-        placewright_roles::build::id()
-    );
+    eprintln!("placewright-server: {}", version());
 }
 
 /// Writes a line of the start, unless the banner says it.

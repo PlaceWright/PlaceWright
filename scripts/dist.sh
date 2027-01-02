@@ -26,6 +26,7 @@
 # not draw. --at-once plays that many places at the same time (train.py).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/commit.sh
 target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$target"
 target="$(cd "$target" && { pwd -W 2>/dev/null || pwd; })"

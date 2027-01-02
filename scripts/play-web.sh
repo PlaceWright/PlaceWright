@@ -34,6 +34,7 @@ if [[ -z "$place" ]]; then
 fi
 
 bash scripts/build-web.sh ${build[@]+"${build[@]}"}
+source scripts/commit.sh
 cargo build --release -p placewright-server -p placewright-cli
 rm -rf "$target/web/pack"
 "$target/release/placewright-cli" pack "$target/web/pack" --side client > /dev/null

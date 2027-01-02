@@ -29,8 +29,8 @@ fn program(dir: &Path) -> PathBuf {
     })
 }
 
-/// The start's first line, up to the build. The log leaves out the program's name.
-const VERSION: &str = concat!("PlaceWright ", env!("CARGO_PKG_VERSION"), ", build ");
+/// The start's first line, up to the commit. The log leaves out the program's name.
+const VERSION: &str = concat!("PlaceWright ", env!("CARGO_PKG_VERSION"), ", ");
 
 #[test]
 fn started_with_no_arguments_beside_its_config_it_serves_and_says_how() {

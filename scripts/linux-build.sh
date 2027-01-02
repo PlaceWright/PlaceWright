@@ -22,6 +22,7 @@
 # are new. scripts/linux-needs.py checks what came out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/commit.sh
 
 image=placewright-linux
 build_image() {
@@ -69,7 +70,7 @@ programs | trained)
     # Files that have not changed keep their time, so cargo builds only what has. The
     # programs come back on standard output, as a tar.
     git -c core.autocrlf=false -c core.eol=lf archive "$tree" |
-        MSYS_NO_PATHCONV=1 docker run --rm --init --interactive --env CARGO_BUILD_JOBS --volume "$volume:/work" "$image" bash -c '
+        MSYS_NO_PATHCONV=1 docker run --rm --init --interactive --env CARGO_BUILD_JOBS --env PLACEWRIGHT_COMMIT --volume "$volume:/work" "$image" bash -c '
             set -euo pipefail
             exec 3>&1 >&2
             mkdir -p /tmp/tree /work/repo
@@ -90,7 +91,7 @@ programs | trained)
     if [[ "$profile" == trained ]]; then
         # again <image> <command>: in the folder the first build left.
         again() {
-            MSYS_NO_PATHCONV=1 docker run --rm --init --env CARGO_BUILD_JOBS --env CARGO_HOME=/work/cargo \
+            MSYS_NO_PATHCONV=1 docker run --rm --init --env CARGO_BUILD_JOBS --env PLACEWRIGHT_COMMIT --env CARGO_HOME=/work/cargo \
                 --env RUSTUP_HOME=/work/rustup --volume "$volume:/work" --workdir /work/repo "$1" \
                 bash -c "set -euo pipefail; PATH=/work/cargo/bin:\$PATH; $2"
         }
@@ -109,7 +110,7 @@ cargo)
     exec docker run --rm --init --user "$(id -u):$(id -g)" \
         --volume "$PWD:$PWD" --volume "$rustup:$rustup" --volume "$cargo:$cargo" \
         --workdir "$PWD" --env HOME=/tmp --env "RUSTUP_HOME=$rustup" --env "CARGO_HOME=$cargo" \
-        --env CARGO_ENCODED_RUSTFLAGS "$image" "$cargo/bin/cargo" "$@"
+        --env CARGO_ENCODED_RUSTFLAGS --env PLACEWRIGHT_COMMIT "$image" "$cargo/bin/cargo" "$@"
     ;;
 *)
     echo "linux-build: programs <profile> <folder>, or cargo <argument>..." >&2

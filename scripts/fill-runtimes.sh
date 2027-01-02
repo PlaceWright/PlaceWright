@@ -27,6 +27,7 @@
 # holds options to hand to dist.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/commit.sh
 target="${CARGO_TARGET_DIR:-target}"
 out="$target/release/runtimes"
 

@@ -13,7 +13,7 @@
 mod commands;
 mod launcher;
 
-use commands::{admin, place, run, start};
+use commands::{admin, place, run, start, version};
 
 use std::process::ExitCode;
 
@@ -291,11 +291,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         "--version" | "-V" => {
-            println!(
-                "placewright-server {}, build {}",
-                env!("CARGO_PKG_VERSION"),
-                placewright_roles::BUILD_ID
-            );
+            println!("placewright-server: {}", version::version());
             Ok(())
         }
         other => match run::Command::named(other).map(|command| run::parse(command, rest)) {
