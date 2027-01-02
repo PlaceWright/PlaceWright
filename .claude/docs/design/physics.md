@@ -105,7 +105,7 @@ The first sync reads all of `Workspace`. Each one after follows the tree's journ
 
 It runs once per scheduler step, between `Stepped` and `PostSimulation`. The host hands the script runtime a function with `Runtime::set_simulation`, and the runtime calls it there with the tree and the step's length; the player gives it the physics step. A move made by the simulation is written with `DataModel::set_quietly`, which stores the value and queues no events, so `Changed` does not fire for a part that physics moves.
 
-Setting `Anchored` from a script makes the next `sync` replace the body: an anchored part stops where it is, and one let go goes on as fast as its velocities say, which it keeps. A velocity a script writes to an unanchored part's `AssemblyLinearVelocity` or `AssemblyAngularVelocity`, one that is not what physics last wrote there, is given to its body.
+Setting `Anchored` from a script makes the next `sync` replace the body: an anchored part stops where it is, and one let go goes on as fast as its velocities say, which it keeps, [but for those a client gave it](characters-over-the-wire.md#loose-parts). A velocity a script writes to an unanchored part's `AssemblyLinearVelocity` or `AssemblyAngularVelocity`, one that is not what physics last wrote there, is given to its body.
 
 A part a script puts somewhere by its `CFrame` takes its assembly along at once: the script crate asks `PartWorld::moved_along` and writes the others quietly. By its `Position` or a turn it moves alone, and `reseat` has a `WeldConstraint` hold it where it then is; a weld with offsets puts it back.
 
