@@ -15,6 +15,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
 | [joining-files.md](design/joining-files.md) | Joining three versions of a file of instances, as after a git merge: which instances are one, what is asked, and how the result is written |
+| [project-assets.md](design/project-assets.md) | Working on assets named by their path in the project, `asset://`, on finding those names in scripts, or on renaming a file with what names it |
+| [asset-uploads.md](design/asset-uploads.md) | Working on uploading a project's assets to Roblox, the record of them, or a place written out with their ids |
 | [dev-runner.md](design/dev-runner.md) | Working on `placewright-cli dev`: what it watches, how it starts the game again, how its processes end, which file an error is in, roblox-ts and trusting a folder |
 | [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and how the `stories` command shows a story, at which sizes and with what kept |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
@@ -123,8 +125,9 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-packager` | apk, core, classdata, place, project, rig, script, pack, assets, native, roles, payments, sound, video, mesh, physics, render, simulation, http1, http, `serde_json`, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe`, `intel_tex_2`, `ctt-astcenc`, `vorbis_rs` | No |
 | `placewright-admin` | roles, native, http, `axum`, `tokio`, `tokio-rustls`, `rustls`, `sqlx` with SQLite, `serde`, `serde_json`, `argon2`, `getrandom`, `sha2`, `url` | No |
 | `placewright-apk` | native, pack, `base64`, `crc32fast`, `getrandom`, `miniz_oxide`, `rcgen`, `ring`, `rsa`, `rustls` | No |
-| `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json` | No |
-| `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
+| `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json`; on Windows and macOS, `keyring` | No |
+| `placewright-upload` | packager, place, pack, download, native, sound, core, `sha2`, `serde_json` | No |
+| `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui` | No |
 | `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
 | `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, stories, `ctrlc`, `notify`, `serde_json` | No |
 | `placewright-stories` | core, classdata, script, project, simulation, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `pollster`, `serde_json` | No |

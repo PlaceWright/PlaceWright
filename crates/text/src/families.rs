@@ -109,7 +109,7 @@ pub(crate) fn is_asset(address: &str) -> bool {
             .get(..word.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(word))
     };
-    start("rbxassetid://") || start("http://") || start("https://")
+    start("rbxassetid://") || start("asset://") || start("http://") || start("https://")
 }
 
 /// One face of a game's own font family.

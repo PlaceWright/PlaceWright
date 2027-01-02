@@ -19,6 +19,8 @@ placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-native.workspace = true
 placewright-packager.workspace = true
+placewright-download.workspace = true
+placewright-upload.workspace = true
 placewright-payments.workspace = true
 # The window of `stories`, and its pictures.
 placewright-stories.workspace = true

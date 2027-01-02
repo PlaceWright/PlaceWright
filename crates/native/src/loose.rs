@@ -1,20 +1,23 @@
 //! A place played with no pack: the files of its assets folder, which are named for the
-//! asset ids the place asks for, taken as the packager would take them. Whoever plays the
+//! asset ids the place asks for or by their own paths, taken as the packager would take them. Whoever plays the
 //! place opens it and finds the folder, with `placewright-project`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use placewright_core::value::asset::{asset_id, references_to};
+use placewright_core::value::asset::{
+    asset_id, canonical, project_path, reference_to_path, references_to,
+};
 use placewright_core::DataModel;
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
 use placewright_payments::Sales;
 use placewright_place::{make_unions, pack_animation, supply, ModelFile, StandsFor, Unions};
 use placewright_roles::PlaceId;
 
+use crate::asset_lock::{self, Lock};
 use crate::details::Details;
-use crate::{files, sounds};
+use crate::{asset_folder, files, sounds};
 
 /// Where what a place played with no pack needs is, beside what is in it.
 #[derive(Clone, Debug)]
@@ -27,75 +30,143 @@ pub struct Around {
     pub game: Option<PathBuf>,
 }
 
-/// Adds every file of an assets folder that the engine can use, under the ways a place
+/// A file of an assets folder, and every way the game may name it.
+struct Named {
+    path: PathBuf,
+    /// Its content id in the pack.
+    ours: String,
+    /// The ids it stands for: the one it is named for, or those it was uploaded under.
+    ids: Vec<u64>,
+    /// Its own path in the folder, as a reference.
+    by_path: Option<String>,
+}
+
+impl Named {
+    fn references(&self) -> impl Iterator<Item = String> + '_ {
+        let by_id = self.ids.iter().flat_map(|id| references_to(*id));
+        by_id.chain(self.by_path.clone())
+    }
+}
+
+/// The files of an assets folder that are named for ids or by their paths.
+fn named(around: &Around) -> Result<Vec<Named>, String> {
+    let folder = &around.assets;
+    let mut paths = asset_folder::by_path(folder).files;
+    let mut all = Vec::new();
+    for (id, path) in files::numbered(folder) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let by_path = paths.remove(&*name).map(|_| reference_to_path(&name));
+        all.push(Named {
+            ours: ids::asset(id),
+            ids: vec![id],
+            by_path,
+            path,
+        });
+    }
+    let taken: HashSet<u64> = all.iter().flat_map(|file| file.ids.clone()).collect();
+    let lock = match &around.game {
+        Some(game) => Lock::read(&asset_lock::beside(game))?,
+        None => Lock::default(),
+    };
+    all.extend(paths.into_iter().map(|(name, path)| {
+        let reference = reference_to_path(&name);
+        let uploaded = lock
+            .ids()
+            .filter(|(id, file)| *file == name && !taken.contains(id));
+        Named {
+            ours: ids::named(&reference),
+            ids: uploaded.map(|(id, _)| id).collect(),
+            by_path: Some(reference),
+            path,
+        }
+    }));
+    Ok(all)
+}
+
+/// Adds every file of the assets folder that the engine can use, under the ways a place
 /// writes its reference, made into what a pack holds as the packager makes it. A model
 /// file goes in as a model, as an animation if it holds one, and as the image or the
 /// animation it names in place of being one. A file the engine cannot use is left out, and
 /// so is one of a kind `wanted` does not name.
 pub fn add(
     builder: &mut PackBuilder,
-    folder: &Path,
+    around: &Around,
     wanted: impl Fn(Kind) -> bool,
 ) -> Result<(), String> {
+    let folder = &around.assets;
     let mut classes = None;
-    // The assets that others stand for, and those that are in the pack as they are.
+    let all = named(around)?;
+    // Every way of naming a file, to the file's place in the list.
+    let mut known: HashMap<String, usize> = HashMap::new();
+    for (at, file) in all.iter().enumerate() {
+        known.extend(
+            file.references()
+                .map(|reference| (canonical(&reference), at)),
+        );
+    }
+    // The files that others stand for, and those that are in the pack as they are.
     let mut stand_ins = HashMap::new();
     let mut held = HashSet::new();
-    let files = files::numbered(folder);
-    for (id, path) in files.iter().cloned() {
-        let bytes = files::read(&path)?;
-        let ours = ids::asset(id);
+    for (at, file) in all.iter().enumerate() {
+        let bytes = files::read(&file.path)?;
         if FileType::of(&bytes) == FileType::Model {
             let classes = classes.get_or_insert_with(|| Rc::new(placewright_classdata::class_db()));
-            let Ok(mut file) = ModelFile::open(&bytes, classes) else {
+            let Ok(mut model) = ModelFile::open(&bytes, classes) else {
                 continue;
             };
-            if wanted(Kind::Animation) && file.has_animation() {
+            if wanted(Kind::Animation) && model.has_animation() {
                 if let Ok(animation) = pack_animation(&bytes) {
-                    builder.add(&ours, Kind::Animation, animation);
-                    held.insert(id);
+                    builder.add(&file.ours, Kind::Animation, animation);
+                    held.insert(at);
                 }
             }
-            if !held.contains(&id) {
-                let named = file.stands_for(true).or_else(|| file.stands_for(false));
+            if !held.contains(&at) {
+                let named = model.stands_for(true).or_else(|| model.stands_for(false));
                 let of = named.and_then(|named| match named {
-                    StandsFor::Image(of) | StandsFor::Animation(of) => asset_id(&of),
+                    StandsFor::Image(of) | StandsFor::Animation(of) => {
+                        known.get(&canonical(&of)).copied()
+                    }
                 });
-                stand_ins.extend(of.map(|of| (id, of)));
+                stand_ins.extend(of.map(|of| (at, of)));
             }
-            if wanted(Kind::Model) && !file.is_animation() {
-                let unions = file.make_unions(&|reference| asset(&files, reference));
+            // A model is loaded by its id alone.
+            if wanted(Kind::Model) && !model.is_animation() && !file.ids.is_empty() {
+                let unions = model.make_unions(&|reference| asset(&all, &known, reference));
                 add_unions(builder, &unions);
-                if let Ok(model) = file.write() {
-                    builder.add(&ids::model(id), Kind::Model, model);
+                if let Ok(made) = model.write() {
+                    for id in &file.ids {
+                        builder.add(&ids::model(*id), Kind::Model, made.clone());
+                    }
                 }
             }
             continue;
         }
         if let Ok((kind, made)) = supply(&bytes) {
             if wanted(kind) {
-                builder.add(&ours, kind, made.into_owned());
-                held.insert(id);
+                builder.add(&file.ours, kind, made.into_owned());
+                held.insert(at);
             }
         }
     }
-    for id in &held {
-        for reference in references_to(*id) {
-            builder.alias(&reference, &ids::asset(*id));
+    let mut alias = |file: &Named, ours: &str| {
+        for reference in file.references() {
+            builder.alias(&reference, ours);
         }
-    }
-    for (&id, &first) in &stand_ins {
-        let mut of = first;
+        // A thumbnail of it is looked for under the id of its own.
+        for id in &file.ids {
+            if ids::asset(*id) != ours {
+                builder.alias(&ids::asset(*id), ours);
+            }
+        }
+    };
+    for (at, file) in all.iter().enumerate() {
+        let mut of = at;
         // One may name another that names a third, and two may name each other.
-        for _ in 0..stand_ins.len() {
+        for _ in 0..=stand_ins.len() {
             of = stand_ins.get(&of).copied().unwrap_or(of);
         }
         if held.contains(&of) {
-            let ours = ids::asset(of);
-            builder.alias(&ids::asset(id), &ours);
-            for reference in references_to(id) {
-                builder.alias(&reference, &ours);
-            }
+            alias(file, &all[of].ours);
         }
     }
     for scheme in ids::NAMED_FOLDERS {
@@ -117,21 +188,26 @@ pub fn add(
     Ok(())
 }
 
+/// The bytes of an asset of the listed files, by the reference a place has to it.
+fn asset(all: &[Named], known: &HashMap<String, usize>, reference: &str) -> Option<Vec<u8>> {
+    files::read(&all[*known.get(&canonical(reference))?].path).ok()
+}
+
 /// Makes the unions of a place into meshes, with the files of the assets folder.
 pub fn mesh_unions(model: &mut DataModel, assets: &Path) -> Unions {
     // The folder is listed once, however many parts of however many unions are looked for.
-    let files = std::cell::OnceCell::new();
+    let listed = std::cell::OnceCell::new();
     make_unions(model, &|reference| {
-        asset(files.get_or_init(|| files::numbered(assets)), reference)
+        let (numbered, paths): &(BTreeMap<u64, PathBuf>, _) = listed.get_or_init(|| {
+            let numbered = files::numbered(assets).into_iter().collect();
+            (numbered, asset_folder::by_path(assets).files)
+        });
+        let path = match project_path(reference) {
+            Some(path) => paths.get(path)?,
+            None => numbered.get(&asset_id(reference)?)?,
+        };
+        files::read(path).ok()
     })
-}
-
-/// The bytes of an asset, of the files of an assets folder in order, by the reference a
-/// place has to it.
-fn asset(files: &[(u64, PathBuf)], reference: &str) -> Option<Vec<u8>> {
-    let id = asset_id(reference)?;
-    let (known, path) = files.get(files.partition_point(|(known, _)| *known < id))?;
-    (*known == id).then(|| files::read(path).ok()).flatten()
 }
 
 /// Adds the meshes a place's unions were made into.
@@ -149,7 +225,7 @@ pub fn add_place(
     unions: &Unions,
 ) -> Result<(), String> {
     add_unions(builder, unions);
-    add(builder, &around.assets, |_| true)?;
+    add(builder, around, |_| true)?;
     details(around).add(builder, &around.assets)
 }
 
@@ -189,7 +265,7 @@ pub fn beside(around: &Around, unions: &Unions, build: &str) -> Result<Beside, S
     let mut builder = PackBuilder::new();
     builder.store_plain();
     add_unions(&mut builder, unions);
-    add(&mut builder, &around.assets, |kind| {
+    add(&mut builder, around, |kind| {
         matches!(
             kind,
             Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound | Kind::Video
@@ -265,7 +341,7 @@ mod tests {
         std::fs::write(folder.join("rbxasset/textures/Star.png"), &png).unwrap();
         let all = |wanted: fn(Kind) -> bool| {
             let mut builder = PackBuilder::new();
-            add(&mut builder, &folder, wanted).unwrap();
+            add(&mut builder, &around, wanted).unwrap();
             builder.build("test", Sides::BOTH).unwrap().index
         };
         let (every, meshes) = (all(|_| true), all(|kind| kind == Kind::Mesh));
@@ -288,7 +364,72 @@ mod tests {
         assert!(meshes.resolve("rbxassetid://44").is_some());
         assert!(meshes.resolve("rbxassetid://42").is_none());
         // No folder is no assets, and no fault.
-        add(&mut PackBuilder::new(), &folder, |_| true).unwrap();
+        add(&mut PackBuilder::new(), &around, |_| true).unwrap();
         assert!(beside(&around, &Unions::default(), "test").is_ok());
+    }
+
+    #[test]
+    fn a_file_is_found_by_its_path_and_by_the_ids_it_was_uploaded_under() {
+        let root = std::env::temp_dir().join(format!("pw-loose-paths-{}", std::process::id()));
+        let around = Around {
+            name: "Place".to_owned(),
+            assets: root.join("assets"),
+            game: Some(root.join("placewright.toml")),
+        };
+        let folder = around.assets.join("images");
+        std::fs::create_dir_all(&folder).unwrap();
+        let png = image::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
+        std::fs::write(folder.join("Door one.png"), &png).unwrap();
+        std::fs::write(around.assets.join("42.png"), &png).unwrap();
+        let shows = "<roblox version=\"4\"><Item class=\"Decal\" referent=\"A\"><Properties>\
+             <Content name=\"Texture\"><url>asset://images/Door one.png</url></Content>\
+             </Properties></Item></roblox>";
+        std::fs::write(around.assets.join("decal.rbxmx"), shows).unwrap();
+        let uploaded = |file: &str, id, was| asset_lock::Uploaded {
+            sent: asset_lock::Sent {
+                file: file.to_owned(),
+                to: asset_lock::To::User(1),
+                from: None,
+                kind: "Image".to_owned(),
+                sha256: "0".repeat(64),
+            },
+            id,
+            model: None,
+            was,
+            reviewing: false,
+        };
+        let lock = Lock {
+            uploaded: vec![
+                uploaded("images/Door one.png", 900, vec![800, 42]),
+                uploaded("decal.rbxmx", 700, vec![]),
+            ],
+            attempts: vec![],
+        };
+        lock.write(&asset_lock::beside(around.game.as_ref().unwrap()))
+            .unwrap();
+        let mut builder = PackBuilder::new();
+        add(&mut builder, &around, |_| true).unwrap();
+        let index = builder.build("test", Sides::BOTH).unwrap().index;
+        std::fs::write(root.join(asset_lock::FILE_NAME), "<<<<<<<").unwrap();
+        let damaged = add(&mut PackBuilder::new(), &around, |_| true);
+        std::fs::remove_dir_all(&root).unwrap();
+        let door = index.resolve("asset://images/Door one.png");
+        assert!(door.is_some());
+        for named in [
+            "rbxassetid://900",
+            "rbxassetid://800",
+            "asset://decal.rbxmx",
+            "rbxassetid://700",
+            "rbxthumb://type=Asset&id=900&w=150&h=150",
+        ] {
+            assert_eq!(index.resolve(named), door, "{named}");
+        }
+        // A file named for an id goes before one uploaded under it.
+        let own = index.resolve("rbxassetid://42");
+        assert!(own.is_some() && own != door);
+        assert_eq!(index.resolve("asset://42.png"), own);
+        assert!(index.resolve("asset://images/door one.png").is_none());
+        assert!(index.resolve(&ids::model(700)).is_some());
+        assert!(damaged.unwrap_err().contains("conflict"));
     }
 }

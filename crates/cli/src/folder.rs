@@ -1,8 +1,9 @@
 //! `placewright-cli import <place> <folder> [--group-loose-parts] [--over] [--list]`: writes
 //! a place file out as a project folder.
 //!
-//! `placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>`:
-//! writes a project folder as a place file.
+//! `placewright-cli export <placewright.toml | .project.json> [--place <id>]
+//! [--user <id> | --group <id>] <file>`: writes a project folder as a place file, with the
+//! ids that the game's own assets have on Roblox in place of their paths.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -10,7 +11,7 @@ use std::path::Path;
 use placewright_packager::project;
 use placewright_project::{Alone, Folder, Options, LOOSE_PARTS};
 
-use crate::{flags, CliError};
+use crate::{assets, flags, CliError};
 
 /// Runs `import` with the arguments after it.
 pub(crate) fn import(args: &[String]) -> Result<(), CliError> {
@@ -73,9 +74,12 @@ pub(crate) fn import(args: &[String]) -> Result<(), CliError> {
 
 /// Runs `export` with the arguments after it.
 pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
-    let (mut from, mut file, mut id) = (None, None, None);
+    let (mut from, mut file, mut id, mut to) = (None, None, None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
+        if assets::owner("export: ", arg, &mut rest, &mut to)? {
+            continue;
+        }
         match arg.as_str() {
             "--place" => {
                 let needs = "export: --place needs the id of a place";
@@ -92,8 +96,13 @@ pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
         ));
     };
     let from = Path::new(from);
-    let alone = if has_ending(from, "toml") {
+    let is_game = has_ending(from, "toml");
+    let alone = if is_game {
         place_of(from, id)?
+    } else if to.is_some() {
+        return Err(CliError::usage(
+            "export: --user and --group are for a placewright.toml, which has assets",
+        ));
     } else if id.is_some() {
         return Err(CliError::usage(
             "export: --place is for a placewright.toml, which has several places",
@@ -119,6 +128,9 @@ pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
     let failed = |why: placewright_project::Problem| CliError::failed(why.to_string());
     let classes = placewright_classdata::class_db();
     let mut project = alone.read(&classes).map_err(failed)?;
+    if is_game {
+        assets::put_ids(from, to, &mut project)?;
+    }
     let written = project.write_place(&classes, Path::new(file));
     for warning in &project.warnings {
         eprintln!("placewright: warning: {warning}");

@@ -284,6 +284,8 @@ impl Assets {
         self.list = assets::list(project, &uses, &files);
         self.made = assets::made(project, places);
         self.made.extend(files.made());
+        // Every file of the folder is in the packs, so a path needs nothing of the developer.
+        self.made.retain(|made| !made.path);
         self.refused_ids = assets::refused(project, places);
         self.refused_ids.extend(files.refused());
         self.unnamed = files.unnamed;

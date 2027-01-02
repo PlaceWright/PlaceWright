@@ -32,6 +32,7 @@ placewright-cli help                      # every command and option
 |---|---|
 | `check <placewright.toml or place>` | Reads the project and its places, or one place, and says what they hold: scripts, each asset and where it stands, and what is missing |
 | `build <placewright.toml>` | Makes the outputs the project asks for. `--out <folder>` writes them elsewhere; `--runtimes <folder>` takes the runtimes from elsewhere. `--free-number` asks Google Play for a build number that is free |
+| `assets <placewright.toml>` | Lists your [assets](assets.md#name-a-file-by-its-path), what uses each and which are used nowhere. `assets rename` renames one with all that names it, and `assets upload` and `assets write-ids` are for [using them on Roblox](assets.md#use-your-files-on-roblox) |
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
@@ -154,7 +155,7 @@ placewright-cli export my-game/default.project.json "My Game.rbxl"
 
 This writes the folder as one place file, to open in Roblox Studio. End the name in `.rbxl`, or in `.rbxlx` for a file in XML. It writes over a file of that name.
 
-You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`.
+You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`. Files that you name [by their path](assets.md#use-your-files-on-roblox) and have uploaded are named by their ids there.
 
 A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file is written with that world. `export` does not write over that place file: give another name.
 

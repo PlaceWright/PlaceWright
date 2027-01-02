@@ -4,6 +4,7 @@
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod assets;
 mod dev;
 mod flags;
 mod folder;
@@ -92,12 +93,15 @@ commands:
                                 would be written and writes nothing.
                                 --group-loose-parts puts the parts directly in
                                 Workspace in one model
-  export <placewright.toml | .project.json> [--place <id>] <file>
+  export <placewright.toml | .project.json> [--place <id>]
+      [--user <id> | --group <id>] <file>
                                 write a place that is a project folder as one
                                 place file, over any file there: binary if its
                                 name ends in .rbxl, XML if in .rbxlx. Of a game
                                 with several places it is the start place, unless
-                                --place gives another's id
+                                --place gives another's id. The game's own assets
+                                are named by the ids they were uploaded under, to
+                                the user or group given if there are several
   merge-file [--path <name>] <common> <ours> <theirs>
                                 join what two sides made of a world file, instance
                                 by instance and property by property, and write it
@@ -111,6 +115,25 @@ commands:
                                 alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
+  assets <placewright.toml>     list the project's assets, what uses each, and those
+                                that are used nowhere
+  assets rename <placewright.toml> <path> <new path>
+                                give a file of the assets folder another path, in
+                                every source file that names it too
+  assets upload <placewright.toml> [--user <id> | --group <id>] [--place <id>]
+      [--file <path>]... [--id <path>=<id>]... [--anew <path>]...
+      [--key-name <name>] [--yes]
+                                say which files that the game names by their paths
+                                are not on Roblox as they are here, and with --yes
+                                send them, to be owned by that user or group.
+                                --place takes what one place names, and --file the
+                                files named. --id gives the id of a file that is
+                                there already, and --anew sends one that was
+                                refused or may be there. The key is one the wizard
+                                keeps, or PLACEWRIGHT_ROBLOX_API_KEY
+  assets write-ids <placewright.toml> [--user <id> | --group <id>] [--yes]
+                                say where the source files name an uploaded file by
+                                its path, and with --yes write its id there
   build <placewright.toml> [--out <folder>] [--runtimes <folder>]
       [--free-number [--key <file>]]
                                 bake the project's places and the engine's own
@@ -226,6 +249,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "import" => folder::import(rest),
         "export" => folder::export(rest),
         "merge-file" => merge::command(rest),
+        "assets" => assets::command(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),

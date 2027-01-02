@@ -968,6 +968,47 @@ fn a_folder_that_takes_its_world_from_a_place_file_is_exported_with_it() {
     assert_eq!(tree(&format!("{folder}/b.rbxlx")), whole);
 }
 
+/// `assets` lists the files named by their paths, with those used nowhere apart, and gives
+/// one another name in what names it.
+#[test]
+fn assets_are_listed_and_renamed() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("assets-command");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("assets/images")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
+    write("assets/images/door.bmp", &placewright_testkit::files::bmp());
+    write("assets/images/old.bmp", &placewright_testkit::files::bmp());
+    write("assets/notes.txt", b"mine");
+    write("src/Main.luau", b"return 'asset://images/door.bmp'\n");
+    write(
+        "default.project.json",
+        br#"{"name": "G", "tree": {"$className": "DataModel",
+            "ReplicatedStorage": {"Code": {"$path": "src"}}}}"#,
+    );
+    write(
+        "placewright.toml",
+        b"[game]\nname = \"G\"\n[[places]]\nid = 1\nfile = \"default.project.json\"\n",
+    );
+    let project = dir.join("placewright.toml");
+    let project = project.to_str().unwrap();
+    let output = run(&["assets", project]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    let (used, unused) = text.split_once("used nowhere: 2\n").expect(&text);
+    assert!(used.contains("asset://images/door.bmp (asset of a kind not told; used by script "));
+    assert!(unused.contains("asset://images/old.bmp") && unused.contains("notes.txt"));
+
+    let output = run(&["assets", "rename", project, "images/door.bmp", "gate.bmp"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("changed 1 name in "));
+    let source = std::fs::read_to_string(dir.join("src/Main.luau")).unwrap();
+    assert_eq!(source, "return 'asset://gate.bmp'\n");
+    assert!(dir.join("assets/gate.bmp").is_file());
+    let output = run(&["assets", "rename", project, "gone.bmp", "a.bmp"]);
+    assert_eq!(output.status.code(), Some(1));
+}
+
 /// A program that ends at once, in the place of a player.
 fn ends_at_once() -> std::path::PathBuf {
     if cfg!(windows) {
