@@ -13,6 +13,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [scheduler-and-luau.md](design/scheduler-and-luau.md) | Working on the task scheduler, resumption points, the Luau binding or setting properties from scripts |
 | [parallel-luau.md](design/parallel-luau.md) | Working on `Actor`, the parallel phase, thread safety, messages between actors or `SharedTable` |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
+| [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
 | [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
@@ -81,6 +82,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
 | `placewright-script` | core, classdata, rig, gui, interact, chat, text, players, roles, sound, terrain, mesh, solid, path, pack, `mlua` with the `luau` feature, `mlua-sys` with `luau-codegen` but for `wasm32`, `cc` to build with, `rbx_types`, `base64`, `blake2`, `blake3`, `md-5`, `sha1`, `sha2`, `unicode-normalization`, `unicode-segmentation`, `zstd` | Yes |
 | `placewright-place` | core, classdata, rig, replication, mesh, solid, pack, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database`, `image`, `claxon`, `skrifa`, `serde_json` | No |
+| `placewright-project` | core, classdata, place, `rbx_types`, `rbx_dom_weak`, `rbx_reflection`, `serde_json`, `toml_edit`, `globset`, `csv` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
 | `placewright-render` | mesh, `wgpu`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
@@ -131,7 +133,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
 | `placewright-testkit` | core, classdata, place, pack, transport, `rbx_binary`, `rbx_dom_weak`, `rbx_reflection_database`, `rbx_types`; with its `world` feature, script, physics and character. A dev-dependency only: nothing that ships links it | No |
 
-The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
+The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata, place and project crates: the first two convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
 A crate with several topics keeps a folder in `src` for each: the file with the folder's own name is its `mod.rs`, a shader lies beside the code it belongs to, and `lib.rs` re-exports what the crate offers, so a path outside the crate names no folder. A small crate stays flat.
 

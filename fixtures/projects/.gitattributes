@@ -1,0 +1,2 @@
+# The bytes are part of what is tested: a script's line endings are changed as it is read.
+* -text

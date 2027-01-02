@@ -1,0 +1,7 @@
+{
+  "name": "Not used",
+  "emitLegacyScripts": false,
+  "tree": {
+    "$path": "server"
+  }
+}

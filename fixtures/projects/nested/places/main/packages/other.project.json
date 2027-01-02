@@ -1,0 +1,16 @@
+{
+  "tree": {
+    "$className": "Folder",
+    "$properties": {
+      "Tags": [
+        "inner"
+      ]
+    },
+    "$attributes": {
+      "Inner": 1
+    },
+    "Added": {
+      "$className": "Folder"
+    }
+  }
+}

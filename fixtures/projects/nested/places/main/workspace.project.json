@@ -1,0 +1,11 @@
+{
+  "tree": {
+    "$className": "Workspace",
+    "$properties": {
+      "Gravity": 50
+    },
+    "Floor": {
+      "$className": "Part"
+    }
+  }
+}

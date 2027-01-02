@@ -1,0 +1,49 @@
+{
+  "name": "References",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$path": "src",
+      "ToProject": {
+        "$className": "ObjectValue",
+        "$attributes": {
+          "Rojo_Target_Value": "in the project",
+          "Kept": true
+        }
+      }
+    },
+    "Workspace": {
+      "Target": {
+        "$className": "Part",
+        "$id": "in the project"
+      },
+      "Overridden": {
+        "$path": "src/Inner.model.json",
+        "$id": "outer"
+      },
+      "Cart": {
+        "$path": "Cart.model.json"
+      },
+      "Crate": {
+        "$path": "Crate.rbxmx"
+      },
+      "SecondCrate": {
+        "$path": "Crate.rbxmx"
+      },
+      "TwiceA": {
+        "$className": "Part",
+        "$id": "twice"
+      },
+      "TwiceB": {
+        "$className": "Part",
+        "$id": "twice"
+      },
+      "ToTwice": {
+        "$className": "ObjectValue",
+        "$attributes": {
+          "Rojo_Target_Value": "twice"
+        }
+      }
+    }
+  }
+}

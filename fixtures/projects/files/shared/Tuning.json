@@ -1,0 +1,7 @@
+{
+  // Comments are allowed.
+  "speed": 16, "scale": 0.1, "huge": 1e21, "tiny": 1e-7, "minus": -3, "whole": 2.0,
+  "on": true, "nothing": null, "and": "a keyword", "two words": [1, "two", [3], {}], "é": "é",
+  "text": "a \"quote\", a \\ and\ta tab\nand a line", "9lives": { "deep": { "deeper": [] } },
+  "": "no name", "goto": 1, "_x1": 2, "empty": {},
+}

@@ -115,7 +115,7 @@ places/lobby/world/
 - **Never a file for each part of a model.** Tens of thousands of small files are slow to open, on Windows above all. A big world should be hundreds of files.
 - **A file that grows too large is named**, with an offer to split it. The size is set by [measurement](#m13-project-folders-m).
 - **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions: Rojo's JSON has no form for the shared strings their shapes are kept in. Git keeps these files but cannot merge them; [the editor can](#joining-terrain).
-- **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
+- **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, or the attribute `Rojo_Id` where it is a child in a model's file, since Rojo [reads an `id` only at the top of one](design/project-folders.md#what-rojo-does-that-its-documentation-does-not-say); and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
 - **Names.** Siblings may share a name in a tree and not on disk, and some names cannot be file names. The file's name is then changed and the real one kept inside. How, in a form Rojo reads alike, is settled in M13 slice 4.
 - **Every script is a file of its own,** never text inside a model's file, so that it can be opened in VS Code. A model with scripts in it is a folder, with `init.meta.json` for its class; `import` takes scripts out of models this way.
 - **Loose parts**, those directly in `Workspace`, get a file each. Above 200 of them, import and the editor offer to group them into a model. They never do it unasked, since scripts may look for the parts where they are.
@@ -137,7 +137,7 @@ With `world`, the place file is loaded and the Rojo project laid over it by Rojo
 
 ## Reading and writing
 
-**Reading.** The reader follows a `.project.json` file through its `$path`s and nested projects, and reads folders, scripts (`.lua`, `.luau`), `.model.json`, `.rbxm`, `.rbxmx`, `.meta.json`, `.json`, `.toml`, `.csv` and `.txt`, with `globIgnorePaths`, `syncRules` and `emitLegacyScripts`. It makes the tree the place loader makes from a place file, through the same conversion, so nothing after loading knows which it was.
+**Reading.** The reader follows a `.project.json` file through its `$path`s and nested projects, and reads folders, scripts (`.lua`, `.luau`), `.model.json`, `.rbxm`, `.rbxmx`, `.meta.json`, `.json`, `.toml`, `.csv` and `.txt`, with `globIgnorePaths`, `syncRules` and `emitLegacyScripts`. How it works, and where Rojo differs from its documentation, is in [project folders](design/project-folders.md). It makes the tree the place loader makes from a place file, through the same conversion, so nothing after loading knows which it was.
 
 We write our own reader, from Rojo's public documentation and what it is seen to build. Rojo's own code is under MPL 2.0 and could be used as a library, but it is made to sync one way at a time into Studio; we need to know which file and which place in it every property came from, in order to write it back.
 
@@ -353,7 +353,7 @@ An update that asks for more is off until the person agrees again. The [rule tha
 | `vscode/`, not a crate | The VS Code extension, in TypeScript | Nothing of ours; it talks to the programs |
 | `placewright-plugins` | Running plugins, their permissions and what they are given; no window | project, script |
 
-- `placewright-place` gains a way in for a tree that did not come from a place file's bytes.
+- `placewright-place` has a way in for a tree that did not come from a place file's bytes, `load_dom`.
 - The packager, the command, the player and the wizard open a place through `placewright-project`, so a folder works wherever a place file does.
 - **Dependencies go one way.** No engine crate depends on any of them, or asks whether it is in an editor. A test holds this, as the [tier guard](design/tier-guard.md) does for tiers.
 - The editor is in this repo because it uses most of the engine's crates, which have no stable interface, and will need changes in them. It is a download of its own, so that nobody else's grows.
@@ -377,6 +377,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 4. **The writer and `import`.** References, names, terrain and unions. **Check:** every fixture place, imported and read again, is the same tree; importing twice gives the same bytes; moving one part changes only that part's lines.
 5. **`export`.** **Check:** an imported fixture, exported, loads as the same tree here and opens in Studio.
 6. **Measuring.** A made world of 50,000 parts as `.rbxlx`, as `.rbxl` and as folders split at several sizes: opening, saving one change, and reading one changed file. **Check:** the numbers are in this doc, and from them the size at which a file is called too large, and whether the cache is built now.
+- **Progress:** slice 1 is built: [the reader](design/project-folders.md), in `placewright-project`, gives the tree of the place Rojo builds for the six samples in `fixtures/projects`, and tells for every instance and property the file it came from and where in it. Nothing opens a folder with it yet.
 - **Exit test:** on a machine without Rojo, a game of two places is built from its folders and a player teleports from one to the other.
 
 ### M14: Dev runner (L)
