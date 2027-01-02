@@ -157,6 +157,119 @@ fn the_tree_of_a_small_place_with_properties() {
 }
 
 /// The Baseplate fixture.
+/// A folder for a test that is not there yet.
+fn no_folder(name: &str) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&path);
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_place_is_imported_into_a_folder_that_is_empty() {
+    let mut text = SMALL_PLACE.to_owned();
+    let part = r#"<Item class="Part" referent="P"><Properties/></Item>"#;
+    let at = text.find("  </Item>\n  <Item class=\"Folder\"").unwrap();
+    text.insert_str(at, &part.repeat(201));
+    let place = temp_file("import.rbxlx", text.as_bytes());
+    let folder = no_folder("imported");
+    let listed = run(&["import", &place, &folder, "--list"]);
+    assert!(listed.status.success(), "{}", stderr(&listed));
+    assert_eq!(stdout(&listed).lines().count(), 203);
+    assert!(!Path::new(&folder).exists());
+    let imported = run(&["import", &place, &folder]);
+    assert_eq!(stdout(&imported), format!("wrote 203 files in {folder}\n"));
+    let said = stderr(&imported);
+    assert!(said.contains("Stray is left out"), "{said}");
+    assert!(
+        said.contains("202 parts") && said.contains("--group-loose-parts"),
+        "{said}"
+    );
+    let again = run(&["import", &place, &folder]);
+    assert_eq!(again.status.code(), Some(1));
+    assert!(stderr(&again).contains("not empty"));
+    let over = run(&["import", &place, &folder, "--over", "--group-loose-parts"]);
+    assert!(over.status.success());
+    assert!(stderr(&over).contains("part of the project still"));
+    assert_eq!(run(&["import", &place]).status.code(), Some(2));
+}
+
+/// A game of a place that is a folder and one that is a file.
+#[test]
+fn a_place_that_is_a_folder_is_exported() {
+    let folder = no_folder("exported");
+    let place = temp_file("export.rbxlx", SMALL_PLACE.as_bytes());
+    let imported = run(&["import", &place, &format!("{folder}/lobby")]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+    std::fs::copy(&place, format!("{folder}/arena.rbxlx")).unwrap();
+    let game = format!("{folder}/placewright.toml");
+    std::fs::write(
+        &game,
+        "[game]\nname = \"Two\"\nid = 7\n\n\
+         [[places]]\nid = 11\nfile = \"arena.rbxlx\"\n\n\
+         [[places]]\nid = 12\nfile = \"lobby/default.project.json\"\nstart = true\n",
+    )
+    .unwrap();
+    let project = format!("{folder}/lobby/default.project.json");
+    let tree = |file: &str| {
+        let printed = run(&["tree", file, "--properties"]);
+        assert!(printed.status.success(), "{}", stderr(&printed));
+        stdout(&printed)
+    };
+    let (binary, xml) = (format!("{folder}/a.rbxl"), format!("{folder}/a.rbxlx"));
+    let (named, other) = (format!("{folder}/b.rbxl"), format!("{folder}/c.RBXL"));
+    for args in [
+        vec!["export", &game, &binary],
+        vec!["export", &project, &xml],
+        vec!["export", &game, "--place", "12", &named],
+        // Over what is there.
+        vec!["export", &game, &named],
+        vec!["export", &format!("{folder}/lobby"), &other],
+    ] {
+        let exported = run(&args);
+        assert!(exported.status.success(), "{}", stderr(&exported));
+        assert!(stdout(&exported).ends_with(&format!("to {}\n", args.last().unwrap())));
+    }
+    assert!(std::fs::read(&binary).unwrap().starts_with(b"<roblox!"));
+    assert!(std::fs::read(&xml).unwrap().starts_with(b"<roblox "));
+    assert_eq!(
+        std::fs::read(&binary).unwrap(),
+        std::fs::read(&named).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(&binary).unwrap(),
+        std::fs::read(&other).unwrap()
+    );
+    assert_eq!(tree(&binary), tree(&xml));
+    assert!(tree(&xml).contains("[Workspace] Workspace"));
+
+    let refused = |args: &[&str], code, why: &str| {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        assert!(stderr(&output).contains(why), "{}", stderr(&output));
+    };
+    refused(
+        &["export", &game, "--place", "11", &named],
+        1,
+        "place file already",
+    );
+    refused(
+        &["export", &game, "--place", "9", &named],
+        1,
+        "Its places are 11, 12",
+    );
+    refused(
+        &["export", &project, "--place", "12", &named],
+        2,
+        "--place is for",
+    );
+    refused(
+        &["export", &project, &format!("{folder}/a.txt")],
+        1,
+        "End it in .rbxl",
+    );
+    refused(&["export", &project], 2, "give a project file");
+}
+
 #[test]
 fn the_tree_of_the_baseplate() {
     let path = places::path(BASEPLATE);
@@ -803,4 +916,20 @@ fn cancelling_subscriptions_says_what_it_lacks() {
     assert!(why.contains("PLACEWRIGHT_PAYPAL_SECRET"), "{why}");
     let why = of("[purchases]\nprovider = \"google-play\"\n");
     assert!(why.contains("put back the provider"), "{why}");
+}
+
+/// A folder whose world is in a place file is not exported without it.
+#[test]
+fn a_folder_that_takes_its_world_from_a_place_file_is_not_exported_alone() {
+    let game = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/projects/code-only"
+    );
+    let to = format!("{}/half.rbxlx", env!("CARGO_TARGET_TMPDIR"));
+    for from in ["placewright.toml", "default.project.json"] {
+        let refused = run(&["export", &format!("{game}/{from}"), &to]);
+        assert!(!refused.status.success(), "{}", stdout(&refused));
+        assert!(stderr(&refused).contains("takes its world from"));
+    }
+    assert!(!std::path::Path::new(&to).exists());
 }

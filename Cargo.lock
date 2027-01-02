@@ -4834,6 +4834,7 @@ dependencies = [
  "rbx_reflection",
  "rbx_types",
  "serde_json",
+ "sha2",
  "toml_edit",
 ]
 

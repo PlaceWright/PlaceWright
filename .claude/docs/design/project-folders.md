@@ -1,8 +1,8 @@
 # Project folders
 
-Part of the [headless core design](../core-design.md): reading a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
+Part of the [headless core design](../core-design.md): reading and writing a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
 
-`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. Nothing here writes a folder.
+`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does.
 
 ## The interface
 
@@ -117,6 +117,111 @@ The reader does as Rojo does in each of these. The samples hold most of them.
 | `Init.lua` or `a.Meta.json` on Windows | Counts as `init.lua` and as `a.meta.json`, and is an instance as well | The same on every system: it does not count |
 
 `\` in a path or a pattern is `/` on every system.
+
+## Writing a tree as a folder
+
+```rust
+let dom = placewright_place::read_dom(&bytes)?;
+let folder = Folder::of_place(dom, &classes, &Options { name, group_loose_parts: false });
+folder.changes(to);                 // the files that would be made or changed
+folder.write(to, false)?;           // refused if `to` has anything in it, unless true
+folder.notes; folder.loose_parts;   // what to tell the person
+```
+
+It starts from the file's own instances and not from our tree, so what the loader drops and Studio needs is kept. The layout is guided by what Rojo's `syncback` is seen to write, and differs where it puts a model in a binary file that we can put in text.
+
+```text
+default.project.json      a node for each service, with its properties
+src/                      ReplicatedFirst, ReplicatedStorage, ServerScriptService, ServerStorage,
+                          StarterGui, StarterPack, StarterPlayer, StarterPlayerScripts and
+                          StarterCharacterScripts
+world/                    every other service with something in it, and Terrain.rbxm
+```
+
+| Instance | Is written as |
+|---|---|
+| A script | `.server.luau`, `.client.luau`, `.plugin.luau` or `.luau`, with a `.meta.json` for what its name cannot say. A run context other than `Legacy` and `Plugin` is in the meta file |
+| One with a script somewhere under it | A folder, with `init.meta.json` or an init script |
+| A `Folder` | A folder, unless it is empty, two in it have one name, or more than 200 are in it: then one file |
+| `Terrain`, and what has a union in it | `.rbxm` |
+| What JSON cannot say, such as a number that is not one, or a model deeper than 100 | `.rbxm`. Scripts in it stay there, with a note |
+| Any other, with all that is in it | `.model.json` |
+
+- **The same tree always gives the same bytes.** Fields are in the order name, class, id, properties, attributes, children; properties and attributes by name. A value of up to 100 characters, and any list of numbers, is on one line, so moving a part changes one line.
+- **Every value is read back as it is written**, by the reader, and one that would not be the same goes in a `.rbxm`. Numbers are the shortest that read back the same. A shared string is text in base64, which Rojo reads.
+- **A default is left out** where it is the default both in the reflection database and in our class data.
+- **Types are stated where Rojo needs them.** Rojo stops at a property its own database does not have, unless the value states its type. `writer/newer.txt` lists the saved properties and enum items that ours has and Rojo 7.7.0's has not: found by building a model with each. One that is missing from the list is only written more shortly than that Rojo can read.
+- **References** are by id, except within one `.rbxm`, where they are as they were. A reference to the instance at the top of a `.rbxm` is by id too, since Rojo loses it otherwise. The id is the one the instance has from an earlier project, or the `UniqueId` Studio saved, or else a hash of its path.
+- **Files are replaced whole:** written beside under an ending no reader knows, then renamed over.
+
+### Names
+
+An instance whose name cannot be a file's, or that an instance before it has, gets another file name. Its real one is the `name` of a small project file:
+
+| | |
+|---|---|
+| With nothing in it, and no script | `Coin~2.project.json`, which has the whole instance |
+| Any other | The folder `Coin~2`, with a `default.project.json` that gives the name and leads by `$path` to the file or folder beside it |
+
+- **Why a project file.** It is the one place Rojo takes a name from for every kind of file, both for a `.rbxl` and for a `.rbxlx`. `properties.Name` in a model or meta file works only for a `.rbxlx`: in a `.rbxl` the instance is called after its file. A `name` at the top of a model file is ignored.
+- **Numbers** go by the instances' order, with as many digits for all of one name, so that those of one name stay in order and `FindFirstChild` finds the same one.
+- **Names count as the same** if they differ only in case.
+- **Changed to `_`** are the characters Windows does not allow, and a dot or space at the end. `_` is put before a name that is empty, begins with a dot, is a device on Windows (`CON`, `COM1.part`), or means something to Rojo (`init`, `default`), and after one such as `Main.server` that a module's file would be misread by. Names are cut at 80 characters.
+- **A service** is called in the project file what it is called in the place. Studio saves no name for some, and those are called after their class.
+
+### What a round trip changes
+
+Every fixture place is the same tree when it is imported and read again, and so is the place Rojo builds from the folder. Compared are every instance with its class, name and parent, every property, and every reference, to the same instance. What is not the same, and not compared:
+
+- **Order** among the children of a service or of a folder on disk: it is by file name. Children of one name keep theirs, and in a model's file all do.
+- **The attributes** `Rojo_Id` and `Rojo_Target_...`, which are added.
+- **Names of services** that the place did not save.
+- **Line ends** in scripts, which become `\n`.
+- **A reference that is stated to be none**, which is not stated.
+- **The sign of a zero** in a rotation by right angles in a `.rbxm`, which has no room for it.
+
+`UniqueId` and `HistoryId` are left out. So is what is at the top of a place and is no service, such as `PluginToolbar`, with a note. The reader of `.rbxlx` files passes over values of the type `AssetContentMap`, which is `Terrain.VoxelGridAssetContentMap`; the loader does too.
+
+## Writing a change back
+
+```rust
+let mut changes = Changes::new(&classes);
+changes.set(&loaded.sources[&id], "Part", "Anchored", &true.into())?;
+changes.refer(&source, "Model", "PrimaryPart", Some((&other, "an-id-if-it-has-none")))?;
+changes.rename(&source, "Lighthouse")?;
+changes.files();      // what would be written
+changes.write()?;     // an error, and nothing written, if a file was changed meanwhile
+```
+
+Changes are made in the files' text in memory, one on top of another, and a `Source` stays good through all of them.
+
+- **Where it goes.** To the file that states the property. Where none does: to the project file, for a service or a node that has its class from there; to the instance's model or meta file; or to a new meta file beside a script or in a folder.
+- **Only what must change does.** The rest of the text stays, letter for letter: fields nobody knows, their order, comments, tabs, `\r\n`, and a list with a line for each number. A new field goes where `import` would put it. A value that is the same already changes nothing.
+- **A property set to its default is taken out**, with `properties` and a meta file if nothing is left in them.
+- **A `.rbxm` is written anew.**
+- **Refused, with the reason:** a `.jsonc` file, a model in XML, the text of a module made from JSON, TOML or CSV, and the name of an instance that is called after its file.
+
+Adding, removing and moving instances, and renaming files, are not built.
+
+## Writing a project as a place file
+
+```rust
+let mut project = placewright_project::read(path)?;
+project.write_place(&classes, file)?;   // .rbxl or .rbxlx, by the file's ending; or place_file for the bytes
+project.warnings;                       // those of reading, and what the file has no room for
+```
+
+It writes the project's own instances and not our tree, as `import` starts from the place's own. A model is refused. The attributes `Rojo_Id` and `Rojo_Target_...` stay, so a place that is exported and imported again keeps its ids.
+
+`placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>` takes a game's start place unless told another. It writes over what is there. A place with a `world` is refused, since its folder alone is not the place: laying the two together is done to our tree, and not to the files' own, which `export` writes.
+
+- **A property that files do not hold** is written as the one it is a view of, with the value the loader gives that: a part's `Position` as its `CFrame`, `Enabled` as `Disabled`. Rojo writes the `Position` as it is in a `.rbxlx`, and loses it in a `.rbxl`.
+- **With no such other**, as `CurrentCamera` of a `ViewportFrame`, a `.rbxlx` has it as it is, and a `.rbxl` has not, with a warning. The loader tells a part's `CollisionFidelity` by its shape, so that is warned of only where it cannot.
+- **A number stated as another type** than the property's is made one of the right type.
+- **Any other value of a wrong type** is an error in a `.rbxl`, which has one type for a property, and names the instance. The gate in `12-sound` has such a one, a number for the `NumberRange` `Threshold`, so that place exports as `.rbxlx` alone.
+- **In a `.rbxl` all instances of a class have a property that one has.** One the reflection database does not know is zero or empty in the others, as it is when Rojo builds it.
+
+Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. That it opens in Studio is [to verify](to-verify.md).
 
 ## The samples
 
