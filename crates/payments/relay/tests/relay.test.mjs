@@ -208,6 +208,7 @@ test("it says what it is, and whether PayPal knows the developer", async () => {
     version: "v1",
     provider: "paypal",
     key: known.jwk.x,
+    subscriptions: true,
     ready: true,
   };
   assert.deepEqual(await start().call("/"), { status: 200, said: about });

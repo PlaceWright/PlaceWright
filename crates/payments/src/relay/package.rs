@@ -62,11 +62,16 @@ impl Package {
         }
         let products = sales.products.iter().map(|item| (Goods::Product, item));
         let passes = sales.passes.iter().map(|item| (Goods::Pass, item));
-        let sold = products.chain(passes).filter_map(|(goods, item)| {
-            let price = item.price(sales)?;
-            let one = json!({ "name": item.name, "amount": price.amount() });
-            Some((item_name(goods, item.id), one))
-        });
+        let monthly = sales.subscriptions.iter();
+        let monthly = monthly.map(|item| (Goods::Subscription, item));
+        let sold = products
+            .chain(passes)
+            .chain(monthly)
+            .filter_map(|(goods, item)| {
+                let price = item.price(sales)?;
+                let one = json!({ "name": item.name, "amount": price.amount() });
+                Some((item_name(goods, item.id), one))
+            });
         let mut list = json!({
             "game": game.to_string(),
             "provider": provider.name(),
@@ -201,6 +206,7 @@ mod tests {
         Sales {
             products: vec![item(71, Some(300)), item(72, None)],
             passes: vec![item(81, Some(499))],
+            subscriptions: vec![item(7, Some(999)), item(8, None)],
             ..Sales::default()
         }
     }
@@ -229,6 +235,7 @@ mod tests {
         let items = json!({
             "product/71": { "name": "100 \"coins\"", "amount": "3.00" },
             "pass/81": { "name": "100 \"coins\"", "amount": "4.99" },
+            "subscription/7": { "name": "100 \"coins\"", "amount": "9.99" },
         });
         assert_eq!(list["items"], items, "what has no price is not on it");
         for (name, text) in &one.files {

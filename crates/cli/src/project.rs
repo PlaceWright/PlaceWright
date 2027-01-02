@@ -78,7 +78,7 @@ pub(crate) fn read_project(path: &Path) -> Result<Project, CliError> {
 }
 
 /// Takes what the project file may not hold from the environment.
-fn give_secrets(project: &mut Project) {
+pub(crate) fn give_secrets(project: &mut Project) {
     project
         .purchases
         .take_secrets(|name| std::env::var(name).ok());

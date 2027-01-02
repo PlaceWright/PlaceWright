@@ -43,7 +43,8 @@ const CATALOG: &[Step] = &[
 const SELL_NOTHING: &str = "Sell nothing in the single-player game";
 const ALONE_HELP: &str = "On a computer players of the single-player game pay through a relay, \
     which you put on a host below. What a player bought is kept in their save, on that device \
-    alone: a lost save or another device does not bring it back. A game that sells nothing needs \
+    alone: a lost save or another device does not bring it back. A subscription goes on being \
+    charged then, which the game tells players before they pay. A game that sells nothing needs \
     no relay, and tells a player who wants to buy that it is not for sale.";
 
 /// Who takes the players' money: one or more of those there are, each for the systems it
@@ -249,8 +250,8 @@ fn says(ui: &mut Ui, wizard: &mut Wizard, stage: Stage, stands: &Stands) {
                 }
                 Stage::Policy | Stage::StorePage => super::store_page::behind(stage),
                 _ => {
-                    "What you sell or a setting has changed since the relay was deployed. Deploy \
-                     it again."
+                    "What you sell, a setting or PlaceWright has changed since the relay was \
+                     deployed. Deploy it again: one from before subscriptions sells none."
                 }
             };
             style::warning_text(ui, why);
@@ -770,6 +771,21 @@ fn relay(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
                 wizard.renew_relay_key();
             }
         });
+        let sells_monthly = !wizard.project().purchases.sales.subscriptions.is_empty();
+        if sells_monthly {
+            style::fold(
+                ui,
+                "Before you close the game or take the relay down",
+                |ui| {
+                    style::muted(
+                    ui,
+                    "Players who subscribed go on being charged, and can then cancel only with who \
+                     takes the payments. Cancel all of theirs first, with this command:",
+                );
+                    ui.monospace("placewright-cli cancel-subscriptions placewright.toml");
+                },
+            );
+        }
     }
 }
 

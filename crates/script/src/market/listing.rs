@@ -16,7 +16,7 @@ use placewright_roles::{
 };
 
 use super::server::{now, user_of, warn};
-use super::subscriptions::{is_paused, who};
+use super::subscriptions::{believed, by_hand, is_paused, who};
 use super::{say, word, words, Kind};
 use crate::assets::details::{sold, when_known};
 use crate::remote::session::{is_here, local_player};
@@ -150,11 +150,17 @@ fn listed(
                 can_cancel: false,
             });
         };
+        let record = believed(shared, &id, record);
         if record.is_free(now_ms) {
             return None;
         }
         let price = record.price().map(|amount| format!("{amount} each month"));
         let mut stands = stands_in_short(&record, now_ms, &who(shared, player, &record));
+        if let Some(by_hand) = by_hand(shared, &record.through).filter(|_| record.to_cancel) {
+            stands = format!(
+                "Not cancelled yet: this game tries whenever you play. Or cancel it {by_hand}."
+            );
+        }
         let may_cancel = record.may_charge() && !record.to_cancel;
         if record.may_charge() && !takes_payments {
             stands.push_str(" This game takes no payments now, so cancel it where you pay for it.");
@@ -177,6 +183,9 @@ fn stands_in_short(record: &Subscription, now_ms: u64, who: &str) -> String {
     let until = record.paid_until_ms().map(day_in_words);
     let until = until.unwrap_or_default();
     match record.renewal(now_ms) {
+        _ if record.is_unheard(now_ms) => {
+            format!("You had it until {until}. Go online to see whether it was renewed.")
+        }
         Renewal::WillRenew => format!("Renews on {until}."),
         Renewal::Pending if record.failed => format!(
             "The last payment did not go through, and is tried again. You have it until {until}."

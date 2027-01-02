@@ -10,6 +10,16 @@ use super::item_name;
 /// What is signed begins so, as `relay.mjs` has it.
 const SIGNED: &str = "placewright-receipt-1.";
 
+/// What was signed, if the relay signed it and as what `before` stands for.
+pub(super) fn said(key: &VerifyingKey, before: &str, receipt: &str) -> Option<Value> {
+    let (body, signature) = receipt.split_once('.')?;
+    let signature = BASE64_URL_SAFE_NO_PAD.decode(signature).ok()?;
+    let signature = Signature::from_slice(&signature).ok()?;
+    let signed = format!("{before}{body}");
+    key.verify_strict(signed.as_bytes(), &signature).ok()?;
+    serde_json::from_slice(&BASE64_URL_SAFE_NO_PAD.decode(body).ok()?).ok()
+}
+
 /// The key of a relay's receipts as the game has it: the public half, as text.
 pub(super) fn read_key(text: &str) -> Option<VerifyingKey> {
     let bytes: [u8; 32] = BASE64_URL_SAFE_NO_PAD.decode(text).ok()?.try_into().ok()?;
@@ -36,12 +46,7 @@ pub(super) fn paid(
     id: &OrderId,
     order: &Order,
 ) -> Option<Money> {
-    let (body, signature) = receipt.split_once('.')?;
-    let signature = BASE64_URL_SAFE_NO_PAD.decode(signature).ok()?;
-    let signature = Signature::from_slice(&signature).ok()?;
-    let signed = format!("{SIGNED}{body}");
-    key.verify_strict(signed.as_bytes(), &signature).ok()?;
-    let said: Value = serde_json::from_slice(&BASE64_URL_SAFE_NO_PAD.decode(body).ok()?).ok()?;
+    let said = said(key, SIGNED, receipt)?;
     let is = |name: &str, what: &str| said[name].as_str() == Some(what);
     let ours = is("game", &id.game.0.to_string())
         && is("player", &id.user.to_string())

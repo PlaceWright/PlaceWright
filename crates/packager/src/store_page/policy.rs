@@ -390,6 +390,17 @@ fn payments(page: &mut Page, uses: &Uses) {
              {title}."
         ));
     }
+    for one in &uses.monthly_alone {
+        let title = escaped(one.title);
+        page.text(&format!(
+            "If you subscribe to something while you play alone, {title} takes the price each \
+             month until you cancel. We give {title} the player number you have on your device \
+             with the order. The game asks {title} now and then, through a small program of ours \
+             on the web, whether the subscription goes on. That program keeps nothing. Your \
+             device keeps the only record here, so if you lose the game's saved data, cancel the \
+             subscription with {title}: it goes on charging you until you do."
+        ));
+    }
     let online =
         "Our servers keep a record of what you bought, what you paid, when, through whom, \
                   and the payment's number there.";
@@ -482,6 +493,13 @@ fn deletion(page: &mut Page, uses: &Uses, link: &str) {
         page.text(&format!(
             "{what}, so you delete it yourself. {how}{account}"
         ));
+        for one in &uses.monthly_alone {
+            page.text(&format!(
+                "Cancel your subscriptions in the game first. Once its data is deleted, only {} \
+                 can cancel them.",
+                escaped(one.title)
+            ));
+        }
     }
 }
 

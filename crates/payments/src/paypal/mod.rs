@@ -5,6 +5,7 @@
 //! is then asked how the order stands, and once the player has agreed the money is taken
 //! with a capture. PayPal calls nobody. All of it is as PayPal's public documentation says.
 
+mod closing;
 mod subscriptions;
 
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use placewright_roles::{
 use serde_json::{json, Value};
 
 use crate::asks::{is_plain, Asks, Method, Reply, Request};
+use crate::provider::Closer;
 use crate::{Fault, Field, Provider, Settings, Step, Teller, Use, PAGES};
 
 /// PayPal's own servers, and those that move no real money.
@@ -141,8 +143,13 @@ impl Provider for PayPal {
         Ok(())
     }
 
-    fn subscribes(&self, how: Use) -> bool {
-        how == Use::Hosted
+    fn subscribes(&self, _: Use) -> bool {
+        true
+    }
+
+    fn cancelled_at(&self) -> Option<&'static str> {
+        // <https://www.paypal.com/us/cshelp/article/what-is-an-automatic-payment-and-how-do-i-update-or-cancel-one-help240>
+        Some("at paypal.com, under Settings, Payments, Automatic payments")
     }
 
     fn takes(&self, currency: &str) -> bool {
@@ -152,6 +159,10 @@ impl Provider for PayPal {
 
     fn open(&self, settings: &Settings, asks: Box<dyn Asks>) -> Box<dyn Teller> {
         Box::new(AtWork::new(settings, asks))
+    }
+
+    fn closer(&self, settings: &Settings, asks: Box<dyn Asks>) -> Option<Box<dyn Closer>> {
+        Some(Box::new(AtWork::new(settings, asks)))
     }
 }
 
