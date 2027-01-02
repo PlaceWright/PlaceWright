@@ -24,7 +24,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, queries, touches, collision groups or the older movers |
 | [pathfinding.md](design/pathfinding.md) | Working on `PathfindingService`, how ways are searched for, what the search is told of the tree, or what it costs |
 | [constraints.md](design/constraints.md) | Working on attachments, welds, constraints and movers: how they move parts, how chains hold, what is drawn, what they cost |
-| [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
+| [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, the mesh of its surface, or joining three versions |
 | [controllers.md](design/controllers.md) | Working on `ControllerManager`, its controllers, sensors, or the wheels of a `VehicleSeat` |
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
 | [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio, playback or `IKControl` |
