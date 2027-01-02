@@ -69,7 +69,7 @@ harbour-run/
       src/
       world/
   assets/                     the game's assets, by id
-  .placewright/               the cache and recovery files; ignored by git
+  .placewright/               the cache, recovery files and checkpoints; ignored by git
 ```
 
 - **Rojo knows one place at a time.** A project file of its describes one place or one model. That the places make one game is said only in `placewright.toml`.
@@ -195,12 +195,13 @@ A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view 
 
 - **Layout:** the explorer on the left, the view in the middle, properties on the right, and changes and output below. A bar on top has the place being edited and Play.
 - **Every change is a command** with an undo. The panels, the handles in the view and the plugins to come all go through the same commands.
-- **Saving is by hand or automatic,** as each person prefers. By hand is the default, as in Studio and in code editors. The preference is kept with the editor's own settings on that computer, not in the project, so one person's choice is not put on a team.
+- **A save is not a decision; a commit is.** Saving puts the work on disk, and a commit is the point a person means to keep and can go back to. So saving is automatic unless a person prefers to do it by hand. Studio and most code editors save by hand by default; ours differs because its files are small, in git, and watched by the dev runner. The preference is kept with the editor's own settings on that computer, not in the project, so one person's choice is not put on a team.
 - **Auto save** writes a change about a second after it is finished: when a drag is let go, not while it goes on. An undo is saved like any other change. It never writes over a clash with [a change from outside](#reading-and-writing), which is asked about first, and never saves what was changed in the running game.
 - **Play uses what is on screen,** saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
 - **No scripts run while editing.** Play starts the game as the dev runner does, from a copy of the tree, and Stop throws that copy away.
 - **Scripts** open in the developer's code editor. A simple one is built in for those who have none.
-- **Git is not hidden and not needed.** The changes panel shows what would be committed. Without git everything else works.
+- **Git is not hidden and not needed.** The changes panel shows what differs from the last commit, and can commit it or put a file back as it was there, after asking. It never commits by itself.
+- **Without git,** the same panel keeps checkpoints: copies of the project's own files in `.placewright/checkpoints`, made when asked and before an import or a change to a prefab, so that auto save never leaves a person with no way back.
 
 ## Crates
 
@@ -247,7 +248,7 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 ### M15: Editor (XL)
 
 1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera.
-2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, and recovery. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change.
+2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, and recovery. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
 5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
