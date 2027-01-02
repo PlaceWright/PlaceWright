@@ -149,6 +149,7 @@ impl App {
                 button: runtime.has_top_bar(),
                 reset: runtime.can_reset(),
                 look: game.client.offers_look(),
+                subscriptions: game.client.offers_subscriptions(),
                 policy: self.setup.privacy_policy.is_some(),
                 logoff,
                 delete,
@@ -187,6 +188,12 @@ impl App {
                     menu.toggle();
                 }
                 game.client.choose_look();
+            }
+            Some(Choice::Subscriptions) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.toggle();
+                }
+                game.client.show_subscriptions();
             }
             Some(Choice::Policy) => {
                 let address = self.setup.privacy_policy.as_deref();

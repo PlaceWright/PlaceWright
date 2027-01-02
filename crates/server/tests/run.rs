@@ -6,7 +6,11 @@ use std::path::Path;
 use std::process::Stdio;
 
 use placewright_http::{CoordinatorUrl, GamePublicKey, HttpsClient};
-use placewright_roles::JoinAnswer;
+use placewright_native::worker::ask_and_wait;
+use placewright_roles::{
+    DataReply, GameId, JoinAnswer, Money, Standing, Subscription, SubscriptionId,
+};
+use placewright_store::SqliteDataStore;
 use placewright_testkit::process::{free_ports, kill};
 use support::{folder, place, server, Coordinator, Process};
 
@@ -208,4 +212,94 @@ fn a_launched_server_whose_port_is_taken_says_so() {
     assert!(!output.status.success());
     let out = String::from_utf8(output.stdout).unwrap();
     assert_eq!(out.trim(), format!("taken {address}"));
+}
+
+/// Every subscription of a game is cancelled by command, beside the running game, only when
+/// that is confirmed, and the command fails while one is left. PayPal is never asked: the
+/// one left was begun for real money, which a sandbox's settings do not reach.
+#[test]
+fn all_subscriptions_are_cancelled_only_when_that_is_confirmed() {
+    let dir = folder("run", "subscriptions");
+    let place = place(&dir);
+    let save = dir.join("save");
+    let payments = dir.join("payments.toml");
+    let text = "provider = \"paypal\"\n\n[paypal]\nmode = \"sandbox\"\nclient-id = \"a\"\n\
+                secret = \"b\"\n";
+    std::fs::write(&payments, text).unwrap();
+    let cancel_all = |more: &[&str]| {
+        let mut command = server();
+        let command = command.args(["subscriptions", "cancel-all", &place, "--payments"]);
+        let command = command.arg(&payments).arg("--save").arg(&save);
+        let output = command.args(more).output().unwrap();
+        let said = String::from_utf8(output.stderr).unwrap();
+        (output.status.code(), said)
+    };
+    let (code, said) = cancel_all(&[]);
+    assert_eq!(code, Some(1));
+    assert!(said.contains("has saved nothing here"), "{said}");
+
+    let _game = Coordinator::start(&["run", &place, "--plain-http"], save.clone());
+    let now = placewright_ticket::unix_ms();
+    let id = |user| SubscriptionId {
+        game: GameId(0),
+        user,
+        item: 7,
+    };
+    let record = |standing, begun: &str| Subscription {
+        unique: "ab".to_owned(),
+        name: "Gold club".to_owned(),
+        through: "paypal".to_owned(),
+        robux: 0,
+        amount: Money::new(499, "USD"),
+        place: 0,
+        made_ms: now,
+        begun: Some(begun.to_owned()),
+        terms: Some("P-1".to_owned()),
+        token: None,
+        standing,
+        to_cancel: false,
+        is_orphan: false,
+        failed: false,
+        was_paid: true,
+        next_ms: None,
+        heard_ms: now,
+        payments: Vec::new(),
+    };
+    let mut store = SqliteDataStore::open_in(&save).unwrap();
+    let mut ask = |request| ask_and_wait(&mut store, request).unwrap();
+    ask(record(Standing::Active, "I-1").request(&id(42), None, now));
+    ask(record(Standing::Pending, "I-2").request(&id(43), None, now));
+    let mut stands = |user| match ask(id(user).get()) {
+        DataReply::Got(entry) => SubscriptionId::found(entry.as_ref()),
+        other => panic!("{other:?}"),
+    };
+    let before = (stands(42), stands(43));
+
+    let (code, said) = cancel_all(&[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("1 subscription of 1 player may"), "{said}");
+    assert!(said.contains("Nothing is changed"), "{said}");
+    assert!(said.contains("nothing is refunded"), "{said}");
+    assert_eq!((stands(42), stands(43)), before);
+
+    let (code, said) = cancel_all(&["--yes"]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(
+        said.contains("Cancelled: 0. Not cancelled yet: 1"),
+        "{said}"
+    );
+    assert!(said.contains("user 42, at the provider I-1"), "{said}");
+    assert!(said.contains("begun for real money"), "{said}");
+    let (left, version) = stands(42);
+    let mut left = left.unwrap();
+    assert!(left.to_cancel);
+    assert_eq!(stands(43).0.unwrap().standing, Standing::Over);
+
+    // It is cancelled on PayPal's own page, and a server has heard of it.
+    left.standing = Standing::Cancelled;
+    left.to_cancel = false;
+    ask_and_wait(&mut store, left.request(&id(42), version, now)).unwrap();
+    let (code, said) = cancel_all(&["--yes"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("None is left"), "{said}");
 }

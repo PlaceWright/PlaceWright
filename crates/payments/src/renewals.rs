@@ -13,6 +13,10 @@ use placewright_roles::{
 
 use crate::Teller;
 
+mod all;
+
+pub use all::{CancelledAll, Chargeable, Left};
+
 const MINUTE_MS: u64 = 60 * 1000;
 const HOUR_MS: u64 = 60 * MINUTE_MS;
 const DAY_MS: u64 = 24 * HOUR_MS;
@@ -37,6 +41,8 @@ struct Log {
     /// How many could not be asked after, and why the first could not.
     unknown: usize,
     why: String,
+    /// Why the last that was asked after could not be, or is over.
+    last: Option<String>,
 }
 
 impl Renewals {
@@ -119,7 +125,9 @@ impl Renewals {
                 )),
             };
             let was = record.clone();
-            if let Some(why) = record.take(&said, now) {
+            let why = record.take(&said, now);
+            log.last = why.map(str::to_owned);
+            if let Some(why) = why {
                 let name = record.begun.as_deref().unwrap_or("none");
                 match (record == was, what) {
                     (true, Tend::Cancel) => log.lines.push(format!(
@@ -183,6 +191,8 @@ mod tests {
         erase_user, read_time, Begun, Bill, Goods, ListSales, MemoryDataStore, Money, OrderId,
         Outcome, Sale, UserId,
     };
+
+    mod all;
 
     use super::*;
     use crate::stand_in::{settings, StandIn};

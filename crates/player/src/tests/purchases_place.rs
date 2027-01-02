@@ -29,6 +29,8 @@ pub(super) struct Shared {
     replies: Vec<(RequestId, DataResult)>,
     /// What it fails at, as a database that is away for a while.
     fails: Rc<Cell<Option<Fails>>>,
+    /// How often subscriptions were listed.
+    lists: Rc<Cell<usize>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -37,6 +39,7 @@ enum Fails {
     RemovingOrders,
     /// Any change to a subscription after so many.
     ChangingSubscriptions(u32),
+    ListingSubscriptions,
 }
 
 impl Shared {
@@ -45,12 +48,23 @@ impl Shared {
             store: Rc::new(RefCell::new(MemoryDataStore::new())),
             replies: Vec::new(),
             fails: Rc::default(),
+            lists: Rc::default(),
         }
     }
 
     /// Lets so many changes to subscriptions through, and no more.
     pub(super) fn end_after(&self, changes: Option<u32>) {
         self.fails.set(changes.map(Fails::ChangingSubscriptions));
+    }
+
+    /// Has the lists of subscriptions fail, or no longer.
+    pub(super) fn fail_lists(&self, fails: bool) {
+        self.fails.set(fails.then_some(Fails::ListingSubscriptions));
+    }
+
+    /// How often subscriptions were listed so far.
+    pub(super) fn lists(&self) -> usize {
+        self.lists.get()
     }
 
     pub(super) fn ask(&self, request: DataRequest) -> DataResult {
@@ -100,6 +114,10 @@ impl DataStore for Shared {
                     }
                     _ => Some(Fails::ChangingSubscriptions(0)),
                 }
+            }
+            DataRequest::SortedEntries(list) if list.store == SUBSCRIPTIONS => {
+                self.lists.set(self.lists.get() + 1);
+                Some(Fails::ListingSubscriptions)
             }
             _ => None,
         };
@@ -171,7 +189,7 @@ pub(super) fn playing_on(
 pub(super) fn playing_as(
     pack: &MemoryFetch,
     store: &Shared,
-    checkout: Box<dyn Checkout>,
+    checkout: impl Into<Option<Box<dyn Checkout>>>,
     phone: Option<Box<dyn DeviceStore>>,
     clock: Box<dyn Fn() -> u64>,
     user: &User,
@@ -183,7 +201,9 @@ pub(super) fn playing_as(
         unix_ms: clock,
         ..stores()
     });
-    pair.server.runtime().set_checkout(checkout);
+    if let Some(checkout) = checkout.into() {
+        pair.server.runtime().set_checkout(checkout);
+    }
     pair.server.set_details(DetailFeed::new(loader()));
     pair.client.set_details(DetailFeed::new(loader()));
     pair.client.set_fonts(FontFeed::new(loader()));

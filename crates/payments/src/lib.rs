@@ -46,6 +46,6 @@ pub use provider::{
     Teller, Use, DEFAULT_PROVIDER, PAGES,
 };
 pub use relay::Relay;
-pub use renewals::Renewals;
+pub use renewals::{CancelledAll, Chargeable, Left, Renewals};
 pub use sales::{amount, Item, Sales};
 pub use till::{Alone, Cashier, Practice, Till};

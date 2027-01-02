@@ -1,6 +1,7 @@
 //! The core menu: the round button with the PlaceWright mark at the top left of the
 //! game, and the menu it opens over the game: rows for fullscreen, the graphics quality,
-//! the player's look where the game lets it be chosen and the player's account, with
+//! the player's look where the game lets it be chosen, the subscriptions of one who has any
+//! and the player's account, with
 //! **Delete account** where there is one to delete and **Logoff** in a game with a login
 //! screen; and under them **Leave**, **Reset** and **Resume**.
 //! It is laid out as the menu players know from Roblox, with nothing of
@@ -32,6 +33,8 @@ pub enum Choice {
     Reset,
     /// Chooses how the player looks.
     Look,
+    /// Shows the subscriptions the player has in the game.
+    Subscriptions,
     /// Opens the game's privacy policy.
     Policy,
     Leave,
@@ -72,6 +75,8 @@ pub struct Allowed {
     pub reset: bool,
     /// Whether the player may choose how it looks.
     pub look: bool,
+    /// Whether the player has subscriptions in the game, or may have.
+    pub subscriptions: bool,
     /// Whether the game has a privacy policy to read.
     pub policy: bool,
     /// Whether the player logged in, and so may log off.
@@ -86,6 +91,7 @@ impl Default for Allowed {
             button: true,
             reset: false,
             look: false,
+            subscriptions: false,
             policy: false,
             logoff: false,
             delete: false,
@@ -216,7 +222,8 @@ impl Menu {
         }
         // Drawn smaller where the window has no room for it.
         let account = self.allowed.logoff || self.allowed.delete;
-        let rows = [self.allowed.look, self.allowed.policy, account];
+        let allowed = self.allowed;
+        let rows = [allowed.look, allowed.subscriptions, allowed.policy, account];
         let more = ROW * rows.into_iter().filter(|has| *has).count() as f32;
         let less = if self.in_hand { ROW } else { 0.0 };
         let size = SIZE + Vec2::new(0.0, more - less);
@@ -308,6 +315,13 @@ impl Menu {
                 "Your look",
                 "Change",
                 Choice::Look,
+            ),
+            (
+                self.allowed.subscriptions,
+                "core-menu-subscriptions",
+                "Subscriptions",
+                "See",
+                Choice::Subscriptions,
             ),
             (
                 self.allowed.policy,
@@ -734,6 +748,7 @@ mod tests {
                 button: false,
                 reset: true,
                 look: false,
+                subscriptions: false,
                 policy: false,
                 logoff: false,
                 delete: false,
@@ -959,6 +974,25 @@ mod tests {
         assert_eq!(click(&mut menu, size, row), Some(Choice::Look));
         let under = row + Vec2::new(0.0, ROW);
         assert_eq!(click(&mut menu, size, under), Some(Choice::Policy));
+    }
+
+    #[test]
+    fn the_subscriptions_have_a_row_between_the_look_and_the_policy() {
+        let mut menu = Menu::new(true);
+        menu.toggle();
+        menu.allow(Allowed {
+            look: true,
+            subscriptions: true,
+            policy: true,
+            ..Allowed::default()
+        });
+        let size = [1280.0, 720.0];
+        // The fullscreen row is not there, and three others are.
+        let top = 360.0 - (SIZE.y + ROW * 2.0) / 2.0 + 152.0;
+        let row = |at: f32| Pos2::new(640.0, top + ROW * at);
+        let rows = [0.0, 1.0, 2.0].map(|at| click(&mut menu, size, row(at)));
+        let all = [Choice::Look, Choice::Subscriptions, Choice::Policy];
+        assert_eq!(rows, all.map(Some));
     }
 
     #[test]

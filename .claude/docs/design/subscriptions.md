@@ -32,6 +32,8 @@ script: PromptSubscriptionPurchase
 | PayPal's side | `crates/payments/src/paypal/subscriptions.rs` |
 | Renewals of players who are away | `crates/payments/src/renewals.rs`, `crates/server/src/commands/renewing.rs` |
 | The scripts' side and the prompts | `crates/script/src/market/subscriptions.rs` |
+| The list in the game's menu | `crates/script/src/market/listing.rs`, `crates/client/src/subscribed.rs` |
+| Cancelling every one of a game | `crates/payments/src/renewals/all.rs`, `crates/server/src/commands/subscriptions.rs` |
 
 ## The record
 
@@ -87,7 +89,27 @@ It says the price each month, that it is taken by itself until cancelled, and ho
 
 On Android and in the single-player game it says that it cannot be bought there. A place played from its file charges nobody: it says so, and its month is over after a month by the clock.
 
-**If payments are turned off or PayPal's settings are removed**, nobody asks after the subscriptions there are, and PayPal goes on charging for them. The developer's guide says to cancel them first, which is done on PayPal's site.
+**If payments are turned off or PayPal's settings are removed**, nobody asks after the subscriptions there are, and PayPal goes on charging for them. The developer is told to [cancel them all](#cancelling-every-one) first. The menu and the prompt tell a player to cancel where they pay for it.
+
+## In the game's menu
+
+The [core menu](core-menu.md) has a **Subscriptions** row, so that a player finds and cancels theirs though the game has no button for it. It opens a panel of the client's own, the same in the native player, the browser and the Android app: each subscription with its name, its price each month, and when it renews or ends. **Cancel** is beside each that may still be charged for and is not being cancelled already, one whose payment failed and one the game no longer lists among them. It opens the prompt `PromptCancelSubscription` does, and the panel comes back after it.
+
+- **The row is there unless the server has said that the player has none.** So it is there before the server has answered, and when it cannot read them. A game that hides the menu has no row, and needs a button of its own.
+- **The server says what is listed**, from the store, and for the user it knows the client to be: what a client asks names nobody. It answers one question of a player at a time, and the next a second after. Others are dropped, and the client asks again. It asks as the player joins, as the menu opens and after each prompt.
+
+## Cancelling every one
+
+`placewright-server subscriptions cancel-all` is for a developer who closes the game or takes PayPal out of it. It finds the game, its data store and its payment settings as `run` or `agent` does, from `server.toml` or the same flags, and a coordinator's `server.toml` is refused, as it has no payment settings. With `--payments` it works after they are taken out of `server.toml`.
+
+1. Without `--yes` it says how many may still be charged for, and of how many players, and changes nothing.
+2. With it, all are written down as to be cancelled before PayPal is asked for the first, so the servers go on with them if the command is stopped. One whose player has not agreed yet is ended, so no server has it begin.
+3. Each is cancelled as `placewright-renewing` does it, over the version that was read, and tried up to 5 times while others change it. Once PayPal has failed without a break for a minute it is asked no more.
+4. They are gone through up to 3 times, and then counted once more. What is left is named with PayPal's name for it and why, and the command ends with an error. To give it again is always safe.
+
+The records are read in the order of their keys, which no renewal changes, so none is passed over. Nothing is refunded, and what is paid lasts.
+
+**New ones may begin while it runs, where the game still sells them.** Nothing stops that but the developer, who is told to take the prices out first and start the new servers, and the last count finds those that began meanwhile. One its player has just agreed to cannot be cancelled before it begins. It is told as left, is cancelled as soon as it begins, and is given up after 4 days.
 
 ## Roblox Premium
 
@@ -122,4 +144,4 @@ The wizard and the packager ask `Provider::subscribes`, and say where nobody can
 
 ## Tests
 
-None reaches PayPal. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, and a game played alone. `renewals.rs` has those of players who are away.
+None reaches PayPal. `crates/payments/src/stand_in/subscriptions.rs` stands in for it, with a clock that the test moves: it renews, fails, refunds, loses answers and is away. `crates/player/src/tests/purchases_subscriptions.rs` plays [the fixture place](../purchases-place.md) through it: begun and renewed, cancelled in the game and at PayPal, a failed renewal and first payment, a refund, a page nobody agrees on, a server that stops at each step, two servers at once, a guest, a client that lies, Premium, one no longer listed, a deleted user, a place played from its file, a game played alone, and the menu's list. `renewals.rs` has those of players who are away, and `renewals/tests/all.rs` cancelling all: 130 of them, PayPal away midway, a run that is stopped, servers that change a record meanwhile, and one that begins as it runs. `crates/server/tests/run.rs` gives the command beside a running server.

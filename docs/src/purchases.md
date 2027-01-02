@@ -64,12 +64,27 @@ A hosted game sells monthly subscriptions through PayPal. They renew by themselv
 
 Test one in the sandbox before you open, and cancel it there.
 
-- **Players cancel** in the same prompt they subscribed in, or at PayPal. Give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
+- **Players cancel** under **Subscriptions** in the game's menu, which lists what they have, in the same prompt they subscribed in, or at PayPal. If you hide the menu with `hide-core-menu`, give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
 - **A new price is for new subscribers.** Those you have go on paying what they agreed to.
 - **A payment that fails** ends the benefits until one goes through. PayPal tries again for some days. A refund ends them at once.
 - **A player who deletes their account** has their subscription cancelled. If PayPal cannot be reached, your server tries again every 10 minutes, and its log names the subscription until it is done.
-- **Before you close your game or take PayPal out of it,** cancel every subscription at PayPal. PayPal goes on charging your players whether your server runs or not.
+- **Before you close your game or take PayPal out of it,** [cancel every subscription](#closing-your-game). PayPal goes on charging your players whether your server runs or not.
 - **Not yet:** subscriptions on Android and in the single-player game. The prompt says so there.
+
+### Closing your game
+
+1. Stop selling: take the subscriptions' prices out in the **Purchases** step, build, and start the new server. Leave PayPal's settings in.
+2. In the server's folder, see how many there are. This changes nothing:
+
+   ```sh
+   ./placewright-server-linux subscriptions cancel-all      # on Linux
+   .\placewright-server.exe subscriptions cancel-all        # on Windows
+   ```
+
+3. Give the same command with `--yes`. It cancels them all at PayPal. Players keep what they paid for to the end of the month, and nothing is refunded.
+4. If it names any that are left, as when PayPal cannot be reached, give it again later. It is safe to repeat, and to give while the game runs. Close the game or take PayPal out once none is left.
+
+Run it as the user the server runs as, with the server's environment: `PLACEWRIGHT_DATA_URL`, if you keep the database's address there. With several machines, run it on one that runs game servers, not on the coordinator's. If you took PayPal's settings out of `server.toml` already, name the file with `--payments payments.toml`.
 
 ## Good to know
 

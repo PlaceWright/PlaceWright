@@ -52,6 +52,7 @@ mod shop;
 mod smooth;
 pub mod sound;
 mod streaming;
+mod subscribed;
 mod teleports;
 mod turns;
 pub mod video;
@@ -155,6 +156,7 @@ pub struct Client {
     player_list: bool,
     looks: looks::Looks,
     shop: Option<shop::Panel>,
+    subscribed: subscribed::Subscribed,
     /// What the machine's language and country are set to; empty if nothing said.
     locale: String,
     platform: Platform,
@@ -279,6 +281,7 @@ impl Client {
             player_list: true,
             looks: looks::Looks::default(),
             shop: None,
+            subscribed: subscribed::Subscribed::default(),
             locale: String::new(),
             platform: Platform::here(),
         })
@@ -413,6 +416,7 @@ impl Client {
         self.chat(passed);
         self.look();
         self.show_shop();
+        self.show_subscribed();
         let sent = self.send_remotes();
         self.unless_closed(sent)?;
         self.play_videos(passed);

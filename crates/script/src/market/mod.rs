@@ -14,6 +14,7 @@
 //! The design is in `.claude/docs/design/purchases.md`.
 
 mod client;
+mod listing;
 mod receipts;
 mod server;
 mod subscriptions;
@@ -26,6 +27,7 @@ use placewright_core::{InstanceId, Value};
 use placewright_roles::{subscription_text, Goods, Platform};
 
 pub use self::client::{ShopKind, ShopPrompt, ShopState};
+pub use self::listing::{OwnSubscription, OwnSubscriptions};
 pub(crate) use self::receipts::callback_set;
 use crate::assets::details::subscription_arg;
 use crate::assets::insert::asset_arg;
@@ -151,6 +153,8 @@ mod words {
     pub const CANCEL: u8 = SHOP + 7;
     /// A script asks whether a player has the subscription that stands for Roblox Premium.
     pub const MEMBER: u8 = SHOP + 8;
+    /// The player's own menu asks which subscriptions they have.
+    pub const LISTS: u8 = SHOP + 9;
     /// The server's.
     pub const SHOW: u8 = SHOP + 16;
     pub const PAY: u8 = SHOP + 17;
@@ -162,6 +166,8 @@ mod words {
     pub const STORE: u8 = SHOP + 21;
     /// The store of the player's device is to finish a purchase.
     pub const FINISH: u8 = SHOP + 22;
+    /// One of the subscriptions the player has, or that there is none.
+    pub const LISTED: u8 = SHOP + 23;
 
     pub fn is_ours(what: u8) -> bool {
         (SHOP..SHOP + 32).contains(&what)
@@ -225,6 +231,7 @@ pub(crate) struct MarketState {
     subscriptions: subscriptions::SubscriptionState,
     server: server::ServerState,
     client: client::ClientState,
+    listing: listing::ListingState,
 }
 
 fn word<const N: usize>(what: u8, texts: [String; N], numbers: Vec<f32>) -> Word {
@@ -239,6 +246,11 @@ fn word<const N: usize>(what: u8, texts: [String; N], numbers: Vec<f32>) -> Word
 /// Says something to the other side of a player.
 fn say(shared: &Shared, player: InstanceId, word: Word) {
     placewright_core::word::say(&shared.model.borrow(), player, word);
+}
+
+/// The host's menu has opened over a client's game: what it lists is asked for anew.
+pub(crate) fn menu_opened(shared: &Shared) {
+    listing::want(shared);
 }
 
 /// Says what the client of a player who is joining runs on.

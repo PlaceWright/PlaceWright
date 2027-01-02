@@ -586,6 +586,9 @@ pub(super) fn menu(shared: &Shared, open: bool) {
     shared.navigation.held.set(None);
     shared.navigation.push.set([0.0; 2]);
     shared.navigation.down.set(0);
+    if open {
+        crate::market::menu_opened(shared);
+    }
     let service = shared.model.borrow_mut().create_service(SERVICE);
     if let Ok(service) = service {
         let name = if open { "MenuOpened" } else { "MenuClosed" };

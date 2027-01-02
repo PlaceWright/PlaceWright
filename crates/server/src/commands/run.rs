@@ -29,6 +29,7 @@ use placewright_login::Desk;
 use placewright_native::files::{make_folder, read_text};
 use placewright_native::machine;
 use placewright_netstore::PostgresUserRecords;
+use placewright_payments::Till;
 use placewright_roles::{
     Coordinator, DataStore, GameId, HostSettings, InProcessCoordinator, InProcessLauncher, Logins,
     PlaceId, ServerAddress, ServerId, ServerNotice, UserRecords, WhenEmpty,
@@ -680,6 +681,85 @@ pub fn admin_file(config: Option<&str>, save: Option<&str>) -> Result<AdminFile,
     Ok(AdminFile {
         save: save_of(&options)?,
         off_in: options.no_admin_panel.then_some(config),
+    })
+}
+
+/// What a game sells and has sold, for the `subscriptions` command.
+pub struct Sold {
+    pub id: GameId,
+    pub till: Till,
+    pub data: Opens<dyn DataStore>,
+    /// Where that data is, in words.
+    pub kept_in: String,
+}
+
+/// Finds them as `run` or `agent` does, whichever the config file is for. `args` are flags of
+/// both, `config` among them.
+pub fn sold(config: Option<&str>, args: &[String]) -> Result<Sold, String> {
+    let config = match config {
+        Some(file) => Some(PathBuf::from(file)),
+        None => std::env::current_exe()
+            .ok()
+            .map(|program| program.with_file_name(CONFIG_FILE)),
+    };
+    let named = match config.filter(|config| config.is_file()) {
+        Some(config) => {
+            let document = read_config(&config)?;
+            let named = document.get("command").and_then(|item| item.as_str());
+            named.and_then(Command::named)
+        }
+        None => None,
+    };
+    let options = parse(Command::Run, args)?;
+    // Given a place, the config file is not read.
+    let command = named.filter(|_| options.config.is_some());
+    let options = match command.unwrap_or(Command::Run) {
+        Command::Run => options,
+        Command::Agent => parse(Command::Agent, args)?,
+        Command::Coordinator => {
+            return Err(
+                "this is the coordinator's machine, which has no payment settings: give this \
+                 command on a machine that runs the game's servers"
+                    .to_owned(),
+            )
+        }
+    };
+    if options.command == Command::Agent && options.data_url.is_none() {
+        return Err(
+            "the game's servers run on many machines, so they sell subscriptions only with a \
+             database that all of them share: give it with `--data-url` or in \
+             PLACEWRIGHT_DATA_URL, as the servers have it"
+                .to_owned(),
+        );
+    }
+    let Some(payments) = &options.payments else {
+        return Err(
+            "there are no payment settings to ask the provider with: give the game's \
+             payments.toml with `--payments <file>`"
+                .to_owned(),
+        );
+    };
+    let place = options.place.as_deref().map(Path::new);
+    let save = save_of(&options)?;
+    let kept_in = match options.data_url {
+        Some(_) => "the game's database".to_owned(),
+        None => {
+            let file = save.join(placewright_store::FILE_NAME);
+            if !file.is_file() {
+                return Err(format!(
+                    "there is no `{}`, so the game has saved nothing here. Give its save folder \
+                     with `--save <folder>`, or its database with `--data-url <url>`",
+                    file.display()
+                ));
+            }
+            format!("`{}`", file.display())
+        }
+    };
+    Ok(Sold {
+        id: pack::places(place, options.game, options.place_id)?.game,
+        till: read_till(payments)?,
+        data: panel_data::data(options.data_url, &save),
+        kept_in,
     })
 }
 

@@ -55,6 +55,10 @@ impl World {
     }
 
     fn enter_by(&self, checkout: Box<dyn Checkout>, user: &User) -> Pair {
+        self.enter_with(Some(checkout), user)
+    }
+
+    fn enter_with(&self, checkout: Option<Box<dyn Checkout>>, user: &User) -> Pair {
         let now = self.now.clone();
         let clock = Box::new(move || now.get());
         let mut pair = playing_as(&self.pack, &self.store, checkout, None, clock, user);
@@ -661,6 +665,166 @@ fn what_the_game_no_longer_lists_can_still_be_cancelled() {
     until(&mut pair, "it is cancelled", |_| {
         world.stands(&name) == "CANCELLED"
     });
+}
+
+const OWN: &str = "CoreGui.Subscriptions.Panel";
+
+/// Opens the host's menu and closes it, as a player does to look what it has.
+fn open_menu(pair: &mut Pair) {
+    for open in [true, false] {
+        pair.client.runtime.push_input(InputEvent::Menu(open));
+        pair.fed_frames(150);
+    }
+}
+
+fn has(pair: &Pair, path: &str) -> bool {
+    find(&pair.client.runtime.model().borrow(), path).is_some()
+}
+
+/// What the panel the menu opens says of a subscription.
+fn listed(pair: &Pair, id: &str) -> [String; 3] {
+    ["Item", "Price", "Stands"].map(|name| text(pair, &format!("{OWN}.List.{id}.{name}")))
+}
+
+/// Opens that panel from the menu.
+fn see(pair: &mut Pair) {
+    open_menu(pair);
+    assert!(pair.client.offers_subscriptions());
+    pair.client.show_subscriptions();
+    pair.fed_frames(150);
+}
+
+/// Cancels the club in that panel, by the prompt it opens.
+fn cancel_in_the_menu(pair: &mut Pair) {
+    pair.click(&format!("{OWN}.List.{CLUB}.Cancel"));
+    until(pair, "it is asked whether to cancel", |pair| {
+        is_open(pair) && text(pair, &format!("{PANEL}.Title")) == "Cancel subscription"
+    });
+    assert!(!has(pair, OWN), "it gives way to the prompt");
+    press(pair, "Buy");
+    until(pair, "it is cancelled", |pair| {
+        message(pair).contains("It is cancelled.")
+    });
+    press(pair, "Close");
+    pair.fed_frames(150);
+}
+
+#[test]
+fn the_menu_lists_what_the_player_has_and_cancels_it() {
+    let world = World::new();
+    let mut pair = world.enter();
+    assert!(!pair.client.offers_subscriptions(), "there is none");
+    let name = world.join_club(&mut pair);
+    see(&mut pair);
+    let says = [
+        "The club",
+        "$4.99 each month",
+        "Renews on 28 February 2027.",
+    ];
+    assert_eq!(listed(&pair, CLUB), says);
+    // The player thinks better of it, and is back at the list.
+    pair.click(&format!("{OWN}.List.{CLUB}.Cancel"));
+    until(&mut pair, "it is asked whether to cancel", is_open);
+    press(&mut pair, "Close");
+    pair.fed_frames(5);
+    assert_eq!(world.stands(&name), "ACTIVE");
+    assert!(has(&pair, OWN));
+
+    cancel_in_the_menu(&mut pair);
+    assert_eq!(world.stands(&name), "CANCELLED");
+    assert_eq!(
+        listed(&pair, CLUB)[2],
+        "Cancelled. You have it until 28 February 2027."
+    );
+    assert!(!has(&pair, &format!("{OWN}.List.{CLUB}.Cancel")));
+    assert_eq!(label(&pair, "Club"), ENDS);
+    pair.click(&format!("{OWN}.Close"));
+    pair.fed_frames(5);
+    assert!(!has(&pair, OWN));
+    world.pass_to("2027-02-28T10:01");
+    open_menu(&mut pair);
+    assert!(!pair.client.offers_subscriptions(), "it is over");
+}
+
+#[test]
+fn the_menu_has_one_whose_payment_failed_and_that_the_game_no_longer_lists() {
+    let mut world = World::new();
+    let mut pair = world.enter();
+    let name = world.join_club(&mut pair);
+    world.paypal.refuse_payments(true);
+    world.pass_to("2027-02-28T10:05");
+    until(&mut pair, "it is over", |pair| {
+        label(pair, "Club") == NOT_JOINED
+    });
+    drop(pair);
+    world.pack = pack_with(|sales| sales.subscriptions.clear());
+    let mut pair = world.enter();
+    see(&mut pair);
+    let [item, price, stands] = listed(&pair, CLUB);
+    assert_eq!((&*item, &*price), ("The club", "$4.99 each month"));
+    assert!(stands.contains("did not go through"), "{stands}");
+    cancel_in_the_menu(&mut pair);
+    assert_eq!(world.stands(&name), "CANCELLED");
+    assert!(text(&pair, &format!("{OWN}.Message")).contains("You have no subscriptions"));
+    assert!(!pair.client.offers_subscriptions());
+}
+
+#[test]
+fn a_player_sees_and_cancels_their_own_alone_however_often_they_ask() {
+    let world = World::new();
+    let mut pair = world.enter();
+    let name = world.join_club(&mut pair);
+    drop(pair);
+    let other = User {
+        name: "Bob".to_owned(),
+        display_name: "Bob".to_owned(),
+        user_id: 43,
+    };
+    let mut pair = world.enter_by(till(&world.paypal), &other);
+    assert!(!pair.client.offers_subscriptions());
+    pair.fed_frames(150);
+    // It names the other, a hundred times at once.
+    let before = world.store.lists();
+    for call in 1000..1100 {
+        say(&pair, 9, &[&call.to_string(), "42", CLUB]);
+    }
+    pair.fed_frames(30);
+    assert_eq!(world.store.lists(), before + 1);
+    say(&pair, 0, &["cancel", "2718281828"]);
+    until(&mut pair, "it is told", is_open);
+    assert!(message(&pair).contains("You do not have this"));
+    press(&mut pair, "Close");
+    pair.client.show_subscriptions();
+    pair.fed_frames(150);
+    assert!(text(&pair, &format!("{OWN}.Message")).contains("You have no subscriptions"));
+    assert_eq!(world.stands(&name), "ACTIVE");
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_still_in_the_menu() {
+    let world = World::new();
+    let mut pair = world.enter();
+    world.store.fail_lists(true);
+    see(&mut pair);
+    assert!(text(&pair, &format!("{OWN}.Message")).contains("cannot be read now"));
+    world.store.fail_lists(false);
+    open_menu(&mut pair);
+    assert!(!pair.client.offers_subscriptions());
+    let says = text(&pair, &format!("{OWN}.Message"));
+    assert!(says.contains("You have no subscriptions"), "{says}");
+}
+
+#[test]
+fn a_game_that_takes_no_payments_any_more_says_where_to_cancel() {
+    let world = World::new();
+    world.join_club(&mut world.enter());
+    let mut pair = world.enter_with(None, &user());
+    see(&mut pair);
+    let [_, _, stands] = listed(&pair, CLUB);
+    assert!(stands.contains("cancel it where you pay"), "{stands}");
+    assert!(!has(&pair, &format!("{OWN}.List.{CLUB}.Cancel")));
+    let [_, _, says] = prompt(&mut pair, "LeaveClub");
+    assert!(says.contains("Cancel it where you pay"), "{says}");
 }
 
 #[test]

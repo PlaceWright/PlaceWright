@@ -14,7 +14,7 @@ use placewright_roles::{
     Write, LEDGER, UNPAID_MS,
 };
 
-use super::{finished, receipts, say, subscriptions, word, words, End, Kind};
+use super::{finished, listing, receipts, say, subscriptions, word, words, End, Kind};
 use crate::assets::details::{premium, sold, when_known, Sold};
 use crate::remote::session::is_here;
 use crate::runtime::{OutputLevel, Shared};
@@ -544,6 +544,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, player: InstanceId, said: &Wo
                 }
             }
         }
+        words::LISTS => listing::answer(shared, lua, player, said),
         words::MEMBER => answer_member(shared, lua, player, said),
         words::OWNS => answer_owns(shared, lua, player, said),
         words::HANDS => hand_in(shared, player, said.details.text(0), said.details.text(1)),
@@ -916,6 +917,10 @@ pub(super) fn step(shared: &Rc<Shared>, lua: &Lua) {
     if state.checkout.borrow().is_none() || !has_data(shared) {
         // The prompts of players who left are forgotten all the same.
         state.forget(|player| is_here(shared, *player));
+        shared
+            .market
+            .listing
+            .forget(|player| is_here(shared, *player));
         if has_data(shared) {
             let players = shared.players.borrow().players().to_vec();
             subscriptions::step(shared, lua, &players);
@@ -925,6 +930,7 @@ pub(super) fn step(shared: &Rc<Shared>, lua: &Lua) {
     let players = shared.players.borrow().players().to_vec();
     let here = |player: &InstanceId| players.contains(player);
     state.forget(here);
+    shared.market.listing.forget(here);
     // Taken out first: what is heard may ask again.
     let heard = {
         let mut checkout = state.checkout.borrow_mut();
