@@ -16,11 +16,12 @@ A design for building a game on PlaceWright from source: a project that is a fol
 8. [The cache](#the-cache)
 9. [The dev runner](#the-dev-runner)
 10. [The editor](#the-editor)
-11. [Crates](#crates)
-12. [Roadmap](#roadmap)
-13. [Not in this plan](#not-in-this-plan)
-14. [Risks](#risks)
-15. [Open questions](#open-questions)
+11. [Git in the editor](#git-in-the-editor)
+12. [Crates](#crates)
+13. [Roadmap](#roadmap)
+14. [Not in this plan](#not-in-this-plan)
+15. [Risks](#risks)
+16. [Open questions](#open-questions)
 
 ## What it is for
 
@@ -200,8 +201,31 @@ A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view 
 - **Play uses what is on screen,** saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
 - **No scripts run while editing.** Play starts the game as the dev runner does, from a copy of the tree, and Stop throws that copy away.
 - **Scripts** open in the developer's code editor. A simple one is built in for those who have none.
-- **Git is not hidden and not needed.** The changes panel shows what differs from the last commit, and can commit it or put a file back as it was there, after asking. It never commits by itself.
+- **Git is not hidden and not needed.** The changes panel has [the everyday part of it](#git-in-the-editor).
 - **Without git,** the same panel keeps checkpoints: copies of the project's own files in `.placewright/checkpoints`, made when asked and before an import or a change to a prefab, so that auto save never leaves a person with no way back.
+
+## Git in the editor
+
+The editor has the part of git that is used every day, and shows what other git tools cannot: what changed in the world. It is not a whole git client.
+
+| In the editor | Left to other git tools |
+|---|---|
+| What changed since the last commit | Rebasing, cherry-picking, stashing and changing history |
+| Commit | Pull requests and reviews |
+| Put a file or an instance back as it was, after asking | Setting up a remote and logging in to it |
+| Show, make and switch branches | Clashes in code |
+| Pull and push | |
+| Clashes in a world | |
+
+- **Changes are seen in the view:** what moved has a ghost where it was, and what was added or removed is marked by colour and by a sign, so that colour is not the only difference.
+- **Changes are said in words,** as "Bridge moved 3 studs", with the lines of the file a click away.
+- **An instance's history:** the commits that changed it, by whom and when.
+- **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A binary file, such as terrain, is one side's or the other's whole.
+- **It never acts by itself.** It makes no commit, pull or push unasked. Before it switches a branch or pulls, unsaved work is saved, and where uncommitted work would be in the way it stops and says so.
+
+**It runs the git that is installed,** as code editors do. The developer's login, signing, hooks and large-file setup then work as they do elsewhere, and every tool sees the same state. The editor keeps no password. Git runs programs that a project's folder can name, hooks among them, so it is run only in a folder that is [trusted](#the-dev-runner).
+
+**Where git is not installed,** or the project is in no repository, checkpoints take its place and nothing asks for git. Once it is installed, the editor can make the project a repository, if asked, with an ignore file for `.placewright/`, build outputs and the game's keys.
 
 ## Crates
 
@@ -248,20 +272,22 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 ### M15: Editor (XL)
 
 1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera.
-2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, and recovery. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
+2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
 5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
-6. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
-7. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
-8. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
-9. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
-- **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, git merges them with no clash, and the merged game plays.
+6. **Git.** Changes in the view and in words, an instance's history, branches, pull and push, and clashes. **Check:** two branches that change different properties of one part join with no question; two that move the same part ask once and the answer is what is written; nothing is run from a folder that is not trusted.
+7. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
+8. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
+9. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
+10. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
+- **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
 ## Not in this plan
 
 - Terrain sculpting, an animation editor, solid modelling and a visual interface designer. Models come from Blender, and the rest from Studio, until each has a plan of its own.
-- Several people in one world at once. Teams share work through git.
+- Several people in one world at once. Teams share work through [git](#git-in-the-editor).
+- The rest of a git client: what the table there leaves to other tools.
 - Plugins. Commands are built so that they can be offered later. Studio's plugins are not run.
 - Code editing beyond the simple editor.
 - Changing a world that is in a place file.
@@ -275,6 +301,7 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 | Diffs are large or noisy | The reason for the folder is gone | Writing changes only what changed; the check in M13 slice 4 |
 | Large worlds are slow to open | Builders stay in Studio | Measured in M13, with the cache ready as the answer |
 | A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
+| Two versions of a part are not known to be the same one, as when one side renamed it | A merge makes a copy or loses a change | An instance with an id is matched by it, others by name and place in the tree; what cannot be matched is asked about |
 | The editor grows to be all of Studio | It never ships | What is not in this plan stays out until M15's exit test passes |
 
 ## Open questions
