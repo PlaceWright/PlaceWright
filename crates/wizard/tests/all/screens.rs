@@ -229,7 +229,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     };
     let mut wizard = Wizard::new();
     wizard.work_off_this_thread();
-    wizard.set_effort(Effort::Quick);
+    wizard.set_effort(Effort::Bare);
     let mut harness = harness((wizard, dialogs), eframe::egui::Theme::Dark);
     harness.run();
     picture(&mut harness, "1-project");
@@ -561,7 +561,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     let runtimes = Runtimes { folder: runtimes };
     runtimes.check(placewright_wizard::build::BUILD_ID).unwrap();
     let id = placewright_wizard::build::BUILD_ID;
-    let built = placewright_packager::build_with(&back, id, Effort::Quick, &mut |_| {}).unwrap();
+    let built = placewright_packager::build_with(&back, id, Effort::Bare, &mut |_| {}).unwrap();
     let written = outputs::write(&back, &built, &runtimes, &by_command).unwrap();
     assert!(written.skipped.is_empty());
     let (ours, theirs) = (common::files(&out), common::files(&by_command));

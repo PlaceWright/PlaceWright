@@ -10,22 +10,22 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::PhysicsWorld;
 use placewright_script::User;
 use placewright_testkit::tree;
-use placewright_testkit::world::{self, floor, Simulation};
 use placewright_testkit::STEP;
+use placewright_testworld::{self, floor, Simulation};
 
 /// The Baseplate's `Players.RespawnTime`, in steps.
 pub const RESPAWN_STEPS: usize = 180;
 
 /// A world players join.
 pub struct World {
-    world: world::World,
+    world: placewright_testworld::World,
     pub simulation: Rc<RefCell<Simulation>>,
 }
 
 impl Deref for World {
-    type Target = world::World;
+    type Target = placewright_testworld::World;
 
-    fn deref(&self) -> &world::World {
+    fn deref(&self) -> &placewright_testworld::World {
         &self.world
     }
 }
@@ -33,7 +33,7 @@ impl Deref for World {
 /// A spawn location like the Baseplate's, centred at `at`: 12 by 1 by 12, and no
 /// force field.
 pub fn spawn_location(model: &mut DataModel, name: &str, at: [f32; 3]) -> InstanceId {
-    let pad = world::spawn_location(model, name, at);
+    let pad = placewright_testworld::spawn_location(model, name, at);
     model.set(pad, "Duration", Value::Int(0)).unwrap();
     pad
 }
@@ -63,7 +63,7 @@ pub fn baseplate() -> DataModel {
 impl World {
     /// A runtime over the place, with nobody in it yet.
     pub fn over(model: DataModel) -> World {
-        let world = world::World::over(model);
+        let world = placewright_testworld::World::over(model);
         let simulation = Simulation::attach(&world.runtime);
         World { world, simulation }
     }

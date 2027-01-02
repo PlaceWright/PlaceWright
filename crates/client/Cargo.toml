@@ -25,5 +25,8 @@ placewright-pack.workspace = true
 placewright-sound.workspace = true
 placewright-video.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

@@ -7,13 +7,14 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use placewright_testkit::process::place_program;
 use support::Process;
 
 /// A folder under the target folder holding a copy of the server executable, as the
 /// packager's server output does, and the place, with `config` as its server.toml.
 fn packaged(name: &str, config: Option<&str>) -> PathBuf {
     let dir = support::folder("start", name);
-    std::fs::copy(env!("CARGO_BIN_EXE_placewright-server"), program(&dir)).unwrap();
+    place_program(env!("CARGO_BIN_EXE_placewright-server"), program(&dir));
     support::place(&dir);
     if let Some(config) = config {
         std::fs::write(dir.join("server.toml"), config).unwrap();

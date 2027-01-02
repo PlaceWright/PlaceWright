@@ -7,7 +7,7 @@ use crate::index::Encoding;
 fn level(effort: Effort) -> u8 {
     match effort {
         Effort::Small => 9,
-        Effort::Quick => 1,
+        Effort::Quick | Effort::Bare => 1,
     }
 }
 

@@ -69,10 +69,13 @@ windows.workspace = true
 workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 base64.workspace = true
 ring.workspace = true
 placewright-interact.workspace = true
 placewright-chat.workspace = true
 serde_json.workspace = true
 placewright-packager.workspace = true
-placewright-testkit = { workspace = true, features = ["keys", "world"] }
+placewright-testkit.workspace = true
+placewright-testkeys.workspace = true
+placewright-testworld.workspace = true

@@ -49,10 +49,20 @@ pub fn find(list: &[Asset], id: u64) -> &Asset {
     list.iter().find(|a| a.key == Key::Id(id)).unwrap()
 }
 
-/// Builds a project, compressing quickly, checking that every step is said.
+/// Builds a project, compressing quickly and leaving the engine's fonts and terrain images out,
+/// checking that every step is said.
 pub fn bake(project: &Project) -> Built {
+    bake_with(project, Effort::Bare)
+}
+
+/// [`bake`], with all that a game's packs have.
+pub fn bake_whole(project: &Project) -> Built {
+    bake_with(project, Effort::Quick)
+}
+
+fn bake_with(project: &Project, effort: Effort) -> Built {
     let mut steps = Vec::new();
-    let built = placewright_packager::build_with(project, BUILD, Effort::Quick, &mut |progress| {
+    let built = placewright_packager::build_with(project, BUILD, effort, &mut |progress| {
         steps.push((progress.step, progress.steps));
     })
     .unwrap();

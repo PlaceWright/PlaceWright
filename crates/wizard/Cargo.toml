@@ -24,8 +24,10 @@ modern-egui.workspace = true
 keyring.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-apk.workspace = true
-placewright-testkit = { workspace = true, features = ["keys"] }
+placewright-testkit.workspace = true
+placewright-testkeys.workspace = true
 egui_kittest.workspace = true
 
 [lints]

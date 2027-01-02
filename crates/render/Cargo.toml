@@ -23,5 +23,8 @@ wasm-bindgen-futures.workspace = true
 pollster.workspace = true
 intel_tex_2.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

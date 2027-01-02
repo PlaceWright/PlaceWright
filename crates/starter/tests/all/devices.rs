@@ -6,7 +6,7 @@ use placewright_core::input::{Devices, PadButton, PadKind, Stick, TouchPhase};
 use placewright_core::value::vector::{dot, length, sub};
 use placewright_core::value::CFrame;
 use placewright_script::{InputEvent, Key, MouseButton};
-use placewright_testkit::world::anchored;
+use placewright_testworld::anchored;
 
 fn stick(stick: Stick, x: f32, y: f32) -> InputEvent {
     InputEvent::PadStick {

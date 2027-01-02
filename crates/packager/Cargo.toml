@@ -41,7 +41,10 @@ ctt-astcenc.workspace = true
 vorbis_rs.workspace = true
 
 [dev-dependencies]
-placewright-testkit = { workspace = true, features = ["keys", "world"] }
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+placewright-testkeys.workspace = true
+placewright-testworld.workspace = true
 
 [lints]
 workspace = true

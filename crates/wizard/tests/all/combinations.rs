@@ -79,7 +79,7 @@ fn shop(folder: &Path) -> (Wizard, Arc<common::Fake>, Google) {
     let fake = common::Fake::new(&[]);
     let (services, google) = common::with_google(&fake, &folder.join("cache"));
     let mut wizard = Wizard::new();
-    wizard.set_effort(Effort::Quick);
+    wizard.set_effort(Effort::Bare);
     wizard.set_services(services);
     wizard.start_new();
     let place = common::place_with_script(folder, "Shop.rbxlx", SHOP);

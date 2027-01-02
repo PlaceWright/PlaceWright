@@ -19,6 +19,7 @@ unicode-segmentation.workspace = true
 icu_segmenter.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 png.workspace = true
 rbx_reflection_database.workspace = true
 

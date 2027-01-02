@@ -16,5 +16,8 @@ zune-jpeg.workspace = true
 bcdec_rs.workspace = true
 astc-decode.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true
