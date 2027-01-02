@@ -444,8 +444,8 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         match &event {
             WindowEvent::CloseRequested => {
                 self.editor.state.quit();
-                self.next = Some(Instant::now());
-                return;
+                self.ask_for_picture();
+                return self.draw_if_late(events);
             }
             WindowEvent::RedrawRequested => return self.draw(events),
             WindowEvent::Focused(focused) => {
