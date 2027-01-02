@@ -325,6 +325,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-download` | [Fetches the developer's own assets](packager.md#downloading-assets) with their API keys, and keeps them in a cache for all their projects | No |
 | `placewright-wizard` | The [developer wizard](wizard.md): the window that makes a project file and builds it through the packager | No |
 | `placewright-cli` | The headless command, `placewright-cli`, which also writes a pack, serves a folder, and is the packager's face (`check`, `build`) | No |
+| `placewright-stories` | A project's [interface stories](design/tests-and-stories.md#interface-stories), found and shown at several sizes with their controls: in a window of their own, as a panel of another, or as picture files | No |
 | `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, the step every host runs, and the `Pace` that turns real time into steps | Yes |
 | `placewright-client` | The client: its own runtime over a tree the game server fills, on a connection it is handed, and its frame | Yes |
 | `placewright-view` | A frame of the client as the player and the browser client both show it: running it, the picture of its tree, the work [spread over frames](design/loading-screen.md#work-spread-over-frames), where the pointer is held, and the steps and waits of a join and of loading | Yes |

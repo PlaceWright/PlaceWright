@@ -13,7 +13,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::input::{fire, Target};
 use crate::solve::{lengths, padding, within};
-use crate::style::Dragging;
+use crate::style::{Dragging, Kind};
 use crate::{turn, Carries, Fire, Gui, INSET};
 
 /// What drags: the mouse, a finger, or something that is no pointer.
@@ -157,19 +157,41 @@ impl Gui {
         (drag.id == id).then_some((owner, drag))
     }
 
-    /// The uppermost of the targets that can be dragged. With `scrolls`, a frame
-    /// that has somewhere to scroll does that, rather than drag what is under or round it.
-    pub(crate) fn draggable(&self, targets: &[Target], scrolls: bool) -> Option<usize> {
+    /// The uppermost of the targets under a press that it can drag. As in Studio:
+    ///
+    /// - The mouse is stopped by a button or a text box, whatever its `Active`. Anything
+    ///   else that is `Active` stops it only from what is in the layers below its own.
+    /// - A finger is stopped by what is `Active`, whatever it is, and by a frame that has
+    ///   somewhere to scroll, which scrolls instead.
+    /// - `InputSink` stops neither, and what is not `Interactable` is as if not there.
+    /// - The older `Draggable` does nothing on what is not `Active`.
+    pub(crate) fn draggable(&self, targets: &[Target], by_finger: bool) -> Option<usize> {
+        let mut shut_below = None;
         for target in targets {
             let at = target.index;
             let object = self.tree.object(at)?;
-            let drag = self.tree.get(at).parts.drag.as_ref();
-            if object.draggable || drag.is_some_and(|drag| drag.enabled) {
+            let node = self.tree.get(at);
+            if shut_below.is_some_and(|layer| layer != node.layer) {
+                return None;
+            }
+            let drag = node.parts.drag.as_ref().is_some_and(|drag| drag.enabled);
+            if object.interactable && (drag || object.draggable && object.active) {
                 return Some(at);
             }
-            let reach = self.tree.get(at).canvas.reach();
-            if scrolls && object.scroll.is_some() && reach != [0.0; 2] {
+            if by_finger && object.scroll.is_some() && node.canvas.reach() != [0.0; 2] {
                 return None;
+            }
+            if !object.interactable {
+                continue;
+            }
+            if by_finger {
+                if object.active {
+                    return None;
+                }
+            } else if matches!(object.kind, Kind::Button | Kind::Box) {
+                return None;
+            } else if object.active {
+                shut_below = Some(node.layer);
             }
         }
         None

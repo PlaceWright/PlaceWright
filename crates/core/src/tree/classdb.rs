@@ -115,6 +115,20 @@ pub struct PropertyLink {
     pub views: Vec<PropertyView>,
     /// Applied to a value assigned to the stored property itself, if given.
     pub normalize: Option<Normalize>,
+    /// What another property is set to when the stored one takes a value.
+    pub pulls: Vec<Pull>,
+}
+
+/// One property set by another: when the stored property of a link takes the value
+/// `when`, the property `name` is set to `to`, after the signals of the first are queued.
+#[derive(Clone, Debug)]
+pub struct Pull {
+    /// The value the stored property took.
+    pub when: Value,
+    /// The property that is then set.
+    pub name: Rc<str>,
+    /// What to.
+    pub to: Value,
 }
 
 impl PropertyLink {
@@ -126,6 +140,7 @@ impl PropertyLink {
             stored,
             views: Vec::new(),
             normalize: None,
+            pulls: Vec::new(),
         }
     }
 
@@ -148,6 +163,16 @@ impl PropertyLink {
     /// Sets the function applied to a value assigned to the stored property.
     pub fn with_normalize(mut self, normalize: Normalize) -> Self {
         self.normalize = Some(normalize);
+        self
+    }
+
+    /// Has the property `name` set to `to` whenever the stored property takes `when`.
+    pub fn with_pull(mut self, when: Value, name: impl Into<Rc<str>>, to: Value) -> Self {
+        self.pulls.push(Pull {
+            when,
+            name: name.into(),
+            to,
+        });
         self
     }
 

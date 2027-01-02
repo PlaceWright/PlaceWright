@@ -1,17 +1,12 @@
 //! `placewright-cli run`: load a place, start its scripts and step the scheduler.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Instant;
 
 use placewright_assets::disk;
-use placewright_native::loose;
-use placewright_roles::BUILD_ID;
-use placewright_script::{terminal_output, Outcome, Runtime, DEFAULT_SCRIPT_TIMEOUT};
-use placewright_simulation::{
-    self as simulation, animations::AnimationFeed, details::DetailFeed, models::ModelFeed, MeshFeed,
-};
+use placewright_script::{terminal_output, Outcome, DEFAULT_SCRIPT_TIMEOUT};
 
+use crate::headless::Headless;
 use crate::{flags, load_place, read_file, CliError};
 
 /// Steps run when `--steps` is not given: one simulated second.
@@ -76,68 +71,26 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     }
 
     let alone = placewright_project::alone(place.as_ref());
-    let mut model = load_place(&alone)?;
-    let unions = loose::mesh_unions(&mut model, &alone.assets);
-    for (name, why) in &unions.boxes {
-        eprintln!("placewright: warning: {name} collides as its box: {why}");
-    }
-
+    let model = load_place(&alone)?;
     let failed = Rc::new(Cell::new(false));
     let sink = {
         let failed = Rc::clone(&failed);
         terminal_output(move || failed.set(true))
     };
-    let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink)
-        .map_err(|error| CliError::failed(error.to_string()))?;
-    let started = Instant::now();
-    runtime.set_clock(move || started.elapsed().as_secs_f64());
-    runtime.set_script_timeout(timeout);
+    let mut game = Headless::new(model, &alone, sink)?;
+    game.runtime.set_script_timeout(timeout);
     for (id, clip) in clips {
-        runtime.add_animation(id, clip);
-    }
-    // No other side moves any of the characters.
-    let world = simulation::attach(&runtime, |_, _| true);
-    // The meshes parts collide as, from the place's assets folder.
-    // The game's own animations come from there too.
-    let around = loose::Around {
-        name: alone.name,
-        assets: alone.assets,
-        game: alone.game,
-    };
-    let beside = loose::beside(&around, &unions, BUILD_ID).map_err(CliError::failed)?;
-    let mut meshes = MeshFeed::new(beside.loader());
-    let mut animations = AnimationFeed::new(beside.loader());
-    runtime.feed_animations();
-    // And its models, and what is said of its assets.
-    let mut models = ModelFeed::new(beside.loader());
-    let mut details = DetailFeed::new(beside.loader());
-    runtime.feed_models();
-    runtime.feed_details();
-    // It is in memory, so it comes at once: the index, and then the list.
-    for _ in 0..4 {
-        details.run(&runtime, 0.0);
+        game.runtime.add_animation(id, clip);
     }
 
-    runtime.start_scripts();
-    // The one player of the place joins once its own scripts have started.
-    runtime
-        .add_local_player(&placewright_script::User::default())
-        .map_err(|error| CliError::failed(format!("the player cannot join: {error}")))?;
+    game.start()?;
     for (path, source) in &sources {
-        if runtime.run_file(path, source, "Script") == Outcome::Failed {
+        if game.runtime.run_file(path, source, "Script") == Outcome::Failed {
             failed.set(true);
         }
     }
-
     for _ in 0..steps {
-        let now = started.elapsed().as_secs_f64();
-        if let Some(warning) = meshes.run(&runtime.model().borrow(), &world, now) {
-            eprintln!("warning: {warning}");
-        }
-        animations.run(&runtime, now, &|| true);
-        details.run(&runtime, now);
-        models.run(&runtime, now);
-        simulation::step(&runtime, &|_| true);
+        game.step();
     }
 
     if failed.get() {

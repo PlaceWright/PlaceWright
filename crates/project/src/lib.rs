@@ -1,7 +1,8 @@
 //! Reads a project folder in Rojo's format into the tree a place file loads as, knows for
 //! each instance which files it came from and where in them, and writes: a whole tree as a
 //! new folder ([`Folder`]), a change back to the file it came from ([`Changes`]), or a
-//! project as one place file ([`Project::write_place`]).
+//! project as one place file ([`Project::write_place`]). [`merge`] joins three versions of
+//! one file.
 //!
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
@@ -14,6 +15,7 @@
 pub mod game;
 mod json;
 mod luau;
+pub mod merge;
 mod open;
 mod over;
 mod problem;
@@ -85,9 +87,21 @@ pub struct Stated {
     pub(crate) instances: HashMap<InstanceId, Ref>,
 }
 
+/// The one path a file or folder has, by whatever way it was come to, as an opened place gives
+/// them. One that is not there is made absolute and no more.
+pub fn whole(path: &Path) -> PathBuf {
+    open::whole(path)
+}
+
 /// Reads a project: a `.project.json` file, or a folder with a `default.project.json`.
 pub fn read(path: &Path) -> Result<Project, Problem> {
     reader::read(path)
+}
+
+/// Reads JSON with comments and trailing commas, as `tsconfig.json` is written too. An
+/// error is the line and what is wrong there; an empty text is null.
+pub fn read_json(text: &str) -> Result<serde_json::Value, (usize, String)> {
+    Ok(json::parse(text)?.map_or(serde_json::Value::Null, |node| node.plain()))
 }
 
 impl Project {

@@ -1,15 +1,15 @@
 //! Writing: a tree as a new folder, and a change back to the file it came from.
 
-mod changes;
+pub(crate) mod changes;
 pub(crate) mod disk;
-mod edit;
+pub(crate) mod edit;
 mod file;
 mod folder;
 mod names;
-mod print;
+pub(crate) mod print;
 mod recovery;
 mod save;
-mod values;
+pub(crate) mod values;
 mod variant;
 
 pub use changes::Changes;

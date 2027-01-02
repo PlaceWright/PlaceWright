@@ -93,6 +93,11 @@ const STARTUP: &[Allow] = &[
               server.toml names, and says where its coordinator can be reached from",
     },
     Allow {
+        path: "crates/cli/src/test/stores.rs",
+        item: None,
+        why: "startup: the stores in memory that `placewright-cli test` starts a game with",
+    },
+    Allow {
         path: "crates/browser/src/lib.rs",
         item: Some("fn start"),
         why: "the browser client's startup: chooses what stands behind the client's connection",
@@ -366,10 +371,10 @@ const RULES: &[Rule] = &[
                       running game makes",
             },
             Allow {
-                path: "crates/editor/src/settings.rs",
-                item: Some("fn of_user"),
-                why: "finds the user's configuration folder, for the editor's preferences and \
-                      themes, which no running game reads",
+                path: "crates/native/src/trust.rs",
+                item: Some("fn settings_folder"),
+                why: "the user's own settings folder, where the editor's preferences and the folders \
+                      that are trusted are kept",
             },
             Allow {
                 path: "crates/wizard/src/keys.rs",

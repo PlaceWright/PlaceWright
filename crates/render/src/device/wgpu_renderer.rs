@@ -79,6 +79,10 @@ pub struct WgpuRenderer {
     /// The format the finished picture is viewed as to draw an interface over it: one
     /// that takes sRGB numbers, where the device can view it so.
     pub(super) flat: wgpu::TextureFormat,
+    /// What of the adapter a renderer [beside](Self::beside) this one goes by, as
+    /// [`Attached`] has it.
+    pub(super) bends: bool,
+    pub(super) llvmpipe: bool,
     /// Draws voxel terrain.
     pub(super) terrain: TerrainPainter,
     /// Draws custom meshes.

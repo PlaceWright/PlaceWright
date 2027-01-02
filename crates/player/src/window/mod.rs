@@ -6,6 +6,7 @@ pub(crate) mod away;
 mod drawing;
 mod edit_menu;
 pub(crate) mod events;
+mod kept;
 mod loading;
 mod login;
 mod playing;

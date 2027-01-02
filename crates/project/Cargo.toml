@@ -11,6 +11,7 @@ publish.workspace = true
 placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-place.workspace = true
+placewright-terrain.workspace = true
 rbx_types = { workspace = true, features = ["serde"] }
 rbx_dom_weak.workspace = true
 rbx_reflection.workspace = true

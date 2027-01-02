@@ -2,6 +2,7 @@
 
 mod changes;
 mod games;
+mod merge;
 mod open;
 mod over;
 mod problems;

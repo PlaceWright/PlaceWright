@@ -121,7 +121,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 153. The height of the top bar, which is the inset of a `ScreenGui`, and whether it is the same at every window size and display scale. The design has 58 of the game's pixels.
 154. Where a `ScreenGui` with each `ScreenInsets` begins and how large it is; above all `TopbarSafeInsets`, which the design gives the whole width of the bar.
 155. Whether `MouseEnter`, `MouseMoved` and `InputBegan` with `MouseMovement` fire on an object that another one covers. The design fires them on all.
-156. What a button with `Active` off fires. The design fires `MouseButton1Click` and not `Activated`, and lets the press through to the game.
 157. What a press tells: down to which object `InputBegan` goes, whether `InputEnded` goes to the object pressed or to the one the button comes up over, and whether `MouseButton1Up` fires on a button that was not pressed. The design goes by what is under the pointer.
 158. When a `TextBox` takes the focus, on the press or the release; what Escape does; and what `FocusLost` gives for each way of losing it. The design takes it on the press, and says Enter only for Enter.
 159. How far a notch of the wheel scrolls, whether it moves smoothly, and what it does on a frame that scrolls only across. The design moves 100 pixels at once, and scrolls across.
@@ -535,3 +534,15 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
      4. Beside it open the fixture itself. In the Explorer each service must have the same children, though in another order, and the view and the properties of `Workspace.Baseplate`, `Workspace.SpawnLocation` and `Lighting` must be the same.
      5. Press Play: the character must spawn and walk. Stop, and save the place under another name: it must save with no error.
      6. Do the same with `04-terrain/Terrain.rbxlx` (the terrain and its water must be there), `06-gui/Gui.rbxlx` (the interface must look the same) and `08-constraints/Constraints.rbxlx` (in Play the stations must move as in the fixture, which shows that references are kept).
+569. Whether a Lunit suite passes and fails in Studio as under `placewright-cli test`. With Node, Rojo 7.7.0 and a game of yours that has Lunit tests, in the game's folder and outside this repo:
+     1. Compile it: `npx rbxtsc`. Run `placewright-cli test default.project.json --json > ours.jsonl`.
+     2. Write `compare.server.luau` with this, and give it a place in a copy of the project file, as `"Compare": { "$path": "compare.server.luau" }` under `ServerScriptService`:
+        ```lua
+        local include = game:GetService("ReplicatedStorage"):WaitForChild("rbxts_include")
+        local TS = require(include.RuntimeLib)
+        local lunit = TS.import(script, include, "node_modules", "@rbxts", "lunit", "out")
+        lunit.TestRunner.new({ game:GetService("ReplicatedStorage"), game:GetService("ServerScriptService") }):run()
+        ```
+     3. `rojo build compare.project.json -o compare.rbxlx`, open that file in Studio, turn on Studio's access to API services if tests use the stores, and choose Run, which plays the server alone.
+     4. The Output window has Lunit's report. Each test must have ended as in `ours.jsonl`, and the counts be those of its `done` line. Tests of the interface and of `Players.LocalPlayer` need a client, which Run has none of: move the script to `StarterPlayerScripts` as `compare.client.luau` and choose Play for them.
+     5. Do the same with Lunit's own tests: clone its repository at version 4.4.1, `pnpm install`, `npx rbxtsc`, and `placewright-cli test package.json`, which gives 93 passed, 1 failed (`TestRunnerApi.runtimeTagsSkipTestsForTheOtherRuntime`) and 1 skipped. In Studio, that one test is expected to fail too.

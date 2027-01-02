@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): reading and writing a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
 
-`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does.
+`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does. Three versions of one of its files are [joined](joining-files.md) after a git merge.
 
 ## The interface
 
@@ -20,7 +20,7 @@ loaded.sources[&id].of("Size")                    // Some(Origin { file, place }
 
 ## Opening a place
 
-Every program of ours that takes a place opens it by this crate, so a folder works wherever a place file does: `check`, `build`, `run` and `tree`, the player, the server, which `cargo web` starts, the wizard and the editor.
+Every program of ours that takes a place opens it by this crate, so a folder works wherever a place file does: `check`, `build`, `run`, `tree` and `test`, the player, the server, which `cargo web` starts, the wizard and the editor.
 
 | Function | Gives |
 |---|---|
@@ -266,7 +266,7 @@ Every fixture place imported and exported, and every sample exported, loads as t
 rojo build fixtures/projects/files -o fixtures/projects/files.rbxlx
 ```
 
-`two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back.
+`two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back. `stories` is none either: it is the game that the tests of [interface stories](tests-and-stories.md#interface-stories) show.
 
 `code-only` is a game too, whose world is the Baseplate's place file: the tree of the place file, its code added and one property changed.
 

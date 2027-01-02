@@ -60,6 +60,7 @@ placewright-packager = { path = "crates/packager" }
 placewright-apk = { path = "crates/apk" }
 placewright-download = { path = "crates/download" }
 placewright-editor = { path = "crates/editor" }
+placewright-stories = { path = "crates/stories" }
 placewright-wizard = { path = "crates/wizard" }
 placewright-netstore = { path = "crates/netstore" }
 placewright-admin = { path = "crates/admin" }
@@ -261,7 +262,9 @@ cpal = "0.18.2"
 # Reads the admin panel's password at the terminal without showing it. Apache-2.0. The
 # server executable alone links it.
 rpassword = "8.0.0"
-# Stops the server executable cleanly on Ctrl+C.
+# Says which files of a project were saved, for `placewright-cli dev`. CC0-1.0.
+notify = "9.0.1"
+# Stops the server executable, and `placewright-cli dev`, cleanly on Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 
 [workspace.lints.rust]

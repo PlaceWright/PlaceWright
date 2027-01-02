@@ -16,18 +16,7 @@ const MOST_RECENT: usize = 10;
 /// The editor's folder in the user's own settings. `None` if the computer does not say
 /// where those are.
 pub fn of_user() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    let base = if cfg!(windows) {
-        PathBuf::from(var("APPDATA")?)
-    } else if cfg!(target_os = "macos") {
-        PathBuf::from(var("HOME")?).join("Library/Application Support")
-    } else {
-        match var("XDG_CONFIG_HOME") {
-            Some(config) => PathBuf::from(config),
-            None => PathBuf::from(var("HOME")?).join(".config"),
-        }
-    };
-    Some(base.join("PlaceWright").join("editor"))
+    Some(placewright_native::trust::settings_folder()?.join("editor"))
 }
 
 /// How a person has a panel.

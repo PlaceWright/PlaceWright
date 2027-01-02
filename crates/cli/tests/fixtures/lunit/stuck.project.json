@@ -1,0 +1,19 @@
+{
+	"name": "lunit-stuck",
+	"tree": {
+		"$className": "DataModel",
+		"ServerScriptService": {
+			"Main": { "$path": "compiled/main.server.luau" }
+		},
+		"ReplicatedStorage": {
+			"rbxts_include": {
+				"$path": "include",
+				"node_modules": {
+					"$className": "Folder",
+					"@rbxts": { "$path": "packages" }
+				}
+			},
+			"TS": { "$path": "stuck" }
+		}
+	}
+}

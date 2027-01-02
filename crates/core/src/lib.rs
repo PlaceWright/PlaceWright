@@ -23,7 +23,9 @@ pub use tree::{classdb, datamodel, placed, tags};
 pub use tree::classdb::{
     ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey,
 };
-pub use tree::classdb::{PropertyInfo, PropertyLink, PropertySpread, PropertyTags, PropertyView};
+pub use tree::classdb::{
+    PropertyInfo, PropertyLink, PropertySpread, PropertyTags, PropertyView, Pull,
+};
 pub use tree::datamodel::{flush, flush_with_limit, ConnectionId, DataModel, Error, InstanceId};
 pub use tree::datamodel::{
     Collector, Follower, Listener, Loose, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT,

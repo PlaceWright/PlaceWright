@@ -57,6 +57,25 @@ fn a_loop_that_never_yields_is_stopped_and_other_scripts_go_on() {
 }
 
 #[test]
+fn where_a_script_was_stopped_is_known_though_another_thread_reports_it() {
+    let w = timed_world();
+    assert_eq!(w.runtime.last_stop(), None);
+    w.runtime.run_source(
+        "asks",
+        r#"
+        local thread = coroutine.create(function()
+            while true do end
+        end)
+        coroutine.resume(thread)
+        print("never")
+        "#,
+    );
+    assert!(w.of(OutputLevel::Print).is_empty());
+    let stopped = format!("{TIMEOUT}\nstack traceback:\n\tasks:3: in function <asks:2>");
+    assert_eq!(w.runtime.last_stop(), Some(stopped));
+}
+
+#[test]
 fn pcall_cannot_keep_a_timed_out_thread_alive() {
     let w = timed_world();
     let outcome = w.run(

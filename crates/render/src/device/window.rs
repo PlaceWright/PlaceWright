@@ -2,6 +2,9 @@
 //! texture of the picture's own size, which the overlay then shows where it names it. The
 //! frame is drawn as it is for a whole window.
 
+use std::sync::Arc;
+
+use crate::device::graphics::Attached;
 use crate::device::make::picture_pass;
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::gui::overlay::Ground;
@@ -80,6 +83,58 @@ impl WgpuRenderer {
         let window = self.shown_texture(size);
         self.draw_window(Some(frame), &window);
         self.read_back(&window)
+    }
+
+    /// Another renderer on the same device, for a picture of this many pixels that this one
+    /// [shows](Self::show_beside) in its window beside its own. It holds nothing of what this
+    /// one was given.
+    pub fn beside(&self, width: u32, height: u32) -> WgpuRenderer {
+        let size = [width.max(1), height.max(1)];
+        let attached = Attached {
+            surface: None,
+            device: self.device.clone(),
+            queue: self.queue.clone(),
+            config: wgpu::SurfaceConfiguration {
+                width: size[0],
+                height: size[1],
+                ..self.config.clone()
+            },
+            flat: self.flat,
+            description: self.description.clone(),
+            bends: self.bends,
+            llvmpipe: self.llvmpipe,
+        };
+        let told = (Arc::clone(&self.faults), Arc::clone(&self.lost));
+        let mut beside = WgpuRenderer::told(attached, told.0, told.1);
+        let picture = None;
+        beside.around = Some(Around { size, picture });
+        beside
+    }
+
+    /// Draws a frame to the picture that the renderer this one is [beside](Self::beside)
+    /// shows.
+    pub fn draw_beside(&mut self, frame: &Frame) {
+        if !self.host_prepares {
+            self.ready_all(frame);
+        }
+        let picture = self.part();
+        self.draw(frame, &picture);
+    }
+
+    /// From now on the overlay image `id` is the picture `other` last
+    /// [drew](Self::draw_beside), with nothing under it seen through. To be called again once
+    /// that has another size; what is drawn to it anew shows by itself.
+    pub fn show_beside(&mut self, id: u64, other: &WgpuRenderer) {
+        let picture = other.around.as_ref().and_then(|a| a.picture.as_ref());
+        if let Some(picture) = picture {
+            let (device, flat) = (&self.device, Some(self.flat));
+            self.overlay.hold(device, id, picture.clone(), flat, true);
+        }
+    }
+
+    /// Lets go of an overlay image.
+    pub fn forget_overlay_image(&mut self, id: u64) {
+        self.overlay.forget(id);
     }
 
     fn draw_window(&mut self, frame: Option<&Frame>, window: &wgpu::Texture) {
