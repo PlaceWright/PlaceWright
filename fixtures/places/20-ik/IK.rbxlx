@@ -6061,7 +6061,7 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 								<float name="BackgroundTransparency">1</float>
 								<UDim2 name="Position"><XS>0.03</XS><XO>0</XO><YS>0.38</YS><YO>0</YO></UDim2>
 								<UDim2 name="Size"><XS>0.94</XS><XO>0</XO><YS>0.58</YS><YO>0</YO></UDim2>
-								<string name="Text">Each foot stands on its step, knees forward with no Pole</string>
+								<string name="Text">Each foot stands on its step, and a green ball ahead has each knee bend forwards</string>
 								<Color3 name="TextColor3"><R>1</R><G>1</G><B>1</B></Color3>
 								<bool name="TextScaled">true</bool>
 								<bool name="TextWrapped">true</bool>
@@ -6535,6 +6535,7 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 								<Ref name="EndEffector">RBX20000000000000000000000000000201</Ref>
 								<Ref name="Target">RBX2000000000000000000000000000021A</Ref>
 								<CoordinateFrame name="Offset"><X>0</X><Y>0.656</Y><Z>0.1</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>
+								<Ref name="Pole">RBX200000000000000000000000000F004C</Ref>
 							</Properties>
 						</Item>
 						<Item class="IKControl" referent="RBX2000000000000000000000000000021D">
@@ -6545,6 +6546,7 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 								<Ref name="EndEffector">RBX20000000000000000000000000000204</Ref>
 								<Ref name="Target">RBX2000000000000000000000000000021C</Ref>
 								<CoordinateFrame name="Offset"><X>0</X><Y>0.656</Y><Z>0.1</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>
+								<Ref name="Pole">RBX200000000000000000000000000F0052</Ref>
 							</Properties>
 						</Item>
 					</Item>
@@ -6562,6 +6564,21 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 						<bool name="CanCollide">false</bool>
 					</Properties>
 				</Item>
+				<Item class="Part" referent="RBX200000000000000000000000000F004C">
+					<Properties>
+						<string name="Name">LeftPole</string>
+						<bool name="Anchored">true</bool>
+						<CoordinateFrame name="CFrame"><X>24.5</X><Y>2.291</Y><Z>-33.8</Z><R00>-1</R00><R01>0</R01><R02>1.22465e-16</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>-1.22465e-16</R20><R21>0</R21><R22>-1</R22></CoordinateFrame>
+						<Color3uint8 name="Color3uint8">4284137070</Color3uint8>
+						<token name="Material">288</token>
+						<token name="TopSurface">0</token>
+						<token name="BottomSurface">0</token>
+						<Vector3 name="size"><X>0.5</X><Y>0.5</Y><Z>0.5</Z></Vector3>
+						<bool name="CanCollide">false</bool>
+						<float name="Transparency">0.35</float>
+						<token name="shape">0</token>
+					</Properties>
+				</Item>
 				<Item class="Part" referent="RBX2000000000000000000000000000021C">
 					<Properties>
 						<string name="Name">RightStep</string>
@@ -6573,6 +6590,21 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 						<token name="BottomSurface">0</token>
 						<Vector3 name="size"><X>0.9</X><Y>1</Y><Z>1.7</Z></Vector3>
 						<bool name="CanCollide">false</bool>
+					</Properties>
+				</Item>
+				<Item class="Part" referent="RBX200000000000000000000000000F0052">
+					<Properties>
+						<string name="Name">RightPole</string>
+						<bool name="Anchored">true</bool>
+						<CoordinateFrame name="CFrame"><X>23.5</X><Y>2.291</Y><Z>-33.8</Z><R00>-1</R00><R01>0</R01><R02>1.22465e-16</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>-1.22465e-16</R20><R21>0</R21><R22>-1</R22></CoordinateFrame>
+						<Color3uint8 name="Color3uint8">4284137070</Color3uint8>
+						<token name="Material">288</token>
+						<token name="TopSurface">0</token>
+						<token name="BottomSurface">0</token>
+						<Vector3 name="size"><X>0.5</X><Y>0.5</Y><Z>0.5</Z></Vector3>
+						<bool name="CanCollide">false</bool>
+						<float name="Transparency">0.35</float>
+						<token name="shape">0</token>
 					</Properties>
 				</Item>
 			</Item>

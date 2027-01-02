@@ -397,4 +397,56 @@ mod tests {
         assert!(world.record(&ids[1]).unwrap().is_renewing(world.now.get()));
         assert_eq!(world.sales().len(), 2);
     }
+
+    #[test]
+    fn one_that_is_about_to_begin_as_its_user_is_deleted_is_not_forgotten() {
+        let world = World::new("2027-01-10");
+        let id = world.subscribe(42, "ab");
+        let now = world.now.get();
+        let version = || match world.ask(id.get()).unwrap() {
+            DataReply::Got(entry) => entry.unwrap().version,
+            other => panic!("{other:?}"),
+        };
+        let stands = |standing| {
+            let mut record = world.record(&id).unwrap();
+            record.standing = standing;
+            let request = record.request(&id, Some(version()), now);
+            world.ask(request).unwrap();
+        };
+        stands(Standing::Pending);
+        // A server hears that the player agreed, just after the record was read.
+        let mut is_agreed = false;
+        let erased = erase_user(
+            |request| {
+                let is_write = matches!(&request, DataRequest::WriteIf { key, .. }
+                    if key.store == placewright_roles::SUBSCRIPTIONS);
+                if is_write && !std::mem::replace(&mut is_agreed, true) {
+                    stands(Standing::Agreed);
+                }
+                world.ask(request)
+            },
+            GAME,
+            UserId(42),
+            &[],
+            now,
+        );
+        assert!(matches!(erased, Err(DataError::Conflict(_))), "{erased:?}");
+        assert_eq!(world.record(&id).unwrap().standing, Standing::Agreed);
+        // Done again, it is kept until it is cancelled.
+        let ask = |request| world.ask(request);
+        assert_eq!(erase_user(ask, GAME, UserId(42), &[], now).unwrap(), 1);
+        assert!(world.record(&id).unwrap().to_cancel);
+        // One nobody agreed to goes at once.
+        let other = world.subscribe(43, "cd");
+        let mut record = world.record(&other).unwrap();
+        record.standing = Standing::Pending;
+        let DataReply::Got(Some(entry)) = world.ask(other.get()).unwrap() else {
+            panic!("it is not there");
+        };
+        world
+            .ask(record.request(&other, Some(entry.version), now))
+            .unwrap();
+        assert_eq!(erase_user(ask, GAME, UserId(43), &[], now).unwrap(), 0);
+        assert_eq!(world.record(&other), None);
+    }
 }

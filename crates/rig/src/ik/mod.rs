@@ -21,7 +21,7 @@ use placewright_core::{DataModel, InstanceId};
 
 use crate::pose::JointPose;
 use links::{is_finite, Links, CLASS, DEEPEST};
-use solver::{solve, Goal, Limb, Node, Task};
+use solver::{solve, Goal, Node, Task};
 
 /// The item of `IKControlConstraintSupport` that has controls take no notice of
 /// constraints.
@@ -52,6 +52,8 @@ impl Kind {
 struct Chain {
     /// What it hangs from.
     above: InstanceId,
+    /// The joint that moves that, seen from it, if one does.
+    above_joint: Option<CFrame>,
     /// What each joint moves.
     moved: Vec<InstanceId>,
     joints: Vec<InstanceId>,
@@ -66,9 +68,8 @@ struct Chain {
 /// past.
 #[derive(Clone, Copy, Debug)]
 struct Smoothed {
-    /// What the chain hung from and whether it looked at something: of another chain or
-    /// another kind of target, this says nothing.
-    of: (InstanceId, bool),
+    /// What the chain hung from: of another chain this says nothing.
+    of: InstanceId,
     position: [f64; 3],
     speed: [f64; 3],
     turn: [f64; 4],
@@ -93,7 +94,7 @@ fn spring<const N: usize>(
 }
 
 impl Smoothed {
-    fn at(of: (InstanceId, bool), frame: &CFrame) -> Smoothed {
+    fn at(of: InstanceId, frame: &CFrame) -> Smoothed {
         Smoothed {
             of,
             position: frame.position.map(f64::from),
@@ -132,8 +133,9 @@ struct Control {
     smoothed: Option<Smoothed>,
     /// Where it last aimed, in the world: before smoothing and after.
     aimed: Option<[CFrame; 2]>,
-    /// Whether the last step solved it.
-    is_solved: bool,
+    /// Whether it has been switched off: its target then sets out from where the
+    /// animation has the end, and that of a control never solved from the joint above.
+    was_off: bool,
 }
 
 /// Every `IKControl` of a tree that has been solved.
@@ -183,23 +185,6 @@ fn animator_of(model: &DataModel, control: InstanceId) -> Option<(InstanceId, In
     None
 }
 
-/// What a limb is by the names of its ends, as the reference of `IKControl.Pole` says.
-fn limb(model: &DataModel, root: InstanceId, end: InstanceId) -> Limb {
-    let (Ok(root), Ok(end)) = (model.name(root), model.name(end)) else {
-        return Limb::Other;
-    };
-    for side in ["Left", "Right"] {
-        let is = |name: &str, of: &str| name.strip_prefix(side) == Some(of);
-        if is(&root, "UpperLeg") && is(&end, "Foot") {
-            return Limb::Leg;
-        }
-        if is(&root, "UpperArm") && is(&end, "Hand") {
-            return Limb::Arm;
-        }
-    }
-    Limb::Other
-}
-
 impl Chain {
     /// Reads the chain of a control, with its joints as they are posed now.
     ///
@@ -230,8 +215,16 @@ impl Chain {
         let has_limits = model.service("Workspace").is_none_or(|workspace| {
             model.read(workspace).item("IKControlConstraintSupport", 0) != NO_LIMITS
         });
+        let above_joint = match links.link_of(above) {
+            Some(link) => Some(links.ends(model, link.joint)[1]),
+            // What a bone hangs from has a frame of its own.
+            None => {
+                (model.is_a(*moved.first()?, links::BONE) == Ok(true)).then_some(CFrame::IDENTITY)
+            }
+        };
         let mut chain = Chain {
             above,
+            above_joint,
             joints: Vec::with_capacity(moved.len()),
             ends: Vec::with_capacity(moved.len()),
             nodes: Vec::with_capacity(moved.len()),
@@ -326,6 +319,8 @@ impl Control {
     ) -> Option<Vec<InstanceId>> {
         let read = model.read(control);
         if !read.flag("Enabled", true) {
+            self.smoothed = None;
+            self.was_off = true;
             return None;
         }
         let target = links.world(model, read.instance("Target")?)?;
@@ -365,15 +360,14 @@ impl Control {
         };
 
         let time = f64::from(read.number("SmoothTime", 0.05));
-        let of = (chain.above, looks);
+        let of = chain.above;
         let aim = if time > 0.0 && time.is_finite() {
             let kept = self.smoothed.filter(|kept| kept.of == of);
             let mut smoothed = kept.unwrap_or_else(|| {
-                // It sets out from where the animation has the end.
-                let start = if looks {
-                    CFrame::from_position(part_way_round(&tip, target.position, 0.0))
-                } else {
-                    last
+                let start = match chain.above_joint {
+                    Some(above) if self.aimed.is_none() && !self.was_off => above,
+                    _ if looks => tip,
+                    _ => last,
                 };
                 Smoothed::at(of, &start)
             });
@@ -391,10 +385,10 @@ impl Control {
 
         let pole = read.instance("Pole");
         let pole = pole.and_then(|pole| links.world(model, pole));
-        let (root, end) = (*chain.moved.first()?, *chain.moved.last()?);
         let task = Task {
             goal: match kind {
                 Kind::LookAt => Goal::Look(aim.position),
+                Kind::Position if chain.nodes.len() > 1 => Goal::Place(aim.position),
                 Kind::Position => Goal::Point(aim.point_to_world(chain.tip.position)),
                 _ => Goal::Frame(aim),
             },
@@ -402,8 +396,6 @@ impl Control {
             pole: pole
                 .map(|pole| base.point_to_object(pole.position))
                 .filter(|pole| pole.iter().all(|n| n.is_finite())),
-            limb: limb(model, root, end),
-            weight,
         };
         solve(&mut chain.nodes, task);
         let poses = chain.poses(model);
@@ -468,9 +460,6 @@ impl Controls {
         if only.is_none() {
             self.rigs.retain(|rig, _| rigs.contains_key(rig));
             self.of.retain(|id, _| model.contains(*id));
-            for control in self.of.values_mut() {
-                control.is_solved = false;
-            }
         }
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         for (rig, controls) in rigs {
@@ -487,17 +476,11 @@ impl Controls {
             order.sort_unstable();
             for (_, _, id, animator) in order {
                 let control = self.of.entry(id).or_default();
-                let solved = control.solve(model, links, id, dt);
-                control.is_solved = solved.is_some();
-                match solved {
-                    Some(joints) => {
-                        self.joints.extend(joints);
-                        if !self.animators.contains(&animator) {
-                            self.animators.push(animator);
-                        }
+                if let Some(joints) = control.solve(model, links, id, dt) {
+                    self.joints.extend(joints);
+                    if !self.animators.contains(&animator) {
+                        self.animators.push(animator);
                     }
-                    // When it is on again it sets out from where the end then is.
-                    None => control.smoothed = None,
                 }
             }
         }

@@ -314,18 +314,23 @@ fn end_subscriptions(
         // What may have been paid and is not in the history yet comes into it first.
         let goes_on =
             |one: &Subscription| !one.is_test() && (one.may_charge() || !one.sales(&id).is_empty());
-        match record.filter(goes_on) {
-            Some(mut record) => {
-                record.to_cancel = true;
-                record.is_orphan = true;
-                // Changed meanwhile, this fails, and all of it is done again.
-                ask(record.request_at(&id, Some(version), now_ms, now_ms))?;
-                left += 1;
+        // Each write fails where a server changed the record meanwhile, and all of it is then
+        // done again.
+        if let Some(mut record) = record {
+            let is_left = goes_on(&record);
+            match is_left {
+                true => record.to_cancel = true,
+                // A server that was about to have it begun finds that it is over.
+                false => record.lose(now_ms),
             }
-            None => {
-                ask(Subscription::forget(&id))?;
+            record.is_orphan = true;
+            ask(record.request_at(&id, Some(version), now_ms, now_ms))?;
+            if is_left {
+                left += 1;
+                continue;
             }
         }
+        ask(Subscription::forget(&id))?;
     }
     Ok(left)
 }

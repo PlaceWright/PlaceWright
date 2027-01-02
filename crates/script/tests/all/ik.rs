@@ -14,7 +14,7 @@ const ARM: &str = r#"
     local function near(a, b) return (a - b).Magnitude < 2e-3 end
     local function arm(target)
         local ik = Instance.new("IKControl")
-        ik.Type = Enum.IKControlType.Position
+        ik.Type = Enum.IKControlType.Transform
         ik.ChainRoot = rig.LeftUpperArm
         ik.EndEffector = rig.LeftHand
         ik.Target = target
@@ -82,8 +82,6 @@ fn its_methods_tell_of_its_chain_and_its_aim() {
         for _, index in { 0, 4, -1, 0 / 0 } do
             assert(ik:GetNodeWorldCFrame(index) == CFrame.identity)
         end
-        ik.Type = Enum.IKControlType.Transform
-        frame()
         print(near(ik:GetRawFinalTarget().Position, ik:GetNodeWorldCFrame(3).Position))
         ik.SmoothTime = 0.5
         target.Position += Vector3.new(0, 0, 0.5)

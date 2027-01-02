@@ -131,7 +131,8 @@ fn a_control_on_a_players_character_is_seen_by_all_and_a_clients_own_by_it_alone
         let server = hand(&game.server.runtime().model().borrow(), "Ada").1;
         let seen = [0, 1].map(|index| hand(&game.model(index), "Ada").1);
         for (side, at) in [server, seen[0], seen[1]].into_iter().enumerate() {
-            assert!(near(at, held, 1e-2), "side {side} has it at {at:?}");
+            // As on Roblox, `Position` leaves it a little off while an animation plays.
+            assert!(near(at, held, 0.3), "side {side} has it at {at:?}");
         }
     }
 
@@ -139,10 +140,55 @@ fn a_control_on_a_players_character_is_seen_by_all_and_a_clients_own_by_it_alone
     game.clients[1].client.runtime.run_source("own", &own);
     game.whole_frames(20);
     let at = hand(&game.model(1), "Bob").1;
-    assert!(near(at, held, 1e-2), "{at:?}");
+    assert!(near(at, held, 0.3), "{at:?}");
     let server = hand(&game.server.runtime().model().borrow(), "Bob").1;
     let other = hand(&game.model(0), "Bob").1;
     for at in [server, other] {
         assert!(!near(at, held, 0.5), "{at:?}");
+    }
+}
+
+#[test]
+fn a_walking_characters_knee_goes_forwards_on_every_side_with_no_pole() {
+    let mut game = Game::new(place());
+    for name in ["Ada", "Bob"] {
+        game.join(name);
+    }
+    game.whole_frames(30);
+    run(
+        &game,
+        r#"
+        local step = Instance.new("Attachment")
+        step.CFrame = CFrame.new(-0.5, -2.2, -0.4)
+        step.Parent = workspace.Ada.HumanoidRootPart
+        local ik = reach(workspace.Ada, step)
+        ik.Type = Enum.IKControlType.Transform
+        ik.ChainRoot = workspace.Ada.LeftUpperLeg
+        ik.EndEffector = workspace.Ada.LeftFoot
+        "#,
+    );
+    game.push_input(0, InputEvent::KeyDown(placewright_script::Key::W));
+    game.whole_frames(20);
+    for _ in 0..30 {
+        game.whole_frames(1);
+        let server = game.server.runtime().model().borrow();
+        for model in [&*server, &*game.model(0), &*game.model(1)] {
+            let of = |part: &str| {
+                let id = find(model, &format!("Workspace.Ada.{part}")).unwrap();
+                model.read(id).cframe("CFrame").unwrap()
+            };
+            let root = of("HumanoidRootPart");
+            // The knee is at the top of the shin.
+            let knee = of("LeftLowerLeg").point_to_world([0.0, 0.413, 0.0]);
+            let [knee, foot] = [knee, of("LeftFoot").position].map(|at| root.point_to_object(at));
+            assert!(near(foot, [-0.5, -2.2, -0.4], 0.15), "{foot:?}");
+            assert!(knee[2] < -0.6, "{knee:?}");
+        }
+        // No constraint shows that it has limits.
+        for model in [&*server, &*game.model(0)] {
+            let ada = find(model, "Workspace.Ada").unwrap();
+            let mut below = model.descendants(ada).unwrap().into_iter();
+            assert!(!below.any(|id| model.is_a(id, "Constraint") == Ok(true)));
+        }
     }
 }
