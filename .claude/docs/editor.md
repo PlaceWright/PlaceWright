@@ -16,14 +16,15 @@ A design for building a game on PlaceWright from source: a project that is a fol
 8. [The cache](#the-cache)
 9. [The dev runner](#the-dev-runner)
 10. [The editor](#the-editor)
-11. [Git in the editor](#git-in-the-editor)
-12. [Themes](#themes)
-13. [Plugins](#plugins)
-14. [Crates](#crates)
-15. [Roadmap](#roadmap)
-16. [Not in this plan](#not-in-this-plan)
-17. [Risks](#risks)
-18. [Open questions](#open-questions)
+11. [Scripts in VS Code](#scripts-in-vs-code)
+12. [Git in the editor](#git-in-the-editor)
+13. [Themes](#themes)
+14. [Plugins](#plugins)
+15. [Crates](#crates)
+16. [Roadmap](#roadmap)
+17. [Not in this plan](#not-in-this-plan)
+18. [Risks](#risks)
+19. [Open questions](#open-questions)
 
 ## What it is for
 
@@ -33,7 +34,7 @@ Many programmers write their game in their own code editor, sync it with Rojo an
 |---|---|
 | Programmers | The game runs from its source folder with one command, restarts when a file is saved, and has tests, an inspector and interface previews. Code stays in their own editor |
 | Builders | An editor for the world whose changes are small text changes that git can merge |
-| Beginners | The same editor with templates and a simple script editor. They need not know there is a folder |
+| Beginners | The same editor with templates, and VS Code set up for them. They need not know how the folder is laid out |
 
 - **The files are the truth.** The editor is a view of them and keeps nothing a person would miss that is not in them.
 - **One tool, no modes.** There is no beginner or professional mode.
@@ -114,6 +115,7 @@ places/lobby/world/
 - **Text where it can be, binary where it must be.** Terrain is a `.rbxm`, which Rojo maps as above. So is a model with unions: Rojo's JSON has no form for the shared strings their shapes are kept in. Git keeps these files but cannot merge them; [the editor can](#joining-terrain).
 - **References** such as `Model.PrimaryPart` or a weld's parts are written as Rojo writes them: the target has an `id`, and the instance has an attribute `Rojo_Target_<property>` that names it. The editor makes an id only for what is referred to, and keeps it when the target is renamed or moved.
 - **Names.** Siblings may share a name in a tree and not on disk, and some names cannot be file names. The file's name is then changed and the real one kept inside. How, in a form Rojo reads alike, is settled in M13 slice 4.
+- **Every script is a file of its own,** never text inside a model's file, so that it can be opened in VS Code. A model with scripts in it is a folder, with `init.meta.json` for its class; `import` takes scripts out of models this way.
 - **Loose parts**, those directly in `Workspace`, get a file each. Above 200 of them, import and the editor offer to group them into a model. They never do it unasked, since scripts may look for the parts where they are.
 
 ## Where a place's world comes from
@@ -153,7 +155,7 @@ Each instance knows where it came from. The explorer marks it and the properties
 |---|---|---|
 | World file | Parts and models in `world/` | The editor, which writes that file |
 | Prefab | A copy of a [prefab](#prefabs) | The editor: this copy, or the prefab for all of them |
-| Code | Scripts, and anything that is in a code folder | The developer's code editor, opened at the file |
+| Code | Scripts, and anything that is in a code folder | [VS Code](#scripts-in-vs-code), opened at the file |
 | Place file | The world of a place with `world` | Studio |
 | The running game | What a script made | Nobody: it has no file. The panel names the script line that made it |
 
@@ -203,9 +205,43 @@ A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view 
 - **Auto save** writes a change about a second after it is finished: when a drag is let go, not while it goes on. An undo is saved like any other change. It never writes over a clash with [a change from outside](#reading-and-writing), which is asked about first, and never saves what was changed in the running game.
 - **Play uses what is on screen,** saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
 - **No scripts run while editing.** Play starts the game as the dev runner does, from a copy of the tree, and Stop throws that copy away.
-- **Scripts** open in the developer's code editor. A simple one is built in for those who have none.
+- **Scripts** are written in [VS Code](#scripts-in-vs-code), by everyone. The editor has no script editor.
 - **Git is not hidden and not needed.** The changes panel has [the everyday part of it](#git-in-the-editor).
 - **Without git,** the same panel keeps checkpoints: copies of the project's own files in `.placewright/checkpoints`, made when asked and before an import or a change to a prefab, so that auto save never leaves a person with no way back.
+
+## Scripts in VS Code
+
+Scripts are written in VS Code, by beginners too. The editor has no script editor of any kind, not even a small one: a second place to write code would always be the worse of the two, and a beginner would have to leave it later.
+
+**Setting up**
+
+- **PlaceWright's installer offers VS Code** where it finds none, ticked, and fetches it from Microsoft's own address. It is not in our download: Microsoft's build has terms of its own. It adds our extension and the Luau one.
+- **Where there is still none,** as after the zip or on Linux, the editor says so on its first screen and again when a script is opened, with one button that installs it or opens its page.
+- **Nothing else waits for it.** Worlds can be built and games played without it.
+- **A project recommends its extensions** in `.vscode/extensions.json`, which templates hold, so a teammate who opens the folder is offered them.
+
+**Working**
+
+- **Opening a script** from the explorer, an error, a test or the inspector opens the project in VS Code at that file and line, in the window that already has it.
+- **A new script** asks for its kind and name, puts the file where the chosen place in the tree is kept, and opens it.
+- **A saved script** reaches the editor and the running game by the files, as any change from outside does. This needs no extension, so any code editor works that far.
+
+**Our extension** is a small one; the work is done by our programs, which it talks to.
+
+| It adds | |
+|---|---|
+| Play, stop and restart | From VS Code, in the window that is open |
+| Errors | The game's and the compiler's, in the Problems list, at their lines |
+| Tests | In VS Code's own test view |
+| Show in editor | From a script to its instance, and back |
+| Breakpoints | Pausing a running script, its values, and stepping |
+| Files | Completion and checks for `placewright.toml` |
+
+**Completion and type checks** for Luau come from the open-source Luau language server and its extension, which reads what the tree holds from a `sourcemap.json` of the form Rojo writes; `placewright-project` keeps that up to date. roblox-ts projects have VS Code's own TypeScript.
+
+**The link** is a connection on this computer alone, opened with a secret kept in the project's `.placewright/`, which only the person's own programs can read.
+
+**Other code editors.** A person can name another command to open files with. Editors built from VS Code take the same extension, which is put in the Open VSX registry as well as Microsoft's.
 
 ## Git in the editor
 
@@ -253,7 +289,7 @@ The editor has the part of git that is used every day, and shows what other git 
 - **Light or dark follows the computer's setting** unless a person chooses otherwise, and changes with it while the editor is open. The preference is System, or any theme by name; System has one theme for light and one for dark, and either can be changed.
 - **Light and dark are themes like any other,** two files of the same form that come with the editor.
 - **A theme is a TOML file** with a name, `base = "light"` or `"dark"`, and the colours it changes. What it leaves out is its base's, so a short theme works and one made for an older editor still does.
-- **Colours are named for their use,** as `panel`, `text`, `selection`, `added` or `script-keyword`, never for a place in one window. They cover the panels, the marks in the view and the script editor.
+- **Colours are named for their use,** as `panel`, `text`, `selection`, `added` or `removed`, never for a place in one window. They cover the panels and the marks in the view. Scripts have VS Code's own theme.
 - **Adding one:** a file put in the themes folder of the editor's settings, or a plugin that holds one. Saving the file changes the open editor.
 - **A theme cannot break the editor.** A file that cannot be read is named with its line, and the one before stays. Text too faint to read on its ground is warned of, not refused.
 - **Plugins are given the theme's colours** and told when it changes, so that their panels match.
@@ -303,6 +339,7 @@ An update that asks for more is off until the person agrees again. The [rule tha
 |---|---|---|
 | `placewright-project` | Reading and writing project folders, where each property came from, watching, the cache | place, classdata, core |
 | `placewright-editor` | The window, its commands, its tools, and its themes | project, plugins, packager, and what the player depends on |
+| `vscode/`, not a crate | The VS Code extension, in TypeScript | Nothing of ours; it talks to the programs |
 | `placewright-plugins` | Running plugins, their permissions and what they are given; no window | project, script |
 
 - `placewright-place` gains a way in for a tree that did not come from a place file's bytes.
@@ -318,7 +355,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 |---|---|---|---|
 | M13 Project folders | A game of several places is built from Rojo folders, with no Rojo | M | M8 |
 | M14 Dev runner | A programmer's daily work needs no Studio | L | M13 |
-| M15 Editor | A world is built, changed and merged without Studio | XL | M13, and M14 slices 1 and 4 |
+| M15 Editor | A world is built, changed and merged without Studio | XL | M13, and M14 slices 1, 4 and 7 |
 | M16 Plugins | Anyone can add tools to the editor, safely | L | M15 slices 1 to 4 |
 
 ### M13: Project folders (M)
@@ -339,6 +376,8 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 4. **The inspector.** **Check:** for an instance that differs between server and client, both values are seen; the game is paused, stepped and resumed.
 5. **Several clients.** **Check:** two clients and a server with 80 ms of lag, and a teleport between two of the project's places, from one command.
 6. **Interface stories.** Begins with a study of UI Labs' public story format, to read existing stories if that can be done. **Check:** a React story is shown at three sizes and keeps its values when its file is saved.
+7. **The VS Code extension.** The link, play and restart, errors, tests, and the source map for the Luau language server. **Check:** in a folder opened for the first time, a script error is clicked and leads to its line, tests run from the test view, and `script.Parent.` completes with what is in the tree.
+8. **Breakpoints.** **Check:** a server script and a client script are each paused at a line, their values read, stepped and let go on, in Luau; what can be done for TypeScript is written down.
 - **Exit test:** the owner works on one of their own games for a week, and opens Studio for none of: play-testing, running tests, previewing the interface, looking at the tree.
 
 ### M15: Editor (XL)
@@ -352,7 +391,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 7. **Joining terrain.** Terrain and other `.rbxm` files, and `merge-file`. **Check:** two branches that change different parts of the terrain place join with no question, and each voxel is what its side made it; two that dig in one spot ask about that area alone; two different materials put in one slot both look right after; `git merge` in a terminal gives the same file as the editor.
 8. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
 9. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
-10. **Starting out.** Templates of our own making, the simple script editor, and building the game through the wizard. **Check:** someone who has never made a game gets from the first screen to a game they can send to a friend, with no help.
+10. **Starting out.** Templates of our own making, VS Code offered by the installer and the first screen, new scripts, and building the game through the wizard. **Check:** on a computer with neither PlaceWright nor VS Code, someone who has never made a game installs both, changes a script, and gets to a game they can send to a friend, with no help.
 11. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
 - **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
@@ -374,7 +413,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 - The rest of a git client: what the table there leaves to other tools.
 - A shop for plugins or themes, and a promise that plugins made for Studio run.
 - Plugins in other languages, or compiled ones.
-- Code editing beyond the simple editor.
+- Editing scripts in the editor. That is [VS Code's](#scripts-in-vs-code).
 - Changing a world that is in a place file.
 
 ## Risks
@@ -387,6 +426,8 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 | Large worlds are slow to open | Builders stay in Studio | Measured in M13, with the cache ready as the answer |
 | A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
 | Two versions of a part are not known to be the same one, as when one side renamed it | A merge makes a copy or loses a change | An instance with an id is matched by it, others by name and place in the tree; what cannot be matched is asked about |
+| A beginner is lost between two programs | They give up at their first script | Opening a script always lands on the right file and line; a saved script is seen in the game at once; M15 slice 10 is tested with such a person |
+| VS Code cannot be installed, as on a school's computers | No scripts there | Any code editor works on the files; the extension adds comfort, not the ability |
 | A plugin does harm | A person's files or logins are taken | Nothing outside the project's tree without a permission that was agreed to, and no installing unasked |
 | The plugin interface is fixed too early | Every later change breaks someone's plugin | Two of our own tools use it first; it has a version, and warnings before anything goes |
 | The editor grows to be all of Studio | It never ships | What is not in this plan stays out until M15's exit test passes |
