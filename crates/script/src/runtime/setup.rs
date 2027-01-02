@@ -135,10 +135,12 @@ impl Runtime {
         lua.set_app_data(shared.clone());
         let s = shared.clone();
         let interrupts = lua.set_interrupt_oneshot(move |lua| {
+            let again = s.watchdog.is_expired();
             if s.watchdog.interrupt() {
                 // The error itself is the bare message; the report adds where it hit.
                 let trace = lua.traceback(Some(TIMEOUT_MESSAGE), 0);
-                *s.watchdog.trace.borrow_mut() = trace.ok().map(|t| t.to_string_lossy());
+                let trace = trace.ok().map(|trace| trace.to_string_lossy());
+                s.watchdog.stop(trace, again);
                 Err(mlua::Error::RuntimeError(TIMEOUT_MESSAGE.to_owned()))
             } else {
                 Ok(VmState::Continue)

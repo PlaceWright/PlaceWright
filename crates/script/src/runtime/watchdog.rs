@@ -7,6 +7,7 @@ use std::rc::Rc;
 use mlua::InterruptHandle;
 
 use crate::direct::pace::{self, Pacer, Until};
+use crate::runtime::output::clean_traceback;
 use crate::runtime::{Runtime, Shared};
 
 /// How deep the runtime may nest on the native stack: a thread that resumes a thread,
@@ -55,6 +56,8 @@ pub(super) struct Watchdog {
     before: Cell<Option<Until>>,
     /// The message and traceback of the latest stop, until it is reported.
     pub(super) trace: RefCell<Option<String>>,
+    /// Where the latest run over the limit was when it was first stopped.
+    stopped: RefCell<Option<String>>,
 }
 
 impl Watchdog {
@@ -69,6 +72,7 @@ impl Watchdog {
             paced: Cell::new(false),
             before: Cell::new(None),
             trace: RefCell::new(None),
+            stopped: RefCell::new(None),
         }
     }
 
@@ -115,6 +119,19 @@ impl Watchdog {
     pub(super) fn ran(&self) -> f64 {
         let started = self.started.get().zip(self.now());
         started.map_or(0.0, |(started, now)| now - started)
+    }
+
+    /// Keeps where a script is stopped. `again` is whether the run was stopped before, as
+    /// each thread is that catches the error of one it waits for.
+    pub(super) fn stop(&self, trace: Option<String>, again: bool) {
+        if !again {
+            self.stopped.replace(trace.clone());
+        }
+        self.trace.replace(trace);
+    }
+
+    pub(super) fn is_expired(&self) -> bool {
+        self.expired.get()
     }
 
     /// What an interrupt finds: whether the run is over the limit.
@@ -201,5 +218,12 @@ impl Runtime {
     /// another thread starts or resumes shares that thread's time.
     pub fn set_script_timeout(&self, seconds: f64) {
         self.shared.watchdog.limit.set(seconds);
+    }
+
+    /// Where the script was that last ran for too long: the message with its traceback. What
+    /// is reported of it may be from a thread that waited for that one, such as a promise's.
+    pub fn last_stop(&self) -> Option<String> {
+        let stopped = self.shared.watchdog.stopped.borrow();
+        stopped.as_deref().map(clean_traceback)
     }
 }
