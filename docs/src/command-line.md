@@ -35,6 +35,7 @@ placewright-cli help                      # every command and option
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
+| `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
 
 `build` ends with a line for each thing it `made` and each it `skipped`, with why.
@@ -42,6 +43,24 @@ placewright-cli help                      # every command and option
 Assets are downloaded in the [wizard](wizard.md) alone. The command uses the files already in the [assets folder](assets.md#where-the-files-are).
 
 A game that sells things needs the payment provider's secret, which is never in the project file. `check` and `build` read it from the environment, as `PLACEWRIGHT_PAYPAL_SECRET` and, for a hosted game that sells through Google Play, `PLACEWRIGHT_GOOGLE_PLAY_SERVICE_ACCOUNT`: the whole text of the key file Google gives you.
+
+## Keep a place as a folder
+
+```sh
+placewright-cli import "My Game.rbxl" my-game
+```
+
+This writes the place out as a project folder in the format of [Rojo](https://rojo.space/docs/v7/), so that it can be kept in git. Your scripts are `.luau` files, mostly in `src`. Your models and parts are `.model.json` files in `world`, one for each model. Terrain, and models with unions, are `.rbxm` files. The place file is not changed.
+
+The folder must be new or empty.
+
+| Flag of `import` | Does |
+|---|---|
+| `--list` | Names the files it would write, and writes nothing |
+| `--over` | Writes over what is in the folder. It removes no file, and names those in `src` and `world` that are not from this place |
+| `--group-loose-parts` | Puts the parts that are directly in Workspace in one model called `Parts`. Each has a file of its own otherwise. Your scripts must then look for them there |
+
+Two things in a folder on your disk cannot have one name. So the second `Coin` is called `Coin~2` there, and a `.project.json` file says that its name in the game is `Coin`.
 
 ## Upload to Google Play
 
