@@ -30,6 +30,7 @@ winit.workspace = true
 pollster.workspace = true
 rfd.workspace = true
 toml_edit.workspace = true
+rbx_types.workspace = true
 
 [dev-dependencies]
 placewright-unify.workspace = true

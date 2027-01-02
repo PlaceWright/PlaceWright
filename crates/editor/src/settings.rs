@@ -36,12 +36,21 @@ pub struct Preferences {
     pub dark_theme: String,
     /// Studs the camera flies in a second.
     pub camera_speed: f32,
+    /// Whether things are moved and turned in steps, and how large those are, in studs and
+    /// in degrees.
+    pub snap: bool,
+    pub move_step: f32,
+    pub turn_step: f32,
+    /// Whether the handles are along the thing's own axes and not the world's.
+    pub own_axes: bool,
     /// Whether the place's own interfaces are shown over its world.
     pub interfaces: bool,
     pub every_service: bool,
+    /// Whether changes are written to the project's files as they are made.
+    pub auto_save: bool,
     /// By the panel's id. One not here is as it is registered.
     pub panels: BTreeMap<String, PanelPrefers>,
-    /// The places opened lately, the last first.
+    /// The folders of the projects opened lately, the last first.
     pub recent: Vec<PathBuf>,
 }
 
@@ -52,8 +61,13 @@ impl Default for Preferences {
             light_theme: "Light".to_owned(),
             dark_theme: "Dark".to_owned(),
             camera_speed: 40.0,
+            snap: true,
+            move_step: 1.0,
+            turn_step: 15.0,
+            own_axes: false,
             interfaces: true,
             every_service: false,
+            auto_save: true,
             panels: BTreeMap::new(),
             recent: Vec::new(),
         }
@@ -91,11 +105,28 @@ impl Preferences {
                     all.camera_speed =
                         speed.ok_or_else(|| wrong(item, name, "a number from 0.1 to 10000"))?;
                 }
+                "snap" => all.snap = switch()?,
+                "own-axes" => all.own_axes = switch()?,
+                "move-step" => {
+                    let step = number(item).filter(|n| (0.001..=1000.0).contains(n));
+                    all.move_step =
+                        step.ok_or_else(|| wrong(item, name, "a number from 0.001 to 1000"))?;
+                }
+                "turn-step" => {
+                    let step = number(item).filter(|n| (0.01..=180.0).contains(n));
+                    all.turn_step =
+                        step.ok_or_else(|| wrong(item, name, "a number from 0.01 to 180"))?;
+                }
                 "interfaces" => all.interfaces = switch()?,
                 "every-service" => all.every_service = switch()?,
+                "auto-save" => all.auto_save = switch()?,
                 "recent" => {
                     let list = item.as_array().map(|list| {
                         let paths = list.iter().filter_map(|path| path.as_str());
+                        // Projects, by their folders.
+                        let is_place =
+                            |path: &&str| path.ends_with(".rbxl") || path.ends_with(".rbxlx");
+                        let paths = paths.filter(|path| !is_place(path));
                         paths.take(MOST_RECENT).map(PathBuf::from).collect()
                     });
                     all.recent = list.ok_or_else(|| wrong(item, name, "a list of paths"))?;
@@ -133,8 +164,13 @@ impl Preferences {
         set("light-theme", self.light_theme.as_str().into());
         set("dark-theme", self.dark_theme.as_str().into());
         set("camera-speed", short(self.camera_speed).into());
+        set("snap", self.snap.into());
+        set("move-step", short(self.move_step).into());
+        set("turn-step", short(self.turn_step).into());
+        set("own-axes", self.own_axes.into());
         set("interfaces", self.interfaces.into());
         set("every-service", self.every_service.into());
+        set("auto-save", self.auto_save.into());
         let recent = self.recent.iter().map(|path| path.to_string_lossy());
         let mut recent: Array = recent.map(|path| path.into_owned()).collect();
         for path in recent.iter_mut() {
@@ -153,10 +189,10 @@ impl Preferences {
         }
     }
 
-    /// A place was opened: it is the first of those opened lately.
-    pub fn opened(&mut self, place: &Path) {
-        self.recent.retain(|other| other != place);
-        self.recent.insert(0, place.to_owned());
+    /// A project was opened: it is the first of those opened lately.
+    pub fn opened(&mut self, project: &Path) {
+        self.recent.retain(|other| other != project);
+        self.recent.insert(0, project.to_owned());
         self.recent.truncate(MOST_RECENT);
     }
 }
@@ -254,6 +290,8 @@ mod tests {
         let mut all = Preferences {
             theme: Some("Mine".to_owned()),
             camera_speed: 12.3,
+            move_step: 0.2,
+            own_axes: true,
             interfaces: false,
             ..Preferences::default()
         };
@@ -263,11 +301,11 @@ mod tests {
         };
         all.panels.insert("explorer".to_owned(), prefers);
         for n in 0..12 {
-            all.opened(Path::new(&format!("place {n}.rbxlx")));
+            all.opened(Path::new(&format!("place {n}")));
         }
-        all.opened(Path::new("place 5.rbxlx"));
+        all.opened(Path::new("place 5"));
         assert_eq!(all.recent.len(), MOST_RECENT);
-        assert_eq!(all.recent[0], Path::new("place 5.rbxlx"));
+        assert_eq!(all.recent[0], Path::new("place 5"));
         let mut document: DocumentMut = "# mine\nodd = 3\ncamera-speed = 9 # slow\n"
             .parse()
             .unwrap();

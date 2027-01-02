@@ -1,14 +1,16 @@
 //! Changes to instances, written back to the files they came from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::SystemTime;
 
 use placewright_classdata::names::replaced_by;
 use placewright_classdata::script_name;
 use placewright_core::ClassDb;
 use placewright_place::{detect, read_dom, write_dom, Format};
 use rbx_dom_weak::{Instance, WeakDom};
-use rbx_types::{Attributes, Variant};
+use rbx_types::{Attributes, Ref, Variant};
 
 use super::disk;
 use super::edit::{self, Edit};
@@ -21,9 +23,51 @@ use crate::source::{Origin, Place, Source, Step};
 use crate::{values, Problem};
 
 /// A file as it was read, and as it is to be. None is for no file.
+///
+/// What was read out of it is kept, and edits to it wait until something has to be read that
+/// they changed: a thousand parts of one file are changed with the file read once.
 struct Staged {
     was: Option<Vec<u8>>,
     now: Option<Vec<u8>>,
+    json: Option<(Rc<str>, Rc<Node>)>,
+    edits: Vec<Edit>,
+    /// The instances the edits are in, by their steps, and the change that made the last.
+    touched: HashSet<Vec<Step>>,
+    turn: u64,
+    model: Option<WeakDom>,
+    model_changed: bool,
+}
+
+impl Staged {
+    /// Makes the edits that wait.
+    fn flush(&mut self, file: &Path) -> Result<(), Problem> {
+        if !self.edits.is_empty() {
+            self.touched.clear();
+            let edits = std::mem::take(&mut self.edits);
+            let Some((text, _)) = self.json.take() else {
+                return Ok(());
+            };
+            let new = edit::apply(&text, edits);
+            let has_mark = |bytes: &Vec<u8>| bytes.starts_with(MARK.as_bytes());
+            let mark = self.now.as_ref().is_some_and(has_mark);
+            let mark = if mark { MARK } else { "" };
+            self.now = Some(format!("{mark}{new}").into_bytes());
+            // A meta file that says nothing is not needed, and was made here or is as good.
+            let is_empty =
+                || matches!(parse(&new), Ok(Some(node)) if edit::fields(&node).is_empty());
+            if is_meta(file) && !new.contains("//") && !new.contains("/*") && is_empty() {
+                self.now = None;
+            }
+        }
+        if std::mem::take(&mut self.model_changed) {
+            if let Some(dom) = &self.model {
+                let top = dom.root().children().to_vec();
+                let bytes = write_dom(dom, &top, Format::Binary);
+                self.now = Some(bytes.map_err(|why| damaged(file, &why))?);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Changes to instances of a project, which are made in the texts of its files in memory
@@ -38,6 +82,23 @@ struct Staged {
 pub struct Changes<'a> {
     defaults: Defaults<'a>,
     files: BTreeMap<PathBuf, Staged>,
+    /// What files had in them when the project was read, where that is known.
+    known: HashMap<PathBuf, Option<Vec<u8>>>,
+    /// What tells of files that they are still as they were read.
+    stamps: Rc<Stamps>,
+    /// Those files and the ones that saving wrote, in small letters.
+    cases: HashSet<String>,
+    /// The number of the change being made, and the instance it is to.
+    turn: u64,
+    origins: Vec<Origin>,
+}
+
+/// What changes come to.
+pub(crate) struct Finished {
+    /// What was in every file that was looked at when the project was read.
+    pub known: HashMap<PathBuf, Option<Vec<u8>>>,
+    /// What is to be in each that changes, or none for one that goes.
+    pub files: BTreeMap<PathBuf, Option<Vec<u8>>>,
 }
 
 /// The object of an instance in a JSON file, and how its fields are named there.
@@ -67,11 +128,11 @@ pub(crate) fn rank(field: &str) -> Option<usize> {
 
 /// Whether the steps are into a project file, whatever it is called: a sync rule can give
 /// one any ending.
-fn in_project(steps: &[Step]) -> bool {
+pub(crate) fn in_project(steps: &[Step]) -> bool {
     matches!(steps.first(), Some(Step::Field(field)) if **field == *"tree")
 }
 
-fn is_node(origin: &Origin) -> bool {
+pub(crate) fn is_node(origin: &Origin) -> bool {
     matches!(&origin.place, Place::Json(steps) if in_project(steps))
 }
 
@@ -83,7 +144,7 @@ fn prefix(steps: &[Step]) -> &'static str {
     }
 }
 
-fn is_meta(file: &Path) -> bool {
+pub(crate) fn is_meta(file: &Path) -> bool {
     file.to_string_lossy().ends_with(".meta.json")
 }
 
@@ -92,35 +153,97 @@ impl<'a> Changes<'a> {
         Changes {
             defaults: Defaults::new(classes),
             files: BTreeMap::new(),
+            known: HashMap::new(),
+            stamps: Rc::default(),
+            cases: HashSet::new(),
+            turn: 0,
+            origins: Vec::new(),
+        }
+    }
+
+    /// Changes files that had this in them when the project was read, whatever is in them now.
+    pub(crate) fn over(
+        classes: &'a ClassDb,
+        known: HashMap<PathBuf, Option<Vec<u8>>>,
+        stamps: Rc<Stamps>,
+        cases: HashSet<String>,
+    ) -> Changes<'a> {
+        Changes {
+            known,
+            stamps,
+            cases,
+            ..Changes::new(classes)
+        }
+    }
+
+    /// What every file it looked at had in it, and what each is to have. One that cannot be
+    /// made stays as it is.
+    pub(crate) fn finish(mut self) -> Finished {
+        self.settle();
+        let mut done = Finished {
+            known: self.known,
+            files: BTreeMap::new(),
+        };
+        for (path, file) in self.files {
+            if file.was != file.now {
+                done.files.insert(path.clone(), file.now);
+            }
+            done.known.insert(path, file.was);
+        }
+        done
+    }
+
+    fn flush(&mut self) -> Result<(), Problem> {
+        self.files
+            .iter_mut()
+            .try_for_each(|(path, file)| file.flush(path))
+    }
+
+    /// A change to an instance begins.
+    fn start(&mut self, source: &Source) {
+        self.turn += 1;
+        self.origins.clear();
+        self.origins.extend_from_slice(source.origins());
+    }
+
+    /// Where the instance that is being changed is in a file.
+    fn steps_in(&self, file: &Path) -> Vec<Step> {
+        let here = self
+            .origins
+            .iter()
+            .rev()
+            .find(|origin| &*origin.file == file);
+        match here.map(|origin| &origin.place) {
+            Some(Place::Json(steps) | Place::JsonName(steps)) => steps.clone(),
+            _ => Vec::new(),
         }
     }
 
     /// The files that writing would make, change or remove.
-    pub fn files(&self) -> Vec<&Path> {
+    pub fn files(&mut self) -> Vec<&Path> {
+        // One that cannot be made is told of when it is written.
+        let _ = self.flush();
         let changed = self.files.iter().filter(|(_, file)| file.was != file.now);
         changed.map(|(path, _)| path.as_path()).collect()
     }
 
     /// What a file is to be: its bytes, or none where it is to be removed. None for a file
     /// that stays as it is.
-    pub fn content(&self, file: &Path) -> Option<Option<&[u8]>> {
+    pub fn content(&mut self, file: &Path) -> Option<Option<&[u8]>> {
+        let _ = self.flush();
         let staged = self.files.get(file)?;
         (staged.was != staged.now).then_some(staged.now.as_deref())
     }
 
     /// Writes the files, each replaced whole. Nothing is written if one of them is not as
     /// it was when its change was made.
-    pub fn write(self) -> Result<Vec<PathBuf>, Problem> {
+    pub fn write(mut self) -> Result<Vec<PathBuf>, Problem> {
+        self.flush()?;
         let changed = self.files.into_iter().filter(|(_, of)| of.was != of.now);
         let changed: Vec<(PathBuf, Staged)> = changed.collect();
         for (path, file) in &changed {
             if disk::read(path)? != file.was {
-                return Err(Problem::new(
-                    path,
-                    None,
-                    "it was changed by something else since it was read",
-                    "Read the project again, and make the change to what is there now",
-                ));
+                return Err(changed_by_another(path));
             }
         }
         for (path, file) in &changed {
@@ -147,6 +270,7 @@ impl<'a> Changes<'a> {
             let what = format!("its {name} is not a property that is set by its value");
             return Err(problem(source, what, "Rename, refer or move it instead"));
         }
+        self.start(source);
         let stated = source.of(name);
         if let Some(Origin { file, place }) = &stated {
             match place {
@@ -201,8 +325,19 @@ impl<'a> Changes<'a> {
         let new = new.ok_or_else(|| formless(&file, name))?;
         let mut edits = Vec::new();
         edit::replace(&text, &old, &new, &Style::of(&text), &mut edits);
-        self.edit(&file, &text, edits);
+        self.edit(&file, edits);
         Ok(())
+    }
+
+    /// Has no file state a property, so that it has its default.
+    pub(crate) fn unset(
+        &mut self,
+        source: &Source,
+        class: &str,
+        name: &str,
+    ) -> Result<(), Problem> {
+        self.start(source);
+        self.clear(source, class, name)
     }
 
     /// Makes the attributes that are stated those of `value`, and leaves each that is the
@@ -229,7 +364,7 @@ impl<'a> Changes<'a> {
                 edit::replace(text, old, new, &Style::of(text), &mut edits);
             }
         }
-        self.edit(file, text, edits);
+        self.edit(file, edits);
         let home = Home {
             file: file.to_path_buf(),
             steps: steps[..steps.len().saturating_sub(1)].to_vec(),
@@ -251,6 +386,18 @@ impl<'a> Changes<'a> {
             Some((to, new_id)) => Some(self.identify(to, new_id)?),
             None => None,
         };
+        self.refer_by_id(source, class, name, named)
+    }
+
+    /// Makes a reference to the instance that has this id, or to none.
+    pub(crate) fn refer_by_id(
+        &mut self,
+        source: &Source,
+        class: &str,
+        name: &str,
+        named: Option<String>,
+    ) -> Result<(), Problem> {
+        self.start(source);
         let attribute = format!("{TARGET}{name}");
         if let Some((file, way)) = in_model(source) {
             return self.in_model(&file, &way, |instance| {
@@ -272,6 +419,7 @@ impl<'a> Changes<'a> {
     /// project or what a project file names. One that is called after its own file is
     /// refused, since that file is to be renamed.
     pub fn rename(&mut self, source: &Source, name: &str) -> Result<(), Problem> {
+        self.start(source);
         let stated = source.of("Name");
         match stated {
             Some(Origin {
@@ -300,7 +448,7 @@ impl<'a> Changes<'a> {
                     let new = Node::new(Json::String(name.to_owned()));
                     edit::replace(&text, old, &new, &Style::of(&text), &mut edits);
                 }
-                self.edit(&file, &text, edits);
+                self.edit(&file, edits);
                 Ok(())
             }
             Some(Origin {
@@ -323,7 +471,7 @@ impl<'a> Changes<'a> {
                 let old = &text[field.from..field.span.start];
                 let end = field.from + name_length(old);
                 let edits = vec![(field.from..end, super::print::quoted(name))];
-                self.edit(&file, &text, edits);
+                self.edit(&file, edits);
                 Ok(())
             }
             Some(Origin {
@@ -344,17 +492,39 @@ impl<'a> Changes<'a> {
 
     // Files.
 
+    /// Whether what Windows finds by this name is a file of another.
+    fn is_another_case(&self, file: &Path) -> bool {
+        let is_read = self.stamps.contains_key(file);
+        !is_read && (self.cases.contains(&disk::small(file)) || has_another_case(file))
+    }
+
     fn staged(&mut self, file: &Path) -> Result<&mut Staged, Problem> {
         if !self.files.contains_key(file) {
-            let was = disk::read(file)?;
-            let now = was.clone();
-            self.files.insert(file.to_owned(), Staged { was, now });
+            let was = match self.known.remove(file) {
+                Some(known) => known,
+                None if !self.stamps.get(file).is_none_or(|old| *old == stamp(file)) => {
+                    return Err(changed_by_another(file));
+                }
+                None if self.is_another_case(file) => None,
+                None => disk::read(file)?,
+            };
+            let staged = Staged {
+                now: was.clone(),
+                was,
+                json: None,
+                edits: Vec::new(),
+                touched: HashSet::new(),
+                turn: 0,
+                model: None,
+                model_changed: false,
+            };
+            self.files.insert(file.to_owned(), staged);
         }
         Ok(self.files.get_mut(file).expect("a file just put there"))
     }
 
     /// A JSON file's text and what is in it. One that is not there is an empty object.
-    fn json(&mut self, file: &Path) -> Result<(String, Node), Problem> {
+    fn json(&mut self, file: &Path) -> Result<(Rc<str>, Rc<Node>), Problem> {
         if file.to_string_lossy().ends_with(".jsonc") {
             return Err(Problem::new(
                 file,
@@ -364,12 +534,24 @@ impl<'a> Changes<'a> {
                 "Change it in a code editor, or rename it to end in `.json`",
             ));
         }
-        let bytes = self.staged(file)?.now.clone();
+        let (turn, steps) = (self.turn, self.steps_in(file));
+        let staged = self.staged(file)?;
+        if staged.turn == turn || staged.touched.contains(&steps) {
+            staged.flush(file)?;
+        }
+        if let Some((text, node)) = &staged.json {
+            return Ok((text.clone(), node.clone()));
+        }
+        let bytes = staged.now.clone();
         let bytes = bytes.unwrap_or_else(|| b"{}\n".to_vec());
         let text = String::from_utf8(bytes).unwrap_or_default();
         let text = text.strip_prefix(MARK).unwrap_or(&text).to_owned();
         match parse(&text) {
-            Ok(Some(node)) => Ok((text, node)),
+            Ok(Some(node)) => {
+                let read: (Rc<str>, Rc<Node>) = (text.into(), node.into());
+                staged.json = Some(read.clone());
+                Ok(read)
+            }
             Ok(None) => Err(gone(file)),
             Err((line, what)) => {
                 let what = format!("it is not JSON: {what}");
@@ -378,22 +560,16 @@ impl<'a> Changes<'a> {
         }
     }
 
-    fn edit(&mut self, file: &Path, text: &str, edits: Vec<Edit>) {
+    /// Edits the text that [`json`](Self::json) last gave.
+    fn edit(&mut self, file: &Path, edits: Vec<Edit>) {
         if edits.is_empty() {
             return;
         }
-        let new = edit::apply(text, edits);
-        let Some(staged) = self.files.get_mut(file) else {
-            return;
-        };
-        let has_mark = |bytes: &Vec<u8>| bytes.starts_with(MARK.as_bytes());
-        let mark = staged.now.as_ref().is_some_and(has_mark);
-        let mark = if mark { MARK } else { "" };
-        staged.now = Some(format!("{mark}{new}").into_bytes());
-        // A meta file that says nothing is not needed, and was made here or is as good.
-        let is_empty = matches!(parse(&new), Ok(Some(node)) if edit::fields(&node).is_empty());
-        if is_meta(file) && is_empty && !new.contains("//") && !new.contains("/*") {
-            staged.now = None;
+        let (turn, steps) = (self.turn, self.steps_in(file));
+        if let Some(staged) = self.files.get_mut(file) {
+            staged.edits.extend(edits);
+            staged.touched.insert(steps);
+            staged.turn = turn;
         }
     }
 
@@ -431,9 +607,14 @@ impl<'a> Changes<'a> {
 
     // Model files.
 
-    fn model(&mut self, file: &Path) -> Result<WeakDom, Problem> {
-        let bytes = self.staged(file)?.now.clone().unwrap_or_default();
-        read_dom(&bytes).map_err(|why| damaged(file, &why.to_string()))
+    fn model(&mut self, file: &Path) -> Result<&mut WeakDom, Problem> {
+        let staged = self.staged(file)?;
+        if staged.model.is_none() {
+            let bytes = staged.now.as_deref().unwrap_or_default();
+            let read = read_dom(bytes).map_err(|why| damaged(file, &why.to_string()));
+            staged.model = Some(read?);
+        }
+        Ok(staged.model.as_mut().expect("a model just put there"))
     }
 
     /// Changes an instance in a binary model, which is written anew if `change` says that
@@ -453,14 +634,11 @@ impl<'a> Changes<'a> {
                 "Save the model as a `.rbxm`, or as a `.model.json`",
             ));
         }
-        let mut dom = self.model(file)?;
-        let id = at(&dom, way).ok_or_else(|| gone(file))?;
-        if !change(dom.get_by_ref_mut(id).ok_or_else(|| gone(file))?) {
-            return Ok(());
+        let dom = self.model(file)?;
+        let id = at(dom, way).ok_or_else(|| gone(file))?;
+        if change(dom.get_by_ref_mut(id).ok_or_else(|| gone(file))?) {
+            self.staged(file)?.model_changed = true;
         }
-        let top = dom.root().children().to_vec();
-        let bytes = write_dom(&dom, &top, Format::Binary).map_err(|why| damaged(file, &why))?;
-        self.staged(file)?.now = Some(bytes);
         Ok(())
     }
 
@@ -577,7 +755,7 @@ impl<'a> Changes<'a> {
                         if let Out::Value(new) = &out {
                             edit::replace(&text, old, new, &Style::of(&text), &mut edits);
                         }
-                        self.edit(&home.file, &text, edits);
+                        self.edit(&home.file, edits);
                         continue;
                     }
                     None => edit::insert(&text, of, &name, &out, |field| *field > *name),
@@ -587,7 +765,7 @@ impl<'a> Changes<'a> {
                     self.place_field(home, &text, object, group, &out)
                 }
             };
-            self.edit(&home.file, &text, vec![edit]);
+            self.edit(&home.file, vec![edit]);
         }
         Ok(())
     }
@@ -616,7 +794,7 @@ impl<'a> Changes<'a> {
             if origin.file.to_string_lossy().ends_with(".jsonc") && source.of(name).is_none() {
                 continue;
             }
-            let (text, file) = self.json(&origin.file)?;
+            let (_, file) = self.json(&origin.file)?;
             let Some(object) = edit::at(&file, steps) else {
                 continue;
             };
@@ -640,7 +818,7 @@ impl<'a> Changes<'a> {
             for of in partly {
                 edit::remove(of, is_it, &mut edits);
             }
-            self.edit(&origin.file, &text, edits);
+            self.edit(&origin.file, edits);
         }
         Ok(())
     }
@@ -680,7 +858,7 @@ impl<'a> Changes<'a> {
                 vec![(name.to_owned(), Out::Value(value))],
             );
         }
-        let (text, file) = self.json(&home.file)?;
+        let (_, file) = self.json(&home.file)?;
         let object = edit::at(&file, &home.steps).ok_or_else(|| gone(&home.file))?;
         let mut edits = Vec::new();
         if let Some((field, of)) = group_of(object, "attributes") {
@@ -690,24 +868,43 @@ impl<'a> Changes<'a> {
                 edit::remove(of, |field| field == name, &mut edits);
             }
         }
-        self.edit(&home.file, &text, edits);
+        self.edit(&home.file, edits);
         Ok(())
     }
 
     /// The id of an instance, which is given one if it has none.
-    fn identify(&mut self, source: &Source, new_id: &str) -> Result<String, Problem> {
+    pub(crate) fn identify(&mut self, source: &Source, new_id: &str) -> Result<String, Problem> {
+        self.start(source);
+        if let Some(named) = self.id_of(source)? {
+            return Ok(named);
+        }
         if let Some((file, way)) = in_model(source) {
-            let dom = self.model(&file)?;
-            let instance = at(&dom, &way).and_then(|id| dom.get_by_ref(id));
-            let instance = instance.ok_or_else(|| gone(&file))?;
-            if let Some(named) = attribute_text(instance, ID) {
-                return Ok(named);
-            }
             self.in_model(&file, &way, |instance| {
                 set_attribute(instance, ID, Some(new_id));
                 true
             })?;
             return Ok(new_id.to_owned());
+        }
+        let home = self.home(source).ok_or_else(|| homeless(source))?;
+        if home.prefix.is_empty() && !home.steps.is_empty() {
+            self.set_attribute(source, ID, Some(new_id))?;
+        } else {
+            let (text, file) = self.json(&home.file)?;
+            let object = edit::at(&file, &home.steps).ok_or_else(|| gone(&home.file))?;
+            let edit = self.place_field(&home, &text, object, "id", &Out::text(new_id));
+            self.edit(&home.file, vec![edit]);
+        }
+        Ok(new_id.to_owned())
+    }
+
+    /// The id an instance has, if it has one.
+    pub(crate) fn id_of(&mut self, source: &Source) -> Result<Option<String>, Problem> {
+        self.start(source);
+        if let Some((file, way)) = in_model(source) {
+            let dom = self.model(&file)?;
+            let instance = at(dom, &way).and_then(|id| dom.get_by_ref(id));
+            let instance = instance.ok_or_else(|| gone(&file))?;
+            return Ok(attribute_text(instance, ID));
         }
         // The attribute wins over an `id`, and a later `id` over an earlier.
         let mut named = None;
@@ -715,11 +912,7 @@ impl<'a> Changes<'a> {
             let Place::Json(steps) = &origin.place else {
                 continue;
             };
-            let Some(bytes) = self.staged(&origin.file)?.now.clone() else {
-                continue;
-            };
-            let text = String::from_utf8(bytes).unwrap_or_default();
-            let Ok(Some(file)) = parse(&text) else {
+            let Ok((_, file)) = self.json(&origin.file) else {
                 continue;
             };
             let Some(object) = edit::at(&file, steps) else {
@@ -730,7 +923,7 @@ impl<'a> Changes<'a> {
                 .and_then(|(_, of)| edit::field(of, ID))
                 .and_then(text);
             if by_attribute.is_some() {
-                return Ok(by_attribute.unwrap_or_default());
+                return Ok(by_attribute);
             }
             let is_child = !is_node(origin) && !steps.is_empty();
             let field = if is_node(origin) { "$id" } else { "id" };
@@ -738,20 +931,206 @@ impl<'a> Changes<'a> {
                 named = edit::field(object, field).and_then(text);
             }
         }
-        if let Some(named) = named {
-            return Ok(named);
-        }
-        let home = self.home(source).ok_or_else(|| homeless(source))?;
-        if home.prefix.is_empty() && !home.steps.is_empty() {
-            self.set_attribute(source, ID, Some(new_id))?;
-        } else {
-            let (text, file) = self.json(&home.file)?;
-            let object = edit::at(&file, &home.steps).ok_or_else(|| gone(&home.file))?;
-            let edit = self.place_field(&home, &text, object, "id", &Out::text(new_id));
-            self.edit(&home.file, &text, vec![edit]);
-        }
-        Ok(new_id.to_owned())
+        Ok(named)
     }
+}
+
+/// Whether what Windows gives for this name is a file whose name has other capitals.
+///
+/// Only the name is looked at, and not the folders it is in.
+fn has_another_case(file: &Path) -> bool {
+    let there = std::fs::canonicalize(file).ok();
+    let is_link = std::fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink());
+    let there = there.as_deref().and_then(Path::file_name);
+    !is_link && there.is_some_and(|there| Some(there) != file.file_name())
+}
+
+/// What [`Files`](super::Files) saves by.
+impl Changes<'_> {
+    /// Makes the edits that wait, so that what they changed can be found in the files.
+    /// Gives what could not be made, whose files are left as they were.
+    pub(crate) fn settle(&mut self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (path, file) in &mut self.files {
+            if let Err(why) = file.flush(path) {
+                problems.push(why);
+                file.now.clone_from(&file.was);
+            }
+        }
+        problems
+    }
+
+    /// Puts an empty node in a project file, in the node at these steps.
+    pub(crate) fn add_node(
+        &mut self,
+        file: &Path,
+        steps: &[Step],
+        name: &str,
+        class: Option<&str>,
+    ) -> Result<(), Problem> {
+        self.settle();
+        let (text, all) = self.json(file)?;
+        let object = edit::at(&all, steps).ok_or_else(|| gone(file))?;
+        let class = class.map(|class| ("$className".to_owned(), Out::text(class)));
+        let node = Out::Fields(class.into_iter().collect());
+        let is_later = |field: &str| !field.starts_with('$') && field > name;
+        let edit = edit::insert(&text, object, name, &node, is_later);
+        self.edit(file, vec![edit]);
+        self.settle();
+        Ok(())
+    }
+
+    /// Gives a node of a project file the folder its children are in.
+    pub(crate) fn add_path(
+        &mut self,
+        file: &Path,
+        steps: &[Step],
+        path: &str,
+    ) -> Result<(), Problem> {
+        self.settle();
+        let (text, all) = self.json(file)?;
+        let object = edit::at(&all, steps).ok_or_else(|| gone(file))?;
+        let home = Home {
+            file: file.to_path_buf(),
+            steps: steps.to_vec(),
+            prefix: "$",
+        };
+        let edit = self.place_field(&home, &text, object, "path", &Out::text(path));
+        self.edit(file, vec![edit]);
+        self.settle();
+        Ok(())
+    }
+
+    /// Puts instances after the children of one in a JSON model.
+    pub(crate) fn add_children(
+        &mut self,
+        file: &Path,
+        steps: &[Step],
+        children: Vec<Out>,
+    ) -> Result<(), Problem> {
+        self.settle();
+        let (text, all) = self.json(file)?;
+        let object = edit::at(&all, steps).ok_or_else(|| gone(file))?;
+        let mut children = children.into_iter();
+        let list = ["children", "Children"]
+            .iter()
+            .find_map(|name| edit::field(object, name));
+        let edits = match list {
+            None => {
+                let home = Home {
+                    file: file.to_path_buf(),
+                    steps: steps.to_vec(),
+                    prefix: "",
+                };
+                let all = Out::Items(children.collect());
+                vec![self.place_field(&home, &text, object, "children", &all)]
+            }
+            Some(list) if edit::items(list).is_empty() => {
+                let Some(first) = children.next() else {
+                    return Ok(());
+                };
+                self.edit(file, vec![edit::append(&text, list, &first)]);
+                return self.add_children(file, steps, children.collect());
+            }
+            Some(list) => children
+                .map(|child| edit::append(&text, list, &child))
+                .collect(),
+        };
+        self.edit(file, edits);
+        self.settle();
+        Ok(())
+    }
+
+    /// Takes items out of a list, by their numbers in it.
+    pub(crate) fn take_items(
+        &mut self,
+        file: &Path,
+        list: &[Step],
+        out: &HashSet<usize>,
+    ) -> Result<(), Problem> {
+        self.settle();
+        let (_, all) = self.json(file)?;
+        let list = edit::at(&all, list).ok_or_else(|| gone(file))?;
+        let mut edits = Vec::new();
+        edit::take_out(list, |number| out.contains(&number), &mut edits);
+        self.edit(file, edits);
+        self.settle();
+        Ok(())
+    }
+
+    /// Takes a field out of an object.
+    pub(crate) fn take_field(
+        &mut self,
+        file: &Path,
+        object: &[Step],
+        name: &str,
+    ) -> Result<(), Problem> {
+        self.settle();
+        let (_, all) = self.json(file)?;
+        let object = edit::at(&all, object).ok_or_else(|| gone(file))?;
+        let mut edits = Vec::new();
+        edit::remove(object, |field| field == name, &mut edits);
+        self.edit(file, edits);
+        self.settle();
+        Ok(())
+    }
+
+    /// Changes which instances a binary model has. `change` gets the tree, and what is at
+    /// each of these ways in it.
+    pub(crate) fn change_model(
+        &mut self,
+        file: &Path,
+        ways: &[Vec<usize>],
+        change: impl FnOnce(&mut WeakDom, Vec<Ref>),
+    ) -> Result<(), Problem> {
+        // Refuses a model that is not changed.
+        self.in_model(file, &[], |_| true)?;
+        let dom = self.model(file)?;
+        let found: Option<Vec<Ref>> = ways.iter().map(|way| at(dom, way)).collect();
+        change(dom, found.ok_or_else(|| gone(file))?);
+        Ok(())
+    }
+
+    /// What is to be in a file. None for one that is not to be there.
+    pub(crate) fn now(&mut self, file: &Path) -> Result<Option<Vec<u8>>, Problem> {
+        let staged = self.staged(file)?;
+        staged.flush(file)?;
+        Ok(staged.now.clone())
+    }
+
+    /// Gives a file other contents, or takes it away.
+    pub(crate) fn put(&mut self, file: &Path, bytes: Option<Vec<u8>>) -> Result<(), Problem> {
+        let staged = self.staged(file)?;
+        staged.edits.clear();
+        (staged.json, staged.model, staged.model_changed) = (None, None, false);
+        staged.now = bytes;
+        Ok(())
+    }
+
+    /// The files that are looked at, and whether each is to be there.
+    pub(crate) fn staged_files(&self) -> impl Iterator<Item = (&Path, bool)> {
+        let files = self.files.iter();
+        files.map(|(path, file)| (path.as_path(), file.now.is_some()))
+    }
+}
+
+/// When a file was last written and how long it is, or none for no file.
+pub(crate) type Stamp = Option<(SystemTime, u64)>;
+
+pub(crate) type Stamps = HashMap<PathBuf, Stamp>;
+
+pub(crate) fn stamp(file: &Path) -> Stamp {
+    let about = std::fs::metadata(file).ok()?;
+    Some((about.modified().ok()?, about.len()))
+}
+
+pub(crate) fn changed_by_another(file: &Path) -> Problem {
+    Problem::new(
+        file,
+        None,
+        "it was changed by something else since it was read",
+        "Read the project again, and make the change to what is there now",
+    )
 }
 
 const MARK: &str = "\u{feff}";
@@ -795,7 +1174,7 @@ fn homeless(source: &Source) -> Problem {
 }
 
 /// Where an instance is in a binary model that has all that is said of it.
-fn in_model(source: &Source) -> Option<(PathBuf, Vec<usize>)> {
+pub(crate) fn in_model(source: &Source) -> Option<(PathBuf, Vec<usize>)> {
     source
         .origins()
         .iter()
@@ -805,7 +1184,7 @@ fn in_model(source: &Source) -> Option<(PathBuf, Vec<usize>)> {
         })
 }
 
-fn at(dom: &WeakDom, way: &[usize]) -> Option<rbx_types::Ref> {
+fn at(dom: &WeakDom, way: &[usize]) -> Option<Ref> {
     let top = *dom.root().children().first()?;
     way.iter().try_fold(top, |id, index| {
         dom.get_by_ref(id)?.children().get(*index).copied()

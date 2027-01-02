@@ -1,0 +1,57 @@
+<roblox version="4">
+	<Item class="Workspace" referent="Workspace">
+		<Properties>
+			<string name="Name">Workspace</string>
+			<bool name="StreamingEnabled">true</bool>
+		</Properties>
+		<Item class="Part" referent="Ground">
+			<Properties>
+				<string name="Name">Ground</string>
+				<bool name="Anchored">true</bool>
+				<bool name="Locked">true</bool>
+				<CoordinateFrame name="CFrame">
+					<X>0</X><Y>-4</Y><Z>0</Z>
+					<R00>1</R00><R01>0</R01><R02>0</R02>
+					<R10>0</R10><R11>1</R11><R12>0</R12>
+					<R20>0</R20><R21>0</R21><R22>1</R22>
+				</CoordinateFrame>
+				<Color3uint8 name="Color3uint8">4284702562</Color3uint8>
+				<token name="TopSurface">0</token>
+				<token name="BottomSurface">0</token>
+				<Vector3 name="size"><X>512</X><Y>8</Y><Z>512</Z></Vector3>
+			</Properties>
+		</Item>
+		<Item class="SpawnLocation" referent="Start">
+			<Properties>
+				<string name="Name">Start</string>
+				<bool name="Anchored">true</bool>
+				<CoordinateFrame name="CFrame">
+					<X>0</X><Y>0.5</Y><Z>0</Z>
+					<R00>1</R00><R01>0</R01><R02>0</R02>
+					<R10>0</R10><R11>1</R11><R12>0</R12>
+					<R20>0</R20><R21>0</R21><R22>1</R22>
+				</CoordinateFrame>
+				<token name="TopSurface">0</token>
+				<token name="BottomSurface">0</token>
+				<Vector3 name="size"><X>12</X><Y>1</Y><Z>12</Z></Vector3>
+			</Properties>
+		</Item>
+	</Item>
+	<Item class="Lighting" referent="Lighting">
+		<Properties>
+			<string name="Name">Lighting</string>
+			<float name="ClockTime">14</float>
+		</Properties>
+	</Item>
+	<Item class="ReplicatedFirst" referent="ReplicatedFirst"><Properties><string name="Name">ReplicatedFirst</string></Properties></Item>
+	<Item class="ReplicatedStorage" referent="ReplicatedStorage"><Properties><string name="Name">ReplicatedStorage</string></Properties></Item>
+	<Item class="ServerScriptService" referent="ServerScriptService"><Properties><string name="Name">ServerScriptService</string></Properties></Item>
+	<Item class="ServerStorage" referent="ServerStorage"><Properties><string name="Name">ServerStorage</string></Properties></Item>
+	<Item class="StarterGui" referent="StarterGui"><Properties><string name="Name">StarterGui</string></Properties></Item>
+	<Item class="StarterPack" referent="StarterPack"><Properties><string name="Name">StarterPack</string></Properties></Item>
+	<Item class="StarterPlayer" referent="StarterPlayer">
+		<Properties><string name="Name">StarterPlayer</string></Properties>
+		<Item class="StarterPlayerScripts" referent="StarterPlayerScripts"><Properties><string name="Name">StarterPlayerScripts</string></Properties></Item>
+		<Item class="StarterCharacterScripts" referent="StarterCharacterScripts"><Properties><string name="Name">StarterCharacterScripts</string></Properties></Item>
+	</Item>
+</roblox>

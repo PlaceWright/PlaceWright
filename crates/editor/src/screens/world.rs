@@ -9,7 +9,12 @@ use egui::{
 use placewright_render::Overlay;
 use placewright_view::Control;
 
+use placewright_core::InstanceId;
+
+use super::bar;
+use crate::pick;
 use crate::registry::Registry;
+use crate::selection::Pick;
 use crate::state::State;
 use crate::theme::Use;
 use crate::view::{Shown, ViewInput};
@@ -59,7 +64,14 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     let looking =
         response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle);
     let pointer = response.hover_pos().filter(|_| !looking);
-    let over = pointer.and_then(|pointer| state.part_under(&shown, pointer));
+    // While something is held nothing is clicked, and there is no need to look.
+    let looks = pointer.filter(|_| state.held.is_none());
+    let over = looks.and_then(|pointer| state.part_under(&shown, pointer));
+    if response.secondary_clicked() {
+        state.aimed = response.interact_pointer_pos();
+    } else if state.inserting.is_none() && !ui.ctx().any_popup_open() {
+        state.aimed = pointer;
+    }
     if let Some(tool) = registry.tools.get(&state.tool) {
         let mut over_world = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         over_world.set_clip_rect(rect);
@@ -71,9 +83,30 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         };
         (tool.run)(&input, state);
     }
+    menu(state, &response, over, registry);
     if !state.flown {
         hint(ui, state, rect);
     }
+}
+
+/// A click with the right button opens the menu of what is done to what is under it.
+fn menu(
+    state: &mut State,
+    response: &egui::Response,
+    over: Option<InstanceId>,
+    registry: &Registry,
+) {
+    if response.secondary_clicked() {
+        let model = state.document.as_ref().map(|document| document.model());
+        let alone = response.ctx.input(|input| input.modifiers.alt);
+        let over = over.zip(model);
+        if let Some(id) = over.map(|(part, model)| pick::picked(model, part, alone)) {
+            if !state.selection.contains(id) {
+                state.select_in_view(id, Pick::Only);
+            }
+        }
+    }
+    response.context_menu(|ui| bar::menu(ui, state, registry, bar::EDIT));
 }
 
 /// A rectangle with its edges on the window's pixels, so that the world is not smeared.

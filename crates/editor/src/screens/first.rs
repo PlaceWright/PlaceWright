@@ -1,9 +1,9 @@
-//! What is shown with no place open: a way to open one, and those opened lately.
+//! What is shown with no place open: a way to open a project or make one, and those opened lately.
 
 use egui::{vec2, Align2, Button, CornerRadius, Frame, Margin, RichText, Sense, TextStyle, Ui};
 
 use super::{parts, style};
-use crate::document::name_of;
+use crate::making::folder_name;
 use crate::output::Level;
 use crate::state::{Ask, State};
 use crate::theme::Use;
@@ -23,17 +23,24 @@ pub fn show(ui: &mut Ui, state: &mut State) {
             let name = RichText::new("PlaceWright").font(style::semibold(26.0));
             ui.label(name.color(state.colour(Use::TextStrong)));
             ui.add_space(14.0);
-            let open = RichText::new("Open a place\u{2026}")
+            let open = RichText::new("Open a project\u{2026}")
                 .font(style::semibold(14.0))
                 .color(state.colour(Use::TextOnAccent));
             let open = Button::new(open)
                 .fill(state.colour(Use::Accent))
                 .min_size(vec2(180.0, 34.0));
             if ui.add(open).clicked() {
+                state.ask(Ask::ChooseProject);
+            }
+            ui.add_space(4.0);
+            if ui.button("New project\u{2026}").clicked() {
+                state.start_new();
+            }
+            if ui.button("Import a place file\u{2026}").clicked() {
                 state.ask(Ask::ChoosePlace);
             }
             ui.add_space(6.0);
-            let hint = "or drop a .rbxl or .rbxlx file here";
+            let hint = "or drop a project's folder, a .rbxl or a .rbxlx here";
             ui.label(RichText::new(hint).color(state.colour(Use::TextFaint)));
             ui.add_space(18.0);
             recent(ui, state);
@@ -59,7 +66,7 @@ fn recent(ui: &mut Ui, state: &mut State) {
             for path in state.preferences.recent.clone() {
                 let size = vec2(ui.available_width(), 38.0);
                 let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-                let name = name_of(&path);
+                let name = folder_name(&path);
                 let info = || egui::WidgetInfo::labeled(egui::Role::Button, true, &name);
                 response.widget_info(info);
                 if response.hovered() || response.has_focus() {
@@ -102,6 +109,20 @@ fn opening(ui: &Ui, state: &State, name: &str) {
         state.colour(Use::Text),
     );
     ui.ctx().request_repaint();
+}
+
+/// Says that a dialog of the system's is waited for.
+pub fn show_choosing(ui: &Ui, state: &State) {
+    if !state.choosing {
+        return;
+    }
+    let popup = Frame::popup(ui.style()).inner_margin(Margin::symmetric(16, 10));
+    egui::Area::new(egui::Id::unique("choosing"))
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -24.0])
+        .order(egui::Order::Tooltip)
+        .show(ui.ctx(), |ui| {
+            popup.show(ui, |ui| ui.label("Opening a window to choose in\u{2026}"));
+        });
 }
 
 /// The same over a place that is open still.

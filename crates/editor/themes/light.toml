@@ -51,4 +51,7 @@ icon_other = "#66728a"
 # The marks in the view, over whatever the world is.
 mark_selected = "#1778ff"
 mark_hovered = "#7ab5ff"
+axis_x = "#d6302a"
+axis_y = "#1f8f2e"
+axis_z = "#1768d8"
 mark_ground = "#ffffffd9"

@@ -16,6 +16,8 @@ use crate::view::ViewInput;
 pub type Act = Rc<dyn Fn(&mut State)>;
 /// Tells something of the editor.
 pub type Tell = Rc<dyn Fn(&State) -> bool>;
+/// Names something by what the editor is doing.
+pub type Name = Rc<dyn Fn(&State) -> Option<String>>;
 /// Draws something, and does what is done in it. It may look at the lists.
 pub type Draw = Rc<dyn Fn(&mut Ui, &mut State, &Registry)>;
 
@@ -30,6 +32,8 @@ pub struct Action {
     pub id: String,
     /// What it is called in a menu.
     pub name: String,
+    /// What it is called in a menu while the name does not say what it would do now.
+    pub named: Option<Name>,
     /// What it does, where the name does not say enough.
     pub about: String,
     pub run: Act,
@@ -44,11 +48,24 @@ impl Action {
         Action {
             id: id.to_owned(),
             name: name.to_owned(),
+            named: None,
             about: String::new(),
             run: Rc::new(run),
             can: Rc::new(|_| true),
             on: None,
         }
+    }
+
+    /// Calls it something else in a menu, when `named` says so.
+    pub fn named(mut self, named: impl Fn(&State) -> Option<String> + 'static) -> Action {
+        self.named = Some(Rc::new(named));
+        self
+    }
+
+    /// What it is called now.
+    pub fn called(&self, state: &State) -> String {
+        let now = self.named.as_ref().and_then(|named| named(state));
+        now.unwrap_or_else(|| self.name.clone())
     }
 
     pub fn about(mut self, about: &str) -> Action {

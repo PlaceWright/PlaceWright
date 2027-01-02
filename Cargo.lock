@@ -4544,6 +4544,7 @@ dependencies = [
  "placewright-unify",
  "placewright-view",
  "pollster",
+ "rbx_types",
  "rfd",
  "toml_edit",
  "winit",

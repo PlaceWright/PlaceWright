@@ -100,6 +100,8 @@ pub struct ImageFeed {
     /// had is asked for in vain once more.
     warned: HashSet<String>,
     renewed: bool,
+    /// The meshes given since they were last taken, for who asks to be told of them.
+    told: Option<Vec<(Arc<str>, ModelMesh)>>,
 }
 
 /// The blocks of a picture whose images and meshes have been asked for.
@@ -179,6 +181,7 @@ impl ImageFeed {
             ground: None,
             warned: HashSet::default(),
             renewed: false,
+            told: None,
         }
     }
 
@@ -943,12 +946,21 @@ impl ImageFeed {
                 if is_fitted(name) {
                     self.fitting.given(name, mesh.is_some());
                 }
+                if let (Some(told), Some(mesh)) = (&mut self.told, &mesh) {
+                    told.push((name.into(), mesh.clone()));
+                }
                 renderer.set_mesh(name, mesh);
             }
             Made::Map(kind, map) => renderer.set_map(name, kind, map),
             Made::Gone => renderer.forget(name),
             Made::Piece(_) | Made::Again(_) => {}
         }
+    }
+
+    /// The meshes the renderer was given since this was last asked, from the first time it
+    /// is: for an editor, where the pointer meets the mesh itself and not the box round it.
+    pub fn take_meshes(&mut self) -> Vec<(Arc<str>, ModelMesh)> {
+        self.told.replace(Vec::new()).unwrap_or_default()
     }
 
     /// How many things have come, are decoded and wait for [`deliver`](Self::deliver).

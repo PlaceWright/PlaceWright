@@ -3,13 +3,22 @@
 Part of the [headless core design](../core-design.md): `crates/editor`, the program `placewright-editor`. What the whole editor is to be is in [editor.md](../editor.md).
 
 ```sh
-cargo run -p placewright-editor                 # a first screen: open a place, or one opened lately
-cargo run -p placewright-editor -- <place>      # a .rbxl or .rbxlx, opened at once
+cargo run -p placewright-editor                 # a first screen: open a project, make one, or one opened lately
+cargo run -p placewright-editor -- <path>       # a project's folder, a Rojo project, or a .rbxl or .rbxlx
 ```
 
-It opens a place file and shows its world, its tree and its properties. It changes nothing in it and runs no script. A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
+It shows a place's world, its tree and its properties, and runs no script. A project is changed in it, and [of anything else one is made](#opening) first. How a place is changed is in [changing a place](editor-changes.md). A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
 
-For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and `--gpu software` draws with no graphics card.
+For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and with either of them a place is looked at as it is and nothing is asked. `--gpu software` draws with no graphics card.
+
+## Opening
+
+What opens what is in [editor.md](../editor.md#opening-a-project). `State::open(path)` does it for the dialog, a dropped file and the command line alike: `placewright_project::game::look_at` tells what the path is of, and a project is opened at once. For anything else `State::making` holds the question, which `screens/making.rs` draws, and the answer is done by [`game`](project-folders.md#a-games-folder).
+
+- `State::look(path)` opens a place as it is, with no project: for the tests and for a check that runs by itself. It is never saved.
+- A project of several places opens at its start place, unless one of them was given.
+- A place file that a project lists is shown, and **Bring into the project** makes it a folder there. One whose `world` is a place file is shown too, and cannot be brought in yet.
+- What is opened lately is listed by the projects' folders.
 
 ## One device
 
@@ -33,9 +42,11 @@ It is to stay usable on a busy machine and a slow one, as a game is built and co
 | `Editor` | Both of them, and `ui`, which lays the window out |
 | `Canvas` | The layout and the world as pixels, with a window or without |
 | `shell` | The window itself, the one part no test has |
-| `document::open` | The one way in for a place. Project folders go here |
+| `document::open` | The one way in for a place, whatever it is kept as |
+| `commands` | [Changing a place](editor-changes.md), and taking changes back |
+| `saving` | [Writing the changes](editor-saving.md) to the project's files |
 
-What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`.
+What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`. A dialog is waited for on a thread, one at a time, and the window says that one is coming and goes on being drawn: a busy computer may take seconds to show it.
 
 ## The lists
 
@@ -48,9 +59,9 @@ Every tool is an entry in a list of `Registry`: `actions`, `panels`, `buttons`, 
 
 ## Selecting
 
-There is one selection, and the explorer, the view and the properties go by it. A click in the view follows Studio: it selects the outermost model, or with Alt the part, and Ctrl or Shift adds. A locked part is passed through.
+There is one selection, and the explorer, the view and the properties go by it. A click in the view follows Studio: it selects the outermost model, or with Alt the part, and Ctrl or Shift adds. A locked part is passed through. A drag from where no part is draws a box, and selects each part whose middle is in it.
 
-**Limits.** A mesh and a union are hit as their boxes, and terrain neither is hit nor hides what is behind it.
+A mesh and a union are hit where they are drawn, by the triangles the renderer was given (`pick::Surfaces`), and the ground hides what is behind it. Until those have come a mesh is hit as its box. Water is seen through.
 
 The explorer's search takes words, all of which a name must hold, and `is:<class>`. What holds a thing that was found is listed with it. The services that are the engine's own business are left out until asked for.
 

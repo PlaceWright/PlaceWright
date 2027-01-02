@@ -26,6 +26,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [effects.md](design/effects.md) | Working on particles, beams, trails, fire, smoke, sparkles, explosions, local lights, post effects or clouds |
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows, or on the work a frame spreads out, in the player or the browser |
 | [editor-window.md](design/editor-window.md) | Working on the editor: how to run it, its window, the lists its tools are in, its themes and preferences, or how it is tested |
+| [editor-saving.md](design/editor-saving.md) | Working on how the editor saves: when it does, what is kept in case it ends first, and the questions it asks |
+| [editor-changes.md](design/editor-changes.md) | Working on how the editor changes a place: edits, undo, the properties, the explorer, and the tools that move, turn and resize |
 | [run-log.md](design/run-log.md) | Working on what the native player says when it fails, or finding out why a game stopped: its log, the message box, and what is said of a graphics device that is lost |
 | [core-menu.md](design/core-menu.md) | Working on the core menu, its button, fullscreen, or what a game hears while the menu is open |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |

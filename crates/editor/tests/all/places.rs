@@ -73,7 +73,7 @@ fn a_project_folder_opens_over_its_world() {
     let document = screen.editor.state.document.as_ref();
     let opened = document.unwrap_or_else(|| panic!("{:?}", screen.troubles()));
     assert_eq!(opened.name(), "code-only");
-    let model = &opened.model;
+    let model = opened.model();
     let workspace = model.service("Workspace").unwrap();
     assert!(
         !model.under(workspace, "BasePart").is_empty(),

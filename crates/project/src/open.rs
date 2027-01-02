@@ -12,7 +12,7 @@ use toml_edit::{DocumentMut, Item, Table};
 use crate::reader::{without_prefix, DEFAULT_PROJECTS};
 use crate::rules::{by_ending, Kind};
 use crate::source::Source;
-use crate::{over, read, Problem, Project};
+use crate::{over, read, Problem, Project, Stated};
 
 /// The file that says what a whole game is.
 pub(crate) const GAME_FILE: &str = "placewright.toml";
@@ -52,6 +52,8 @@ pub struct Opened {
     /// Every file and folder that was read, as absolute paths.
     pub files: BTreeSet<PathBuf>,
     pub stated_id: Option<StatedId>,
+    /// What [`Files`](crate::Files) saves a project by. None for a place file by itself.
+    pub stated: Option<Stated>,
 }
 
 /// Opens a place: a `.rbxl` or `.rbxlx` file, a `.project.json` file, or a folder with a
@@ -92,6 +94,7 @@ pub fn open_over(
         warnings: Vec::new(),
         files: [absolute(path)].into(),
         stated_id: None,
+        stated: None,
     })
 }
 
@@ -137,17 +140,18 @@ fn open_project(
         warnings: loaded.warnings,
         files: loaded.files,
         stated_id,
+        stated: Some(loaded.stated),
     })
 }
 
-fn place_bytes(path: &Path) -> Result<Vec<u8>, Problem> {
+pub(crate) fn place_bytes(path: &Path) -> Result<Vec<u8>, Problem> {
     std::fs::read(path).map_err(|why| {
         let what = format!("the place file cannot be read: {why}");
         Problem::new(path, None, what, "Check its path")
     })
 }
 
-fn not_a_place(path: &Path, why: &placewright_place::Error) -> Problem {
+pub(crate) fn not_a_place(path: &Path, why: &placewright_place::Error) -> Problem {
     Problem::new(
         path,
         None,
@@ -214,7 +218,7 @@ pub(crate) fn whole(path: &Path) -> PathBuf {
     whole.unwrap_or_else(|_| absolute(path))
 }
 
-fn absolute(path: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
 }
 
@@ -294,7 +298,7 @@ pub(crate) fn line_of(text: &str, span: Option<std::ops::Range<usize>>) -> Optio
     Some(before.filter(|byte| **byte == b'\n').count() + 1)
 }
 
-fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
+pub(crate) fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
     let line = line_of(text, why.span());
     let what = format!(
         "it is not TOML, so nothing it says is used: {}",
@@ -303,14 +307,25 @@ fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
     Problem::new(game, line, what, "Correct it there")
 }
 
+/// Whether two paths are of one place.
+pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
+    let whole = |path: &Path| {
+        let file = project_file(path);
+        file.canonicalize().unwrap_or(file)
+    };
+    whole(one) == whole(other)
+}
+
 /// What a game's file, in `folder`, says of this place, if it has it among its own.
-fn entry_of<'d>(document: &'d DocumentMut, folder: &Path, place: &Path) -> Option<&'d Table> {
-    let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    let place = whole(place);
+pub(crate) fn entry_of<'d>(
+    document: &'d DocumentMut,
+    folder: &Path,
+    place: &Path,
+) -> Option<&'d Table> {
     let places = document.get("places").and_then(Item::as_array_of_tables);
     places.into_iter().flatten().find(|entry| {
         let file = entry.get("file").and_then(Item::as_str);
-        file.is_some_and(|file| whole(&project_file(&folder.join(file))) == place)
+        file.is_some_and(|file| is_same(&folder.join(file), place))
     })
 }
 

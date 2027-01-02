@@ -82,8 +82,16 @@ impl Screen {
         }
     }
 
+    /// Some time in which nothing happens, longer than saving waits.
+    pub fn wait(&mut self) {
+        self.step(Vec::new());
+        self.time += 2.0;
+        self.rest();
+    }
+
+    /// Opens a place as it is, to look at.
     pub fn open(&mut self, place: &Path) {
-        self.editor.state.open(place);
+        self.editor.state.look(place);
         self.rest();
     }
 
@@ -104,6 +112,13 @@ impl Screen {
         let bounds = node.bounds().unwrap();
         let (x, y) = (bounds.x0 + bounds.x1, bounds.y0 + bounds.y1);
         Pos2::new(x as f32, y as f32) / 2.0
+    }
+
+    /// The name of what the keys go to.
+    pub fn focused(&self) -> Option<String> {
+        let told = self.told.as_ref()?;
+        let node = told.nodes.iter().find(|(id, _)| *id == told.focus);
+        node.and_then(|(_, node)| node.label().map(str::to_owned))
     }
 
     /// Clicks what is in the window by that name.

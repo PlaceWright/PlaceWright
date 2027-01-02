@@ -156,6 +156,14 @@ pub fn kept_blocks(model: &DataModel) -> (Blocks, Vec<Highlight>) {
     kept.read(model, changes)
 }
 
+/// The block of a part as it was in the last picture of [`kept_blocks`], if it was in it.
+pub fn kept_block(model: &DataModel, id: InstanceId) -> Option<Block> {
+    let kept = model.attached::<RefCell<Kept>>(model.root()).ok()?;
+    let kept = kept.borrow();
+    let at = *kept.at.get(&id)?;
+    kept.blocks.get(at).cloned()
+}
+
 impl Kept {
     /// Reads what changed, or everything where that is not known.
     pub(crate) fn read(
