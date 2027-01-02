@@ -19,7 +19,7 @@ use placewright_payments::hosts::stand_in::Servers;
 use placewright_payments::hosts::{self, Job};
 use placewright_payments::{Provider, Till, Use};
 use placewright_roles::Platform;
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 
 fn found(test: &str, source: &str) -> Evidence {
     let source = format!("local Market = game:GetService(\"MarketplaceService\")\n{source}");

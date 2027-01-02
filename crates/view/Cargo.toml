@@ -17,5 +17,8 @@ placewright-scene.workspace = true
 placewright-script.workspace = true
 placewright-simulation.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

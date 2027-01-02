@@ -7,7 +7,7 @@ use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
 use placewright_starter::defaults::Wanted;
-use placewright_testkit::world::anchored;
+use placewright_testworld::anchored;
 
 /// How fast the character moves over the ground, in studs a second, measured over
 /// the next `frames` frames, and the way it went.

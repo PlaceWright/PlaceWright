@@ -8,7 +8,7 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_testkit::places::{self, TERRAIN};
-use placewright_testkit::world::anchored;
+use placewright_testworld::anchored;
 
 /// The centre of the root part above the ground when standing.
 const STANDING: f32 = 3.0;

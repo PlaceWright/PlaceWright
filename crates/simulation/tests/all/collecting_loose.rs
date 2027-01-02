@@ -2,7 +2,7 @@
 //! come to it, and comes back whole when something does.
 
 use placewright_core::{InstanceId, Value};
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 use crate::support::playing;
 

@@ -11,6 +11,7 @@ publish.workspace = true
 placewright-core.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-classdata.workspace = true
 
 [lints]

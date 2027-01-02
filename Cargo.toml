@@ -11,6 +11,9 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 placewright-core = { path = "crates/core" }
+placewright-unify = { path = "crates/unify" }
+placewright-testkeys = { path = "crates/testkeys" }
+placewright-testworld = { path = "crates/testworld" }
 placewright-classdata = { path = "crates/classdata" }
 placewright-script = { path = "crates/script" }
 placewright-place = { path = "crates/place" }

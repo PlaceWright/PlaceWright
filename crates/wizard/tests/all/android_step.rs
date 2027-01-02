@@ -13,7 +13,7 @@ use placewright_packager::project::{StorePage, FILE_NAME};
 use placewright_payments::google_play::catalog::Prices;
 use placewright_payments::google_play::stand_in::{self, Google};
 use placewright_roles::Goods;
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 use placewright_wizard::{App, Notice, Stage, Stands, Step, Tick, Wizard};
 
 use crate::common::{self, APPS};
@@ -65,7 +65,7 @@ pub fn game(folder: &Path) -> (Wizard, Google) {
     let fake = common::Fake::new(&[]);
     let (services, google) = common::with_google(&fake, &folder.join("cache"));
     let mut wizard = Wizard::new();
-    wizard.set_effort(Effort::Quick);
+    wizard.set_effort(Effort::Bare);
     wizard.set_services(services);
     wizard.start_new();
     let sells = "local Market = game:GetService('MarketplaceService')\n\

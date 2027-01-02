@@ -9,8 +9,8 @@ use placewright_core::{DataModel, Value};
 use placewright_pack::image::Effort;
 use placewright_pack::{PackBuilder, Place, Sides};
 use placewright_roles::BUILD_ID;
-use placewright_testkit::world::{floor, spawn_location};
 use placewright_testkit::{process, tree};
+use placewright_testworld::{floor, spawn_location};
 
 const LOBBY: u64 = 101;
 const ARENA: u64 = 102;

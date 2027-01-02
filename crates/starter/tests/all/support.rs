@@ -10,8 +10,8 @@ use placewright_script::{InputEvent, Key, Outcome, User};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
 use placewright_testkit::tree;
-use placewright_testkit::world::{self, floor, spawn_location};
 use placewright_testkit::STEP;
+use placewright_testworld::{self, floor, spawn_location};
 
 /// A world with one player in it.
 pub struct World {

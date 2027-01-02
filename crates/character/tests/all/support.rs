@@ -11,7 +11,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Value};
 use placewright_physics::{BodyId, PhysicsWorld};
 use placewright_testkit::tree;
-use placewright_testkit::world::{self, anchored, Simulation};
+use placewright_testworld::{self, anchored, Simulation};
 
 /// A world with one character in it.
 pub struct World {

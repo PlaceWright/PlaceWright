@@ -5,7 +5,7 @@ use crate::support::{playing, run};
 use placewright_character::{build_character, CharacterSettings};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 /// Plays a script beside a character of 2.8, the mass of its root part, that has landed
 /// at the middle of the floor, and fails unless the script got to print `done`.

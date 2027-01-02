@@ -21,7 +21,9 @@ placewright-packager.workspace = true
 placewright-payments.workspace = true
 
 [dev-dependencies]
-placewright-testkit = { workspace = true, features = ["keys"] }
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+placewright-testkeys.workspace = true
 
 [lints]
 workspace = true

@@ -35,8 +35,12 @@ pub enum Effort {
     /// As small as the encoder makes it: for packs written ahead of time.
     #[default]
     Small,
-    /// Quickly: for a pack made in memory as a program starts, and for a test's.
+    /// Quickly: for a pack made in memory as a program starts, and for a test that plays one.
     Quick,
+    /// As [`Quick`](Effort::Quick), and with the engine's own fonts and terrain images left
+    /// out: for a test that writes the files of a game and plays none of them. They are 25 MB
+    /// of each pack, and such tests write hundreds.
+    Bare,
 }
 
 /// Encodes RGBA pixels as a small PNG. The same pixels always give the same bytes.
@@ -77,7 +81,7 @@ fn encode(
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(match effort {
         Effort::Small => png::Compression::High,
-        Effort::Quick => png::Compression::Fast,
+        Effort::Quick | Effort::Bare => png::Compression::Fast,
     });
     let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
     writer

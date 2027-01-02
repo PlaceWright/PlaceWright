@@ -710,7 +710,7 @@ fn upload_says_what_it_lacks() {
         let why = upload(&["upload", project], Some(odd));
         assert!(!why.contains("hidden"), "{why}");
     }
-    let key = placewright_testkit::keys::RsaKey::make().pem();
+    let key = placewright_testkeys::RsaKey::make().pem();
     let key = placewright_payments::google_play::stand_in::key_file(&key);
     let why = upload(&["upload", project], Some(&key));
     assert!(why.contains("build the project first"), "{why}");

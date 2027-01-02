@@ -23,6 +23,7 @@ rustls.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-testkit.workspace = true
 placewright-store.workspace = true
 placewright-ticket.workspace = true

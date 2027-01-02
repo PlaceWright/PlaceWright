@@ -1,0 +1,20 @@
+[package]
+name = "placewright-testkeys"
+description = "The keys that the crates' tests share. A dev-dependency alone: no crate links it."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+getrandom = { workspace = true, features = ["sys_rng"] }
+ring.workspace = true
+rsa = { workspace = true, features = ["pkcs1v15"] }
+
+[dev-dependencies]
+placewright-unify.workspace = true
+
+[lints]
+workspace = true

@@ -22,7 +22,7 @@ fn feed() -> AnimationFeed {
 }
 
 /// A world whose script has loaded all three, and says how many have come.
-fn asking() -> placewright_testkit::world::World {
+fn asking() -> placewright_testworld::World {
     let world = playing();
     world.runtime.feed_animations();
     world.run(

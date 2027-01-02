@@ -13,5 +13,8 @@ placewright-sound.workspace = true
 # follows the decoder of RFC 6386: MIT or Apache-2.0, and BSD-3-Clause for that.
 vp8-decoder = "0.1.3"
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

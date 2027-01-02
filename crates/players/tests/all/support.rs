@@ -10,8 +10,8 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::PhysicsWorld;
 use placewright_script::User;
 use placewright_testkit::tree;
-use placewright_testkit::world::{self, floor, Simulation};
 use placewright_testkit::STEP;
+use placewright_testworld::{self, floor, Simulation};
 
 /// The Baseplate's `Players.RespawnTime`, in steps.
 pub const RESPAWN_STEPS: usize = 180;

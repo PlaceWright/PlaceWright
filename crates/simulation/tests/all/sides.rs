@@ -6,8 +6,8 @@ use std::rc::Rc;
 use crate::support::run;
 use placewright_core::{DataModel, InstanceId};
 use placewright_replication::{ClientView, Mirror, Replicator, ToClient};
-use placewright_testkit::world::{floor, World};
 use placewright_testkit::STEP;
+use placewright_testworld::{floor, World};
 use placewright_transport::{decode, encode};
 
 /// A server and one client, each with its own scripts and physics.

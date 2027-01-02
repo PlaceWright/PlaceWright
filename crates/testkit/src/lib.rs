@@ -3,10 +3,7 @@
 //!
 //! - [`animations`]: an animation file.
 //! - [`clothes`]: a body and layered clothing to put on it.
-//! - [`keys`]: key pairs of RSA. Behind the feature `keys`.
 //! - [`places`]: the saved places of `fixtures/places`, and finding things in a tree.
-//! - [`world`]: a runtime whose output is kept, parts to stand on, and the simulation.
-//!   Behind the feature `world`.
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
 //! - [`remotes`]: a place whose scripts use every kind of remote.
 //! - [`travel`]: a game of two places that teleports its players between them.
@@ -18,8 +15,6 @@
 pub mod animations;
 pub mod clothes;
 pub mod files;
-#[cfg(feature = "keys")]
-pub mod keys;
 pub mod links;
 pub mod meshes;
 pub mod network;
@@ -29,8 +24,6 @@ pub mod remotes;
 pub mod travel;
 pub mod tree;
 pub mod unions;
-#[cfg(feature = "world")]
-pub mod world;
 
 /// The length of one simulation step, in seconds.
 pub const STEP: f64 = 1.0 / 60.0;

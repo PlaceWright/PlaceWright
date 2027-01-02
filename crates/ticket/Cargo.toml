@@ -13,5 +13,8 @@ placewright-transport.workspace = true
 ed25519-dalek.workspace = true
 getrandom.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

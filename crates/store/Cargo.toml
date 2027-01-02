@@ -20,7 +20,8 @@ getrandom.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
-placewright-roles = { workspace = true, features = ["conformance"] }
+placewright-unify.workspace = true
+placewright-roles.workspace = true
 
 [lints]
 workspace = true

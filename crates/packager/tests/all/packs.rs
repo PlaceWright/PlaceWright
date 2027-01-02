@@ -15,7 +15,7 @@ use placewright_render::Family;
 use placewright_script::User;
 use placewright_testkit::places::{baseplate_file, classes, BASEPLATE_VARIABLE};
 use placewright_testkit::unions;
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 /// A place with a script of each kind, a module, a part that falls, a default
 /// texture and a reference nothing stands for.

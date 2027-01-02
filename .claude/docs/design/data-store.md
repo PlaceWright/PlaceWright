@@ -70,7 +70,7 @@ The store is asked and polled, as a connection is sent on and received from: `re
 
 `MemoryDataStore` keeps the entries in a map and is gone when it is dropped. It carries a request out at the next `poll`, never inside `request`, so code written against it cannot come to need an answer at once.
 
-`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each, and `data_store_conformance!(maybe fresh store)` takes an `Option` and passes a test given `None`, saying it was skipped, for a store that needs a server the machine may not have. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too. `conformance::Blocking` wraps a store and waits for a reply by polling with a short sleep. It is for tests and tools only: nothing in a game waits for a store.
+`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each, and `data_store_conformance!(maybe fresh store)` takes an `Option` and passes a test given `None`, saying it was skipped, for a store that needs a server the machine may not have. The roles crate runs them against `MemoryDataStore`; a crate with another store runs them in its tests too. `conformance::Blocking` wraps a store and waits for a reply by polling with a short sleep. It is for tests and tools only: nothing in a game waits for a store.
 
 ## The SQLite store
 

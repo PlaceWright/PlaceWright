@@ -52,7 +52,7 @@ pub fn find(list: &[Asset], id: u64) -> &Asset {
 /// Builds a project, compressing quickly, checking that every step is said.
 pub fn bake(project: &Project) -> Built {
     let mut steps = Vec::new();
-    let built = placewright_packager::build_with(project, BUILD, Effort::Quick, &mut |progress| {
+    let built = placewright_packager::build_with(project, BUILD, Effort::Bare, &mut |progress| {
         steps.push((progress.step, progress.steps));
     })
     .unwrap();

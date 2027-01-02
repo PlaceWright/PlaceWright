@@ -32,7 +32,7 @@ struct Scripts {
 /// A place with a floor, its usual spawn, one far off named `Far`, and those scripts.
 fn place_with(scripts: &Scripts) -> DataModel {
     let mut model = place();
-    placewright_testkit::world::spawn_location(&mut model, "Far", [200.0, 0.5, 0.0]);
+    placewright_testworld::spawn_location(&mut model, "Far", [200.0, 0.5, 0.0]);
     model.create_service("ReplicatedStorage").unwrap();
     let starter = model.create_service("StarterPlayer").unwrap();
     let players_scripts = model.create_unchecked("StarterPlayerScripts").unwrap();
@@ -99,7 +99,7 @@ struct Traveller {
     roles: Roles,
     join: Option<Join>,
     joined: Option<Box<Joined>>,
-    output: placewright_testkit::world::Output,
+    output: placewright_testworld::Output,
     /// The `JobId` of each server it has been let into.
     servers: Vec<String>,
 }

@@ -9,7 +9,7 @@ use placewright_download::{ApiKey, Cache, Catalog, Details, Downloader, Failure,
 use placewright_payments::google_play::stand_in::{self, Google};
 use placewright_payments::{Asks, Piece, Provider, Reply, Request, Took};
 use placewright_roles::Goods;
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 
 /// A small place file of our own: a workspace with one part.
 pub const SMALL_PLACE: &str = r#"<roblox version="4">

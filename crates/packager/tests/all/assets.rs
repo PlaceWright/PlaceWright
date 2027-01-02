@@ -69,7 +69,7 @@ fn wav() -> Vec<u8> {
 }
 
 fn build(project: &Project) -> Result<placewright_packager::Built, String> {
-    placewright_packager::build_with(project, BUILD, image::Effort::Quick, &mut |_| {})
+    placewright_packager::build_with(project, BUILD, image::Effort::Bare, &mut |_| {})
 }
 
 #[test]

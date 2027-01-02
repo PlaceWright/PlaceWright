@@ -8,7 +8,7 @@ use placewright_roles::{
     DeviceStore, GameId, Looked, Money, Order, Stands, StoreSaid, StoreSale, Subscription,
     SubscriptionId, Tend, Tended,
 };
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 use serde_json::{json, Value};
 
 use super::catalog::{send, Prices, Sent};

@@ -196,7 +196,7 @@ mod tests {
     use placewright_pack::image::encode_png;
     use placewright_packager::store_page::pictures::{self, Kind};
     use placewright_payments::google_play::stand_in::{key_file_of, Google, ADMIN};
-    use placewright_testkit::keys::RsaKey;
+    use placewright_testkeys::RsaKey;
 
     const APP: &str = "com.studio.mygame";
 
