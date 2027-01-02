@@ -21,6 +21,7 @@ mod problem;
 mod reader;
 mod rules;
 mod source;
+mod sourcemap;
 mod values;
 mod views;
 mod writer;
@@ -39,6 +40,7 @@ pub use open::{
 };
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
+pub use sourcemap::sourcemap;
 pub use writer::{Changes, Folder, Options, LOOSE_PARTS};
 
 /// A project folder, read.

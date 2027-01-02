@@ -9,6 +9,7 @@
 //! of changes is over.
 
 mod compiler;
+mod link;
 mod names;
 mod player;
 mod typescript;
@@ -25,6 +26,7 @@ use placewright_core::ClassDb;
 use placewright_project::{Alone, Opened};
 
 use self::compiler::{Compiler, Heard};
+use self::link::{By, Link};
 use self::names::Names;
 use self::player::{Ended, Launch, Player};
 use self::watch::{Change, Known, Settle, Watcher};
@@ -40,7 +42,9 @@ const GAME_FILE: &str = placewright_packager::project::FILE_NAME;
 enum Event {
     Changed(Change),
     Compiler(Heard),
-    /// Ctrl-C.
+    /// Asked for over the link.
+    Restart,
+    /// Ctrl-C, or asked for over the link.
     Stop,
 }
 
@@ -109,13 +113,20 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let program = player::find(asked.player.as_deref())?;
     let alone = place_of(&asked)?;
     let (events, happens) = mpsc::channel();
+    // Of a whole game alone: a place file by itself gets no folder of ours beside it.
+    let (link, _listed) = match is_game(&asked.from) {
+        true => link::open(&asked.from, &events),
+        false => Default::default(),
+    };
     let compiler = match asked.no_compile {
         true => None,
-        false => compiler::of(&alone, asked.trust, &events)?,
+        false => compiler::of(&alone, asked.trust, &events, &link)?,
     };
     hear_stop(events.clone());
     let launch = Launch::new(program, asked.options.clone());
-    Dev::new(asked, &alone, launch, compiler, events)?.run(&happens)
+    let mut dev = Dev::new(asked, &alone, launch, compiler, events)?;
+    dev.link = link;
+    dev.run(&happens)
 }
 
 /// Ctrl-C closes the game as the window's own button does, and a second one waits for
@@ -172,6 +183,7 @@ struct Dev {
     /// Before `launch`, whose end removes the file that a player writes as it closes.
     player: Option<Player>,
     launch: Launch,
+    link: Link,
     /// What was last said to be wrong, which is not said again while it is the same.
     told: String,
 }
@@ -200,6 +212,7 @@ impl Dev {
             compiling,
             compiled: !compiling,
             launch,
+            link: Link::default(),
             player: None,
             told: String::new(),
         };
@@ -217,12 +230,17 @@ impl Dev {
                 Ok(Event::Stop) => return Ok(()),
                 Ok(Event::Changed(change)) => self.take_change(change),
                 Ok(Event::Compiler(heard)) => self.take_compiler(heard),
+                Ok(Event::Restart) => {
+                    self.known.nothing_is_known();
+                    self.settle.at_once();
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 // The watcher holds the other end.
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
             }
             if let Some(ended) = self.player.as_mut().and_then(Player::ended) {
                 self.player = None;
+                self.link.waiting();
                 match ended {
                     Ended::Closed => return Ok(()),
                     Ended::Refused => {
@@ -285,13 +303,12 @@ impl Dev {
     /// starts it in the place of the game that runs.
     fn open_again(&mut self) {
         let changed = std::mem::take(&mut self.changed);
-        let opened = place_of(&self.asked).and_then(|alone| {
+        let alone = place_of(&self.asked);
+        let alone = alone.map_err(|why| self.link.not_read(&self.asked.from, why));
+        let opened = alone.and_then(|alone| {
             self.watch_around(&alone);
             let opened = alone.open(&self.classes);
-            Ok((
-                alone,
-                opened.map_err(|why| CliError::failed(why.to_string()))?,
-            ))
+            Ok((alone, opened.map_err(|why| self.link.not_opened(&why))?))
         });
         let (alone, opened) = match opened {
             Ok(opened) => opened,
@@ -317,6 +334,7 @@ impl Dev {
             return;
         }
         self.tell(words_of(&opened));
+        self.link.project(opened.warnings.iter());
         let names = Names::of(&opened, compiler::project_of(&alone).as_deref());
         // The old one first: the two would have the same saved data.
         if let Some(player) = self.player.take() {
@@ -326,8 +344,12 @@ impl Dev {
             }
             player.stop();
         }
-        match self.launch.start(&alone.place, Arc::new(names)) {
-            Ok(player) => self.player = Some(player),
+        self.link.clear(By::Script);
+        match self.launch.start(&alone.place, Arc::new(names), &self.link) {
+            Ok(player) => {
+                self.player = Some(player);
+                self.link.playing();
+            }
             Err(why) => say(&why),
         }
     }

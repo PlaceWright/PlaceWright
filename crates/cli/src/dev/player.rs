@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use placewright_packager::outputs::{Runtimes, PLAYER};
 use placewright_roles::BUILD_ID;
 
+use super::link::{Errors, Link};
 use super::names::Names;
 use crate::CliError;
 
@@ -85,7 +86,8 @@ impl Launch {
     }
 
     /// Runs the place. `names` tells the files of the scripts in what it prints.
-    pub fn start(&self, place: &Path, names: Arc<Names>) -> Result<Player, String> {
+    /// Their errors are told over the link too.
+    pub fn start(&self, place: &Path, names: Arc<Names>, link: &Link) -> Result<Player, String> {
         let mut command = Command::new(&self.program);
         command
             .args(&self.before)
@@ -109,9 +111,12 @@ impl Launch {
                 let _ = io::stdout().write_all(line);
             })
         });
+        let mut errors = Errors::to(link.clone());
         let err = child.stderr.take().map(|err| {
             hand_on(err, move |line| {
-                let line = names.in_place(&String::from_utf8_lossy(line));
+                let line = String::from_utf8_lossy(line);
+                errors.hear(&names, &line);
+                let line = names.in_place(&line);
                 let _ = io::stderr().write_all(line.as_bytes());
             })
         });

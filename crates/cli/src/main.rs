@@ -12,6 +12,7 @@ mod merge;
 mod pack;
 mod project;
 mod run;
+mod sourcemap;
 mod store_page;
 mod subscriptions;
 mod test;
@@ -67,6 +68,12 @@ commands:
                                 yourself. What comes
                                 after -- is for placewright-player; --player
                                 names another one to run
+  sourcemap [<placewright.toml | place>] [--place <id>] [--output <file>]
+      [--include-non-scripts]
+                                write which file each script of a place came
+                                from, for a Luau language server to complete
+                                by. --include-non-scripts has the rest of the
+                                place in it too
   pack <out> [--place <place>] [--side client|server] [--bundle]
                                 write the engine's own images, rig and clips,
                                 and the place as a client is first shown it, as
@@ -208,6 +215,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "test" => test::command(rest),
         "dev" => dev::command(rest),
         "tree" => tree::command(rest),
+        "sourcemap" => sourcemap::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),

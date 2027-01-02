@@ -968,6 +968,53 @@ fn a_folder_that_takes_its_world_from_a_place_file_is_exported_with_it() {
     assert_eq!(tree(&format!("{folder}/b.rbxlx")), whole);
 }
 
+#[test]
+fn a_source_map_is_written_where_it_is_asked_for_and_left_alone_while_it_is_the_same() {
+    let game = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/projects/two-places"
+    );
+    let printed = run(&["sourcemap", game]);
+    assert!(printed.status.success(), "{}", stderr(&printed));
+    let map: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(map["className"], "DataModel");
+
+    let folder = no_folder("source-map");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = format!("{folder}/sourcemap.json");
+    let write = |more: &[&str]| {
+        let args = [
+            "sourcemap",
+            game,
+            "--output",
+            &file,
+            "--include-non-scripts",
+        ];
+        let written = run(&[&args[..], more].concat());
+        assert!(written.status.success(), "{}", stderr(&written));
+        (
+            std::fs::read_to_string(&file).unwrap(),
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+        )
+    };
+    let first = write(&[]);
+    // Its paths are from where it is.
+    assert!(
+        first.0.contains("fixtures/projects/two-places/"),
+        "{}",
+        first.0
+    );
+    assert!(first.0.contains("\"../"), "{}", first.0);
+    assert_eq!(write(&[]), first);
+    let refused = run(&[
+        "sourcemap",
+        &format!("{game}/placewright.toml"),
+        "--place",
+        "x",
+    ]);
+    assert_eq!(refused.status.code(), Some(2));
+}
+
 /// A program that ends at once, in the place of a player.
 fn ends_at_once() -> std::path::PathBuf {
     if cfg!(windows) {
