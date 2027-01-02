@@ -6,14 +6,15 @@
 //! starts each game server as a child process running `place`. `coordinator` is the
 //! coordinator alone, and `agent` a launcher alone on a host machine that joins one
 //! and starts the game servers it is told to. `admin` sets the password of the admin
-//! panel that `run` and `coordinator` serve.
+//! panel that `run` and `coordinator` serve. `subscriptions` cancels what players of a game
+//! subscribe to, all at once.
 //!
 //! Arguments are parsed by hand, as the other executables' are.
 
 mod commands;
 mod launcher;
 
-use commands::{admin, place, run, start, version};
+use commands::{admin, place, run, start, subscriptions, version};
 
 use std::process::ExitCode;
 
@@ -81,6 +82,11 @@ commands:
                        panel, asked for here; the game may be running
   admin allow-any-address [--config <file>] [--save <folder>]
                        let the admin panel be used from any address again
+  subscriptions cancel-all [<place>] [--config <file>] [--save <folder>]
+        [--data-url <url>] [--payments <file>] [--game-id N] [--yes]
+                       cancel every subscription players have in the game, when
+                       you close it or take its payments out. Without --yes it
+                       only says how many there are; the game may be running
   help                 print this text
 
   With no command, as a double-click starts it: the command server.toml beside it
@@ -235,6 +241,16 @@ admin:
                        where the game's save folder is, as for run (default:
                        what server.toml beside this program says)
 
+subscriptions:
+  <place>, --config <file>, --save <folder>, --data-url <url>,
+  --payments <file>, --game-id N
+                       which game, where its saved data is and how its players
+                       pay, as for run (default: what server.toml beside this
+                       program says). With an agent, on any of its machines
+  --yes                cancel them. Players keep what they paid for to the end
+                       of the month, and nothing is refunded. It ends with an
+                       error if any could not be cancelled yet: give it again
+
 coordinator:
   <place>              a place file or a server pack's folder, for the game's
                        build; the config file is read without one if there is
@@ -284,6 +300,10 @@ fn main() -> ExitCode {
         },
         "admin" => match admin::parse(rest) {
             Ok(asked) => admin::run(&asked),
+            Err(error) => return misused(error),
+        },
+        "subscriptions" => match subscriptions::parse(rest) {
+            Ok(asked) => subscriptions::run(&asked),
             Err(error) => return misused(error),
         },
         "help" | "--help" | "-h" => {

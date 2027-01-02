@@ -9,7 +9,7 @@ use placewright_core::word::Word;
 use placewright_core::InstanceId;
 use placewright_roles::{DeviceStore, StoreSaid, StoreSale};
 
-use super::{finished, member_table, say, word, words, End, Kind};
+use super::{finished, listing, member_table, say, word, words, End, Kind};
 use crate::remote::session::local_player;
 use crate::runtime::call::fail;
 use crate::runtime::services::settle;
@@ -262,6 +262,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
                 };
             }
             drop(shown);
+            listing::want(shared);
             let end = End {
                 kind,
                 id,
@@ -271,6 +272,7 @@ pub(super) fn hear(shared: &Rc<Shared>, lua: &Lua, said: &Word) {
             };
             finished(shared, player, end);
         }
+        words::LISTED => listing::hear(shared, said),
         words::OWNED => {
             drop(shown);
             let Some(asker) = state.asking.borrow_mut().remove(&first) else {
@@ -297,6 +299,7 @@ pub(super) fn step(shared: &Shared) {
     let Some(player) = local_player(shared) else {
         return;
     };
+    listing::step(shared, player);
     let state = &shared.market.client;
     let heard = {
         let mut store = state.store.borrow_mut();
@@ -377,6 +380,7 @@ fn priced(shown: Option<&mut Shown>, product: &str, price: Result<String, &str>)
 fn close(shared: &Shared) {
     let shown = shared.market.client.shown.take();
     if let (Some(shown), Some(player)) = (shown, local_player(shared)) {
+        listing::want(shared);
         if !matches!(shown.prompt.state, ShopState::Bought | ShopState::Ended(_)) {
             let texts = [shown.prompt.number.to_string()];
             say(shared, player, word(words::CLOSE, texts, Vec::new()));

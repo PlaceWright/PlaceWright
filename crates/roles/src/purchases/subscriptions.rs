@@ -15,7 +15,7 @@ use super::calendar::month_after;
 use super::ledger::{Goods, OrderId, UNPAID_MS};
 use super::money::Money;
 use super::sales::{Outcome, Sale};
-use crate::{DataKey, DataReply, DataRequest, Entry, GameId, Sorted, Version, Write};
+use crate::{DataKey, DataReply, DataRequest, Entry, GameId, ListKeys, Sorted, Version, Write};
 
 /// The ordered store they are kept in. Its name is longer than a script may give one.
 pub const SUBSCRIPTIONS: &str = "placewright: the subscriptions that players of this game have";
@@ -85,6 +85,36 @@ impl SubscriptionId {
     /// The request for its record, whose answer [`found`](Self::found) reads.
     pub fn get(&self) -> DataRequest {
         DataRequest::Get(self.key())
+    }
+
+    /// The request for whose subscriptions to what there are, whose answer
+    /// [`listed`](Self::listed) reads. They come in an order that does not change, so that
+    /// asking again after the last of them misses none that was there before.
+    pub fn list(
+        game: GameId,
+        after: Option<&SubscriptionId>,
+        limit: u32,
+        now_ms: u64,
+    ) -> DataRequest {
+        DataRequest::ListKeys(ListKeys {
+            game,
+            ordered: true,
+            store: SUBSCRIPTIONS.to_owned(),
+            scope: Some(SCOPE.to_owned()),
+            prefix: String::new(),
+            after: after.map(|id| id.key().key),
+            limit,
+            exclude_deleted: true,
+            now_ms,
+        })
+    }
+
+    pub fn listed(game: GameId, reply: DataReply) -> Vec<SubscriptionId> {
+        let DataReply::Keys(keys) = reply else {
+            return Vec::new();
+        };
+        let ids = keys.iter().map(|key| SubscriptionId::of_key(game, key));
+        ids.flatten().collect()
     }
 
     /// The record in an answer, with the version it is at. One that does not read is as none,

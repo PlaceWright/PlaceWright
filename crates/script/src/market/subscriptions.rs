@@ -72,6 +72,9 @@ const GUEST: &str = "Log in with an account to subscribe. You are playing as a g
 const CHANGED: &str = "Something changed meanwhile. You have not been charged. Try again.";
 const NONE: &str = "You do not have this subscription.";
 const TOO_LATE: &str = "You have not agreed yet. If you still do, it begins then.";
+const NO_PAYMENTS: &str =
+    "This game takes no payments now, so nothing can be cancelled here. Cancel it where you pay \
+     for it.";
 const ELSEWHERE: &str = "You asked for this somewhere else meanwhile. Go on there.";
 
 type Found = Result<Option<Subscription>, String>;
@@ -597,7 +600,10 @@ pub(super) fn prompted(
         return told(NOT_SOLD);
     }
     if !has_data(shared) || shared.market.server.checkout.borrow().is_none() {
-        return told(NO_SALES);
+        return told(match kind {
+            Kind::Cancel => NO_PAYMENTS,
+            _ => NO_SALES,
+        });
     }
     let id = id_of(shared, player, item);
     let is_more = {

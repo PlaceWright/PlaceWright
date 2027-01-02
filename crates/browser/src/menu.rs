@@ -195,6 +195,20 @@ impl BrowserClient {
         }
     }
 
+    /// Whether the player has subscriptions in the game, or may have.
+    pub fn offers_subscriptions(&self) -> bool {
+        self.client
+            .as_ref()
+            .is_some_and(Client::offers_subscriptions)
+    }
+
+    /// The player asked which those are.
+    pub fn show_subscriptions(&mut self) {
+        if let Some(client) = &mut self.client {
+            client.show_subscriptions();
+        }
+    }
+
     /// The level of graphics quality the player chose, 1 to 10, or 0 where it is picked by
     /// how long frames take.
     pub fn quality(&self) -> u8 {

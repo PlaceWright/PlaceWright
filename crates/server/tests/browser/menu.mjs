@@ -185,6 +185,17 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await screenshot("look-again.png");
   await click(...done);
   await expect("and keeps that", `${look} !== null`);
+  // A player who has no subscription has no row for them. The panel it would open is the
+  // client's own, which says so, and its button is in a corner of its 520 by 236.
+  await press("core-menu-button");
+  await said("opened true");
+  await expect("no row for subscriptions", "document.getElementById('core-menu-subscriptions').hidden");
+  await evaluate("document.getElementById('core-menu-subscriptions').click()");
+  await said("closed false");
+  await sleep(500);
+  await screenshot("subscriptions.png");
+  await click(590, 330);
+  await sleep(300);
   await screenshot("closed.png");
 
   // Escape is the menu's, and a key of its button's does not press it again.

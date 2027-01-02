@@ -90,11 +90,12 @@ The server you build is a program of its own, `placewright-server.exe` or `place
 |---|---|
 | `admin set-password` | Sets the user name and password of the [admin panel](admin-panel.md), new or forgotten |
 | `admin allow-any-address` | Lets the panel be used from any address again |
+| `subscriptions cancel-all` | Says how many [subscriptions](purchases.md#closing-your-game) your players have, and with `--yes` cancels them all |
 | `run` | Serves the game on one machine, with the settings in `server.toml` |
 | `coordinator`, `agent` | The two parts of a game on [several machines](hosting.md#several-machines) |
 | `help` | Lists every command and flag |
 
-`admin` looks for `server.toml` beside the program. `--config <file>` names another, and `--save <folder>` names the save folder itself.
+`admin` and `subscriptions` look for `server.toml` beside the program. `--config <file>` names another, and `--save <folder>` names the save folder itself.
 
 A flag after `run` or `coordinator` wins over the same setting in `server.toml`. These are the admin panel's:
 

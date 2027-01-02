@@ -14,4 +14,5 @@ pub(crate) mod run;
 pub(crate) mod samples;
 pub(crate) mod start;
 pub(crate) mod stop;
+pub(crate) mod subscriptions;
 pub(crate) mod version;

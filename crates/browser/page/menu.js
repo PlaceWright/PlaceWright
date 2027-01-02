@@ -184,6 +184,11 @@ export function coreMenu(canvas, client, screen, { playing, leave, logOff, delet
     set(false);
     client.choose_look();
   });
+  const subscriptions = document.getElementById("core-menu-subscriptions");
+  subscriptions.addEventListener("click", () => {
+    set(false);
+    client.show_subscriptions();
+  });
   for (const over of [button, box]) {
     // The page is not zoomed under the game.
     over.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
@@ -221,6 +226,7 @@ export function coreMenu(canvas, client, screen, { playing, leave, logOff, delet
       button.hidden = !client.has_menu_button();
       reset.hidden = !client.can_reset();
       look.hidden = !client.offers_look();
+      subscriptions.hidden = !client.offers_subscriptions();
     },
     /** The game has gone, and the menu with it. */
     gone() {

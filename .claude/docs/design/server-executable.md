@@ -88,6 +88,8 @@ admin-origin = "https://play.example.com"
 
 `chat` is whether the game has the engine's [chat](chat.md#a-game-without-a-chat), `true` or `false`; as a flag, `--chat on` or `--chat off`. Without it the game is as it was built. A client is told as it starts, with the ways to log in (`HostSettings`), so the host changes it with no new build. **Proposed:** its form.
 
+`placewright-server subscriptions cancel-all [<place | server pack>] [--config <file>] [--save <folder>] [--data-url <url>] [--payments <file>] [--game-id N] [--yes]` [cancels every subscription](subscriptions.md#cancelling-every-one) of the game, with the settings this file gives `run` or `agent`.
+
 The `admin-` fields are the [admin panel's](admin-panel.md#turning-it-on); `admin-panel = false` is the flag `--no-admin-panel`.
 
 `allow-origin` and `page-origin` are each one origin or a list, each given as its own flag. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `agent-timeout`, `coordinator` (an address), `locked-down` and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. `command` is read only by the [start with no command](#started-with-no-command); every command leaves it out. **Proposed:** the file, its name and fields, and flags over fields.

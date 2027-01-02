@@ -29,7 +29,7 @@ mod teleport;
 mod values;
 mod world;
 
-pub use market::{ShopKind, ShopPrompt, ShopState};
+pub use market::{OwnSubscription, OwnSubscriptions, ShopKind, ShopPrompt, ShopState};
 pub use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 pub use placewright_core::scheduler::StepReport;
 pub use placewright_gui::Gui;
