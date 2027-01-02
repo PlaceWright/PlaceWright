@@ -54,6 +54,8 @@ cargo run -p placewright-player -- fixtures/places/01-baseplate/Baseplate.rbxlx
 
 The first build compiles everything and takes a while; later ones compile only what changed. A window opens with a character standing on the Baseplate. Any `.rbxl` or `.rbxlx` file of yours can go in its place, and `fixtures/places/` has one for most features. Add `--release` after `cargo run` for a player that runs at full speed.
 
+`cargo run -p placewright-editor -- <place>` opens the same place in the editor, which so far shows a place and changes nothing. With no place it asks for one.
+
 ### 3. Run the checks
 
 On Windows, in Git Bash:
@@ -76,7 +78,7 @@ cargo web fixtures/places/01-baseplate/Baseplate.rbxlx
 
 | Folder | Holds |
 |---|---|
-| `crates/` | The engine, the player, the server, the wizard and the command, each a Rust crate |
+| `crates/` | The engine, the player, the server, the wizard, the editor and the command, each a Rust crate |
 | `fixtures/places/` | The places that tests read |
 | `docs/` | This site |
 | `.claude/docs/` | How the engine is designed |
