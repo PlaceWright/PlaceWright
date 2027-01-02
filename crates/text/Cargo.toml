@@ -14,6 +14,10 @@ skrifa.workspace = true
 unicode-bidi.workspace = true
 unicode-segmentation.workspace = true
 
+# A browser tells words apart itself, and its page is spared the 300 KB of models.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+icu_segmenter.workspace = true
+
 [dev-dependencies]
 png.workspace = true
 rbx_reflection_database.workspace = true

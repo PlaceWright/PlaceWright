@@ -11,7 +11,8 @@ use std::path::Path;
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
 use placewright_pack::image::Effort;
-use placewright_pack::{Hash, Index, Kind, Pack, Place, RelayAt, Side, Sides};
+use placewright_pack::{Hash, Index, Kind, Pack, PackBuilder, Place, RelayAt, Side, Sides};
+use placewright_text::{fallback_list, FALLBACK_LIST};
 
 use crate::asset_refs::assets::{self, Asset, Files, Seen};
 use crate::bake::{self, Baked, Wants};
@@ -240,6 +241,7 @@ pub fn build_for(
         (baked, for_phones) = (made.0, phones.then_some(made.1));
     }
     placewright_native::sounds::list(&mut builder);
+    add_fallback_fonts(&mut builder, project)?;
     let named = |entry: &PlaceEntry| {
         let stem = entry.file.file_stem().unwrap_or_default();
         (stem.to_string_lossy().into_owned(), entry.id)
@@ -327,6 +329,32 @@ pub fn build_for(
         whole_icon,
         effort,
     })
+}
+
+/// Puts in the project's own fonts for the characters others lack, and the list of what
+/// each has.
+fn add_fallback_fonts(builder: &mut PackBuilder, project: &Project) -> Result<(), String> {
+    let mut fonts = Vec::new();
+    for (at, file) in project.fallback_fonts.iter().enumerate() {
+        let path = project.folder().join(file);
+        let bytes = std::fs::read(&path)
+            .map_err(|error| format!("cannot read the font {}: {error}", path.display()))?;
+        fonts.push((format!("{FALLBACK_LIST}/{}", at + 1), bytes));
+    }
+    if fonts.is_empty() {
+        return Ok(());
+    }
+    let list = fallback_list(&fonts).map_err(|at| {
+        format!(
+            "the fallback font {} is not a font that can be read: give a .ttf or an .otf file",
+            project.fallback_fonts[at].display()
+        )
+    })?;
+    builder.add(FALLBACK_LIST, Kind::Font, list.into_bytes());
+    for (id, bytes) in fonts {
+        builder.add(&id, Kind::Font, bytes);
+    }
+    Ok(())
 }
 
 impl Built {

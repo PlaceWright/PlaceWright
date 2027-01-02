@@ -14,6 +14,7 @@ Part of the [headless core design](../core-design.md): `crates/text`, which hold
 | `GlyphKey::stroked(width)`, `joined(join)`, `blurred(deviation)` | The same glyph grown outwards with round, bevelled or mitred corners, or blurred, to be drawn beneath it |
 | `TextLayout::caret(offset)`, `offset_at(x, y)` | Where a caret stands before a byte of the content, and the place nearest to a point |
 | `Fonts::take_wanted`, `supply`, `refuse`, `generation` | [Getting fonts](#fonts-in-the-pack) |
+| `Fonts::find_system_fonts_with`, `draw_text_with`, `set_language`, `expect_fallback` | [Characters our fonts lack](#characters-our-fonts-lack) |
 
 Places are in pixels from the box's top left, with the alignment applied. A glyph's pen is on a whole pixel both ways, and the quarter of a pixel it is off by sideways is in its key, so text is sharp when its box is drawn on whole pixels at one to one. Coverage is straight, with no gamma and no hinting.
 
@@ -23,7 +24,7 @@ Places are in pixels from the box's top left, with the alignment applied. A glyp
 - **`TextBounds`** is in whole pixels, rounded up. Each letter's advance is a whole 64th of a window pixel, rounded down.
 - **`LegacyArial`**, `Enum.Font.Legacy`, is drawn one and a half times its size, but for `TextScaled` text.
 - **Line height** scales the distance between lines: the first line is as tall as the text size whatever it is.
-- **Wrapping** breaks at spaces, and between Chinese, Japanese and Korean characters but for the marks that stay with one. A word longer than a line is split. Spaces count in a line's width at its start and end, but not where the line was broken at them. As documented, a line that would be below the box is left out; the first line always shows.
+- **Wrapping** breaks at spaces, and between Chinese, Japanese and Korean characters but for the marks that stay with one. Thai, Lao, Khmer and Burmese break [between words](#words-with-no-spaces), and Tibetan and Ethiopic after the mark that ends one. A word longer than a line is split, but never within a letter and what is written on it or under it. Spaces count in a line's width at its start and end, but not where the line was broken at them. As documented, a line that would be below the box is left out; the first line always shows.
 - **`TextScaled`** wraps, and takes the largest whole size at which the text is within the box with no word split; the least size when none is.
 - **Truncation** puts three dots after the last whole word that fits (`AtEnd`), or the last character (`SplitWord`, and `AtEnd` when not one word fits). In wrapped text they end the last line that shows.
 - **`MaxVisibleGraphemes`** hides glyphs and moves nothing.
@@ -63,7 +64,43 @@ The packager leaves no font out, whether or not a place names it: scripts name f
 
 A host asks for fonts as they are needed: `take_wanted` names each content id once, `supply` takes its bytes, and `generation` rises, which tells a holder of layouts to lay out again. Until its font comes, text is laid out by estimated widths and has no glyphs (`pending`). A font that cannot be had is told by `refuse`, and another held font stands in.
 
-A character its font lacks is drawn from another held font. When none has it, one more file is asked for: Arimo for Greek, Cyrillic, Hebrew and symbols, or Kalam for Devanagari. For a character of any other script nothing is asked for, and the font's empty box shows.
+## Characters our fonts lack
+
+No font of ours has Chinese, Japanese, Korean, Arabic, Thai or most other scripts, and none is shipped for them: a set would add 15 to 40 MB to every game. A character the text's own font lacks is drawn with the first of these that has it, as Roblox falls back to other fonts:
+
+1. a [fallback font of the game's own](#a-games-own-fallback-fonts), if its project names any;
+2. one of our fonts: one that is held, else Arimo, which is fetched, for Greek, Cyrillic, Hebrew and symbols;
+3. a font of the player's own system;
+4. Kalam, for Devanagari. It looks handwritten, so the system's font goes before it;
+5. nothing: the font's empty box shows.
+
+So such text looks a little different from one device to another. **Proposed:** this order.
+
+| Where | How the system's font is used |
+|---|---|
+| Windows | `placewright-native` asks DirectWrite which font it falls back to, for the character, language, weight and style, or else takes any installed font that has it |
+| Android | The same, asked of the system's font matcher (`AFontMatcher`) |
+| Linux | The same, asked of fontconfig by its program `fc-match`. Without it there is none |
+| A browser | No page can read the system's fonts, so the browser draws the words on a canvas that is never shown, and `crates/browser/src/words.rs` takes them from there as coverage |
+| A server | None, as for every other font |
+
+**On a computer or a phone.** The system is asked on a thread of its own, which starts with the first character that needs it. It is asked for one character of a script at a time, as the font that comes is likely to have the rest. Until it answers, the text is `pending`: its room is kept and no box is drawn. The file is mapped where it is, its face chosen by the index the system gives, and shaped and drawn as ours are. Nothing of it is kept, copied or sent. Measured on Windows for a line in each of 26 scripts: about 2 ms from asking to drawn, 1 to 3 ms of it in a frame, and 8 MB of memory for them all.
+
+**In a browser.** A word of a script whose letters join, such as Arabic, is drawn as one picture, and other text a character at a time with what is written on it. The browser measures each letter's end, for the caret. `MaxVisibleGraphemes` shows such a word whole with its first letter. Nothing is downloaded, and nothing more is on the host. The other way was open fonts cut in small files on the game's host: for Chinese, Japanese and Korean alone, in one weight, 9.5 MB on the host, and 100 KB fetched for a short Japanese sentence or 52 KB for a Korean one. A browser set to hide what it runs on gives noise for what is read from a canvas. There the words are empty boxes.
+
+**What each system has.** By their makers' lists, a plain Windows 10 or 11 with no language pack, and Android from version 10, have fonts for: Chinese in both ways of writing, Japanese, Korean, Arabic with Persian and Urdu, Hebrew, Thai, Lao, Khmer, Burmese, Devanagari, Bengali, Tamil, Telugu, Kannada, Malayalam, Gujarati, Gurmukhi, Odia, Sinhala, Tibetan, Georgian, Armenian and Ethiopic. Latin with Vietnamese, Cyrillic and Greek are ours. A Linux machine has what its owner installed.
+
+**Size and line.** The letters' em is the height they are drawn at divided by 1.48 for Chinese, Japanese and Korean and by 1.368 for the rest, whatever font the system has, as measured in Studio. The line and its baseline stay those of the text's own font, so a fallback moves nothing. A weight of 600 or more, and an italic, are made up where the system's font has none, as for [our own](#the-families).
+
+**Which Chinese characters.** Chinese, Japanese and Korean share characters that each draws in its own way. The font is that of the nearest kana, hangul or bopomofo on the line; with none, of the player's system language; else Simplified Chinese. **Proposed.**
+
+### Words with no spaces
+
+Thai, Lao, Khmer and Burmese put no space between words, and Studio was seen to break Thai lines between them. Outside a browser `icu_segmenter` tells words apart with a small model for each, 309 KB in the program. In a browser its own `Intl.Segmenter` does; one without it splits such a line at any letter.
+
+### A game's own fallback fonts
+
+A developer who wants one look on every device names font files as [`fallback-fonts`](../packager.md#the-project-file) in the project file. The packager puts each in the client's pack as `placewright://fonts/fallback/<number>`, and a list of the characters each has as `placewright://fonts/fallback`. The list is asked for when text first lacks a character, and then the one font that has it. The pack grows by the files named: a whole Japanese font is several megabytes.
 
 ## The families
 
@@ -144,11 +181,10 @@ No font of ours has emoji, and none is shipped: a phone's own are its maker's, o
 
 ## Dependencies
 
-`skrifa` 0.49 reads fonts (MIT or Apache-2.0), `harfrust` 0.15 shapes (MIT), `ab_glyph_rasterizer` 0.1 fills outlines (Apache-2.0), `unicode-bidi` 0.3 and `unicode-segmentation` 1 (MIT or Apache-2.0). All are pure Rust and are in the build through `egui` already.
+`skrifa` 0.49 reads fonts (MIT or Apache-2.0), `harfrust` 0.15 shapes (MIT), `ab_glyph_rasterizer` 0.1 fills outlines (Apache-2.0), `unicode-bidi` 0.3 and `unicode-segmentation` 1 (MIT or Apache-2.0). All are pure Rust and are in the build through `egui` already. `icu_segmenter` 2 (Unicode-3.0) is linked outside the browser alone. `placewright-native` maps the system's fonts with `memmap2` (MIT or Apache-2.0) and asks for them through `windows` or `ndk-sys` (both MIT or Apache-2.0), all in the build already.
 
 ## Not built
 
-- Chinese, Japanese, Korean, Arabic and Thai: no font held has them.
 - [Emoji](#emoji) elsewhere than on Android.
 
 ## Looking at it

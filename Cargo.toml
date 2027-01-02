@@ -186,8 +186,10 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "stdio", "time"] }
 # The native player's text boxes. `arboard` is the system's clipboard for text, the one
 # `eframe` already brings; the `windows` crate, which `wgpu` already brings, asks for the
-# touch keyboard. MIT or Apache-2.0.
+# touch keyboard, and with `windows-core` which font of the system's has a character. MIT
+# or Apache-2.0.
 arboard = { version = "3.7.0", default-features = false }
+windows-core = { version = "0.62.2", default-features = false }
 windows = { version = "0.62.2", default-features = false, features = ["std", "UI_ViewManagement", "Win32_Foundation", "Win32_System_WinRT"] }
 # The packager reads and writes the project file with it: it keeps every comment and
 # every field it does not know when it writes one back. MIT or Apache-2.0.
@@ -228,8 +230,16 @@ egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 skrifa = "0.49.0"
 harfrust = "0.15.0"
 ab_glyph_rasterizer = "0.1.10"
+# Maps a font of the system's rather than read all of it. MIT or Apache-2.0; `wgpu` and
+# `winit` bring both already.
+memmap2 = "0.9.12"
+# Android only: its font matcher. `winit` brings it already. MIT or Apache-2.0.
+ndk-sys = "0.6.0"
 unicode-segmentation = "1.14.0"
 unicode-bidi = "0.3.18"
+# Tells words apart in Thai, Lao, Khmer and Burmese, which put no space between them, with a
+# small model for each that it holds. Unicode-3.0, as the crates of it that `url` brings.
+icu_segmenter = { version = "2.4.0", default-features = false, features = ["compiled_data", "lstm"] }
 # The normal forms behind `utf8.nfcnormalize` and `utf8.nfdnormalize`, MIT or Apache-2.0.
 unicode-normalization = "0.1.26"
 # The native player's sound output: the default audio device, through WASAPI on

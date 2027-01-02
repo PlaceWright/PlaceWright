@@ -161,6 +161,9 @@ pub struct Project {
     pub extra_ids: Vec<u64>,
     /// The ids of possible assets the developer says are none.
     pub skipped_ids: Vec<u64>,
+    /// Font files for the characters a text's own font lacks, from the project file's
+    /// folder, the first that has one before the others.
+    pub fallback_fonts: Vec<PathBuf>,
     /// How the window of the single-player game and the client is: whether it has the
     /// core menu, and whether it starts filling the screen.
     pub options: GameOptions,
@@ -554,11 +557,12 @@ const OUTPUT_FIELDS: [(&str, bool); 24] = [
     ("sound-compression", true),
     ("mesh-compression", true),
 ];
-const ASSET_FIELDS: [(&str, bool); 4] = [
+const ASSET_FIELDS: [(&str, bool); 5] = [
     ("folder", true),
     ("ffmpeg", true),
     ("extra-ids", true),
     ("skipped-ids", true),
+    ("fallback-fonts", true),
 ];
 const OPTION_FIELDS: [(&str, bool); 5] = [
     ("hide-core-menu", true),
@@ -667,6 +671,14 @@ fn read_with(
     if let (Some(given), Some(file)) = (&project.translations, project.translations_path()) {
         let line = game_line(&text, "translations");
         there("translations file", given, &file, line)?;
+    }
+    for font in &project.fallback_fonts {
+        let line = text.lines().position(|line| {
+            let line = line.trim_start();
+            line.starts_with("fallback-fonts")
+        });
+        let file = project.folder().join(font);
+        there("fallback font", font, &file, line.map(|line| line + 1))?;
     }
     for (entry, line) in project.places.iter().zip(place_lines(&text)) {
         let file = project.place_path(entry);
@@ -961,6 +973,7 @@ fn parse_with(
     let mut ffmpeg = None;
     let mut extra_ids = Vec::new();
     let mut skipped_ids = Vec::new();
+    let mut fallback_fonts = Vec::new();
     if let Some(table) = checker.table(root, "assets", false)? {
         checker.note_fields(table, "assets.", &ASSET_FIELDS, &mut notes);
         assets = checker.string(
@@ -981,6 +994,7 @@ fn parse_with(
         checker.not_empty(table, "assets", "ffmpeg", &ffmpeg, program)?;
         extra_ids = checker.ids(table, "assets", "extra-ids")?;
         skipped_ids = checker.ids(table, "assets", "skipped-ids")?;
+        fallback_fonts = checker.files(table, "assets", "fallback-fonts", "fonts/a.ttf")?;
     }
 
     let mut options = GameOptions::default();
@@ -1082,6 +1096,7 @@ fn parse_with(
         ffmpeg: ffmpeg.map(PathBuf::from),
         extra_ids,
         skipped_ids,
+        fallback_fonts,
         options,
         logins,
         avatar,
@@ -1379,6 +1394,7 @@ impl Project {
             ffmpeg: None,
             extra_ids: Vec::new(),
             skipped_ids: Vec::new(),
+            fallback_fonts: Vec::new(),
             options: GameOptions::default(),
             logins: Logins::default(),
             avatar: Avatar::default(),
@@ -1632,8 +1648,10 @@ impl Project {
         android::write(root, &self.android);
         store_page::write(root, &self.store_page);
         let assets = path_text(&self.assets);
-        let listed =
-            !self.extra_ids.is_empty() || !self.skipped_ids.is_empty() || self.ffmpeg.is_some();
+        let listed = !self.extra_ids.is_empty()
+            || !self.skipped_ids.is_empty()
+            || !self.fallback_fonts.is_empty()
+            || self.ffmpeg.is_some();
         if root.contains_key("assets") || assets != DEFAULT_ASSETS || listed {
             let table = root.entry("assets").or_insert_with(toml_edit::table);
             if let Some(table) = table.as_table_like_mut() {
@@ -1646,6 +1664,7 @@ impl Project {
                 );
                 put_ids(table, "extra-ids", &self.extra_ids);
                 put_ids(table, "skipped-ids", &self.skipped_ids);
+                put_files(table, "fallback-fonts", &self.fallback_fonts);
             }
         }
         let o = self.options;
@@ -1762,6 +1781,21 @@ fn put_ids(table: &mut dyn TableLike, field: &str, ids: &[u64]) {
         if !old.iter().any(|value| id_of(value) == Some(id)) {
             old.push(id as i64);
         }
+    }
+}
+
+/// Puts in a list of files. One that has not changed is left as it was written.
+fn put_files(table: &mut dyn TableLike, field: &str, files: &[PathBuf]) {
+    let texts: Vec<String> = files.iter().map(|file| path_text(file)).collect();
+    let old = table.get(field).and_then(Item::as_array);
+    let same = old.is_some_and(|old| {
+        old.len() == texts.len() && old.iter().zip(&texts).all(|(a, b)| a.as_str() == Some(b))
+    });
+    if texts.is_empty() {
+        table.remove(field);
+    } else if !same {
+        let list: toml_edit::Array = texts.into_iter().collect();
+        table.insert(field, Item::Value(list.into()));
     }
 }
 
@@ -2009,6 +2043,30 @@ impl Checker<'_> {
             }
         }
         Ok(ids)
+    }
+
+    /// A list of files, such as `example`.
+    fn files(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+        example: &str,
+    ) -> Result<Vec<PathBuf>, ProjectError> {
+        let Some(item) = table.get(field) else {
+            return Ok(Vec::new());
+        };
+        let text = |value: &toml_edit::Value| {
+            let text = value.as_str()?.trim();
+            (!text.is_empty()).then(|| PathBuf::from(text))
+        };
+        let files = (item.as_array()).and_then(|list| list.iter().map(text).collect());
+        files.ok_or_else(|| {
+            self.error(
+                self.value_line(table, field),
+                &format!("{within}.{field} must be a list of files, as {field} = [\"{example}\"]"),
+            )
+        })
     }
 
     /// The `[[places]]` entries, checked together.
