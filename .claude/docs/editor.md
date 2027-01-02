@@ -343,7 +343,7 @@ The editor has the part of git that is used every day, and shows what other git 
 
 **A game can be made and shipped with no Roblox account.** Who also wants it on Roblox gives their own API key, and the editor uploads the project's assets, keeps which has which id, and writes places that open in Studio with those ids. Nothing else in the editor asks for a key, and no build of ours needs an upload.
 
-How it is done below is **Proposed**.
+The source files keep an asset's path after it is uploaded, and not its id. How the rest is done below is **Proposed**.
 
 **An asset is a file in the project,** named by its path, as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
 
