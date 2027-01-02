@@ -96,19 +96,34 @@ Rojo is not needed to run, build or edit a game. A developer runs it only to syn
 | A `.rbxl` or `.rbxlx` file | Asks where the project is to be, and imports the place into it as a folder. The file is read and never changed |
 | A Rojo project that a project above it lists | Opens that project, at that place |
 | A Rojo project below a project that does not list it | Offers to add it to that project as a place |
-| Any other Rojo project | Makes a project round it, with the Rojo folder left where it is |
+| Any other Rojo project | [Makes a project round it](#a-project-round-a-rojo-folder) |
 | Nothing | **New project**, in an empty folder |
 
 So there is one thing to save, one way to save it, and one place for what belongs to the whole game.
 
 It is the same however a thing is given: Open, a file dropped on the window, or the command line. A place file that a project lists already opens that project. The player and `placewright-cli` still take a place by itself, since they change nothing in it.
 
-**A Rojo folder is never moved or copied,** as that would cut it off from its git history and from the teammates who sync it. A `placewright.toml` that names it is written, and nothing else is touched. The project is the folder above where that can be, so that there is room beside the Rojo folder for more places, `shared/` and the assets. The editor says what it will write and where, and the person can choose the other folder. If the project holds only code, it asks for the place file that has the world: to bring into the folder, or to name as [`world`](#where-a-places-world-comes-from).
+**A place file inside a project (Proposed),** in `file` or `world`, is shown and not changed, with a button that brings it into the project as a folder. The place file stays where it is and the project no longer names it.
 
-**Proposed:**
+### A project round a Rojo folder
 
-- **When the folder above can be the project:** when it is in the same git repository as the Rojo folder, or there is no git and it holds nothing but Rojo projects. If it is called `places`, the one above it is taken, by the same rule. Otherwise `placewright.toml` goes in the Rojo folder itself: a Rojo folder that is the top of its own repository would have its project file outside git, and a folder of unrelated games is no project.
-- **A place file inside a project,** in `file` or `world`, is shown and not changed, with a button that brings it into the project as a folder. The place file stays where it is and the project no longer names it.
+The Rojo folder stays where it is and the folder above it becomes the project, where that can be. That leaves room beside it for more places, `shared/` and the assets, and only `placewright.toml` is written.
+
+**Proposed:** it can be when both are in one git repository, or when there is no git and the folder above holds nothing but Rojo projects. If that folder is called `places`, the one above it is taken, by the same rule.
+
+Otherwise the Rojo folder is the top of its own repository, where a project file above it would be outside git, or is among unrelated things. The editor then asks:
+
+| Choice | What it does | Offered |
+|---|---|---|
+| **Move it within its repository** | Its files go into `places/<name>/` and `placewright.toml` where they were. Still one repository, with its history | First, where there is git |
+| **Keep its repository inside the project's** | The whole folder goes into `places/<name>/` with its git as it was, and the project gets a repository of its own round it, with the place as a git submodule | Where there is git, for a team at work in that repository |
+| **Move it** | The same move, with no git | First, where there is no git |
+| **Leave it** | `placewright.toml` is written beside its files | Always |
+
+- **Nothing is moved unasked.** The editor lists what goes where first. `.git`, `.github` and the like stay at the top in a move within the repository, and it names the files it finds that may hold the old paths, such as workflows and a roblox-ts setup.
+- **A move is whole or not at all.** It is refused while there is uncommitted work, and where a file is held open by another program everything is put back. The editor commits nothing of it: the move is left to look over and commit.
+- **A submodule needs somewhere to be fetched from.** One whose repository has no remote is pointed out, since a teammate could not get it.
+- **Code with no world:** if the project holds only code, the editor asks for the place file that has the world: to bring into the folder, or to name as [`world`](#where-a-places-world-comes-from).
 
 ## A place as a folder
 
@@ -280,6 +295,8 @@ Scripts are written in VS Code, by beginners too. The editor has no script edito
 
 ## Git in the editor
 
+**A project is one repository,** its places and all. A commit can then hold a change to `shared/` with the places that use it, and a branch is one branch. A place has a repository of its own only where it [came with one](#a-project-round-a-rojo-folder) and its team keeps it. The editor never makes one for a place.
+
 The editor has the part of git that is used every day, and shows what other git tools cannot: what changed in the world. It is not a whole git client.
 
 | In the editor | Left to other git tools |
@@ -296,6 +313,8 @@ The editor has the part of git that is used every day, and shows what other git 
 - **An instance's history:** the commits that changed it, by whom and when.
 - **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A `.rbxm` is a tree of instances too and is joined the same way, with [terrain](#joining-terrain) cell by cell. Only the shape inside one union is one side's or the other's whole.
 - **It never acts by itself.** It makes no commit, pull or push unasked. Before it switches a branch or pulls, unsaved work is saved, and where uncommitted work would be in the way it stops and says so.
+
+- **A place with its own repository** is marked, and its changes are listed apart. A commit there is made in the place first and then in the project, which notes the place's new commit, and the editor pushes the place before the project, so that no one is given a project that names a commit they cannot get. **Proposed:** a branch is switched in the project alone unless the person ticks the place too.
 
 ### Joining terrain
 
@@ -422,12 +441,12 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 **Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library.
 
-1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte; a Rojo folder that a project lists opens that project; and one at the top of its own repository has `placewright.toml` inside it.
+1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte; a Rojo folder that a project lists opens that project; and one at the top of its own repository can be left as it is. The two choices that need git come with slice 6.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
 5. **Changes from outside.** **Check:** a `git checkout` of another branch while the editor is open shows that branch's world; a clash with unsaved changes loses neither side unasked.
-6. **Git.** Changes in the view and in words, an instance's history, branches, pull and push, and clashes. **Check:** two branches that change different properties of one part join with no question; two that move the same part ask once and the answer is what is written; nothing is run from a folder that is not trusted.
+6. **Git.** Changes in the view and in words, an instance's history, branches, pull and push, and clashes. **Check:** two branches that change different properties of one part join with no question; two that move the same part ask once and the answer is what is written; nothing is run from a folder that is not trusted. A Rojo folder at the top of its repository is moved within it, and kept as a submodule, each with its history whole and nothing changed where the move is refused; a change to a place with its own repository reaches a fresh clone of the project.
 7. **Joining terrain.** Terrain and other `.rbxm` files, and `merge-file`. **Check:** two branches that change different parts of the terrain place join with no question, and each voxel is what its side made it; two that dig in one spot ask about that area alone; two different materials put in one slot both look right after; `git merge` in a terminal gives the same file as the editor.
 8. **Several places.** Switching places, what is shared, and search across the project with the index. **Check:** changing a shared file shows in both places, and the editor named them both first.
 9. **Prefabs.** **Check:** a change to a prefab reaches every copy, except where a copy changed the same thing; Rojo builds the same place from the same files.
