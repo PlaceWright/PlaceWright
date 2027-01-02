@@ -254,6 +254,8 @@ A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view 
 - **Git is not hidden and not needed.** The changes panel has [the everyday part of it](#git-in-the-editor).
 - **Without git,** the same panel keeps checkpoints: copies of the project's own files in `.placewright/checkpoints`, made when asked and before an import or a change to a prefab, so that auto save never leaves a person with no way back.
 
+**In the background it works as it does in front.** Behind another window, or on another screen, it goes on drawing, playing, loading and saving at its full pace, where Studio slows down. Only minimised does its picture stand still. This differs from Studio on purpose: a game is watched while its scripts are written in VS Code.
+
 ## Scripts in VS Code
 
 Scripts are written in VS Code, by beginners too. The editor has no script editor of any kind, not even a small one: a second place to write code would always be the worse of the two, and a beginner would have to leave it later.
