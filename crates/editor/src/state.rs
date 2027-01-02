@@ -108,6 +108,11 @@ pub struct State {
     /// What a tool keeps while the pointer holds something. It is gone when the pointer lets
     /// go, or what was done is called off.
     pub held: Option<Box<dyn Any>>,
+    /// Whether the camera is being turned or moved sideways by the mouse, for which the window
+    /// holds the cursor where it is.
+    pub(crate) looking: bool,
+    /// Whether the window does hold it. Then the camera goes by the mouse's own movement.
+    pub(crate) cursor_held: bool,
     over: Option<Over>,
     opening: Option<Opening>,
     asks: VecDeque<Ask>,
@@ -139,6 +144,8 @@ impl State {
             typing: None,
             picking: None,
             held: None,
+            looking: false,
+            cursor_held: false,
             over: None,
             opening: None,
             asks: VecDeque::new(),
@@ -512,6 +519,18 @@ impl State {
 
     pub fn take_ask(&mut self) -> Option<Ask> {
         self.asks.pop_front()
+    }
+
+    /// Whether the window is to hold the cursor where it is and hide it: while the mouse
+    /// turns the camera, which would else stop where the screen ends.
+    pub fn wants_cursor_held(&self) -> bool {
+        self.looking
+    }
+
+    /// Hears whether the cursor is held. While it is, the mouse is to be told of by
+    /// [`egui::Event::MouseMoved`].
+    pub fn set_cursor_held(&mut self, held: bool) {
+        self.cursor_held = held;
     }
 
     /// Has an action done once what is being drawn is, by its id.

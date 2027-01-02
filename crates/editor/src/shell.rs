@@ -11,10 +11,10 @@ use egui::ViewportId;
 use egui_winit::accesskit_winit;
 use placewright_render::{Attached, Gpu, Graphics, Instance, Present, Presented, Renderer};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::WindowEvent;
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{Icon, Window, WindowId};
+use winit::window::{CursorGrabMode, Icon, Window, WindowId};
 
 use crate::canvas::Canvas;
 use crate::output::Level;
@@ -77,6 +77,32 @@ struct Open {
     title: String,
     shown: bool,
     focused: bool,
+    /// Where the cursor is held, if it is.
+    held: Option<PhysicalPosition<f64>>,
+    /// Where the cursor was last, in the window.
+    cursor: PhysicalPosition<f64>,
+}
+
+impl Open {
+    /// Holds the cursor where it is and hides it, or gives it back where it was. Returns
+    /// whether it is held: a system may refuse, and then it is as if nobody asked.
+    fn hold_cursor(&mut self, hold: bool) -> bool {
+        if hold == self.held.is_some() {
+            return hold;
+        }
+        if hold {
+            if self.window.set_cursor_grab(CursorGrabMode::Locked).is_err() {
+                return false;
+            }
+            self.held = Some(self.cursor);
+        } else if let Some(at) = self.held.take() {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+            // Some systems hold it in the middle of the window.
+            let _ = self.window.set_cursor_position(at);
+        }
+        self.window.set_cursor_visible(!hold);
+        hold
+    }
 }
 
 struct Shell {
@@ -126,6 +152,8 @@ impl Shell {
             title,
             shown: false,
             focused: true,
+            held: None,
+            cursor: PhysicalPosition::default(),
         })
     }
 
@@ -173,6 +201,10 @@ impl Shell {
         let laid = open.canvas.lay_out(&mut self.editor, input);
         open.input
             .handle_platform_output(&open.window, laid.platform);
+        // A window nobody sees leaves the cursor of whoever is at the machine alone.
+        let hold = self.editor.state.wants_cursor_held() && open.focused && !self.options.hidden;
+        let held = open.hold_cursor(hold);
+        self.editor.state.set_cursor_held(held);
         let started = self.started;
         let clock = move || started.elapsed().as_secs_f64();
         let shown = open.canvas.show(&mut self.editor, &clock, moving);
@@ -309,7 +341,16 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         match &event {
             WindowEvent::CloseRequested => return events.exit(),
             WindowEvent::RedrawRequested => return self.draw(events),
-            WindowEvent::Focused(focused) => open.focused = *focused,
+            WindowEvent::Focused(focused) => {
+                open.focused = *focused;
+                if !open.focused {
+                    open.hold_cursor(false);
+                    self.editor.state.set_cursor_held(false);
+                }
+            }
+            // Where the system puts it while it is held is nowhere it was moved to.
+            WindowEvent::CursorMoved { .. } if open.held.is_some() => return,
+            WindowEvent::CursorMoved { position, .. } => open.cursor = *position,
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 let size = open.window.inner_size();
                 let scale = open.window.scale_factor() as f32;
@@ -322,6 +363,17 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
         }
         if open.input.on_window_event(&open.window, &event).repaint {
             self.next = Some(Instant::now());
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let Some(open) = self.open.as_mut().filter(|open| open.held.is_some()) else {
+            return;
+        };
+        if let DeviceEvent::MouseMotion { delta } = event {
+            if open.input.on_mouse_motion(delta) {
+                self.next = Some(Instant::now());
+            }
         }
     }
 

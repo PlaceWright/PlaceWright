@@ -233,6 +233,53 @@ fn the_camera_flies_by_the_keys_and_looks_about_by_the_mouse() {
 }
 
 #[test]
+fn the_camera_turns_on_while_the_cursor_is_held_where_it_is() {
+    let Some(mut screen) = baseplate() else {
+        return;
+    };
+    let middle = screen.editor.state.shown.unwrap().rect.center();
+    let turned = |screen: &Screen| screen.editor.state.camera.camera().transform.rotation;
+    let button = |pressed| Event::PointerButton {
+        pos: middle,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let right = |by: f32| middle + Vec2::new(by, 0.0);
+    screen.step(vec![Event::PointerMoved(middle)]);
+    screen.step(vec![button(true)]);
+    // A click alone asks for nothing: it opens the menu.
+    assert!(!screen.editor.state.wants_cursor_held());
+    screen.step(vec![Event::PointerMoved(right(20.0))]);
+    assert!(screen.editor.state.wants_cursor_held());
+
+    // Held, it goes by the mouse's own movement, all of it and once.
+    screen.editor.state.set_cursor_held(true);
+    let mouse = |x: f32| Event::MouseMoved(Vec2::new(x, 0.0));
+    let before = turned(&screen);
+    screen.step(vec![Event::PointerMoved(right(300.0))]);
+    assert_eq!(turned(&screen), before, "the cursor is not what turns it");
+    screen.step(vec![mouse(30.0), mouse(50.0)]);
+    let by_mouse = turned(&screen);
+    assert_ne!(by_mouse, before);
+
+    // As far as a cursor that is not held turns it.
+    screen.editor.state.set_cursor_held(false);
+    screen.step(vec![Event::PointerMoved(right(220.0))]);
+    let close = |a: [[f32; 3]; 3], b: [[f32; 3]; 3]| {
+        let mut pairs = a.iter().flatten().zip(b.iter().flatten());
+        pairs.all(|(a, b)| (a - b).abs() < 1e-4)
+    };
+    assert!(close(turned(&screen), before), "back by as much");
+
+    screen.step(vec![button(false)]);
+    assert!(!screen.editor.state.wants_cursor_held());
+    let after = turned(&screen);
+    screen.step(vec![mouse(50.0)]);
+    assert_eq!(turned(&screen), after);
+}
+
+#[test]
 fn the_camera_is_brought_to_what_is_selected() {
     let Some(mut screen) = baseplate() else {
         return;

@@ -52,7 +52,7 @@ The explorer's search takes words, all of which a name must hold, and `is:<class
 
 ## Camera
 
-The keys are Studio's: the right button looks about, the middle one moves sideways, the wheel goes ahead and back, W A S D Q E fly, Shift slowly, and F brings the camera to the selection. It is the [free camera](rendering.md) the player has, and starts at the camera the place was saved with.
+The keys are Studio's: the right button looks about, the middle one moves sideways, the wheel goes ahead and back, W A S D Q E fly, Shift slowly, and F brings the camera to the selection. While the mouse moves the camera the window holds the cursor where it is, hidden, and the camera goes by the mouse's own movement, so that no edge of the screen stops it; where a system refuses that, it goes by the cursor. A hidden window never holds it. It is the [free camera](rendering.md) the player has, and starts at the camera the place was saved with.
 
 ## Themes and preferences
 
