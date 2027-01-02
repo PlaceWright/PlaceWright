@@ -86,6 +86,8 @@ pub struct Changes<'a> {
     known: HashMap<PathBuf, Option<Vec<u8>>>,
     /// What tells of files that they are still as they were read.
     stamps: Rc<Stamps>,
+    /// Those files and the ones that saving wrote, in small letters.
+    cases: HashSet<String>,
     /// The number of the change being made, and the instance it is to.
     turn: u64,
     origins: Vec<Origin>,
@@ -153,6 +155,7 @@ impl<'a> Changes<'a> {
             files: BTreeMap::new(),
             known: HashMap::new(),
             stamps: Rc::default(),
+            cases: HashSet::new(),
             turn: 0,
             origins: Vec::new(),
         }
@@ -163,10 +166,12 @@ impl<'a> Changes<'a> {
         classes: &'a ClassDb,
         known: HashMap<PathBuf, Option<Vec<u8>>>,
         stamps: Rc<Stamps>,
+        cases: HashSet<String>,
     ) -> Changes<'a> {
         Changes {
             known,
             stamps,
+            cases,
             ..Changes::new(classes)
         }
     }
@@ -487,6 +492,12 @@ impl<'a> Changes<'a> {
 
     // Files.
 
+    /// Whether what Windows finds by this name is a file of another.
+    fn is_another_case(&self, file: &Path) -> bool {
+        let is_read = self.stamps.contains_key(file);
+        !is_read && (self.cases.contains(&disk::small(file)) || has_another_case(file))
+    }
+
     fn staged(&mut self, file: &Path) -> Result<&mut Staged, Problem> {
         if !self.files.contains_key(file) {
             let was = match self.known.remove(file) {
@@ -494,7 +505,7 @@ impl<'a> Changes<'a> {
                 None if !self.stamps.get(file).is_none_or(|old| *old == stamp(file)) => {
                     return Err(changed_by_another(file));
                 }
-                None if has_another_case(file) => None,
+                None if self.is_another_case(file) => None,
                 None => disk::read(file)?,
             };
             let staged = Staged {
@@ -925,6 +936,8 @@ impl<'a> Changes<'a> {
 }
 
 /// Whether what Windows gives for this name is a file whose name has other capitals.
+///
+/// Only the name is looked at, and not the folders it is in.
 fn has_another_case(file: &Path) -> bool {
     let there = std::fs::canonicalize(file).ok();
     let is_link = std::fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink());

@@ -144,7 +144,9 @@ impl Files {
     pub fn plan(&mut self, model: &DataModel, changed: &Changed) -> Plan {
         let classes = model.class_db().clone();
         let known = std::mem::take(&mut self.known);
-        let changes = Changes::over(&classes, known, self.stamps.clone());
+        let cases = self.stamps.keys().chain(self.written.keys());
+        let cases = cases.map(|path| small(path)).collect();
+        let changes = Changes::over(&classes, known, self.stamps.clone(), cases);
         let mut saving = Saving::new(self, model, &classes, changed, changes);
         saving.run();
         let Saving {
@@ -209,22 +211,25 @@ impl Files {
                 return Err(changed_by_another(path));
             }
         }
-        // A file that is still to go may be where one of these was.
-        let mut late = Vec::new();
-        for folder in std::mem::take(&mut self.removed) {
-            if plan.gone.iter().any(|gone| folder.starts_with(gone)) {
-                self.removed.insert(folder);
-            } else if fs::create_dir_all(&folder).is_err() {
-                late.push(folder);
-            }
-        }
+        let removed = std::mem::take(&mut self.removed).into_iter();
+        let is_gone = |folder: &PathBuf| plan.gone.iter().any(|gone| folder.starts_with(gone));
+        let (removed, back): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = removed.partition(is_gone);
+        self.removed = removed;
         disk::in_order(&mut todo, Option::is_some);
         let mut done = Vec::new();
+        let mut is_cleared = false;
         for (path, bytes) in todo {
             match &bytes {
                 Some(bytes) => {
+                    if !is_cleared {
+                        // A folder keeps the letters it was made with for as long as it is
+                        // there.
+                        is_cleared = true;
+                        self.take_away_folders(plan);
+                    }
                     let above = path.ancestors().skip(1);
                     let new = above.take_while(|folder| !folder.exists());
+                    let new = new.filter(|folder| !back.contains(*folder));
                     self.made.extend(new.map(Path::to_owned));
                     if path.is_dir() {
                         take_away_empty(&path, &mut self.removed);
@@ -244,17 +249,23 @@ impl Files {
             }
             done.push(path);
         }
+        self.take_away_folders(plan);
+        for folder in back {
+            // Where it cannot be made, so can no file in it, which was told of.
+            let _ = fs::create_dir_all(&folder);
+        }
+        Ok(done)
+    }
+
+    /// Takes away the folders that are to go and those that saving made, where nothing is
+    /// left in them.
+    fn take_away_folders(&mut self, plan: &Plan) {
         for folder in &plan.gone {
             take_away_empty(folder, &mut self.removed);
         }
         // One that saving made was not there at first, and is not put back.
         let made = &mut self.made;
         self.removed.retain(|folder| !made.remove(folder));
-        for folder in late {
-            // Where it cannot be made, so can no file in it, which was told of.
-            let _ = fs::create_dir_all(&folder);
-            self.made.remove(&folder);
-        }
         // Those within others come after them, and go first.
         let made = self.made.iter().rev();
         let left: BTreeSet<PathBuf> = made
@@ -262,7 +273,6 @@ impl Files {
             .cloned()
             .collect();
         self.made = left;
-        Ok(done)
     }
 
     /// Every file under a folder as it was when the place was opened.
@@ -273,7 +283,14 @@ impl Files {
         if folder.is_file() {
             found.push(folder.to_owned());
         }
-        found.retain(|path| self.written.get(path).is_none_or(|of| of.was_there));
+        let ours = self.written.iter().filter(|(_, of)| !of.was_there);
+        let ours: HashSet<String> = ours.map(|(path, _)| small(path)).collect();
+        // By what it is called, in letters of either size, it is one of those at first or not.
+        let is_first = |path: &PathBuf| {
+            let own = self.written.get(path).map(|of| of.was_there);
+            own.unwrap_or_else(|| self.stamps.contains_key(path) || !ours.contains(&small(path)))
+        };
+        found.retain(is_first);
         let written = self.written.iter();
         let gone = written.filter(|(path, of)| of.was_there && path.starts_with(folder));
         found.extend(gone.map(|(path, _)| path.clone()));

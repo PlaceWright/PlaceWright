@@ -452,6 +452,70 @@ fn an_editor_that_is_ended_loses_no_change() {
     }
 }
 
+/// A name that differs in case alone is the same file to Windows, and another to a reader.
+#[test]
+fn a_folder_is_renamed_by_the_case_of_its_letters() {
+    for auto in [false, true] {
+        let outside = Outside::new();
+        let tree =
+            r#"{"name": "P", "tree": {"$className": "DataModel", "Workspace": {"$path": "w"}}}"#;
+        outside.write("place/default.project.json", tree);
+        outside.write("place/w/Tree/Inner/Leaf.luau", "return 1");
+        outside.write(
+            "place/w/Tree/init.meta.json",
+            "{\"attributes\": {\"A\": 1}}\n",
+        );
+        let game = outside.write("placewright.toml", GAME);
+        let place = outside.0.join("place");
+        let before = contents(&outside.0);
+        let mut editor = editor(&game, &place, auto);
+        let all = model(&editor.state)
+            .descendants(model(&editor.state).root())
+            .unwrap();
+        let named = |name: &str| {
+            let model = model(&editor.state);
+            let found = all.iter().find(|id| &*model.name(**id).unwrap() == name);
+            *found.unwrap()
+        };
+        let (tree, leaf) = (named("Tree"), named("Leaf"));
+        let save = |editor: &mut Editor, now: f64| match auto {
+            true => {
+                editor.tick(now);
+                editor.tick(now + 2.0);
+            }
+            false => drop(editor.state.save()),
+        };
+        let rename = |editor: &mut Editor, id, name: &str| {
+            editor
+                .state
+                .edit("Name", |edit| edit.set(id, "Name", name.into()));
+        };
+        rename(&mut editor, tree, "tree");
+        save(&mut editor, 10.0);
+        let folder = outside.0.join("place/w");
+        let files = contents(&folder);
+        assert!(
+            files.contains_key(&folder.join("tree/init.meta.json")),
+            "{files:#?}"
+        );
+        assert!(
+            files.contains_key(&folder.join("tree/Inner/Leaf.luau")),
+            "{files:#?}"
+        );
+        rename(&mut editor, leaf, "leaf");
+        rename(&mut editor, tree, "TREE");
+        save(&mut editor, 20.0);
+        let again = open(&game, &place);
+        assert_eq!(all_of(model(&editor.state)), all_of(again.model()));
+        for _ in 0..3 {
+            editor.state.undo();
+        }
+        save(&mut editor, 30.0);
+        let wrong = differences(&before, &contents(&outside.0));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
 /// Projects that other tools wrote, with every kind of file there is. What of them is not
 /// changed is said, and all the rest is as it was once it is taken back.
 #[test]
