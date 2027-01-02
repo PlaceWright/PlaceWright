@@ -122,15 +122,18 @@ pub fn open(
     let place = place.as_ref();
     let (mut model, report) = load_with_report(&files::read(place)?, classes)
         .map_err(|error| format!("cannot load `{}`: {error}", place.display()))?;
+    let unions = unions(&mut model, &folder(place));
+    Ok((model, report, unions))
+}
+
+/// Makes the unions of a tree into meshes. Those that were uploaded are looked for among the
+/// files of an assets folder.
+pub fn unions(model: &mut DataModel, assets: &Path) -> Unions {
     // The folder is listed once, however many parts of however many unions are looked for.
     let files = std::cell::OnceCell::new();
-    let unions = make_unions(&mut model, &|reference| {
-        asset(
-            files.get_or_init(|| files::numbered(&folder(place))),
-            reference,
-        )
-    });
-    Ok((model, report, unions))
+    make_unions(model, &|reference| {
+        asset(files.get_or_init(|| files::numbered(assets)), reference)
+    })
 }
 
 /// The bytes of an asset, of the files of an assets folder in order, by the reference a

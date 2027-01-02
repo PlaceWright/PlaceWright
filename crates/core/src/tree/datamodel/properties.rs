@@ -45,6 +45,18 @@ impl Properties {
         }
     }
 
+    /// The name as it is kept, if there is a value under it.
+    pub(super) fn name(&self, name: &str) -> Option<Rc<str>> {
+        self.find(name).ok().map(|at| self.0[at].0.clone())
+    }
+
+    /// Takes a value out.
+    pub(super) fn remove(&mut self, name: &str) {
+        if let Ok(at) = self.find(name) {
+            self.0.remove(at);
+        }
+    }
+
     /// Each name and value, in the order of the names.
     pub(super) fn iter(&self) -> impl Iterator<Item = (&Rc<str>, &Value)> {
         self.0.iter().map(|(name, value)| (name, value))

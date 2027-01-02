@@ -1,7 +1,7 @@
 //! The bar on top: the menus, the buttons and the view's tools, and the shortcuts to all of
 //! them.
 
-use egui::{Button, KeyboardShortcut, Modifiers, Ui};
+use egui::{Button, Event, Key, KeyboardShortcut, Modifiers, Ui};
 
 use super::parts;
 use crate::registry::{Action, MenuItem, Registry};
@@ -51,12 +51,18 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                     .color(state.colour(Use::TextStrong));
                 ui.label(name)
                     .on_hover_text(document.path().display().to_string());
+                if let Some(why) = document.only_looked_at() {
+                    let words = egui::RichText::new("only to look at");
+                    ui.label(words.color(state.colour(Use::Warning)))
+                        .on_hover_text(why);
+                }
             });
         }
     });
 }
 
-fn menu(ui: &mut Ui, state: &mut State, registry: &Registry, name: &str) {
+/// Lists what is in a menu.
+pub fn menu(ui: &mut Ui, state: &mut State, registry: &Registry, name: &str) {
     ui.set_min_width(210.0);
     let mut group: Option<&str> = None;
     for entry in registry.menus.iter().filter(|entry| entry.menu == name) {
@@ -88,14 +94,15 @@ fn menu(ui: &mut Ui, state: &mut State, registry: &Registry, name: &str) {
 fn action_entry(ui: &mut Ui, state: &mut State, registry: &Registry, action: &Action) {
     let enabled = state.can(action);
     let keys = keys_of(ui, registry, action).unwrap_or_default();
+    let name = action.called(state);
     let clicked = match &action.on {
         Some(on) => {
             let mut on = on(state);
-            ui.add_enabled_ui(enabled, |ui| ui.checkbox(&mut on, &action.name).changed())
+            ui.add_enabled_ui(enabled, |ui| ui.checkbox(&mut on, name).changed())
                 .inner
         }
         None => {
-            let button = Button::new(&action.name).shortcut_text(keys);
+            let button = Button::new(name).shortcut_text(keys);
             ui.add_enabled(enabled, button).clicked()
         }
     };
@@ -120,10 +127,19 @@ fn help(ui: &Ui, registry: &Registry, action: &Action) -> String {
     }
 }
 
+/// The menu of what is done to what is selected, which a click with the right button opens.
+pub const EDIT: &str = "Edit";
+
+/// The keys that a box someone types in has its own use for, with Ctrl.
+const OF_TYPING: &[Key] = &[Key::A, Key::C, Key::V, Key::X, Key::Y, Key::Z];
+
 /// Has the actions done whose shortcuts were pressed. A key that types is left to what is
 /// being typed in.
 pub fn shortcuts(ui: &Ui, state: &mut State, registry: &Registry) {
-    let typing = ui.ctx().text_edit_focused();
+    let typing = ui.ctx().text_edit_focused() || state.is_typing();
+    if !typing {
+        clipboard_keys(ui);
+    }
     // Those of more keys first: Ctrl+Shift+F is not Ctrl+F.
     let mut all: Vec<_> = registry.shortcuts.iter().collect();
     let held = |keys: &KeyboardShortcut| {
@@ -142,11 +158,34 @@ pub fn shortcuts(ui: &Ui, state: &mut State, registry: &Registry) {
     all.sort_by_key(|shortcut| std::cmp::Reverse(held(&shortcut.keys)));
     for shortcut in all {
         let plain = !shortcut.keys.modifiers.command && !shortcut.keys.modifiers.alt;
-        if typing && plain {
+        let of_typing = plain || OF_TYPING.contains(&shortcut.keys.logical_key);
+        if typing && of_typing {
             continue;
         }
         if ui.input_mut(|input| input.consume_shortcut(&shortcut.keys)) {
             state.act(&shortcut.action);
         }
     }
+}
+
+/// The window tells of Ctrl+C, Ctrl+X and Ctrl+V as what they do to words. Nobody types
+/// words now, so they are keys like the others.
+fn clipboard_keys(ui: &Ui) {
+    ui.input_mut(|input| {
+        for event in &mut input.events {
+            let key = match event {
+                Event::Copy => Key::C,
+                Event::Cut => Key::X,
+                Event::Paste(_) => Key::V,
+                _ => continue,
+            };
+            *event = Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+        }
+    });
 }

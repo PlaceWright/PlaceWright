@@ -952,6 +952,38 @@ impl DataModel {
         self.set_unchecked(id, stored, default)
     }
 
+    /// Puts a stored property back as [`set_value`](Self::set_value) gave it: to that
+    /// value, or to not being set at all. For an editor, which takes back what was done. The
+    /// name is the stored one, and not that of a view of it.
+    pub fn put_back(
+        &mut self,
+        id: InstanceId,
+        stored: &str,
+        value: Option<Value>,
+    ) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        let Some(name) = instance.properties.name(stored) else {
+            return match value {
+                Some(value) => self.set_unchecked(id, stored, value),
+                None => Ok(()),
+            };
+        };
+        // Told of as any change is, whatever it is stored as after.
+        let member = self.member(instance, stored);
+        let default = member.and_then(|member| member.default.clone());
+        let fires = match member.and_then(|member| member.link.as_ref()) {
+            Some(link) => link.fires.to_vec(),
+            None => vec![name.clone()],
+        };
+        let unset = value.is_none();
+        let value = value.or(default).unwrap_or(Value::Nil);
+        self.store(id, name, value, &fires)?;
+        if unset {
+            self.inst_mut(id)?.properties.remove(stored);
+        }
+        Ok(())
+    }
+
     /// Whether a property was set to something other than its class's default.
     pub fn is_modified(&self, id: InstanceId, property: &str) -> Result<bool, Error> {
         let instance = self.inst(id)?;
@@ -1049,6 +1081,36 @@ impl DataModel {
             }
         }
         self.reparent(id, parent);
+        Ok(())
+    }
+
+    /// Which of its parent's children an instance is, from 0. `None` with no parent.
+    pub fn place_among(&self, id: InstanceId) -> Result<Option<usize>, Error> {
+        let Some(parent) = self.inst(id)?.parent else {
+            return Ok(None);
+        };
+        let children = &self.inst(parent)?.children;
+        Ok(children.iter().position(|child| *child == id))
+    }
+
+    /// Makes an instance that one of its parent's children, or the last if there are not so
+    /// many. Scripts cannot, and are told of nothing: it is for an editor, which puts what it
+    /// took away back where it was.
+    pub fn put_among(&mut self, id: InstanceId, at: usize) -> Result<(), Error> {
+        let Some(parent) = self.inst(id)?.parent else {
+            return Ok(());
+        };
+        let children = &mut self.inst_mut(parent)?.children;
+        let Some(now) = children.iter().position(|child| *child == id) else {
+            return Ok(());
+        };
+        children.remove(now);
+        let at = at.min(children.len());
+        children.insert(at, id);
+        if at != now {
+            self.moves += 1;
+            self.stir(Some(parent));
+        }
         Ok(())
     }
 

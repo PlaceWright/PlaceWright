@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 
-use crate::document::name_of;
+use crate::commands::{may_leave, History};
+use crate::document::{name_of, Document};
 use crate::icons::Icon;
 use crate::registry::{Action, Adding, Button, MenuEntry, MenuItem, Registry, Shortcut};
 use crate::state::{Ask, State};
@@ -23,9 +24,42 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     )?;
     to.action(
         Action::new("select-none", "Select nothing", |state| {
-            state.selection.clear()
+            // What is being done is called off first.
+            if !state.call_off() {
+                state.selection.clear();
+            }
         })
-        .can(|state| !state.selection.is_empty()),
+        .can(|state| state.document.is_some()),
+    )?;
+    to.action(
+        Action::new("undo", "Undo", State::undo)
+            .named(|state| Some(format!("Undo {}", lower(history(state)?.undo_name()?))))
+            .can(|state| history(state).is_some_and(|all| all.undo_name().is_some())),
+    )?;
+    to.action(
+        Action::new("redo", "Redo", State::redo)
+            .named(|state| Some(format!("Redo {}", lower(history(state)?.redo_name()?))))
+            .can(|state| history(state).is_some_and(|all| all.redo_name().is_some())),
+    )?;
+    to.action(
+        Action::new("rename", "Rename", |state| {
+            state.reveal_selected();
+            state.explorer.search.clear();
+            state.explorer.naming = state.selection.last();
+        })
+        .can(|state| {
+            let one = state.selection.ids().len() == 1;
+            one && state.can_change() && can_leave(state)
+        }),
+    )?;
+    to.action(
+        Action::new("delete", "Delete", |state| {
+            let ids = state.outermost_selected();
+            state.edit("Delete", |edit| {
+                ids.iter().try_for_each(|id| edit.remove(*id))
+            });
+        })
+        .can(|state| state.can_change() && can_leave(state)),
     )?;
     to.action(
         Action::new("interfaces", "Show interfaces", |state| {
@@ -54,6 +88,8 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
 
     for (action, icon) in [
         ("open", Icon::Open),
+        ("undo", Icon::Undo),
+        ("redo", Icon::Redo),
         ("focus", Icon::Focus),
         ("interfaces", Icon::Interfaces),
     ] {
@@ -71,6 +107,10 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         ("File", "place", "recent", drawn(recent)),
         ("File", "place", "close", of("close")),
         ("File", "leave", "quit", of("quit")),
+        ("Edit", "history", "undo", of("undo")),
+        ("Edit", "history", "redo", of("redo")),
+        ("Edit", "change", "rename", of("rename")),
+        ("Edit", "change", "delete", of("delete")),
         ("Edit", "selection", "select-none", of("select-none")),
         ("View", "camera", "focus", of("focus")),
         ("View", "camera", "camera-speed", drawn(camera_speed)),
@@ -89,6 +129,12 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
     for (modifiers, key, action) in [
         (Modifiers::COMMAND, Key::O, "open"),
         (Modifiers::COMMAND, Key::Q, "quit"),
+        (Modifiers::COMMAND, Key::Z, "undo"),
+        (Modifiers::COMMAND, Key::Y, "redo"),
+        (Modifiers::COMMAND | Modifiers::SHIFT, Key::Z, "redo"),
+        (Modifiers::NONE, Key::F2, "rename"),
+        (Modifiers::NONE, Key::Delete, "delete"),
+        (Modifiers::NONE, Key::Backspace, "delete"),
         (Modifiers::NONE, Key::F, "focus"),
         (Modifiers::NONE, Key::Escape, "select-none"),
     ] {
@@ -98,6 +144,26 @@ pub fn add(to: &mut Adding<'_>) -> Result<(), String> {
         })?;
     }
     Ok(())
+}
+
+fn history(state: &State) -> Option<&History> {
+    state.document.as_ref().map(Document::history)
+}
+
+/// What a step is called within a line of a menu.
+fn lower(name: &str) -> String {
+    let mut letters = name.chars();
+    let first = letters.next().map(|first| first.to_lowercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+/// Whether all that is selected may be deleted and named.
+fn can_leave(state: &State) -> bool {
+    let ids = state.selection.ids();
+    let Some(document) = &state.document else {
+        return false;
+    };
+    !ids.is_empty() && ids.iter().all(|id| may_leave(document.model(), *id))
 }
 
 fn recent(ui: &mut Ui, state: &mut State, _: &Registry) {

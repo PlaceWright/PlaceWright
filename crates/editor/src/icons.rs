@@ -14,6 +14,14 @@ pub enum Icon {
     Focus,
     Interfaces,
     Search,
+    Plus,
+    Undo,
+    Redo,
+    Save,
+    Move,
+    Turn,
+    Resize,
+    Snap,
     // What an instance is.
     Part,
     Mesh,
@@ -186,6 +194,57 @@ impl Icon {
             Icon::Search => {
                 ring(6.8, 6.8, 4.3);
                 draw(&[(10.0, 10.0), (14.0, 14.0)]);
+            }
+            Icon::Plus => {
+                draw(&[(8.0, 3.0), (8.0, 13.0)]);
+                draw(&[(3.0, 8.0), (13.0, 8.0)]);
+            }
+            Icon::Undo | Icon::Redo => {
+                let side = |x: f32| if self == Icon::Undo { x } else { 16.0 - x };
+                draw(&[(side(6.0), 2.5), (side(2.5), 6.0), (side(6.0), 9.5)]);
+                let bend: Vec<(f32, f32)> = (0..=8)
+                    .map(|n| std::f32::consts::PI * (n as f32 / 8.0 - 0.5))
+                    .map(|turn| (side(9.5 + 3.7 * turn.cos()), 9.7 + 3.7 * turn.sin()))
+                    .collect();
+                draw(&[(side(2.5), 6.0), bend[0]]);
+                draw(&bend);
+                draw(&[bend[8], (side(5.5), 13.4)]);
+            }
+            Icon::Save => {
+                square(2.5, 2.5, 11.0, 11.0, Color32::TRANSPARENT, line);
+                square(5.0, 2.5, 6.0, 3.8, faint, line);
+                square(4.8, 9.0, 6.4, 4.5, faint, line);
+            }
+            Icon::Move => {
+                draw(&[(8.0, 2.0), (8.0, 14.0)]);
+                draw(&[(2.0, 8.0), (14.0, 8.0)]);
+                draw(&[(6.2, 3.8), (8.0, 2.0), (9.8, 3.8)]);
+                draw(&[(6.2, 12.2), (8.0, 14.0), (9.8, 12.2)]);
+                draw(&[(3.8, 6.2), (2.0, 8.0), (3.8, 9.8)]);
+                draw(&[(12.2, 6.2), (14.0, 8.0), (12.2, 9.8)]);
+            }
+            Icon::Turn => {
+                let round: Vec<(f32, f32)> = (0..=14)
+                    .map(|n| std::f32::consts::TAU * (n as f32 / 14.0 * 0.8 - 0.05))
+                    .map(|turn| (8.0 + 5.3 * turn.cos(), 8.0 + 5.3 * turn.sin()))
+                    .collect();
+                draw(&round);
+                let (x, y) = round[14];
+                draw(&[(x - 3.2, y - 0.6), (x, y), (x + 0.9, y - 3.2)]);
+            }
+            Icon::Resize => {
+                square(2.5, 8.0, 5.5, 5.5, faint, line);
+                draw(&[(9.5, 6.5), (13.5, 2.5)]);
+                draw(&[(9.8, 2.5), (13.5, 2.5), (13.5, 6.2)]);
+                draw(&[(2.5, 5.0), (2.5, 2.5), (6.0, 2.5)]);
+                draw(&[(11.0, 13.5), (13.5, 13.5), (13.5, 10.0)]);
+            }
+            Icon::Snap => {
+                draw(&[(3.5, 2.5), (3.5, 8.5), (5.0, 11.8), (8.0, 13.2)]);
+                draw(&[(8.0, 13.2), (11.0, 11.8), (12.5, 8.5), (12.5, 2.5)]);
+                draw(&[(6.5, 2.5), (6.5, 8.0), (8.0, 9.8), (9.5, 8.0), (9.5, 2.5)]);
+                draw(&[(3.5, 2.5), (6.5, 2.5)]);
+                draw(&[(9.5, 2.5), (12.5, 2.5)]);
             }
             Icon::Part => cube(true),
             Icon::Mesh => {

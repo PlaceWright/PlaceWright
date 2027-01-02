@@ -61,6 +61,11 @@ impl Shown {
         self.through().ray([at.x, at.y])
     }
 
+    /// Where a point in the world is in the window. `None` for one behind the camera.
+    pub fn point(&self, at: [f32; 3]) -> Option<Pos2> {
+        self.line([at; 2]).map(|[at, _]| at)
+    }
+
     /// Where a line in the world is in the window, cut off where it goes behind the camera.
     pub fn line(&self, ends: [[f32; 3]; 2]) -> Option<[Pos2; 2]> {
         let through = self.through();

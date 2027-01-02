@@ -25,11 +25,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "const AS_IT_IS: Color32 = Color32::WHITE;",
         "no tint on the world's picture",
     ),
-    (
-        "built_in/fields.rs",
-        "egui::Color32::from_rgb(r, g, b)",
-        "a colour that a property holds",
-    ),
 ];
 
 fn sources(folder: &Path, all: &mut Vec<PathBuf>) {

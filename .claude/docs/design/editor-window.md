@@ -4,10 +4,10 @@ Part of the [headless core design](../core-design.md): `crates/editor`, the prog
 
 ```sh
 cargo run -p placewright-editor                 # a first screen: open a place, or one opened lately
-cargo run -p placewright-editor -- <place>      # a .rbxl or .rbxlx, opened at once
+cargo run -p placewright-editor -- <place>      # a project folder, its .project.json, or a .rbxl or .rbxlx
 ```
 
-It opens a place file and shows its world, its tree and its properties. It changes nothing in it and runs no script. A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
+It shows a place's world, its tree and its properties, and runs no script. A project folder is changed in it; a place file is only looked at, since its world is changed in Studio. How a place is changed is in [changing a place](editor-changes.md). A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
 
 For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and `--gpu software` draws with no graphics card.
 
@@ -28,7 +28,8 @@ It rests when nothing happens. It draws again for input, for what is still to co
 | `Editor` | Both of them, and `ui`, which lays the window out |
 | `Canvas` | The layout and the world as pixels, with a window or without |
 | `shell` | The window itself, the one part no test has |
-| `document::open` | The one way in for a place. Project folders go here |
+| `document::open` | The one way in for a place, whatever it is kept as |
+| `commands` | [Changing a place](editor-changes.md), and taking changes back |
 
 What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`.
 
@@ -43,9 +44,9 @@ Every tool is an entry in a list of `Registry`: `actions`, `panels`, `buttons`, 
 
 ## Selecting
 
-There is one selection, and the explorer, the view and the properties go by it. A click in the view follows Studio: it selects the outermost model, or with Alt the part, and Ctrl or Shift adds. A locked part is passed through.
+There is one selection, and the explorer, the view and the properties go by it. A click in the view follows Studio: it selects the outermost model, or with Alt the part, and Ctrl or Shift adds. A locked part is passed through. A drag from where no part is draws a box, and selects each part whose middle is in it.
 
-**Limits.** A mesh and a union are hit as their boxes, and terrain neither is hit nor hides what is behind it.
+A mesh and a union are hit where they are drawn, by the triangles the renderer was given (`pick::Surfaces`), and the ground hides what is behind it. Until those have come a mesh is hit as its box. Water is seen through.
 
 The explorer's search takes words, all of which a name must hold, and `is:<class>`. What holds a thing that was found is listed with it. The services that are the engine's own business are left out until asked for.
 

@@ -1,8 +1,8 @@
 //! The world of the place that is open, as a picture: read from its tree with no client and
 //! no scripts, in the way a client's is, and drawn by the same renderer.
 
-use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 
 use placewright_client::FontFeed;
 use placewright_core::adorn::Wires;
@@ -19,6 +19,7 @@ use placewright_view::{Scenery, Seen};
 
 use crate::document::Document;
 use crate::output::Level;
+use crate::pick::Surfaces;
 
 /// The longest the effects run on by for one picture, in seconds.
 const LONGEST: f64 = 0.1;
@@ -56,7 +57,7 @@ impl Stage {
         let mut gui = Gui::default();
         gui.fonts
             .find_system_fonts_with(placewright_native::system_fonts::finder());
-        gui.attach_saved(&mut document.model);
+        gui.attach_saved(document.drawn());
         let mut scenery = Scenery::default();
         scenery.mesh_with(runner("mesh"), at_once());
         let mut stage = Stage {
@@ -72,8 +73,17 @@ impl Stage {
             moves: false,
             said: Vec::new(),
         };
-        stage.read_files(document.path().to_owned());
+        stage.read_files(document);
         stage
+    }
+
+    /// Gives what was drawn since the last time to who asks where a line meets it.
+    pub fn tell_surfaces(&mut self, surfaces: &mut Surfaces, frame: &Frame) {
+        surfaces.set_terrain(frame.terrain.as_ref().map(|terrain| &terrain.mesh));
+        let images = self.images.as_mut();
+        for (name, mesh) in images.map(ImageFeed::take_meshes).unwrap_or_default() {
+            surfaces.add_mesh(name, &mesh);
+        }
     }
 
     /// Whether it is this place's.
@@ -83,16 +93,13 @@ impl Stage {
 
     /// Reads the engine's own content and the assets beside the place, which takes a while,
     /// on a thread.
-    fn read_files(&mut self, place: PathBuf) {
+    fn read_files(&mut self, document: &Document) {
         let (send, coming) = mpsc::channel();
+        let (assets, unions) = (document.assets(), Arc::clone(document.unions()));
         let read = move || {
-            let classes = std::rc::Rc::new(placewright_classdata::class_db());
-            // A tree that was made and not opened has no file, and nothing beside it.
             let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
-                match place.is_file() {
-                    true => placewright_native::loose::add_place(builder, &place, &classes),
-                    false => Ok(()),
-                }
+                placewright_native::loose::add_unions(builder, &unions);
+                placewright_native::loose::add(builder, &assets, |_| true)
             });
             // The stage may be gone by now.
             let _ = send.send(files);
@@ -128,6 +135,8 @@ impl Stage {
                 let mut images = ImageFeed::new(loader());
                 images.set_runner(runner("images"), at_once());
                 images.take_blocks(renderer.takes_blocks());
+                // From now on it says which it gives.
+                images.take_meshes();
                 self.images = Some(images);
                 self.fonts = Some(FontFeed::new(loader()));
             }
@@ -172,8 +181,8 @@ impl Stage {
                 takes_in: camera.takes_in,
             }),
         };
-        self.gui.refresh(&mut document.model, &through);
-        let model = &document.model;
+        self.gui.refresh(document.drawn(), &through);
+        let model = document.model();
         let seen = Seen {
             model,
             wires: &Wires::default(),
@@ -291,6 +300,7 @@ fn moves(model: &DataModel, frame: &Frame) -> bool {
             && terrain.water.wave_speed > 0.0
             && terrain.mesh.chunks().any(|(_, chunk)| wet(chunk))
     });
-    let lively = |class: &&str| model.instances_of(class).next().is_some();
+    // One that was deleted is kept, and is in no place.
+    let lively = |class: &&str| !model.under(model.root(), class).is_empty();
     waves || frame.post.clouds.is_some() || LIVELY.iter().any(lively)
 }

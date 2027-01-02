@@ -4,6 +4,7 @@ use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, TouchPhase, Vec2};
 use placewright_core::value::vector;
 use placewright_core::InstanceId;
+use placewright_editor::pick::{self, Surfaces};
 use placewright_editor::{Ask, Editor};
 use placewright_testkit::places;
 
@@ -20,7 +21,7 @@ fn baseplate() -> Option<Screen> {
 }
 
 fn names(screen: &Screen) -> Vec<String> {
-    let model = &screen.editor.state.document.as_ref().unwrap().model;
+    let model = screen.editor.state.document.as_ref().unwrap().model();
     let ids = screen.editor.state.selection.ids().iter();
     ids.map(|id| model.name(*id).unwrap().to_string()).collect()
 }
@@ -35,7 +36,7 @@ fn seen_at(screen: &mut Screen, name: &str) -> Pos2 {
         let Some(part) = state.part_under(&shown, at) else {
             continue;
         };
-        if *state.document.as_ref().unwrap().model.name(part).unwrap() == *name {
+        if *state.document.as_ref().unwrap().model().name(part).unwrap() == *name {
             return at;
         }
     }
@@ -103,7 +104,7 @@ fn a_click_in_the_view_selects_a_model_and_with_alt_a_part_of_it() {
     let steps = (1..40).flat_map(|y| (1..40).map(move |x| Vec2::new(x as f32, y as f32) / 40.0));
     let in_model = |state: &mut placewright_editor::State, at: Pos2| {
         let part = state.part_under(&shown, at)?;
-        let model = &state.document.as_ref().unwrap().model;
+        let model = state.document.as_ref().unwrap().model();
         let above = model.parent(part).unwrap()?;
         let is = model.is_a(above, "Model").unwrap()
             && model.class_name(above) != Ok("Workspace".into());
@@ -115,7 +116,7 @@ fn a_click_in_the_view_selects_a_model_and_with_alt_a_part_of_it() {
     let (at, part) = found.expect("no model is in sight");
     screen.click(at, Modifiers::NONE);
     let whole = screen.editor.state.selection.last().unwrap();
-    let model = &screen.editor.state.document.as_ref().unwrap().model;
+    let model = screen.editor.state.document.as_ref().unwrap().model();
     assert!(model.is_a(whole, "Model").unwrap());
     assert_ne!(whole, part);
     screen.click(at, Modifiers::ALT);
@@ -295,4 +296,40 @@ fn a_panel_put_away_comes_back_from_the_menu() {
     screen.press(Role::CheckBox, "Explorer");
     screen.rest();
     assert!(screen.find(Role::TreeItem, "Workspace").is_some());
+}
+
+/// How many points of the window have a part's box under them and that part, by its shape,
+/// not; and how many have the ground first.
+fn passed_by(screen: &Screen, steps: usize) -> (usize, usize) {
+    let state = &screen.editor.state;
+    let model = state.document.as_ref().unwrap().model();
+    let shown = state.shown.unwrap();
+    let (mut past, mut ground) = (0, 0);
+    for n in 0..steps * steps {
+        let share = Vec2::new((n % steps) as f32, (n / steps) as f32) / steps as f32;
+        let Some(ray) = shown.ray(shown.rect.min + share * shown.rect.size()) else {
+            continue;
+        };
+        let by = |surfaces: &Surfaces| pick::first_at(model, surfaces, ray, &|_| false);
+        let (boxed, real) = (by(&Surfaces::default()), by(&state.surfaces));
+        let is_ground = real.is_some_and(|hit| model.is_a(hit.id, "Terrain") == Ok(true));
+        ground += usize::from(is_ground);
+        past += usize::from(!is_ground && boxed.map(|hit| hit.id) != real.map(|hit| hit.id));
+    }
+    (past, ground)
+}
+
+#[test]
+fn a_mesh_is_hit_where_it_is_drawn_and_the_ground_hides_what_is_behind_it() {
+    let Some(mut screen) = screen() else {
+        return;
+    };
+    screen.open(&places::path("19-car-driving/CarDriving.rbxlx"));
+    screen.picture();
+    let (past, _) = passed_by(&screen, 30);
+    assert!(past > 3, "{past} points are past a mesh and in its box");
+    screen.open(&places::path("04-terrain/Terrain.rbxlx"));
+    screen.picture();
+    let (_, ground) = passed_by(&screen, 30);
+    assert!(ground > 60, "{ground} points are on the ground");
 }

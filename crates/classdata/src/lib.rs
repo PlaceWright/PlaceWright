@@ -32,7 +32,7 @@ use rbx_reflection::{
     ClassTag, PropertyDescriptor, PropertyKind, PropertySerialization, PropertyTag, Scriptability,
 };
 
-pub use attributes::attributes;
+pub use attributes::{attribute_name_fault, attributes, set_attribute, to_variant};
 pub use bricks::{
     brick_color_rgb, brick_name, brick_rgb, nearest_brick_color, palette_brick_color,
 };

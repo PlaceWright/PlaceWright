@@ -9,7 +9,12 @@ use egui::{
 use placewright_render::Overlay;
 use placewright_view::Control;
 
+use placewright_core::InstanceId;
+
+use super::bar;
+use crate::pick;
 use crate::registry::Registry;
+use crate::selection::Pick;
 use crate::state::State;
 use crate::theme::Use;
 use crate::view::{Shown, ViewInput};
@@ -71,9 +76,30 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         };
         (tool.run)(&input, state);
     }
+    menu(state, &response, over, registry);
     if !state.flown {
         hint(ui, state, rect);
     }
+}
+
+/// A click with the right button opens the menu of what is done to what is under it.
+fn menu(
+    state: &mut State,
+    response: &egui::Response,
+    over: Option<InstanceId>,
+    registry: &Registry,
+) {
+    if response.secondary_clicked() {
+        let model = state.document.as_ref().map(|document| document.model());
+        let alone = response.ctx.input(|input| input.modifiers.alt);
+        let over = over.zip(model);
+        if let Some(id) = over.map(|(part, model)| pick::picked(model, part, alone)) {
+            if !state.selection.contains(id) {
+                state.select_in_view(id, Pick::Only);
+            }
+        }
+    }
+    response.context_menu(|ui| bar::menu(ui, state, registry, bar::EDIT));
 }
 
 /// A rectangle with its edges on the window's pixels, so that the world is not smeared.

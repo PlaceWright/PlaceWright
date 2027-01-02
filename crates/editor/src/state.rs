@@ -1,18 +1,22 @@
 //! What the editor is doing, apart from how it is drawn. What the tools in the
 //! [lists](crate::registry) are given, to read and to change.
 
+use std::any::Any;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use egui::{Color32, Pos2};
-use placewright_core::InstanceId;
+use placewright_core::{InstanceId, Value};
 use placewright_render::Camera;
 use placewright_view::FlyCamera;
 
+use crate::commands::{self, Edit};
 use crate::document::{self, name_of, Document};
 use crate::explorer::Explorer;
 use crate::output::{Level, Output};
-use crate::pick;
+use crate::pick::{self, Surfaces};
+use crate::properties::{Kind, Property};
 use crate::registry::{Action, Panel};
 use crate::selection::{Pick, Selection};
 use crate::settings::{PanelPrefers, Preferences};
@@ -48,8 +52,31 @@ struct Opening {
 struct Over {
     pointer: Pos2,
     camera: Camera,
-    place: u64,
+    /// The place and how it was changed, and how many surfaces had come.
+    place: (u64, u64, u64),
     part: Option<InstanceId>,
+}
+
+/// What is being typed in a box. It is taken once the person is done with the box, whatever
+/// is then selected.
+pub struct Typing {
+    pub(crate) id: egui::Id,
+    pub(crate) text: String,
+    /// What was in the box before.
+    pub(crate) was: String,
+    pub(crate) then: Typed,
+}
+
+/// Does what was typed.
+pub type Typed = Rc<dyn Fn(&mut State, &str)>;
+
+/// What is picked next goes to a property and is not selected.
+#[derive(Clone)]
+pub struct Picking {
+    pub ids: Vec<InstanceId>,
+    pub property: String,
+    /// The class it has to be of, if one is named.
+    pub class: Option<String>,
 }
 
 pub struct State {
@@ -62,6 +89,9 @@ pub struct State {
     pub flown: bool,
     /// What the names of the properties listed are to hold.
     pub property_filter: String,
+    /// The attribute being added, by its name and which of the types it is to be of.
+    pub new_attribute: (String, usize),
+    pub new_tag: String,
     pub output: Output,
     pub themes: Themes,
     pub preferences: Preferences,
@@ -71,6 +101,13 @@ pub struct State {
     pub tabs: Vec<String>,
     /// Where the world is in the window, as it was last laid out.
     pub shown: Option<Shown>,
+    /// What the view's picture says of where its surfaces are.
+    pub surfaces: Surfaces,
+    pub(crate) typing: Option<Typing>,
+    pub picking: Option<Picking>,
+    /// What a tool keeps while the pointer holds something. It is gone when the pointer lets
+    /// go, or what was done is called off.
+    pub held: Option<Box<dyn Any>>,
     over: Option<Over>,
     opening: Option<Opening>,
     asks: VecDeque<Ask>,
@@ -90,12 +127,18 @@ impl State {
             camera,
             flown: false,
             property_filter: String::new(),
+            new_attribute: Default::default(),
+            new_tag: String::new(),
             output: Output::default(),
             themes,
             preferences,
             tool: String::new(),
             tabs: Vec::new(),
             shown: None,
+            surfaces: Surfaces::default(),
+            typing: None,
+            picking: None,
+            held: None,
             over: None,
             opening: None,
             asks: VecDeque::new(),
@@ -170,12 +213,12 @@ impl State {
 
     /// Shows a place that is open.
     pub fn show(&mut self, document: Document) {
-        self.camera = match placewright_scene::camera(&document.model) {
+        self.camera = match placewright_scene::camera(document.model()) {
             Some(saved) => FlyCamera::from_camera(&saved),
             None => FlyCamera::looking_at(START, [0.0; 3]),
         };
         self.camera.set_speed(self.preferences.camera_speed);
-        self.selection.clear();
+        self.forget_place();
         self.explorer.start(&document);
         self.document = Some(document);
     }
@@ -183,21 +226,218 @@ impl State {
     /// Lets go of the place that is open.
     pub fn close(&mut self) {
         self.document = None;
-        self.selection.clear();
+        self.forget_place();
         self.explorer = Explorer::default();
         self.shown = None;
     }
 
+    /// Lets go of what was of the place that was open.
+    fn forget_place(&mut self) {
+        self.selection.clear();
+        self.surfaces = Surfaces::default();
+        self.typing = None;
+        self.picking = None;
+        self.held = None;
+        self.over = None;
+    }
+
+    /// Whether there is a place open that can be changed.
+    pub fn can_change(&self) -> bool {
+        let document = self.document.as_ref();
+        document.is_some_and(|document| document.only_looked_at().is_none())
+    }
+
+    /// Changes the place. All that is done is one step to take back, called `name`, or part of
+    /// the step that was [begun](Self::begin). If it fails nothing is changed, and the output
+    /// says why.
+    pub fn edit<R>(
+        &mut self,
+        name: &str,
+        does: impl FnOnce(&mut Edit<'_>) -> Result<R, String>,
+    ) -> Option<R> {
+        let alone = self.document.as_ref()?.history().is_open();
+        if !alone && !self.begin(name) {
+            return None;
+        }
+        let document = self.document.as_mut()?;
+        let done = document.edit(does);
+        if !alone {
+            match &done {
+                Ok(_) => drop(document.finish()),
+                Err(_) => drop(document.cancel()),
+            }
+        }
+        self.keep_selection();
+        match done {
+            Ok(done) => Some(done),
+            Err(why) => {
+                self.output.say(Level::Error, format!("{name}: {why}"));
+                None
+            }
+        }
+    }
+
+    /// Ends the typing in a box: what was typed there is done, or `called_off` is not.
+    pub(crate) fn end_typing(&mut self, called_off: bool) {
+        self.explorer.naming = None;
+        if let Some(typing) = self.typing.take() {
+            if !called_off && typing.text != typing.was {
+                (typing.then)(self, &typing.text);
+            }
+        }
+    }
+
+    /// Whether something is being typed that is not taken yet.
+    pub fn is_typing(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    /// Calls off what is being done: what the pointer holds, or the property that waits for
+    /// an instance. Returns whether there was anything.
+    pub fn call_off(&mut self) -> bool {
+        let carried = !std::mem::take(&mut self.explorer.carried).is_empty();
+        let held = self.held.take().is_some();
+        if self.is_changing() {
+            self.cancel();
+            return true;
+        }
+        self.picking.take().is_some() || held || carried
+    }
+
+    /// Starts a step that all edits are part of until it is [finished](Self::finish) or
+    /// [called off](Self::cancel), or the pointer lets go. Says why if the place cannot be
+    /// changed.
+    pub fn begin(&mut self, name: &str) -> bool {
+        let Some(document) = &mut self.document else {
+            return false;
+        };
+        if let Some(why) = document.only_looked_at() {
+            self.output.say(Level::Warning, why);
+            return false;
+        }
+        document.begin(name, self.selection.ids());
+        true
+    }
+
+    /// Ends the step that was begun.
+    pub fn finish(&mut self) {
+        if let Some(document) = &mut self.document {
+            document.finish();
+        }
+    }
+
+    /// Takes back all that was done in the step that was begun.
+    pub fn cancel(&mut self) {
+        self.held = None;
+        if let Some(selected) = self.document.as_mut().and_then(Document::cancel) {
+            self.selection.set(selected);
+            self.keep_selection();
+        }
+    }
+
+    /// What is selected, without what is in another that is too.
+    pub fn outermost_selected(&self) -> Vec<InstanceId> {
+        let model = self.document.as_ref().map(Document::model);
+        model.map_or_else(Vec::new, |model| {
+            commands::outermost(model, self.selection.ids())
+        })
+    }
+
+    /// Whether a step was begun and is not finished.
+    pub fn is_changing(&self) -> bool {
+        let document = self.document.as_ref();
+        document.is_some_and(|document| document.history().is_open())
+    }
+
+    pub fn undo(&mut self) {
+        let selected = self.selection.ids().to_vec();
+        let undone = self.document.as_mut().and_then(|d| d.undo(&selected));
+        self.select_again(undone);
+    }
+
+    pub fn redo(&mut self) {
+        let redone = self.document.as_mut().and_then(Document::redo);
+        self.select_again(redone);
+    }
+
+    fn select_again(&mut self, done: Option<(String, Vec<InstanceId>)>) {
+        if let Some((_, selected)) = done {
+            self.selection.set(selected);
+            self.keep_selection();
+            self.reveal_selected();
+        }
+    }
+
+    /// Selects nothing that is in the place no more.
+    fn keep_selection(&mut self) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        let (model, root) = (document.model(), document.model().root());
+        let there = |id: &InstanceId| model.is_descendant_of(*id, root) == Ok(true);
+        if !self.selection.ids().iter().all(there) {
+            let left: Vec<_> = self.selection.ids().iter().copied().filter(there).collect();
+            self.selection.set(left);
+        }
+    }
+
+    /// Gives a property of these instances a value.
+    pub fn set_property(&mut self, ids: &[InstanceId], property: &Property, value: &Value) {
+        let name = format!("Change {}", property.name);
+        self.edit(&name, |edit| {
+            for id in ids {
+                // One deleted while its value was being typed has no use for it.
+                if !edit.model().contains(*id) {
+                    continue;
+                }
+                match property.kind {
+                    Kind::Property => edit.set(*id, &property.name, value.clone())?,
+                    Kind::Attribute => edit.set_attribute(*id, &property.name, Some(value))?,
+                    Kind::Tags => edit.add_tag(*id, &property.name)?,
+                }
+            }
+            Ok(())
+        });
+    }
+
+    /// What was clicked is given to the property that waits for it, if one does.
+    fn picked(&mut self, id: InstanceId) -> bool {
+        let Some(picking) = self.picking.take() else {
+            return false;
+        };
+        let model = self.document.as_ref().map(Document::model);
+        let fits = |class: &String| model.is_some_and(|model| model.is_a(id, class) == Ok(true));
+        if let Some(class) = picking.class.as_ref().filter(|class| !fits(class)) {
+            let words = format!("{} is to be a {class}", picking.property);
+            self.output.say(Level::Error, words);
+            return true;
+        }
+        self.edit(&format!("Change {}", picking.property), |edit| {
+            for of in &picking.ids {
+                edit.set(*of, &picking.property, id.into())?;
+            }
+            Ok(())
+        });
+        true
+    }
+
+    /// Selects what was clicked, unless a property waits for it.
+    pub fn select(&mut self, id: InstanceId, pick: Pick) {
+        if !self.picked(id) {
+            self.selection.pick(id, pick);
+        }
+    }
+
     /// Selects from the view: what is selected is then to be seen in the explorer.
     pub fn select_in_view(&mut self, id: InstanceId, pick: Pick) {
-        self.selection.pick(id, pick);
+        self.select(id, pick);
         self.reveal_selected();
     }
 
     /// Has the explorer show what was selected last.
     pub fn reveal_selected(&mut self) {
         if let (Some(document), Some(id)) = (&self.document, self.selection.last()) {
-            self.explorer.reveal(&document.model, id);
+            self.explorer.reveal(document.model(), id);
         }
     }
 
@@ -207,7 +447,7 @@ impl State {
             return;
         };
         let ids = self.selection.ids().iter();
-        let boxes = ids.filter_map(|id| pick::bounds(&document.model, *id));
+        let boxes = ids.filter_map(|id| pick::bounds(document.model(), *id));
         let corners: Vec<[f32; 3]> = boxes.flat_map(|b| b.edges()).flatten().collect();
         if corners.is_empty() {
             return;
@@ -231,7 +471,7 @@ impl State {
     /// the camera is another.
     pub fn part_under(&mut self, shown: &Shown, pointer: Pos2) -> Option<InstanceId> {
         let document = self.document.as_ref()?;
-        let place = document.serial();
+        let place = (document.serial(), document.revision(), self.surfaces.came());
         if let Some(over) = &self.over {
             if (over.pointer, over.camera, over.place) == (pointer, shown.camera, place) {
                 return over.part;
@@ -239,7 +479,7 @@ impl State {
         }
         let part = shown
             .ray(pointer)
-            .and_then(|ray| pick::part_at(&document.model, ray))
+            .and_then(|ray| pick::part_at(document.model(), &self.surfaces, ray))
             .map(|(part, _)| part);
         self.over = Some(Over {
             pointer,

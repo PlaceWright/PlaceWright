@@ -1,7 +1,7 @@
 //! The window laid out: the bar on top, the panels on three sides of the view, and the view.
 //! What is in each comes from the [registry](crate::registry).
 
-mod bar;
+pub mod bar;
 mod first;
 pub mod parts;
 pub mod style;

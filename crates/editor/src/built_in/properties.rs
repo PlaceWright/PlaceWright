@@ -1,10 +1,11 @@
-//! The properties of what is selected, to read.
+//! The properties of what is selected, to read and to change, with its attributes and tags.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::document::Document;
-use crate::properties::{self, Group, Property};
+use crate::icons::Icon;
+use crate::properties::{self, Group, Kind, Property, ATTRIBUTES, TAGS};
 use crate::registry::Registry;
 use crate::screens::parts::{self, ROW};
 use crate::screens::style;
@@ -12,6 +13,29 @@ use crate::selection::Selection;
 use crate::state::State;
 use crate::theme::Use;
 use egui::{pos2, vec2, CornerRadius, Rect, RichText, Role, Sense, TextStyle, Ui, WidgetInfo};
+use placewright_core::value::{CFrame, NumberRange, UDim, UDim2};
+use placewright_core::Value;
+
+/// A type an attribute can be made of: its value to begin with, and what it is called.
+type AttributeType = (&'static str, fn() -> Value);
+
+const ATTRIBUTE_TYPES: &[AttributeType] = &[
+    ("string", || Value::string("")),
+    ("boolean", || Value::Bool(false)),
+    ("number", || Value::Number(0.0)),
+    ("Color3", || Value::Color3([1.0; 3])),
+    ("Vector3", || Value::Vector3([0.0; 3])),
+    ("Vector2", || Value::Vector2([0.0; 2])),
+    ("CFrame", || Value::CFrame(CFrame::IDENTITY)),
+    ("UDim2", || Value::UDim2(UDim2::default())),
+    ("UDim", || Value::UDim(UDim::default())),
+    ("NumberRange", || {
+        Value::NumberRange(NumberRange { min: 0.0, max: 1.0 })
+    }),
+    ("Rect", || {
+        Value::Rect(placewright_core::value::Rect::default())
+    }),
+];
 
 /// How much of the width the names have.
 const NAMES: f32 = 0.42;
@@ -33,10 +57,25 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     let list = egui::ScrollArea::vertical().auto_shrink(false);
     list.show(ui, |ui| {
         let mut any = false;
-        for group in groups.iter() {
+        // These two are there to be added to though there is nothing in them.
+        let added: Vec<Group> = [ATTRIBUTES, TAGS]
+            .into_iter()
+            .filter(|name| state.can_change() && !groups.iter().any(|group| group.name == *name))
+            .map(|name| Group {
+                name: name.to_owned(),
+                properties: Vec::new(),
+            })
+            .collect();
+        for group in groups.iter().chain(&added) {
             let named = |p: &&Property| p.name.to_lowercase().contains(&wanted);
             let of_group: Vec<&Property> = group.properties.iter().filter(named).collect();
-            if of_group.is_empty() {
+            let adds = match &*group.name {
+                ATTRIBUTES => Some(add_attribute as fn(&mut Ui, &mut State)),
+                TAGS => Some(add_tag as fn(&mut Ui, &mut State)),
+                _ => None,
+            };
+            let adds = adds.filter(|_| state.can_change() && wanted.is_empty());
+            if of_group.is_empty() && adds.is_none() {
                 continue;
             }
             any = true;
@@ -44,6 +83,9 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
             if heading(ui, state, &group.name) || !wanted.is_empty() {
                 for (n, property) in of_group.into_iter().enumerate() {
                     row(ui, state, registry, property, n);
+                }
+                if let Some(adds) = adds {
+                    adds(ui, state);
                 }
             }
         }
@@ -53,6 +95,88 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
     });
 }
 
+/// The row below the attributes, which gives what is selected another.
+fn add_attribute(ui: &mut Ui, state: &mut State) {
+    add_row(ui, |ui| {
+        let plus = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let plus = parts::small_button(ui, state, Icon::Plus, "Add attribute", None);
+            let (kind, _) = ATTRIBUTE_TYPES[state.new_attribute.1];
+            let list = egui::ComboBox::from_id_salt("type")
+                .width(92.0)
+                .selected_text(kind)
+                .show_ui(ui, |ui| {
+                    for (n, (name, _)) in ATTRIBUTE_TYPES.iter().enumerate() {
+                        ui.selectable_value(&mut state.new_attribute.1, n, *name);
+                    }
+                });
+            list.response
+                .widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, "Attribute type"));
+            let hint = "New attribute";
+            let faint = state.colour(Use::TextFaint);
+            let entered = new_name(ui, &mut state.new_attribute.0, hint, faint);
+            plus.clicked() || entered
+        });
+        if !plus.inner || state.new_attribute.0.trim().is_empty() {
+            return;
+        }
+        let (_, value) = ATTRIBUTE_TYPES[state.new_attribute.1];
+        let (name, value) = (state.new_attribute.0.trim().to_owned(), value());
+        let ids = state.selection.ids().to_vec();
+        let added = state.edit(&format!("Add attribute {name}"), |edit| {
+            for id in &ids {
+                edit.set_attribute(*id, &name, Some(&value))?;
+            }
+            Ok(())
+        });
+        if added.is_some() {
+            state.new_attribute.0.clear();
+        }
+    });
+}
+
+/// The row below the tags, which gives what is selected another.
+fn add_tag(ui: &mut Ui, state: &mut State) {
+    add_row(ui, |ui| {
+        let plus = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let plus = parts::small_button(ui, state, Icon::Plus, "Add tag", None);
+            let faint = state.colour(Use::TextFaint);
+            let entered = new_name(ui, &mut state.new_tag, "New tag", faint);
+            plus.clicked() || entered
+        });
+        let tag = state.new_tag.trim().to_owned();
+        if !plus.inner || tag.is_empty() {
+            return;
+        }
+        let ids = state.selection.ids().to_vec();
+        state.edit(&format!("Add tag {tag}"), |edit| {
+            for id in &ids {
+                edit.add_tag(*id, &tag)?;
+            }
+            Ok(())
+        });
+        state.new_tag.clear();
+    });
+}
+
+fn add_row(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
+    ui.add_space(2.0);
+    ui.allocate_ui(vec2(ui.available_width(), ROW), |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        draw(ui);
+    });
+}
+
+/// A box for the name of something new. Returns whether Enter was pressed in it.
+fn new_name(ui: &mut Ui, text: &mut String, hint: &str, faint: egui::Color32) -> bool {
+    let typed = egui::TextEdit::singleline(text)
+        .hint_text(RichText::new(hint).color(faint))
+        .margin(egui::Margin::symmetric(4, 1))
+        .desired_width(ui.available_width());
+    let response = ui.add(typed);
+    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, hint));
+    response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter))
+}
+
 /// The groups of what is selected, made again when it is another or was changed. `None` with
 /// nothing selected.
 fn groups(ui: &Ui, document: &Document, selection: &Selection) -> Option<Rc<Vec<Group>>> {
@@ -60,7 +184,7 @@ fn groups(ui: &Ui, document: &Document, selection: &Selection) -> Option<Rc<Vec<
     if selection.is_empty() {
         return None;
     }
-    let model = &document.model;
+    let model = document.model();
     let changes = selection
         .ids()
         .iter()
@@ -97,8 +221,8 @@ fn title(ui: &mut Ui, state: &State) {
     };
     let words = match state.selection.ids() {
         [one] => {
-            let name = document.model.name(*one);
-            let class = document.model.class_name(*one);
+            let name = document.model().name(*one);
+            let class = document.model().class_name(*one);
             match (name, class) {
                 (Ok(name), Ok(class)) if name != class => format!("{class} \u{201c}{name}\u{201d}"),
                 (_, Ok(class)) => class.to_string(),
@@ -183,6 +307,20 @@ fn row(ui: &mut Ui, state: &mut State, registry: &Registry, property: &Property,
         over_name.on_hover_text(&property.name);
     }
     let value = Rect::from_min_max(pos2(split, rect.top()), rect.max - vec2(4.0, 0.0));
+    let mut value = value;
+    if property.kind != Kind::Property && state.can_change() {
+        value.max.x -= 20.0;
+        let at = Rect::from_min_size(pos2(value.right() + 2.0, rect.top()), vec2(18.0, ROW));
+        let mut end = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("remove", &property.name, property.kind == Kind::Tags))
+                .max_rect(at),
+        );
+        let name = format!("Remove {}", property.name);
+        if parts::cross(&mut end, state, &name).clicked() {
+            remove(state, property);
+        }
+    }
     let mut within = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(("value", &property.name))
@@ -193,4 +331,19 @@ fn row(ui: &mut Ui, state: &mut State, registry: &Registry, property: &Property,
     if let Some(field) = registry.field(property) {
         (field.draw)(&mut within, state, property);
     }
+}
+
+/// Takes an attribute or a tag from what is selected.
+fn remove(state: &mut State, property: &Property) {
+    let ids = state.selection.ids().to_vec();
+    let name = &property.name;
+    state.edit(&format!("Remove {name}"), |edit| {
+        for id in &ids {
+            match property.kind {
+                Kind::Tags => edit.remove_tag(*id, name)?,
+                _ => edit.set_attribute(*id, name, None)?,
+            }
+        }
+        Ok(())
+    });
 }

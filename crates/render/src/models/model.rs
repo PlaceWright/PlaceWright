@@ -89,6 +89,31 @@ impl ModelMesh {
             bend,
         }
     }
+
+    /// The box round it, from its lowest corner to its highest.
+    pub fn bounds(&self) -> [[f32; 3]; 2] {
+        [self.low, self.high]
+    }
+
+    /// Its fullest level as triangles, each of three corners: for who asks where a line
+    /// meets it.
+    pub fn triangles(&self) -> Vec<[[f32; 3]; 3]> {
+        let corner = |at: u32| {
+            let start = at as usize * MODEL_VERTEX_BYTES;
+            let bytes = self.vertices.get(start..start + 12).unwrap_or(&[0; 12]);
+            let number = |n: usize| {
+                let four = [0, 1, 2, 3].map(|byte| bytes[n * 4 + byte]);
+                f32::from_le_bytes(four)
+            };
+            [number(0), number(1), number(2)]
+        };
+        let full = self.levels.first().cloned().unwrap_or_default();
+        let full = full.start as usize..full.end as usize;
+        let all = self.indices.get(full).unwrap_or_default();
+        let all = all.chunks_exact(3);
+        all.map(|at| [corner(at[0]), corner(at[1]), corner(at[2])])
+            .collect()
+    }
 }
 
 /// A corner as the device is given it.

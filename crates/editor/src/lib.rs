@@ -7,6 +7,7 @@
 
 mod built_in;
 pub mod canvas;
+pub mod commands;
 pub mod document;
 pub mod explorer;
 pub mod icons;
@@ -22,6 +23,7 @@ pub mod stage;
 pub mod state;
 pub mod theme;
 pub mod themes;
+pub mod values;
 pub mod view;
 
 use std::path::PathBuf;
@@ -122,8 +124,29 @@ impl Editor {
             self.state.open(path);
         }
         screens::show(ui, &mut self.state, &self.registry);
+        self.settle(ui);
         while let Some(action) = self.state.take_action() {
             self.act(&action);
+        }
+    }
+
+    /// Takes what was typed once the person is done with the box, and ends the step that a
+    /// drag was once the pointer lets go.
+    fn settle(&mut self, ui: &Ui) {
+        let (down, called_off) = ui.input(|input| {
+            (
+                input.pointer.any_down(),
+                input.key_pressed(egui::Key::Escape),
+            )
+        });
+        let focused = ui.memory(|memory| memory.focused());
+        let typing = self.state.typing.as_ref().map(|typing| typing.id);
+        if typing.is_some() && typing != focused {
+            self.state.end_typing(called_off);
+        }
+        if !down {
+            self.state.held = None;
+            self.state.finish();
         }
     }
 

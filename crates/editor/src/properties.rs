@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use placewright_classdata::api::{declared, withheld, Declared};
 use placewright_core::value::{CFrame, UDim};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value, ValueType};
 
 /// The groups that come first, in the order Studio has them.
 const FIRST: &[&str] = &[
@@ -19,6 +19,10 @@ const FIRST: &[&str] = &[
     "Part",
     "Assembly",
 ];
+
+/// The groups of what is no property.
+pub const ATTRIBUTES: &str = "Attributes";
+pub const TAGS: &str = "Tags";
 
 /// What a row of the properties is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +41,14 @@ pub struct Property {
     pub class: String,
     /// `None` where what is selected has different ones.
     pub value: Option<Value>,
+    /// What the last one selected has, whatever the others do.
+    pub last: Value,
+    /// What it can be given. `None` for what is no value, such as a tag.
+    pub value_type: Option<ValueType>,
+    /// The class an instance it names has to be of.
+    pub wants: Option<String>,
+    /// Whether anyone can give it another value.
+    pub can_change: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,13 +74,8 @@ pub fn of(model: &DataModel, ids: &[InstanceId]) -> Vec<Group> {
     let class = model.class_name(last).map(|class| class.to_string());
     let class = class.unwrap_or_default();
     let mut groups: Vec<Group> = FIRST.iter().map(|name| group(name)).collect();
-    let mut put = |into: &str, kind: Kind, name: String, value: Option<Value>| {
-        let property = Property {
-            name,
-            kind,
-            class: class.clone(),
-            value,
-        };
+    let mut put = |into: &str, mut property: Property| {
+        property.class.clone_from(&class);
         match groups.iter_mut().find(|group| group.name == into) {
             Some(group) => group.properties.push(property),
             None => {
@@ -78,22 +85,37 @@ pub fn of(model: &DataModel, ids: &[InstanceId]) -> Vec<Group> {
             }
         }
     };
-    put("Data", Kind::Property, "ClassName".to_owned(), {
-        let same = rest
-            .iter()
-            .all(|id| model.class_name(*id).is_ok_and(|other| *other == *class));
-        same.then(|| class.as_str().into())
-    });
-    for (name, into) in listed(model, &class) {
+    let same = rest
+        .iter()
+        .all(|id| model.class_name(*id).is_ok_and(|other| *other == *class));
+    let name = Value::string(class.as_str());
+    let name = Property::new(Kind::Property, "ClassName".to_owned(), name, same);
+    put("Data", name);
+    for (name, listed) in listed(model, &class) {
+        // No instance is a value too, which can be made one.
+        let no_instance = listed.value_type == ValueType::Instance;
+        let held = |id: InstanceId| {
+            let value = model.get(id, &name);
+            value.map(|value| match value {
+                Value::Nil if no_instance => Value::Instance(None),
+                value => value,
+            })
+        };
         // One the engine knows nothing of reads as nothing.
-        let Some(value) = model.get(last, &name).ok().filter(|v| *v != Value::Nil) else {
+        let Some(value) = held(last).ok().filter(|v| *v != Value::Nil) else {
             continue;
         };
-        let others: Result<Vec<Value>, _> = rest.iter().map(|id| model.get(*id, &name)).collect();
+        let others: Result<Vec<Value>, _> = rest.iter().map(|id| held(*id)).collect();
         // One that some have not is not theirs together.
         let Ok(others) = others else { continue };
         let same = others.iter().all(|other| *other == value);
-        put(into, Kind::Property, name, same.then_some(value));
+        let property = Property {
+            value_type: Some(listed.value_type),
+            wants: listed.wants,
+            can_change: listed.can_change,
+            ..Property::new(Kind::Property, name, value, same)
+        };
+        put(listed.group, property);
     }
     let of_rest: Vec<_> = rest
         .iter()
@@ -106,7 +128,12 @@ pub fn of(model: &DataModel, ids: &[InstanceId]) -> Vec<Group> {
             .collect();
         let Some(others) = others else { continue };
         let same = others.iter().all(|other| **other == value);
-        put("Attributes", Kind::Attribute, name, same.then_some(value));
+        let property = Property {
+            value_type: type_of(&value),
+            can_change: true,
+            ..Property::new(Kind::Attribute, name, value, same)
+        };
+        put(ATTRIBUTES, property);
     }
     let tags = |id: InstanceId| -> Vec<String> {
         let tags = model
@@ -123,7 +150,11 @@ pub fn of(model: &DataModel, ids: &[InstanceId]) -> Vec<Group> {
         .iter()
         .filter(|tag| others.iter().all(|other| other.contains(*tag)))
     {
-        put("Tags", Kind::Tags, tag.clone(), Some(Value::Nil));
+        let property = Property {
+            can_change: true,
+            ..Property::new(Kind::Tags, tag.clone(), Value::Nil, true)
+        };
+        put(TAGS, property);
     }
     groups.retain(|group| !group.properties.is_empty());
     groups
@@ -136,8 +167,55 @@ fn group(name: &str) -> Group {
     }
 }
 
-/// The properties of a class that are shown, by name, each with its group.
-fn listed(model: &DataModel, class: &str) -> Vec<(String, &'static str)> {
+impl Property {
+    fn new(kind: Kind, name: String, last: Value, same: bool) -> Property {
+        Property {
+            name,
+            kind,
+            class: String::new(),
+            value: same.then(|| last.clone()),
+            last,
+            value_type: None,
+            wants: None,
+            can_change: false,
+        }
+    }
+}
+
+/// The type of an attribute's value. `None` for one that is only shown.
+pub fn type_of(value: &Value) -> Option<ValueType> {
+    Some(match value {
+        Value::Bool(_) => ValueType::Bool,
+        Value::Int(_) | Value::Number(_) => ValueType::Number,
+        Value::String(_) => ValueType::String,
+        Value::Vector2(_) => ValueType::Vector2,
+        Value::Vector3(_) => ValueType::Vector3,
+        Value::CFrame(_) => ValueType::CFrame,
+        Value::Color3(_) => ValueType::Color3,
+        Value::Enum(item) => ValueType::Enum(item.enum_name.clone()),
+        Value::UDim(_) => ValueType::UDim,
+        Value::UDim2(_) => ValueType::UDim2,
+        Value::NumberRange(_) => ValueType::NumberRange,
+        Value::Rect(_) => ValueType::Rect,
+        Value::NumberSequence(_) => ValueType::NumberSequence,
+        Value::ColorSequence(_) => ValueType::ColorSequence,
+        Value::Font(_) => ValueType::Font,
+        other => {
+            ValueType::Other(placewright_classdata::brick_name(other).map(|_| "BrickColor".into())?)
+        }
+    })
+}
+
+/// What is known of a property that is shown, whatever its value is.
+struct Listed {
+    group: &'static str,
+    value_type: ValueType,
+    wants: Option<String>,
+    can_change: bool,
+}
+
+/// The properties of a class that are shown, by name.
+fn listed(model: &DataModel, class: &str) -> Vec<(String, Listed)> {
     let classes = model.class_db();
     let mut all = std::collections::BTreeMap::new();
     let mut at = classes.class(class);
@@ -150,10 +228,18 @@ fn listed(model: &DataModel, class: &str) -> Vec<(String, &'static str)> {
             let Some((_, Declared::Property(known))) = declared(class, &property.name) else {
                 continue;
             };
-            if withheld(known.read).is_none() && &*property.name != "ClassName" {
-                all.entry(property.name.to_string())
-                    .or_insert(known.category);
+            if withheld(known.read).is_some() || &*property.name == "ClassName" {
+                continue;
             }
+            let is_instance = property.value_type == ValueType::Instance;
+            let wants = known.kind.detail.filter(|_| is_instance);
+            let listed = || Listed {
+                group: known.category,
+                value_type: property.value_type.clone(),
+                wants: wants.map(str::to_owned),
+                can_change: !tags.read_only && withheld(known.write).is_none(),
+            };
+            all.entry(property.name.to_string()).or_insert_with(listed);
         }
         at = info.superclass().and_then(|class| classes.class(class));
     }

@@ -5,7 +5,9 @@ use std::rc::{Rc, Weak};
 
 use crate::tree_support::{model, named};
 use placewright_core::value::CFrame;
-use placewright_core::{flush, DataModel, Error, Listener, Signal, Value, FLUSH_DEPTH_LIMIT};
+use placewright_core::{
+    flush, DataModel, Error, InstanceId, Listener, Signal, Value, FLUSH_DEPTH_LIMIT,
+};
 
 fn counter(count: &Rc<Cell<u32>>) -> Listener {
     let count = count.clone();
@@ -558,4 +560,37 @@ fn a_change_below_an_instance_is_another_number_and_motion_is_not() {
     assert!(changed(&dm));
     dm.destroy(part).unwrap();
     assert!(changed(&dm), "one was destroyed");
+}
+
+#[test]
+fn what_an_editor_took_away_is_put_back_as_it_was() {
+    let dm = model();
+    let mut dm = dm.borrow_mut();
+    let top = dm.create("Folder").unwrap();
+    let all: Vec<InstanceId> = (0..3)
+        .map(|_| {
+            let id = dm.create("Part").unwrap();
+            dm.set_parent(id, Some(top)).unwrap();
+            id
+        })
+        .collect();
+    assert_eq!(dm.place_among(all[1]), Ok(Some(1)));
+    dm.set_parent(all[1], None).unwrap();
+    assert_eq!(dm.place_among(all[1]), Ok(None));
+    dm.set_parent(all[1], Some(top)).unwrap();
+    assert_eq!(dm.place_among(all[1]), Ok(Some(2)));
+    dm.put_among(all[1], 1).unwrap();
+    assert_eq!(dm.children(top).unwrap(), all);
+    dm.put_among(all[0], 9).unwrap();
+    assert_eq!(dm.children(top).unwrap(), [all[1], all[2], all[0]]);
+
+    // A property that was never set is then set no more.
+    assert_eq!(dm.set_value(all[0], "Transparency"), Ok(None));
+    dm.set(all[0], "Transparency", Value::Number(0.5)).unwrap();
+    dm.put_back(all[0], "Transparency", None).unwrap();
+    assert_eq!(dm.set_value(all[0], "Transparency"), Ok(None));
+    let half = Value::Number(0.5);
+    dm.put_back(all[0], "Transparency", Some(half.clone()))
+        .unwrap();
+    assert_eq!(dm.get(all[0], "Transparency"), Ok(half));
 }
