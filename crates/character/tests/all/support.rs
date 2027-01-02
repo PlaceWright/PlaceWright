@@ -15,15 +15,15 @@ use placewright_testworld::{self, anchored, Simulation};
 
 /// A world with one character in it.
 pub struct World {
-    world: world::World,
+    world: placewright_testworld::World,
     pub simulation: Rc<RefCell<Simulation>>,
     pub character: Character,
 }
 
 impl Deref for World {
-    type Target = world::World;
+    type Target = placewright_testworld::World;
 
-    fn deref(&self) -> &world::World {
+    fn deref(&self) -> &placewright_testworld::World {
         &self.world
     }
 }
@@ -52,7 +52,7 @@ impl World {
     }
 
     pub fn over(model: DataModel, character: Character) -> World {
-        let world = world::World::over(model);
+        let world = placewright_testworld::World::over(model);
         let simulation = Simulation::attach(&world.runtime);
         World {
             world,
