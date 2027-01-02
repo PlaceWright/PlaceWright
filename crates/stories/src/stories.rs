@@ -23,6 +23,9 @@ pub const LONGEST: u32 = 8192;
 /// What a `require` says of a module that failed, as the engine words it.
 const NO_REASON: &str = "Requested module experienced an error while loading";
 
+/// What is written of a script that ran for too long.
+const STOPPED: &str = "Script timeout: exhausted allowed execution time";
+
 /// The longest side of a story's picture.
 const LONGEST_PICTURE: f32 = 8192.0;
 
@@ -557,6 +560,11 @@ impl Stories {
                 );
             }
             Event::Line(line) => {
+                // Nothing in the runtime hears that it was stopped, the host included.
+                let is_stopped = line.text.contains(STOPPED) && line.level == OutputLevel::Error;
+                if is_stopped && self.panes[at].stands == Stands::Loading {
+                    self.panes[at].stands = Stands::Wrong(line.text.clone());
+                }
                 // Each size writes what the others do.
                 let first = at == 0;
                 if self.written.insert(line.text.clone()) || first {
