@@ -1,7 +1,8 @@
 //! Reads a project folder in Rojo's format into the tree a place file loads as, knows for
 //! each instance which files it came from and where in them, and writes: a whole tree as a
 //! new folder ([`Folder`]), a change back to the file it came from ([`Changes`]), or a
-//! project as one place file ([`Project::write_place`]).
+//! project as one place file ([`Project::write_place`]). [`merge`] joins three versions of
+//! one file.
 //!
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
@@ -13,6 +14,7 @@
 
 mod json;
 mod luau;
+pub mod merge;
 mod open;
 mod over;
 mod problem;
@@ -75,6 +77,12 @@ pub struct Loaded {
     /// in the project, `warnings` says it.
     pub skipped: Vec<Skipped>,
     pub files: BTreeSet<PathBuf>,
+}
+
+/// The one path a file or folder has, by whatever way it was come to, as an opened place gives
+/// them. One that is not there is made absolute and no more.
+pub fn whole(path: &Path) -> PathBuf {
+    open::whole(path)
 }
 
 /// Reads a project: a `.project.json` file, or a folder with a `default.project.json`.

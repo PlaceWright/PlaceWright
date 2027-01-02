@@ -68,6 +68,12 @@ impl World {
         }
     }
 
+    /// Another `ScreenGui` of the player's.
+    pub fn another_screen(&mut self, order: f64) -> InstanceId {
+        let own = self.model.parent(self.screen).unwrap().unwrap();
+        self.put(own, "ScreenGui", &[("DisplayOrder", Value::Number(order))])
+    }
+
     pub fn put(&mut self, parent: InstanceId, class: &str, set: &[(&str, Value)]) -> InstanceId {
         let id = self.model.create(class).unwrap();
         for (name, value) in set {

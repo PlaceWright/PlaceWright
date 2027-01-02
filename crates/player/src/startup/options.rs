@@ -10,7 +10,8 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                           [--scale <number>] [--locale <id>]
                           [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10] [--resolution <share>]
-                          [--save <folder>]
+                          [--save <folder>] [--keep-window <file>]
+                          [--until-input-ends]
                           [--loading-screenshot <file.png>] [--timings]
                           [--device-timings] [--unpaced]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
@@ -95,6 +96,12 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
   --windowed           open in a window. Without either a packaged game opens as
                        its developer chose, and anything else in a window, as does
                        a run with --host or --size. F11 goes from one to the other
+  --keep-window <file> open the window where and as large as this file says, and
+                       behind the one that is typed in; and write there where it
+                       is as it closes. With no such file it opens as usual
+  --until-input-ends   close when standard input ends, for a program that starts this
+                       one. A line before the end says that what is printed is still
+                       read. Closed by hand, it then ends well though a script failed
   --locale <id>        the player's language and country, such as de-at, instead of
                        what the system is set to. A hidden run without it is
                        en-us, so its pictures are the same on any machine
@@ -165,6 +172,10 @@ pub struct Options {
     pub fullscreen: Option<bool>,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
+    /// The file the window's place on the screen is kept in, for the next run.
+    pub keep_window: Option<String>,
+    /// Whether the game closes when this process's input ends.
+    pub until_input_ends: bool,
     /// The display's scale, if not what the system says.
     pub scale: Option<f64>,
     /// The player's locale.
@@ -211,6 +222,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut hidden = false;
     let mut unpaced = false;
     let mut size = None;
+    let mut keep_window = None;
+    let mut until_input_ends = false;
     let mut scale = None;
     let mut locale = None;
     let mut fullscreen = None;
@@ -295,6 +308,10 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                         .ok_or("`--size` needs a size, such as 1280x720")?,
                 );
             }
+            "--keep-window" => {
+                keep_window = Some(rest.next().ok_or("`--keep-window` needs a file")?.clone());
+            }
+            "--until-input-ends" => until_input_ends = true,
             "--host" => host = true,
             "--host-address" => {
                 let text = rest.next().ok_or("`--host-address` needs an IP address")?;
@@ -381,6 +398,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         unpaced,
         fullscreen,
         size,
+        keep_window,
+        until_input_ends,
         scale,
         locale: locale.unwrap_or_else(|| match hidden {
             true => "en-us".to_owned(),

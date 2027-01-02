@@ -111,8 +111,7 @@ fn read_over(path: &Path, world: Option<&Path>, classes: &ClassDb) -> Result<Pro
             project.wants_place()?;
             let bytes = place_bytes(world)?;
             // One file has one path, by whatever way it was come to.
-            let whole = std::fs::canonicalize(world).map(without_prefix);
-            let world = whole.unwrap_or_else(|_| absolute(world));
+            let world = whole(world);
             over::lay(project, &world, &bytes, classes)
         }
     }
@@ -208,6 +207,11 @@ pub fn name_of(path: &Path) -> String {
         let stem = file.file_stem().unwrap_or_default();
         stem.to_string_lossy().into_owned()
     })
+}
+
+pub(crate) fn whole(path: &Path) -> PathBuf {
+    let whole = std::fs::canonicalize(path).map(without_prefix);
+    whole.unwrap_or_else(|_| absolute(path))
 }
 
 fn absolute(path: &Path) -> PathBuf {

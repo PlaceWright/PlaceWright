@@ -45,7 +45,7 @@ pub(crate) fn at<'n>(node: &'n Node, steps: &[Step]) -> Option<&'n Node> {
 }
 
 /// What a line is set in by.
-fn indent(text: &str, at: usize) -> &str {
+pub(crate) fn indent(text: &str, at: usize) -> &str {
     let start = text[..at].rfind('\n').map_or(0, |before| before + 1);
     let line = &text[start..];
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
@@ -59,12 +59,12 @@ fn printed(out: &Out, indent: &str, style: &Style) -> String {
 
 /// Puts a value in the place of another. Where both are of one shape only what differs in
 /// them changes, so a list with a line for each number keeps its lines.
-pub(crate) fn replace(text: &str, old: &Node, new: &Node, edits: &mut Vec<Edit>) {
+pub(crate) fn replace(text: &str, old: &Node, new: &Node, style: &Style, edits: &mut Vec<Edit>) {
     match (&old.value, &new.value) {
         (Json::Number(a), Json::Number(b)) if is_same_number(a, b) => {}
         (Json::Array(a), Json::Array(b)) if a.len() == b.len() => {
             for (old, new) in a.iter().zip(b) {
-                replace(text, old, new, edits);
+                replace(text, old, new, style, edits);
             }
         }
         (Json::Object(a), Json::Object(b))
@@ -72,15 +72,14 @@ pub(crate) fn replace(text: &str, old: &Node, new: &Node, edits: &mut Vec<Edit>)
         {
             for (name, new) in b {
                 if let Some(old) = field(old, name) {
-                    replace(text, old, new, edits);
+                    replace(text, old, new, style, edits);
                 }
             }
         }
         _ if on_one_line(old) == on_one_line(new) => {}
         _ => {
             let out = Out::Value(new.clone());
-            let style = Style::of(text);
-            let new = printed(&out, indent(text, old.span.start), &style);
+            let new = printed(&out, indent(text, old.span.start), style);
             edits.push((old.span.clone(), new));
         }
     }

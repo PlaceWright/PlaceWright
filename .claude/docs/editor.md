@@ -224,15 +224,18 @@ It is built only when it is shown to be needed: for speed if [measurements](#lar
 ## The dev runner
 
 ```text
-placewright-cli dev [<placewright.toml>] [--place <id>] [--clients <n>] [--lag <ms>]
+placewright-cli dev [<placewright.toml>] [--place <id>] [--player <file>] [--trust | --no-compile]
+                    [--clients <n>] [--lag <ms>] [-- <player options>]
 placewright-cli test [<placewright.toml | place | package>]
 ```
+
+What is built of it is in [the dev runner's design](design/dev-runner.md).
 
 - **`dev`** runs the game from its folder in a window and watches the files. A saved script restarts the game. The restart is what has to be fast; keeping a game's state across a changed module is not promised, because Luau modules hold state and connections that cannot be moved in general.
 - **Several clients** run with a real server between them, with lag added if asked. Teleports go between the project's own places.
 - **The inspector** is a panel in the same window: the tree of the server and of each client, live properties, search, the remotes as they pass, pause, and one step at a time.
 - **roblox-ts** projects are compiled by their own `rbxtsc`, which `dev` starts in watch mode, showing its errors with the game's. That runs programs out of the project's folder, so the first time a folder is opened it asks whether the folder is trusted.
-- **Errors name the source.** The position in the Luau is always given. The position in the TypeScript is given where it can be told; whether the compiler can say is checked in M14 slice 2.
+- **Errors name the source.** The position in the Luau is always given. The file of the TypeScript is given with it, and the line there [where it can be told](design/dev-runner.md#errors-name-the-source), as the compiler keeps no record of it.
 - **`test`** runs the project's tests with no window, prints the results, writes them in a form code editors and build servers read, and fails if one fails.
 - **Interface stories** show one piece of the interface alone, at several screen sizes, with controls for its values. A saved file unmounts it and mounts it again with the same values.
 
@@ -312,7 +315,7 @@ The editor has the part of git that is used every day, and shows what other git 
 - **Changes are seen in the view:** what moved has a ghost where it was, and what was added or removed is marked by colour and by a sign, so that colour is not the only difference.
 - **Changes are said in words,** as "Bridge moved 3 studs", with the lines of the file a click away.
 - **An instance's history:** the commits that changed it, by whom and when.
-- **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A `.rbxm` is a tree of instances too and is joined the same way, with [terrain](#joining-terrain) cell by cell. Only the shape inside one union is one side's or the other's whole.
+- **A clash is settled by looking.** The editor does not read a file with git's conflict marks in it. It takes the three versions git holds (the common one, ours and theirs), joins them instance by instance and property by property, and asks only where both sides changed the same property, or one changed what the other deleted. Each choice is shown in the view, and the file is written once all are made. A `.rbxm` is a tree of instances too and is joined the same way, with [terrain](#joining-terrain) cell by cell. [How the files are joined](design/joining-files.md) is built. Only the shape inside one union is one side's or the other's whole.
 - **It never acts by itself.** It makes no commit, pull or push unasked. Before it switches a branch or pulls, unsaved work is saved, and where uncommitted work would be in the way it stops and says so.
 
 - **A place with its own repository** is marked, and its changes are listed apart. A commit there is made in the place first and then in the project, which notes the place's new commit, and the editor pushes the place before the project, so that no one is given a project that names a commit they cannot get. **Proposed:** a branch is switched in the project alone unless the person ticks the place too.
@@ -330,7 +333,7 @@ The editor has the part of git that is used every day, and shows what other git 
 - **Questions are about areas, not voxels.** Voxels to ask about that touch are one area, shown in the view, and the answer is ours, theirs or the common version. A chunk that is the same in two of the three versions is settled without looking at its voxels.
 - **Borders** where one side's work meets the other's may have a step in them. The editor marks them to be looked at; it smooths nothing unasked.
 - **Custom materials** are joined by slot. Where both sides filled one free slot with different materials, one moves to another free slot and its voxels with it. With no slot free, it is asked about.
-- **From other tools:** `placewright-cli merge-file <common> <ours> <theirs>` joins world files and terrain with no window, and fails, leaving our file as it was, where something must be asked. Git can be told to use it for `.model.json` and `.rbxm` files, so a merge in a terminal or a code editor asks for help only when it must. Git takes such a command only from each computer's own settings, so the editor offers to set it up, once for each. A merge made on a hosting site's page does not use it.
+- **From other tools:** `placewright-cli merge-file <common> <ours> <theirs>` joins world files and terrain with no window, and fails, leaving our file as it was, where something must be asked. Git can be [told to use it](design/joining-files.md#as-a-merge-driver) for every file of a world, so a merge in a terminal or a code editor asks for help only when it must. Git takes such a command only from each computer's own settings, so the editor offers to set it up, once for each. A merge made on a hosting site's page does not use it.
 - **What it does not help:** every commit of a changed terrain keeps another copy of the file. One file for each region would keep less, but Rojo maps terrain from one file, so it stays one until real projects show the need.
 
 ### How git is run
@@ -343,7 +346,7 @@ The editor has the part of git that is used every day, and shows what other git 
 
 **A game can be made and shipped with no Roblox account.** Who also wants it on Roblox gives their own API key, and the editor uploads the project's assets, keeps which has which id, and writes places that open in Studio with those ids. Nothing else in the editor asks for a key, and no build of ours needs an upload.
 
-How it is done below is **Proposed**.
+The source files keep an asset's path after it is uploaded, and not its id. How the rest is done below is **Proposed**.
 
 **An asset is a file in the project,** named by its path, as `asset://images/door.png` for `assets/images/door.png`, in properties and in scripts alike. It works at once, with no id. What a game already names by id, as `rbxassetid://123`, stays as it is, with its file [named for the id](packager.md#the-games-own-assets). The source files keep the path after an upload too: a changed image gets a new id on Roblox, and would otherwise change every file that shows it.
 
@@ -425,7 +428,7 @@ An update that asks for more is off until the person agrees again. The [rule tha
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `placewright-project` | Reading and writing project folders, where each property came from, watching, the cache | place, classdata, core |
+| `placewright-project` | Reading and writing project folders, where each property came from, joining three versions of a file, watching, the cache | place, terrain, classdata, core |
 | `placewright-editor` | The window, its commands, its tools, and its themes | project, plugins, packager, and what the player depends on |
 | `vscode/`, not a crate | The VS Code extension, in TypeScript | Nothing of ours; it talks to the programs |
 | `placewright-plugins` | Running plugins, their permissions and what they are given; no window | project, script |
@@ -481,7 +484,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M14: Dev runner (L)
 
-**Progress:** slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). The study that slice 6 begins with is [done](design/tests-and-stories.md#interface-stories): a React story runs unchanged.
+**Progress:** slices 1 and 2 are built: [`placewright-cli dev`](design/dev-runner.md) plays a game from its source, starts it again at a save, runs a roblox-ts project's compiler once the folder is trusted, and names the file and line of an error. Their checks pass, with [the times](design/dev-runner.md#measured) there. Slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). The study that slice 6 begins with is [done](design/tests-and-stories.md#interface-stories): a React story runs unchanged.
 
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.
@@ -495,7 +498,7 @@ A made world of 50,000 plain parts in models, in milliseconds. Each number is th
 
 ### M15: Editor (XL)
 
-**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library.
+**Progress:** slice 1 is built but for opening a project, as the editor still opens a place by itself: [the editor's window](design/editor-window.md). So is the terrain half of slice 7, [joining three versions](design/terrain.md#joining-three-versions), as a library. The joining for slices 6 and 7 is built, [three versions of a file](design/joining-files.md) with their questions and `merge-file`; the editor's screens for it are not.
 
 1. **The window, and [opening a project](#opening-a-project).** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files. A place file and a Rojo project are each made a project and opened, with the place file and the Rojo project's own files as they were, byte for byte; a Rojo folder that a project lists opens that project; and one at the top of its own repository can be left as it is. The two choices that need git come with slice 6.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.

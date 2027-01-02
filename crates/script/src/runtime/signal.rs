@@ -207,6 +207,23 @@ pub(crate) fn flush_if_immediate(shared: &Shared) {
     shared.flush_depth.set(depth);
 }
 
+/// Sets a property as [`DataModel::set`] does. Where events are heard at once, those of
+/// the property itself are heard before what it pulls along is set.
+pub(crate) fn set(
+    shared: &Shared,
+    id: InstanceId,
+    name: &str,
+    value: Value,
+) -> Result<(), placewright_core::Error> {
+    let pulled = shared.model.borrow_mut().set_first(id, name, value)?;
+    if pulled.is_some() {
+        flush_if_immediate(shared);
+        // A listener may have destroyed it, which leaves nothing to pull.
+        let _ = shared.model.borrow_mut().pull(id, pulled);
+    }
+    Ok(())
+}
+
 /// Makes a change that some events are to be heard ahead of where events are heard at
 /// once. `foretell` queues those, as [`DataModel::foretell_move`] and
 /// [`DataModel::foretell_destroy`] do; their listeners run, and then `change` is made.

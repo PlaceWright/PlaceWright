@@ -77,7 +77,7 @@ Every unanchored part is simulated by one side: the server, or the client of one
 
 ### What a client's scripts make
 
-An unanchored part that a client's own script made or cloned is simulated by that client, as on Roblox, and nothing of it is sent: shells, rubble, a local copy of a character. What is local is what the [`Mirror`](client-and-server.md) does not hold (`DataModel::is_held_by_host`); `Physics::simulate_local` and `local.rs` in the physics crate do the rest. The server's part in it is none: it is told of no such part, names none and fires no `Touched` for one. What follows is as Studio does it, but for [gap 83](known-gaps.md).
+An unanchored part that a client's own script made or cloned is simulated by that client, as on Roblox, and nothing of it is sent: shells, rubble, a local copy of a character. What is local is what the [`Mirror`](client-and-server.md) does not hold (`DataModel::is_held_by_host`); `Physics::simulate_local` and `local.rs` in the physics crate do the rest. The server's part in it is none: it is told of no such part, names none and fires no `Touched` for one. What follows is as Studio does it, but for [gap 84](known-gaps.md).
 
 | A local part | What happens |
 |---|---|

@@ -121,7 +121,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 153. The height of the top bar, which is the inset of a `ScreenGui`, and whether it is the same at every window size and display scale. The design has 58 of the game's pixels.
 154. Where a `ScreenGui` with each `ScreenInsets` begins and how large it is; above all `TopbarSafeInsets`, which the design gives the whole width of the bar.
 155. Whether `MouseEnter`, `MouseMoved` and `InputBegan` with `MouseMovement` fire on an object that another one covers. The design fires them on all.
-156. What a button with `Active` off fires. The design fires `MouseButton1Click` and not `Activated`, and lets the press through to the game.
 157. What a press tells: down to which object `InputBegan` goes, whether `InputEnded` goes to the object pressed or to the one the button comes up over, and whether `MouseButton1Up` fires on a button that was not pressed. The design goes by what is under the pointer.
 158. When a `TextBox` takes the focus, on the press or the release; what Escape does; and what `FocusLost` gives for each way of losing it. The design takes it on the press, and says Enter only for Enter.
 159. How far a notch of the wheel scrolls, whether it moves smoothly, and what it does on a frame that scrolls only across. The design moves 100 pixels at once, and scrolls across.

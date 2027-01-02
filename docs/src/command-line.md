@@ -36,8 +36,10 @@ placewright-cli help                      # every command and option
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
 | `test <placewright.toml, place or package>` | Runs the [Lunit tests](#run-your-tests) of a roblox-ts game |
+| `dev <project or place>` | [Plays your game while you write it](#play-while-you-write): in a window, started again each time you save |
 | `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
 | `export <project> <file>` | Writes such a folder as [one place file](#make-a-place-file-from-a-folder) |
+| `merge-file <common> <ours> <theirs>` | Joins two people's changes to one world file. [Git can run it for you](#merge-worlds-in-git) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
 
 `<place>` is a `.rbxl` or `.rbxlx` file, or a [Rojo project](project-file.md#a-place-that-is-a-folder): its `.project.json` or its folder. A project that a `placewright.toml` beside or above it gives a [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) is opened over that.
@@ -77,6 +79,30 @@ A package with no place of its own is tested by its `package.json`.
 It ends with exit code 0 if all passed, 1 if a test failed or a test file did not load, and 2 if nothing could be tested.
 
 Waiting costs no time: a test that waits 5 seconds is over at once. Data stores are empty at the start and kept in memory.
+## Play while you write
+
+```sh
+placewright-cli dev
+```
+
+Run this in the folder of your `placewright.toml`. Your game opens in a window. Save a script, a model or any other file it is made of, and it starts again with the change, in about a second for a small place. Closing the window, or Ctrl-C, ends it.
+
+- Name another `placewright.toml`, a [Rojo project](project-file.md#a-place-that-is-a-folder) or a place file after `dev` to play that. `--place <id>` plays another place of your game than the start place.
+- An error in a script names the file and line to open.
+- If a file cannot be read, such as a `.project.json` with a comma missing, `dev` says where, and the game you have open runs on until you put it right.
+- Each start is a new game. What your scripts saved with `DataStoreService` is kept.
+
+What comes after `--` goes to the player, such as `placewright-cli dev -- --size 800x600`.
+
+### With roblox-ts
+
+If your project has a `tsconfig.json` and its `package.json` lists `roblox-ts`, `dev` runs its compiler too, so one command takes you from a saved `.ts` file to the running game. You need [Node.js](https://nodejs.org), and to have run `npm install`.
+
+The compiler is a program from the project's own folder, so the first time, `dev` asks whether you trust that folder. **Say yes only if you trust whoever made it:** such a program can do anything on your computer. `--trust` says yes without being asked.
+
+An error names your `.ts` file, with the compiled Luau file and its line after it. roblox-ts keeps no record of which line became which, so the line in the `.ts` file is given only where it is clear.
+
+If you start the compiler yourself, add `--no-compile`.
 
 ## Keep a place as a folder
 
@@ -109,6 +135,49 @@ You can give your `placewright.toml` in place of the `.project.json` file. It th
 A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file is written with that world. `export` does not write over that place file: give another name.
 
 It warns you of what a `.rbxl` file has no room for, such as the `CurrentCamera` of a `ViewportFrame`. A `.rbxlx` file keeps it.
+
+## Merge worlds in git
+
+Git merges text by lines. In a world file, two people who change one part in different ways then get a conflict, though their changes fit together. `placewright-cli merge-file` joins the files part by part and property by property instead, and terrain by area. Git can run it for you.
+
+Put these lines in a file called `.gitattributes` at the top of your repository, and commit it:
+
+```
+*.model.json    merge=placewright
+*.meta.json     merge=placewright
+*.project.json  merge=placewright
+*.rbxm          merge=placewright
+*.rbxmx         merge=placewright
+```
+
+Then run these two lines once on each computer, as git takes a command only from a computer's own settings:
+
+```sh
+git config --global merge.placewright.name "PlaceWright"
+git config --global merge.placewright.driver "placewright-cli merge-file --path %P %O %A %B"
+```
+
+`placewright-cli` must be on your `PATH`. If it is not, write its full path there, with `/` between the folders.
+
+`git merge`, `git pull` and `git rebase` now use it. Where both sides changed the same thing, such as where one part stands, git reports a conflict and you read what clashes:
+
+```
+placewright: `world/Bridge.model.json` is not joined, and ours is as it was. Both changed:
+  Bridge.Deck (Part): CFrame is at 7, 9, 0 in ours and at 0, 1, 0 in theirs, and was at 0, 5, 0
+```
+
+The file then holds your version alone, **with no conflict marks in it**: nothing of theirs is in it yet. Put in by hand what you want of theirs, or take their whole file with `git checkout --theirs <file>`. Then run `git add <file>`. In a rebase, "ours" is the branch you rebase onto.
+
+- It may also tell you where two people's terrain meets, so that you can look for a step in the ground there.
+- A merge made on a hosting site's page, such as GitHub's, does not use it. Merge on your computer and push.
+- Scripts are merged by git as before.
+- A `.rbxmx` file that Studio saved is written anew when both sides changed it, so git may show more changed lines than anyone changed.
+
+To join three files yourself, name the one both began from, yours and theirs. The result is written over yours:
+
+```sh
+placewright-cli merge-file before.rbxm mine.rbxm theirs.rbxm
+```
 
 ## Upload to Google Play
 
