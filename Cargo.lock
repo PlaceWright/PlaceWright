@@ -4446,6 +4446,7 @@ dependencies = [
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
+ "placewright-stories",
  "placewright-testkeys",
  "placewright-testkit",
  "placewright-unify",
@@ -5133,6 +5134,33 @@ dependencies = [
  "sqlx",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "placewright-stories"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "egui-winit",
+ "placewright-assets",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-gui",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-project",
+ "placewright-render",
+ "placewright-roles",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-testkit",
+ "placewright-unify",
+ "placewright-view",
+ "pollster",
+ "serde_json",
+ "winit",
 ]
 
 [[package]]

@@ -12,6 +12,7 @@ mod pack;
 mod project;
 mod run;
 mod store_page;
+mod stories;
 mod subscriptions;
 mod test;
 mod tree;
@@ -66,6 +67,17 @@ commands:
                                 yourself. What comes
                                 after -- is for placewright-player; --player
                                 names another one to run
+  stories [<placewright.toml | place | package>] [<story>] [--place <id>]
+      [--size <width>x<height>]... [--set <control>=<value>]...
+      [--list | --screenshot <folder>]
+                                show the interface stories of a game in a window:
+                                each module whose name ends in .story, at several
+                                sizes, with its controls, and loaded again when
+                                a file is saved. --set sets a control, one in a
+                                group as Group.Name. --list names the stories.
+                                --screenshot writes a picture of each size of the
+                                story, or of every story, with no window, and
+                                exits with 1 if one went wrong
   pack <out> [--place <place>] [--side client|server] [--bundle]
                                 write the engine's own images, rig and clips,
                                 and the place as a client is first shown it, as
@@ -198,6 +210,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "run" => run::command(rest),
         "test" => test::command(rest),
         "dev" => dev::command(rest),
+        "stories" => stories::command(rest),
         "tree" => tree::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),

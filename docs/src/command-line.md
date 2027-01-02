@@ -78,6 +78,30 @@ A package with no place of its own is tested by its `package.json`.
 It ends with exit code 0 if all passed, 1 if a test failed or a test file did not load, and 2 if nothing could be tested.
 
 Waiting costs no time: a test that waits 5 seconds is over at once. Data stores are empty at the start and kept in memory.
+
+## See one piece of your interface
+
+If your game has stories for the [UI Labs](https://ui-labs.luau.page) plugin, see them without Studio:
+
+```sh
+placewright-cli stories    # in the folder of your placewright.toml or default.project.json
+```
+
+A window opens with your stories on the left, the one you choose at three screen sizes, and its controls beside it. Save a file it is made of, and it is shown again with the change. The controls stay as you set them.
+
+A story is a module whose name ends in `.story`. React, Roact, Fusion, Vide, Iris and plain stories work as they are, and so do storybooks. Click a picture to use it with the mouse and the keyboard, and press Escape to leave it.
+
+Your game's own scripts do not run, and only the interface is drawn: no world is behind it. If your game is written in roblox-ts, keep `npx rbxtsc -w` running beside it.
+
+| Flag of `stories` | Does |
+|---|---|
+| `<story>` | Shows this story first: `placewright-cli stories window` shows `window.story` |
+| `--size 1280x720` | Shows it at this size. Give it again for more |
+| `--set <control>=<value>` | Sets a control: `--set Title=Shop`, `--set Colour=#ff8800`. One in a group is `Group.Name` |
+| `--list` | Names the stories and opens no window |
+| `--screenshot <folder>` | Writes a picture of the story at each size, and opens no window. With no story named, it does so for all of them. It ends with exit code 1 if one went wrong |
+| `--place <id>` | Takes the stories of this place of your `placewright.toml`, and not the start place |
+
 ## Play while you write
 
 ```sh

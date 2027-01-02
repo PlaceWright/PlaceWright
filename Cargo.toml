@@ -60,6 +60,7 @@ placewright-packager = { path = "crates/packager" }
 placewright-apk = { path = "crates/apk" }
 placewright-download = { path = "crates/download" }
 placewright-editor = { path = "crates/editor" }
+placewright-stories = { path = "crates/stories" }
 placewright-wizard = { path = "crates/wizard" }
 placewright-netstore = { path = "crates/netstore" }
 placewright-admin = { path = "crates/admin" }

@@ -121,21 +121,49 @@ It is in `crates/cli/src/test`: `target.rs` finds what is tested, `harness.luau`
 
 **The environment.** UI Labs runs each story with a `require`, `script` and `_G` of its own, so that a module changed is loaded again. A new runtime for each mounting does that here. The helper package also looks in its module's environment for a table named `__hotreload_env_global_injection__`, with `Unmount`, `Reload`, `StoryJanitor`, `InputListener` and others. Without it `Environment.IsStory()` is false, those functions do nothing and input comes from `UserInputService`, which works here as it does not in a plugin. So it can wait; only `GetJanitor`, which then gives nil, is missed.
 
-**What was run.** A React story of ours (`@rbxts/react` and `@rbxts/react-roblox` 17.3.13, MIT) with six controls and an effect, by a script of 30 lines that does as the table says:
-
-- On the headless core it was mounted in a `ScreenGui`, and its button and rows were there; new values changed the same button in place and took two rows away; unmounting ran the effect's end and left nothing.
-- In the hidden player it was mounted in frames of three sizes and drawn.
-- A function story was mounted and cleaned up. Roact, Fusion, Vide, Iris and generic stories were not run.
+**What was run.** Stories of ours with the libraries themselves, from npm: React 17.3.13, with UI Labs' helper package and with a table written by hand, Roact 3.0.1, Fusion 0.3, Vide 0.6.1 and Iris 2.3.1, and a generic and a function story. Each is mounted and drawn, and but for the function each follows a control. Iris's small icons are images of Roblox's that no game holds, so they are missing. Fusion 0.2 was run as a stand-in alone.
 
 ### `placewright-cli stories`
 
 ```text
-placewright-cli stories [<placewright.toml>] [--place <id>] [<story>] [--size <width>x<height>]...
-                        [--set <control>=<value>]... [--screenshot <folder>] [--list]
+placewright-cli stories [<placewright.toml | place | package>] [<story>] [--place <id>]
+                        [--size <width>x<height>]... [--set <control>=<value>]...
+                        [--list | --screenshot <folder>]
 ```
 
-- **With no more than a project** it opens the dev runner's window: the stories by storybook on the left, the story in the middle, at each of the sizes chosen, and its controls beside it. The list and the controls are the window's own `egui`, not instances, so that a story sees only itself.
-- **Each story at each size is a client runtime of its own,** with that viewport, so `ViewportSize`, `AbsoluteSize` and a `ScreenGui` in a portal are right at every size. The place's own scripts do not run. Its `target` is a `Frame` as large as the screen.
-- **A saved file** ends the runtimes and starts new ones. The values are kept by the window, by the control's name and type: one whose type is another now, or that is no longer in the list or the range, goes back to its default. An `Object` is kept by its path.
-- **`--screenshot`** draws each size to a file with no window, for checks and for [our tests](../editor.md#m14-dev-runner-l).
-- **The host in Luau** is one script of ours, which makes the kinds alike: `mount(story, target, values)`, `change(values)`, `unmount()`. React comes first, then function and generic, which need no library, and then the others.
+All of it is the crate `placewright-stories`; the command reads the arguments. What is shown is found as [`test`](#placewright-cli-test) finds it. The first name that is a file or a folder is the project, and another is the story: by its module, by its full name or by any end of that.
+
+| File in `crates/stories/src` | Is |
+|---|---|
+| `host.luau` | The host in the runtime: finds the stories, makes the kinds alike, and tells each thing as a printed line with a mark |
+| `play.rs` | The runtime of one story at one size |
+| `control.rs` | The controls: what each may be, and what is kept of it |
+| `look.rs` | The story's picture |
+| `stories.rs` | What is looked at, with no window: the list, the chosen story, its sizes, its controls, and loading again |
+| `panel.rs` | It laid out in any `egui` |
+| `canvas.rs`, `shell.rs` | The command's own window |
+| `shot.rs` | Pictures as files |
+
+**In another window,** as the editor's: `Panel::show` lays all of it out, or `list`, `bar`, `pictures`, `controls` and `written` a part each. The window calls `Stories::tick` and then `Stories::draw` with its renderer once for each picture, and shows the `egui` image of the program's own, `TextureId::User(pane.id())`, as the overlay image of that number with the top bit set.
+
+**Each story at each size is a runtime of its own,** with that viewport, so `ViewportSize`, `AbsoluteSize` and a `ScreenGui` in a portal are right at every size. It has a player and no character; the place's own scripts do not run, and neither does its interface. The `target` is a `Frame` as large as the screen. A size is drawn by a renderer of its own on the window's device (`WgpuRenderer::beside`), as each has its own letters and images, and only when it looks other than it did.
+
+**Only the interface is drawn,** over a plain dark or light back: no world, and no `BillboardGui` or `SurfaceGui`. A `ViewportFrame` is.
+
+**A saved file** ends the runtimes and starts new ones. The files are those the place was read from, and the assets folder; their times are looked at five times a second. With the real React a change is on the screen about a second after it is saved. The last picture stays until the new one is whole. A control is kept by its name and type if somebody had set it: one whose type is another now, or that is no longer in the list or the range, goes back to its default, and so does one that nobody had set, so that a new default is seen. What a component itself holds, as by `useState`, begins again.
+
+**The mouse** is in whichever picture it is over. The keyboard and the wheel are the picture's that was clicked, until Escape or a click elsewhere.
+
+**roblox-ts** is not compiled here: run `rbxtsc -w`, or [`dev`](dev-runner.md), beside it.
+
+**`--screenshot`** writes a file for each size, `<story>-<width>x<height>.png`, of the story named or of every one, with no window. It exits with 1 if a story could not be shown or wrote an error.
+
+**Proposed:**
+
+- The sizes at first are one of each kind of screen: 844x390, 1180x820 and 1920x1080.
+- With no story named, the first is shown.
+- A story may run for 3 seconds without yielding, in place of a game's 10: the window stands still as long.
+- A story runs for one second of its own time before its picture is written, so that what comes in with a movement is in.
+- A module that a game's `node_modules` or `_Index` folder holds is no story of the game's.
+
+**The tests** use the game in `fixtures/projects/stories`, whose React, Roact, Fusion, Vide and Iris are stand-ins of ours. No library's own code is in the repo.
