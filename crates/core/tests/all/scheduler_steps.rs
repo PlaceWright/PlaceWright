@@ -207,6 +207,28 @@ fn repeated_one_second_waits_stay_on_the_sixty_step_grid() {
     assert_eq!(resumed_at, expected);
 }
 
+/// Roblox documents that what `task.wait(1)` returns is at least 1. Steps of 1/60 add up
+/// to a little less than some waits, 0.1 seconds among them.
+#[test]
+fn waited_time_is_never_less_than_was_asked_for() {
+    let mut host = Host::new();
+    let s = host.sched.clone();
+    for start in 0..30 {
+        for hundredths in 1..=50u32 {
+            s.borrow_mut()
+                .wait(f64::from(hundredths) / 100.0, hundredths);
+        }
+        for _ in 0..30 + start {
+            host.step(1.0 / 60.0);
+        }
+        assert_eq!(host.waited.len(), 50);
+        for (hundredths, waited) in std::mem::take(&mut host.waited) {
+            let asked = f64::from(hundredths) / 100.0;
+            assert!(waited >= asked, "waited {waited} of {asked}");
+        }
+    }
+}
+
 #[test]
 fn waited_time_is_the_real_elapsed_time() {
     let mut host = Host::new();

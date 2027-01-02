@@ -382,6 +382,8 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 ### M14: Dev runner (L)
 
+**Progress:** the studies that slices 3 and 6 begin with are [done](design/tests-and-stories.md): Lunit and a React story run unchanged.
+
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.
 3. **`test`.** Begins with a trial of Lunit, the roblox-ts test library, on the headless core. **Check:** a real suite gives the same passes and failures as in Studio, and a failing test fails the command.
