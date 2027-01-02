@@ -8,6 +8,7 @@ mod making;
 pub mod parts;
 mod question;
 pub mod style;
+mod uploading;
 mod world;
 
 use egui::{Frame, Margin, Ui};
@@ -28,11 +29,12 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .frame(bar)
         .show(ui, |ui| bar::show(ui, state, registry));
     // Before any tool of the view or a list hears the keys, and none while something is asked.
-    if state.making.is_none() && state.question.is_none() {
+    if state.making.is_none() && state.question.is_none() && state.assets.busy.is_none() {
         bar::shortcuts(ui, state, registry);
     }
     if state.document.is_none() {
         first::show(ui, state);
+        uploading::show(ui, state);
         making::show(ui, state);
         question::show(ui, state);
         first::show_choosing(ui, state);
@@ -46,25 +48,42 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
         .frame(around)
         .show(ui, |ui| world::show(ui, state, registry));
     insert::show(ui, state);
+    uploading::show(ui, state);
     making::show(ui, state);
     question::show(ui, state);
+    first::show_busy(ui, state);
+    first::show_dropping(ui, state);
     first::show_opening(ui, state);
     first::show_choosing(ui, state);
 }
 
 /// The panels of one side, each a tab where there are several.
 fn show_side(ui: &mut Ui, state: &mut State, registry: &Registry, side: Side) {
-    let of_side = registry.panels.iter().filter(|panel| panel.side == side);
-    let shown: Vec<&Panel> = of_side.filter(|panel| state.panel(panel).shown).collect();
+    let of_side: Vec<&Panel> = (registry.panels.iter())
+        .filter(|panel| panel.side == side)
+        .collect();
+    let wanted = |panel: &&Panel| state.wanted_panel.as_ref() == Some(&panel.id);
+    if let Some(panel) = of_side.iter().copied().find(wanted) {
+        state.wanted_panel = None;
+        bring_to_front(state, panel, &of_side);
+        let PanelPrefers { size, .. } = state.panel(panel);
+        state.set_panel(panel, PanelPrefers { shown: true, size });
+    }
+    let shown: Vec<&Panel> = of_side
+        .into_iter()
+        .filter(|panel| state.panel(panel).shown)
+        .collect();
     let in_front = |panel: &&&Panel| state.tabs.contains(&panel.id);
     let Some(&front) = shown.iter().find(in_front).or(shown.first()) else {
         return;
     };
     let size = state.panel(front).size;
+    // Each tab has a size of its own: pictures want more room than lines of words.
+    let id = egui::Id::unique(("side", &front.id));
     let (panel, room) = match side {
-        Side::Left => (egui::Panel::left("left"), ui.available_width()),
-        Side::Right => (egui::Panel::right("right"), ui.available_width()),
-        Side::Below => (egui::Panel::bottom("below"), ui.available_height()),
+        Side::Left => (egui::Panel::left(id), ui.available_width()),
+        Side::Right => (egui::Panel::right(id), ui.available_width()),
+        Side::Below => (egui::Panel::bottom(id), ui.available_height()),
     };
     let most = (room * 0.6).max(LEAST_PANEL);
     let frame = Frame::new()
@@ -96,13 +115,18 @@ fn show_side(ui: &mut Ui, state: &mut State, registry: &Registry, side: Side) {
     }
 }
 
+/// Has one panel of those on a side be the tab that is shown.
+fn bring_to_front(state: &mut State, panel: &Panel, of_side: &[&Panel]) {
+    let other = |id: &String| !of_side.iter().any(|other| other.id == *id);
+    state.tabs.retain(other);
+    state.tabs.push(panel.id.clone());
+}
+
 fn tabs(ui: &mut Ui, state: &mut State, shown: &[&Panel], front: &Panel) {
     ui.horizontal(|ui| {
         for panel in shown {
             if parts::tab(ui, state, &panel.name, panel.id == front.id).clicked() {
-                let of_side = |id: &String| !shown.iter().any(|other| other.id == *id);
-                state.tabs.retain(of_side);
-                state.tabs.push(panel.id.clone());
+                bring_to_front(state, panel, shown);
             }
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

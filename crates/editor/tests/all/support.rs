@@ -1,6 +1,8 @@
 //! An editor with a canvas and no window, and what a person does in it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use egui::accesskit::{Node, Role, TreeUpdate};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Theme, Vec2};
@@ -30,6 +32,19 @@ pub fn folder(name: &str) -> PathBuf {
     process::folder(env!("CARGO_TARGET_TMPDIR"), "editor", name)
 }
 
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|why| why.to_string())
+    }
+}
+
 pub struct Screen {
     pub editor: Editor,
     pub canvas: Canvas,
@@ -37,6 +52,8 @@ pub struct Screen {
     size: [u32; 2],
     scale: f32,
     time: f64,
+    /// Files that are let go of over the window in the next step.
+    dropped: Vec<PathBuf>,
     /// What a screen reader is told of the window.
     told: Option<TreeUpdate>,
 }
@@ -55,6 +72,7 @@ impl Screen {
             size,
             scale,
             time: 0.0,
+            dropped: Vec::new(),
         })
     }
 
@@ -69,10 +87,39 @@ impl Screen {
             system_theme: Some(self.theme),
             focused: true,
             events,
+            dropped_files: (self.dropped.drain(..))
+                .map(|path| Arc::new(Dropped(path)) as Arc<_>)
+                .collect(),
             ..RawInput::default()
         };
         let laid = self.canvas.lay_out(&mut self.editor, input);
         self.told = laid.platform.accesskit_update;
+    }
+
+    /// Lets go of files over the window.
+    pub fn drop_files(&mut self, files: &[PathBuf]) {
+        self.dropped = files.to_vec();
+        self.step(Vec::new());
+    }
+
+    /// Waits for what a thread does, as the window does: until this is so.
+    #[track_caller]
+    pub fn until(&mut self, what: &str, mut is_so: impl FnMut(&Screen) -> bool) {
+        let began = Instant::now();
+        loop {
+            self.step(Vec::new());
+            if is_so(self) {
+                return;
+            }
+            let late = began.elapsed() > Duration::from_secs(60);
+            assert!(!late, "never {what}: {:?}", self.troubles());
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
+    /// Everything a screen reader is told of the window, as text.
+    pub fn told(&self) -> String {
+        format!("{:?}", self.told)
     }
 
     /// Some steps in which nothing happens: panels slide and lists settle.

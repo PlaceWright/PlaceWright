@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use egui::{Color32, Pos2};
-use placewright_core::{InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::Camera;
 use placewright_view::FlyCamera;
 
+use crate::assets::Assets;
 use crate::building::Clipboard;
 use crate::commands::{self, Edit};
 use crate::document::{self, name_of, Document};
@@ -42,6 +43,10 @@ pub enum Ask {
     ChooseProject,
     /// The one to choose a place file, to make a project of it.
     ChoosePlace,
+    /// The one to choose files to add to the project's assets.
+    ChooseAssets,
+    /// The one to choose where the place is [exported](State::export) to, by its name.
+    ChooseExport(String),
     /// The one to choose a folder for what is being [made](State::making).
     ChooseFolder,
     /// A folder shown in the system's file manager.
@@ -100,6 +105,11 @@ enum Opens {
         /// What its files could not take the last time, to be put back.
         more: Option<Rc<Unsaved>>,
     },
+    /// The place that is open, whose files were changed beneath it.
+    Again {
+        game: PathBuf,
+        place: PathBuf,
+    },
 }
 
 /// The part under the pointer, and for where the pointer and the camera were it is that.
@@ -147,12 +157,16 @@ pub struct State {
     pub new_attribute: (String, usize),
     pub new_tag: String,
     pub output: Output,
+    /// The project's assets, and what is being done with them.
+    pub assets: Assets,
     pub themes: Themes,
     pub preferences: Preferences,
     /// The view's tool in use, by its id.
     pub tool: String,
     /// The tab shown on each side, by the panel's id, where there are several.
     pub tabs: Vec<String>,
+    /// The panel that is to be shown in front of the others of its side, by its id.
+    pub(crate) wanted_panel: Option<String>,
     /// Where the world is in the window, as it was last laid out.
     pub shown: Option<Shown>,
     /// What the view's picture says of where its surfaces are.
@@ -193,6 +207,31 @@ pub struct State {
     dark: bool,
 }
 
+/// The way down to an instance from the root: for each step its name and how many of the
+/// same name come before it.
+fn way_to(model: &DataModel, id: InstanceId) -> Option<Vec<(String, usize)>> {
+    let (mut way, mut at) = (Vec::new(), id);
+    while at != model.root() {
+        let (parent, name) = (model.parent(at).ok()??, model.name(at).ok()?);
+        let all = model.children(parent).ok()?;
+        let before = all.iter().take_while(|other| **other != at);
+        let is_same = |other: &&InstanceId| model.name(**other).is_ok_and(|it| it == name);
+        let same = before.filter(is_same).count();
+        way.push((name.to_string(), same));
+        at = parent;
+    }
+    way.reverse();
+    Some(way)
+}
+
+fn at_way(model: &DataModel, way: &[(String, usize)]) -> Option<InstanceId> {
+    way.iter().try_fold(model.root(), |at, (name, nth)| {
+        let children = model.children(at).ok()?.into_iter();
+        let named = |id: &InstanceId| model.name(*id).is_ok_and(|it| *it == **name);
+        children.filter(named).nth(*nth)
+    })
+}
+
 impl State {
     pub fn new(preferences: Preferences, themes: Themes) -> State {
         let mut camera = FlyCamera::looking_at(START, [0.0; 3]);
@@ -207,10 +246,12 @@ impl State {
             new_attribute: Default::default(),
             new_tag: String::new(),
             output: Output::default(),
+            assets: Assets::default(),
             themes,
             preferences,
             tool: String::new(),
             tabs: Vec::new(),
+            wanted_panel: None,
             shown: None,
             surfaces: Surfaces::default(),
             typing: None,
@@ -364,7 +405,9 @@ impl State {
 
     /// Wants the editor closed.
     pub fn quit(&mut self) {
-        self.leave(Leave::Quit);
+        if !self.waits_to_quit() {
+            self.leave(Leave::Quit);
+        }
     }
 
     /// Writes what was changed to the project's files. Returns whether all of it is there.
@@ -445,6 +488,7 @@ impl State {
                     self.put_back(more);
                 }
             }
+            Opens::Again { game, place } => self.finish_reading_again(&game, &place),
             Opens::Made(making) => match making.make() {
                 Ok(made) => {
                     self.read(Some(&made.game), &made.place);
@@ -554,6 +598,47 @@ impl State {
         }
     }
 
+    /// Reads the place that is open again, as its files were changed beneath it. The camera
+    /// and what is selected stay, and what was done before cannot be undone any more.
+    pub(crate) fn read_again(&mut self) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        if let Some(game) = document.game() {
+            let does = Opens::Again {
+                game: game.to_owned(),
+                place: document.path().to_owned(),
+            };
+            self.start_opening(document.name(), does);
+        }
+    }
+
+    fn finish_reading_again(&mut self, game: &Path, place: &Path) {
+        let selected: Vec<_> = match &self.document {
+            Some(document) => {
+                let ids = self.selection.ids().iter();
+                ids.filter_map(|id| way_to(document.model(), *id)).collect()
+            }
+            None => Vec::new(),
+        };
+        let (camera, flown) = (self.camera.camera(), self.flown);
+        match document::open(place, Some(game)) {
+            Ok((document, _)) => {
+                self.show(document);
+                self.camera = FlyCamera::from_camera(&camera);
+                self.camera.set_speed(self.preferences.camera_speed);
+                self.flown = flown;
+                if let Some(document) = &self.document {
+                    let model = document.model();
+                    let found = selected.iter().filter_map(|way| at_way(model, way));
+                    self.selection.set(found);
+                }
+                self.reveal_selected();
+            }
+            Err(why) => self.output.say(Level::Error, why),
+        }
+    }
+
     fn say_notes(&mut self, notes: Vec<String>) {
         for note in notes {
             self.output.say(Level::Plain, note);
@@ -619,6 +704,7 @@ impl State {
         self.surfaces = Surfaces::default();
         self.typing = None;
         self.picking = None;
+        self.assets.giving = None;
         self.held = None;
         self.over = None;
     }
@@ -686,7 +772,8 @@ impl State {
             self.cancel();
             return true;
         }
-        self.picking.take().is_some() || held || carried
+        let waited = self.picking.take().is_some() | self.assets.giving.take().is_some();
+        waited || held || carried
     }
 
     /// Starts a step that all edits are part of until it is [finished](Self::finish) or
@@ -896,6 +983,11 @@ impl State {
             shown: true,
             size: panel.size,
         })
+    }
+
+    /// Has a panel shown in front of the others of its side, by its id.
+    pub fn show_panel(&mut self, id: &str) {
+        self.wanted_panel = Some(id.to_owned());
     }
 
     pub fn set_panel(&mut self, panel: &Panel, prefers: PanelPrefers) {

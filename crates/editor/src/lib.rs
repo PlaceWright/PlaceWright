@@ -5,6 +5,7 @@
 //! it out with `egui`, which needs no window, and the [window](shell) is the one part that
 //! a test cannot have. Every tool is an entry in the [`registry`], the editor's own too.
 
+pub mod assets;
 pub mod building;
 mod built_in;
 pub mod canvas;
@@ -33,6 +34,7 @@ pub mod values;
 pub mod view;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use egui::Ui;
 
@@ -50,6 +52,9 @@ pub const OURS: &str = "PlaceWright";
 
 /// How often changed preferences are written, in seconds.
 const SAVE_EVERY: f64 = 1.0;
+
+/// How soon it is looked again whether something has come that is waited for.
+const COMES: Duration = Duration::from_millis(40);
 
 pub struct Editor {
     pub state: State,
@@ -92,6 +97,7 @@ impl Editor {
         let before = self.seen();
         self.state.finish_opening();
         self.state.save_if_due(now);
+        self.state.tick_assets();
         for (level, words) in self.state.themes.look(now) {
             self.state.output.say(level, words);
         }
@@ -103,10 +109,11 @@ impl Editor {
     }
 
     /// What may be another after a tick, and is then to be drawn.
-    fn seen(&self) -> (Theme, u64, bool) {
+    fn seen(&self) -> (Theme, [u64; 2], bool) {
         let document = self.state.document.as_ref();
         let saved = document.is_none_or(Document::is_saved);
-        (self.state.theme().clone(), self.state.output.said(), saved)
+        let said = [self.state.output.said(), self.state.assets.heard];
+        (self.state.theme().clone(), said, saved)
     }
 
     /// Writes the preferences, if they changed.
@@ -132,13 +139,16 @@ impl Editor {
         self.state.set_dark(dark);
         self.style(ui);
         let dropped = ui.input(|input| {
-            let first = input.raw.dropped_files.first();
-            first.map(|file| file.path().to_owned())
+            let files = input.raw.dropped_files.iter();
+            files.map(|file| file.path().to_owned()).collect()
         });
-        if let Some(path) = dropped {
-            self.state.open(path);
-        }
+        self.state.take_dropped(dropped);
+        self.state.assets.in_sight = false;
         screens::show(ui, &mut self.state, &self.registry);
+        self.state.assets.pictures.run(ui.ctx());
+        if self.state.assets.waits() {
+            ui.ctx().request_repaint_after(COMES);
+        }
         self.settle(ui);
         while let Some(action) = self.state.take_action() {
             self.act(&action);

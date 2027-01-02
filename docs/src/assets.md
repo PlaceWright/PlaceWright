@@ -59,9 +59,18 @@ placewright-cli assets rename placewright.toml images/door.png doors/front.png
 
 It changes your scripts, `.json` files and `.rbxm` models, and renames nothing if the file is named somewhere it cannot change, such as in a `.rbxlx` file. It also tells you of lines that put a path together, which you have to look at yourself.
 
+### In the editor
+
+The editor has an **Assets** panel, a tab below the view.
+
+- **Add files** by dropping them on the window, or with **Add…**. They are copied into the folder for their kind, such as `assets/images/`.
+- **Use one** in a property with the small button beside it, then click the asset. For a script, **Copy path** copies its name.
+- **Rename one** by typing another path in its details. You see every file that will change before anything does.
+- **Find what you can delete** with **Used nowhere** in the list beside the search. Such a file still goes into your game, as a script may put its name together. The editor deletes nothing itself.
+
 ## Use your files on Roblox
 
-You need this only if you also want your game on Roblox. PlaceWright uploads the files you name by path to your own account or group, and keeps the id each was given.
+You need this only if you also want your game on Roblox. In the editor, all of it is in **Assets > Upload to Roblox…**; the steps here are for the command line. PlaceWright uploads the files you name by path to your own account or group, and keeps the id each was given.
 
 1. Make an API key on your own account with the permissions `asset:read` and `asset:write`, and `legacy-asset:manage` too if you upload meshes. Add it in the wizard's Assets step, or set it as `PLACEWRIGHT_ROBLOX_API_KEY`. Never put it in your project.
 2. See what would be sent. The number is your user id, from the address of your Roblox profile. For a group, give `--group` and the group's id.

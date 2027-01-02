@@ -8,6 +8,7 @@
 #[link(name = "stdc++")]
 extern "C" {}
 
+mod assets;
 mod building;
 mod changing;
 mod colours;
@@ -21,5 +22,6 @@ mod saving;
 mod support;
 mod themes;
 mod tools;
+mod uploads;
 mod using;
 mod worlds;

@@ -39,6 +39,8 @@ pub struct Shot {
 /// What a place's picture is made with. It is all made anew for another place.
 pub struct Stage {
     place: u64,
+    /// Which state of the project's assets its files are of.
+    content: u64,
     scenery: Scenery,
     gui: Gui,
     painter: GuiPainter,
@@ -53,7 +55,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(document: &mut Document) -> Stage {
+    /// One for a place, whose project's assets are at this [state](crate::assets::Assets).
+    pub fn new(document: &mut Document, content: u64) -> Stage {
         let mut gui = Gui::default();
         gui.fonts
             .find_system_fonts_with(placewright_native::system_fonts::finder());
@@ -62,6 +65,7 @@ impl Stage {
         scenery.mesh_with(runner("mesh"), at_once());
         let mut stage = Stage {
             place: document.serial(),
+            content,
             scenery,
             gui,
             painter: GuiPainter::new(),
@@ -116,6 +120,15 @@ impl Stage {
         match started {
             Ok(_) => self.coming = Some(coming),
             Err(error) => self.say(format!("cannot read what the place shows: {error}")),
+        }
+    }
+
+    /// Reads the files again once some of the project's assets are others. What is shown stays
+    /// until they have come.
+    pub fn follow_files(&mut self, document: &Document, content: u64) {
+        if self.content != content && self.coming.is_none() {
+            self.content = content;
+            self.read_files(document);
         }
     }
 

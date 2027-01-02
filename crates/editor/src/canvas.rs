@@ -148,12 +148,16 @@ impl Canvas {
             self.drawn = None;
             return None;
         };
+        let content = editor.state.assets.content;
+        if let Some(stage) = self.stage.as_mut().filter(|stage| stage.is_of(document)) {
+            stage.follow_files(document, content);
+        }
         if !self
             .stage
             .as_ref()
             .is_some_and(|stage| stage.is_of(document))
         {
-            let mut stage = Stage::new(document);
+            let mut stage = Stage::new(document, content);
             if let Some(automatic) = &self.automatic {
                 stage.set_detail(&automatic.detail());
             }

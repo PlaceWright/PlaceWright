@@ -40,7 +40,13 @@ fn main() -> ExitCode {
     let ran = options(std::env::args_os().skip(1)).and_then(|options| {
         // A check by itself leaves the person's own preferences alone.
         let folder = settings::of_user().filter(|_| !options.hidden);
-        shell::run(Editor::new(folder), options)
+        let mut editor = Editor::new(folder);
+        // One nobody sees has no way to the person's keys, and sends nothing.
+        if !options.hidden && options.picture.is_none() {
+            let means = placewright_editor::assets::uploading::Means::of_user();
+            editor.state.assets.uploading.set_means(means);
+        }
+        shell::run(editor, options)
     });
     match ran {
         Ok(()) => ExitCode::SUCCESS,

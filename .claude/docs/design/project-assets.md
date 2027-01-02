@@ -57,16 +57,20 @@ plan.apply()?;       // all of it, or none
 - **What is changed:** scripts, JSON files, `.txt` files and `.rbxm` models, of every place and of the assets folder; the project file, where it names the file, as for its icon; and [the record of uploads](asset-uploads.md#the-record). Only the path's own text in a file is changed, and the rest stays as it is, comments too. A `.rbxm` is written anew.
 - **What is not changed:** place files, XML models, TOML, CSV and YAML. A path there is an error that names each, and nothing is renamed, as it would be missing there afterwards.
 - **What is kept beside it for Roblox** goes with it: the MP4 or MOV of a WebM, the FBX or glTF of a mesh file.
-- **A source file changed since it was read** stops it before anything is written.
+- **A source file changed since it was read** stops it before anything is written, and a file that has the new path by then is never written over.
+- **One that is cut short can be finished.** What is being renamed is noted in `.placewright/renaming` before anything is changed, and the note is gone once all of it is done or undone. `naming::unfinished` finds it, and `finish` does what is left, whatever moment it stopped at. **Proposed.**
 
 `naming::in_tree` turns the paths in a place that is written out, and `naming::in_sources` those in the source files, each by a function the caller gives.
 
 ## For the editor's panel
+
+[The panel](editor-assets.md) is made of these:
 
 | To | Call |
 |---|---|
 | List the assets, what uses each, and the files no asset can be | `assets::of_project(project, reports, seen)` |
 | Tell what is used nowhere | An `Asset` with no `uses` that was not `added` |
 | Tell of names that cannot be used | `Files::notes()` |
+| Add a file | `assets::add(folder, file)`: a copy in the folder of its kind, under a name that is free |
 | Rename | `naming::rename`, then `apply` |
 | Show where each stands on Roblox, and upload | [`placewright-upload`](asset-uploads.md#the-library) |
