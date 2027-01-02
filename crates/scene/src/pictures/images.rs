@@ -558,9 +558,15 @@ impl ImageFeed {
         size
     }
 
-    /// How many images have come in all.
+    /// The name and the size of the picture a `VideoDisplay` shows, if it shows one.
+    pub fn video_on(&self, display: placewright_core::InstanceId) -> Option<(Rc<str>, [u32; 2])> {
+        self.videos.on(display)
+    }
+
+    /// Another number each time an image has come, or a `VideoDisplay` shows another
+    /// video.
     pub fn came(&self) -> u64 {
-        self.sizes.len() as u64
+        self.sizes.len() as u64 + self.videos.changes()
     }
 
     /// Takes what has come and decodes it, keeping each thing until

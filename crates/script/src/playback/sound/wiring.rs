@@ -1,11 +1,11 @@
-//! Wires: the pins each audio instance has, which wires carry sound between them, and what
-//! is said when that changes.
+//! Wires: the pins each audio instance has, a `VideoPlayer` and a `VideoDisplay` too, which
+//! wires carry something between them, and what is said when that changes.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{video, DataModel, InstanceId, Value};
 use placewright_sound::SPEAKERS;
 
 use super::{in_game, is};
@@ -34,7 +34,7 @@ enum Pins {
 }
 
 /// The classes with pins, and those they have: in, then out.
-const CLASSES: [(&str, Pins, Pins); 26] = [
+const CLASSES: [(&str, Pins, Pins); 28] = [
     ("AudioAnalyzer", Pins::One, Pins::None),
     ("AudioChannelMixer", Pins::Channels, Pins::One),
     ("AudioChannelSplitter", Pins::One, Pins::Channels),
@@ -61,6 +61,8 @@ const CLASSES: [(&str, Pins, Pins); 26] = [
     ("AudioTextToSpeech", Pins::None, Pins::One),
     ("AudioTremolo", Pins::One, Pins::One),
     ("AudioWindSynthesizer", Pins::None, Pins::One),
+    (video::DISPLAY, Pins::One, Pins::None),
+    (video::PLAYER, Pins::None, Pins::One),
 ];
 
 /// The methods every one of them has.
@@ -108,18 +110,43 @@ pub(super) fn matters(shared: &Shared, id: InstanceId) -> bool {
     }
 }
 
-/// What a wire that carries sound joins.
+/// What a wire that carries something joins.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Joined {
     pub(super) source: InstanceId,
     pub(super) source_pin: Rc<str>,
     pub(super) target: InstanceId,
     pub(super) target_pin: Rc<str>,
+    /// Whether it carries the picture of a video, and not sound.
+    shows: bool,
 }
 
-/// The wires that carry sound.
+/// The wires that carry something.
 #[derive(Debug, Default)]
-pub(crate) struct Wiring(pub(super) BTreeMap<InstanceId, Joined>);
+pub(crate) struct Wiring(
+    pub(super) BTreeMap<InstanceId, Joined>,
+    /// A higher number for each that was joined later.
+    BTreeMap<InstanceId, u64>,
+);
+
+impl Wiring {
+    /// The player each `VideoDisplay` shows: as in Studio, the one that was wired to it
+    /// last, whether or not that has a picture.
+    pub(crate) fn displays(&self) -> BTreeMap<InstanceId, InstanceId> {
+        let mut last: BTreeMap<InstanceId, (u64, InstanceId)> = BTreeMap::new();
+        for (wire, joined) in &self.0 {
+            if !joined.shows {
+                continue;
+            }
+            let order = self.1.get(wire).copied().unwrap_or_default();
+            let found = last.entry(joined.target).or_insert((order, joined.source));
+            if order >= found.0 {
+                *found = (order, joined.source);
+            }
+        }
+        last.into_iter().map(|(on, (_, of))| (on, of)).collect()
+    }
+}
 
 /// What a wire is set to join, if that can be.
 fn wanted(model: &DataModel, wire: InstanceId) -> Option<Joined> {
@@ -129,6 +156,7 @@ fn wanted(model: &DataModel, wire: InstanceId) -> Option<Joined> {
         source_pin: read.text("SourceName")?,
         target: read.instance("TargetInstance")?,
         target_pin: read.text("TargetName")?,
+        shows: is(model, read.instance("TargetInstance")?, video::DISPLAY),
     };
     let (_, out) = pins_of(model, joined.source)?;
     let (into, _) = pins_of(model, joined.target)?;
@@ -139,6 +167,8 @@ fn wanted(model: &DataModel, wire: InstanceId) -> Option<Joined> {
     (all_in
         && has(out, OUTPUT, &joined.source_pin)
         && has(into, INPUT, &joined.target_pin)
+        // A player has both pictures and sound, and nothing else has pictures.
+        && (!joined.shows || is(model, joined.source, video::PLAYER))
         && joined.source != joined.target)
         .then_some(joined)
 }
@@ -161,9 +191,9 @@ fn reaches(wires: &BTreeMap<InstanceId, Joined>, from: InstanceId, to: InstanceI
     false
 }
 
-/// Finds out which wires carry sound now, and tells who listens what changed. One that
+/// Finds out which wires carry something now, and tells who listens what changed. One that
 /// would have sound go round is not joined while the others are.
-pub(super) fn update(shared: &Shared) {
+pub(crate) fn update(shared: &Shared) {
     let mut told: Vec<(InstanceId, Joined, bool)> = Vec::new();
     {
         let mut model = shared.model.borrow_mut();
@@ -204,7 +234,16 @@ pub(super) fn update(shared: &Shared) {
                 set_if_changed(&mut model, *wire, "Connected", Value::Bool(on));
             }
         }
-        wiring.0 = now;
+        let Wiring(was, order) = &mut *wiring;
+        order.retain(|wire, _| now.get(wire).is_some_and(|new| was.get(wire) == Some(new)));
+        let mut last = order.values().max().copied().unwrap_or_default();
+        for (wire, _, on) in &told {
+            if *on {
+                last += 1;
+                order.insert(*wire, last);
+            }
+        }
+        *was = now;
     }
     for (wire, joined, on) in told {
         for (id, pin, other) in [

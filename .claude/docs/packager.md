@@ -461,7 +461,7 @@ What an outfit or a user wears are assets of the project too. **Proposed:** the 
 | Model file with the parts of a union in it | Yes: the union is [made from them](design/meshes.md#unions). The unions and meshes those parts name are listed with the assets the game needs |
 | Model file with a decal or clothing in it, where an image is wanted | Yes, as the image it names |
 | Any other model file: a model, a package, an accessory, a module | Yes, on a server, as [a model](design/game-models.md) with its unions made and its scripts compiled |
-| WebM video of VP8 and Vorbis | Yes, as it is, in a `VideoFrame` |
+| WebM video of VP8 and Vorbis | Yes, as it is, in a `VideoFrame` or a `VideoPlayer` |
 | Any other video, as MP4 or MOV | Yes, [converted](design/video.md#converting) to one by the developer's own `ffmpeg`; without it the report says what to do |
 | FBX or glTF model | No: an asset's id stands for the mesh or the model file imported from it |
 | KTX or DDS texture | No: it is packed for one kind of graphics card |

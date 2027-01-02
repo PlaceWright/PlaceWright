@@ -4537,6 +4537,7 @@ dependencies = [
  "placewright-roles",
  "placewright-sound",
  "placewright-text",
+ "placewright-video",
  "rustix 1.1.6",
  "serde_json",
  "toml_edit",

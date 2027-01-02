@@ -154,6 +154,33 @@ impl Runtime {
         self.resumption_point();
     }
 
+    /// Has `passed` seconds go by for every `VideoPlayer`, as the host does once a turn.
+    /// `known` says what there is to know of a video by its content id: nothing until it
+    /// has come, and then that it cannot be had, or its facts. It is asked only of those a
+    /// player loads.
+    pub fn play_videos(
+        &self,
+        passed: f64,
+        known: &mut dyn FnMut(&str) -> Option<Result<placewright_core::video::Facts, ()>>,
+    ) {
+        crate::playback::video::pass(&self.shared, passed, known);
+        self.resumption_point();
+    }
+
+    /// The videos players load or have loaded.
+    pub fn videos(&self) -> Vec<crate::VideoLoaded> {
+        crate::playback::video::loaded(&self.shared)
+    }
+
+    /// The `VideoPlayer` each `VideoDisplay` shows the picture of.
+    pub fn video_displays(
+        &self,
+    ) -> std::collections::BTreeMap<placewright_core::InstanceId, placewright_core::InstanceId>
+    {
+        crate::playback::sound::wiring::update(&self.shared);
+        self.shared.sound.wiring.borrow().displays()
+    }
+
     /// Says what the host's output measures of the mix it plays, as the host does once a
     /// frame: how loud each sound is, what the analyzers hear, and the mixer's time. None
     /// for an output that plays nothing.

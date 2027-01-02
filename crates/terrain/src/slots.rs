@@ -146,6 +146,11 @@ impl Slots {
         true
     }
 
+    /// Makes a slot from 2 to 63 what one of another terrain is.
+    pub(crate) fn put(&mut self, slot: u8, held: Slot) {
+        self.slots[usize::from(slot)] = held;
+    }
+
     /// The default material a voxel of this slot is made of, which says how it
     /// collides and what a ray or `FloorMaterial` finds: the slot's base. Air and water
     /// are themselves; a freed or unset slot is grass, as Studio's ray casts find it.

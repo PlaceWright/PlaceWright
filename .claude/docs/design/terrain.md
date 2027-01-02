@@ -1,6 +1,6 @@
 # Terrain
 
-Part of the [headless core design](../core-design.md): the voxel grid, reading the grid a place file stores, and the mesh of its surface. What is built of terrain as a whole is in [the feature list](../features/terrain.md).
+Part of the [headless core design](../core-design.md): the voxel grid, reading the grid a place file stores, the mesh of its surface, and joining three versions of it. What is built of terrain as a whole is in [the feature list](../features/terrain.md).
 
 `placewright-terrain` depends on nothing. It knows no instance: whoever reads the tree hands over the bytes of `Terrain.SmoothGrid` and `Terrain.Materials`, which the tree holds as `Value::Bytes`.
 
@@ -71,6 +71,29 @@ Worked out from the bytes of [the terrain place](../terrain-place.md) held again
 - A voxel with no occupancy byte is full. An occupancy byte `b` is `b + 1` parts in 256.
 - A count byte `c` above 0 repeats the voxel `c + 1` times. A count of 0 is one voxel that also holds water, and one more byte follows: the water's occupancy.
 - A voxel of material 1 is water alone, and its occupancy is the water's.
+
+## Joining three versions
+
+`join::join(common, ours, theirs)` (`join.rs`) joins what two people made of one terrain, as [the editor's plan](../editor.md#joining-terrain) says. A `Version` is what a place keeps of a terrain: its grid, its slots and `MaterialColors`. The `Join` it gives holds what is settled and the questions.
+
+| Call | Gives |
+|---|---|
+| `areas()`, `answer_area(index, side)` | The voxels asked about, as `Area`s: `low()`, `high()`, `count()`, `voxels()`, `contains(at)`. A `Side` is `Common`, `Ours` or `Theirs` |
+| `slot_questions()`, `answer_slot(index, side)` | The slots asked about, each with what it becomes by each answer |
+| `moved()` | The slots of theirs that got another number |
+| `open()`, `joined()` | How many questions have no answer, and the joined `Version` once none is left. An answer may be given again, and `joined()` asked again |
+| `borders()` | The places to be looked at, by the answers so far |
+
+- **Voxels.** A voxel is joined whole: its material, its solid and its water. A chunk that two versions hold alike is the third's and is shared with it, not copied. Any other is joined run by run.
+- **Areas.** Voxels touch by a face, an edge or a corner, since the mesh makes its surface from eight voxels round a point. An area is kept as rows along X over the whole grid, so a chunk's side does not divide it.
+- **Borders.** Two voxels that touch are a border when no one of the three versions holds both as they are joined: nobody has seen them side by side. So ours beside theirs is one, and so is an area answered with the common version inside either's work. Only chunks where two versions may meet are looked through.
+- **Slots.** A slot set in all three versions, as the defaults are, is joined as two things: its base with its variant, and its colour. Any other is joined whole. A default's colour in `MaterialColors` is joined beside it, and is part of the same question. A slot one side restyled is so for the other side's voxels too.
+- **A free slot filled by both sides** with different materials keeps ours, and theirs goes to the lowest slot that no version has set or has voxels of, one never set before one freed. A slot is free only if the common version has no voxel of it, so every voxel that moves was changed already, and none looks changed for having moved. Slots move before voxels are compared, so a voxel both sides painted with one number and two materials is asked about. A script that names a moved slot by its number has to be changed by hand.
+- **A slot is asked about** when both sides changed the same thing of it differently, when no slot is free to move to, and when one side freed it while the other made more voxels of it. An answer that would leave voxels of a slot never set makes it a freed one.
+
+The result depends only on the three versions and the answers. With the sides swapped the questions are the same, and mirrored answers give the same terrain, but that the other side's slot moves.
+
+`cargo run --release -p placewright-terrain --example join` times it. On 4096 by 4096 studs of hills, 2294 chunks, with 2048 balls dug or heaped by each side and 497 areas asked about: 58 ms to join, 51 ms for the joined grid and 101 ms for the borders. On 16 times as much ground it is 1.4, 1.1 and 2.0 seconds.
 
 ## Terrain not held
 

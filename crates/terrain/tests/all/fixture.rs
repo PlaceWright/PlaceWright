@@ -7,7 +7,7 @@ use placewright_terrain::{mesh_chunk, Grid, Material, Mesh};
 use placewright_testkit::places::{self, TerrainRay};
 
 /// What the place's `Terrain` keeps in a property of bytes.
-fn stored(property: &str) -> Vec<u8> {
+pub fn stored(property: &str) -> Vec<u8> {
     let (model, terrain) = places::terrain_place();
     match model.get(terrain, property) {
         Ok(Value::Bytes(bytes)) => bytes.to_vec(),
@@ -15,7 +15,7 @@ fn stored(property: &str) -> Vec<u8> {
     }
 }
 
-fn grid() -> Grid {
+pub fn grid() -> Grid {
     Grid::decode(&stored("SmoothGrid")).unwrap()
 }
 

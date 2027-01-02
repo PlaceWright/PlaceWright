@@ -468,6 +468,9 @@ impl<'a> Making<'a> {
         if wires.0.is_empty() {
             return;
         }
+        for (id, voice) in crate::playback::video::voices(self.shared, self.model) {
+            self.add(Of::Instance(id), Kind::Voice(voice));
+        }
         let me = local_player(self.model);
         for joined in wires.0.values() {
             for id in [joined.source, joined.target] {

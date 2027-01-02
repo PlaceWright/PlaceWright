@@ -91,13 +91,16 @@ impl DataModel {
         let copy_of = |id: InstanceId| copies.get(&id).copied().ok_or(Error::StaleInstance);
         for &original in originals {
             let copy = copy_of(original)?;
+            let class = self.class_name(original)?;
             let properties: Vec<(String, Value)> = self
                 .properties(original)?
                 .map(|(name, value)| (name.to_owned(), value.clone()))
                 .collect();
             for (name, value) in properties {
-                // Of a sound, what is of its own playing alone.
-                if crate::sound::is_of_one_playing(&name) {
+                // Of a sound or a video, what is of its own playing alone.
+                if crate::sound::is_of_one_playing(&name)
+                    || crate::video::is_of_one_playing(&class, &name)
+                {
                     continue;
                 }
                 let value = match value {

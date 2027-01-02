@@ -4,7 +4,7 @@
 
 PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio or built with Rojo) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host: a single-player game for Windows, Linux and Android, or a client for players with a server you run on your own machines, and a browser client that the server gives out.
 
-**[Documentation](https://placewright.dev/)** · **[Try a demo](#try-it)** · [Download](https://github.com/PlaceWright/PlaceWright/releases) · [What works](https://placewright.dev/what-works.html)
+**[Documentation](https://placewright.dev/)** · **[Try a demo](#try-it)** · [Download](https://github.com/PlaceWright/PlaceWright/releases) · [What works](https://placewright.dev/what-works.html) · [Discord](https://discord.gg/bHky4EwvVD)
 
 Not affiliated with Roblox Corporation.
 

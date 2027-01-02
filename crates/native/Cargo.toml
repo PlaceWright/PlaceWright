@@ -17,6 +17,7 @@ placewright-place.workspace = true
 placewright-players.workspace = true
 placewright-roles.workspace = true
 placewright-sound.workspace = true
+placewright-video.workspace = true
 # Finds fonts of the system's for it, and maps them.
 placewright-text.workspace = true
 memmap2.workspace = true
