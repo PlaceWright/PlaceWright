@@ -117,6 +117,10 @@ fn fly(ui: &Ui, state: &mut State, response: &egui::Response) {
     let by_mouse =
         response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle);
     state.looking = by_mouse && ui.input(|input| input.focused);
+    if by_mouse {
+        // At the display's own pace: the mouse's is another, and the two together stutter.
+        ui.ctx().request_repaint();
+    }
     if response.dragged_by(PointerButton::Secondary) {
         camera.hold(Control::Look, true);
         camera.mouse_moved(moved.x, moved.y);

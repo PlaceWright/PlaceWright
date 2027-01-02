@@ -29,6 +29,9 @@ const ICON: &[u8] = include_bytes!("../../wizard/icon/placewright.png");
 /// minimised one's.
 const UNSEEN: Duration = Duration::from_millis(15);
 
+/// How long a picture that is due waits for more input at the most.
+const LATE: Duration = Duration::from_millis(4);
+
 /// How the window is opened.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -146,6 +149,7 @@ impl Shell {
             window.theme(),
             None,
         );
+        let focused = window.has_focus();
         // Before the window is ever shown, as it has to be.
         input.init_accesskit(events, &window, self.proxy.clone());
         Ok(Open {
@@ -154,7 +158,7 @@ impl Shell {
             input,
             title,
             shown: false,
-            focused: true,
+            focused,
             held: None,
             cursor: PhysicalPosition::default(),
         })
@@ -181,6 +185,20 @@ impl Shell {
                 .await
         })
         .map_err(|error| error.to_string())
+    }
+
+    /// Has the window drawn as soon as the input that has come is taken.
+    fn ask_for_picture(&mut self) {
+        let now = Instant::now();
+        self.next = Some(self.next.map_or(now, |next| next.min(now)));
+    }
+
+    /// Draws a picture that is late, though more input waits: a mouse may send it faster than
+    /// it is taken, and [`about_to_wait`](ApplicationHandler::about_to_wait) then never comes.
+    fn draw_if_late(&mut self, events: &ActiveEventLoop) {
+        if self.next.is_some_and(|next| next.elapsed() > LATE) && !events.exiting() {
+            self.draw(events);
+        }
     }
 
     fn fail(&mut self, events: &ActiveEventLoop, why: String) {
@@ -243,6 +261,9 @@ impl Shell {
         // that the next picture shows the newest of it.
         if let Some(open) = self.open.as_mut().filter(|_| !unseen && !events.exiting()) {
             open.canvas.renderer.acquire();
+            // It is not late for that wait: what came meanwhile is still to be taken.
+            let now = Instant::now();
+            self.next = self.next.map(|next| next.max(now));
         }
     }
 
@@ -290,7 +311,7 @@ impl Shell {
                 }
             }
         }
-        self.next = Some(Instant::now());
+        self.ask_for_picture();
     }
 
     fn write_picture(&mut self, events: &ActiveEventLoop) {
@@ -365,19 +386,21 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
             _ => {}
         }
         if open.input.on_window_event(&open.window, &event).repaint {
-            self.next = Some(Instant::now());
+            self.ask_for_picture();
         }
+        self.draw_if_late(events);
     }
 
-    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+    fn device_event(&mut self, events: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         let Some(open) = self.open.as_mut().filter(|open| open.held.is_some()) else {
             return;
         };
         if let DeviceEvent::MouseMotion { delta } = event {
             if open.input.on_mouse_motion(delta) {
-                self.next = Some(Instant::now());
+                self.ask_for_picture();
             }
         }
+        self.draw_if_late(events);
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: accesskit_winit::Event) {
@@ -395,12 +418,12 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
                 open.canvas.ctx.disable_accesskit();
             }
         }
-        self.next = Some(Instant::now());
+        self.ask_for_picture();
     }
 
-    /// Every picture but those the system asks for is drawn from here, once all the input
-    /// that has come is taken: one picture for all of it. Each waits for the display, so that
-    /// drawing for every event, or both here and for a repaint asked for, would show the same
+    /// Every picture but late ones and those the system asks for is drawn from here, once all
+    /// the input that has come is taken: one picture for all of it. Each waits for the
+    /// display, so that drawing for every event, or both here and for a repaint asked for, would show the same
     /// picture twice and leave the camera behind the hand. A repaint asked for is also held
     /// back for as long as a moving mouse keeps input coming.
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {

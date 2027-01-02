@@ -251,6 +251,10 @@ fn the_camera_turns_on_while_the_cursor_is_held_where_it_is() {
     assert!(!screen.editor.state.wants_cursor_held());
     screen.step(vec![Event::PointerMoved(right(20.0))]);
     assert!(screen.editor.state.wants_cursor_held());
+    // Drawn at the display's pace, and not when the mouse next moves.
+    screen.step(vec![]);
+    screen.step(vec![]);
+    assert!(screen.canvas.ctx.has_requested_repaint());
 
     // Held, it goes by the mouse's own movement, all of it and once.
     screen.editor.state.set_cursor_held(true);
