@@ -30,6 +30,14 @@ pub(super) fn at(time: &str) -> u64 {
 }
 
 /// A game, the people it is for, and PayPal, which go by one clock.
+/// Waits for the place to say how the player has the club. The provider answers on a thread
+/// of its own, which on a busy machine takes longer than any number of frames.
+pub(super) fn club_known(pair: &mut Pair) {
+    until(pair, "it is known how the player has the club", |pair| {
+        label(pair, "Club") != "Club: one moment"
+    });
+}
+
 struct World {
     pack: MemoryFetch,
     store: Shared,
@@ -64,6 +72,7 @@ impl World {
         let mut pair = playing_as(&self.pack, &self.store, checkout, None, clock, user);
         // What the player has is read as they come.
         pair.fed_frames(60);
+        club_known(&mut pair);
         pair
     }
 
