@@ -4610,6 +4610,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-inspect"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "getrandom 0.4.4",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-native",
+ "placewright-player",
+ "placewright-project",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-script",
+ "placewright-server",
+ "placewright-simulation",
+ "placewright-starter",
+ "placewright-testkit",
+ "placewright-ticket",
+ "placewright-transport",
+ "placewright-unify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "placewright-interact"
 version = "0.2.0"
 dependencies = [

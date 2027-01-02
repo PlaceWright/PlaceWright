@@ -79,6 +79,9 @@ impl App {
                 "steps run"
             });
         }
+        if let Some(tool) = &self.tool {
+            tool.borrow_mut().turn(&game.client, &self.clock);
+        }
         let frame = match game.step(view, self.focused, &self.clock, &budget, &mut self.timings) {
             Ok(frame) => frame,
             Err(words) => return self.failed(words, Some(game)),
@@ -164,7 +167,7 @@ impl App {
         }
         let chosen = match self.cover() {
             true => None,
-            false => self.draw_menu(&game.clock),
+            false => self.draw_menu(&game),
         };
         match chosen {
             None => {}

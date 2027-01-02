@@ -172,11 +172,12 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
         places: roles::Places::of(None),
-        place: roles::PlaceFrom::File(place),
+        place: roles::PlaceFrom::Source(crate::tests::source(&place), None),
         scripts: Vec::new(),
         sells: Default::default(),
         outside: Default::default(),
         failed: Arc::clone(&failed),
+        lag: Duration::ZERO,
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();
     let started = Instant::now();

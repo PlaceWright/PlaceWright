@@ -92,12 +92,26 @@ struct Invocation {
 /// An event nothing has heard yet, and what it names.
 type Waiting = (Arguments, Vec<Keep>);
 
+/// Which way a message of a remote goes past a [watcher](Runtime::watch_remotes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Passing {
+    /// Scripts here sent it there.
+    To(RemoteTarget),
+    /// It came from the client of this player, or with none from the server.
+    From(Option<InstanceId>),
+}
+
+/// Hears of each message of a remote that passes. It may look at the tree.
+pub type RemoteWatcher = Box<dyn FnMut(Passing, &RemoteMessage)>;
+
 /// The remotes' state in one runtime.
 #[derive(Default)]
 pub(crate) struct RemoteState {
     /// Whether the host carries what is fired to the other side.
     carried: Cell<bool>,
     outbox: RefCell<Vec<(RemoteTarget, RemoteMessage)>>,
+    /// Who is told of each message that passes, for a tool that shows them.
+    watcher: RefCell<Option<RemoteWatcher>>,
     /// The events that arrived on a remote nothing listened to, oldest first.
     waiting: RefCell<HashMap<InstanceId, VecDeque<Waiting>>>,
     callbacks: RefCell<HashMap<(InstanceId, &'static str), Function>>,
@@ -115,6 +129,12 @@ pub(crate) struct RemoteState {
 }
 
 impl RemoteState {
+    fn passes(&self, way: Passing, message: &RemoteMessage) {
+        if let Some(watcher) = self.watcher.borrow_mut().as_mut() {
+            watcher(way, message);
+        }
+    }
+
     /// Whether a thread waits for the callback of the instance to be set.
     pub(crate) fn is_waited_for(&self, id: InstanceId) -> bool {
         self.unanswered.borrow().contains_key(&id)
@@ -168,6 +188,7 @@ pub(crate) fn needs(side: bool, name: &str, what: &str) -> mlua::Result<()> {
 /// Hands a message to the host, or in a runtime that plays both sides to itself.
 fn post(shared: &Rc<Shared>, target: RemoteTarget, message: RemoteMessage) {
     if shared.remote.carried.get() {
+        shared.remote.passes(Passing::To(target), &message);
         shared.remote.outbox.borrow_mut().push((target, message));
         return;
     }
@@ -552,7 +573,14 @@ impl Runtime {
     /// player `from`; on a client, from the server. Its listeners run at the next
     /// [`deliver`](Self::deliver) or step, or at once in immediate mode.
     pub fn receive_remote(&self, message: RemoteMessage, from: Option<InstanceId>) {
+        self.shared.remote.passes(Passing::From(from), &message);
         receive(&self.shared, message, from);
+    }
+
+    /// Has `watcher` told of each message of a remote that passes from now on, for a tool that
+    /// shows them; `None` ends it. Nobody is told until this is called.
+    pub fn watch_remotes(&self, watcher: Option<RemoteWatcher>) {
+        *self.shared.remote.watcher.borrow_mut() = watcher;
     }
 
     /// A message of the host's own in the scripts' output.

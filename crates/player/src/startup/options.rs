@@ -3,7 +3,7 @@
 use placewright_render::{Gpu, Level, Quality};
 use placewright_transport::routes::RouteChoice;
 
-pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
+pub const USAGE: &str = "usage: placewright-player <place> [--place <id>] [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>]
@@ -27,6 +27,9 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                        pack given with --pack, else the one attached to this
                        program, else the one beside it under its name
                        (MyGame.pwpack beside MyGame.exe)
+                       A placewright.toml, or a folder with one, is a whole game: its
+                       start place is played, and its players go between its places
+  --place <id>         of such a game, the place to play
   --host               also take in friends on the local network: the game's
                        join code is shown in the window's title and printed
   --host-address <ip>  the address friends reach this machine at (default: its
@@ -138,6 +141,8 @@ pub struct Options {
     /// The place file played alone, or `None` when joining or playing the game in
     /// the pack.
     pub place: Option<String>,
+    /// Which place of the game `place` names is played, if not its start place.
+    pub place_id: Option<u64>,
     /// Whether friends on the local network are taken in too, and the address they
     /// reach this machine at, if not the one found.
     pub host: bool,
@@ -202,6 +207,7 @@ pub fn share_drawn(given: &str) -> Option<f32> {
 
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
+    let mut place_id = None;
     let mut host = false;
     let mut host_address = None;
     let mut join = None;
@@ -312,6 +318,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 keep_window = Some(rest.next().ok_or("`--keep-window` needs a file")?.clone());
             }
             "--until-input-ends" => until_input_ends = true,
+            "--place" => {
+                const WORDS: &str = "`--place` needs the id of a place";
+                let id = rest.next().and_then(|id| id.parse().ok());
+                place_id = Some(id.ok_or(WORDS)?);
+            }
             "--host" => host = true,
             "--host-address" => {
                 let text = rest.next().ok_or("`--host-address` needs an IP address")?;
@@ -359,6 +370,9 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     if host_address.is_some() && !host {
         return Err("`--host-address` goes with `--host`".to_owned());
     }
+    if place_id.is_some() && place.is_none() {
+        return Err("`--place` needs a placewright.toml, to say which of its places".to_owned());
+    }
     match (&place, &join) {
         (Some(_), Some(_)) => {
             return Err("give a place file to play alone or `--join`, not both".to_owned())
@@ -377,6 +391,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     }
     Ok(Options {
         place,
+        place_id,
         host,
         host_address,
         join,

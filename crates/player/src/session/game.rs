@@ -6,6 +6,7 @@ use placewright_native::clock::GameClock;
 use placewright_render::{Camera, Frame, Quality};
 use placewright_roles::{ServerId, UserId};
 use placewright_script::{InputEvent, MouseBehavior};
+use placewright_simulation::pace::Pace;
 use placewright_view::work::Budget;
 use placewright_view::{Display, FlyCamera, Loading, Mouse, Shot, WorldView};
 
@@ -14,6 +15,7 @@ use crate::dev::replay::{FrameClock, Replay};
 use crate::dev::timings::Timings;
 use crate::machine::memory;
 use crate::machine::typing::TextEntry;
+use crate::tool::Shared;
 use crate::window::view::View;
 
 /// One game the window is in: the client, let in, and what its frames need.
@@ -66,7 +68,14 @@ pub struct Game {
     pub typing: TextEntry,
     /// When the machine was last asked whether it runs short of memory.
     pub memory_asked: f64,
+    /// What is beside the game in its window, if anything.
+    pub tool: Option<Shared>,
+    /// How many of the steps that a standing clock was moved on by it has run.
+    pub stepped: u64,
 }
+
+/// How long the frame of one step waits for the servers to have run theirs.
+const STEPPING: Duration = Duration::from_millis(100);
 
 /// How often the machine is asked whether it runs short of memory, in seconds.
 const MEMORY_ASKED_EVERY: f64 = 2.0;
@@ -83,7 +92,14 @@ impl Game {
         budget: &Budget,
         timings: &mut Timings,
     ) -> Result<Frame, String> {
-        let stands = clock.stands();
+        // One that is moved on a step is no longer standing for this frame, which comes after
+        // the same step of the servers here.
+        let steps = clock.steps() != self.stepped;
+        self.stepped = clock.steps();
+        let stands = clock.stands() && !steps;
+        if steps && clock.stands() {
+            clock.until_at_rest(STEPPING);
+        }
         let now = match stands {
             true => self.clock.last(),
             false => self.clock.next(clock.seconds() - self.started, self.shown),
@@ -101,6 +117,8 @@ impl Game {
         }
         if stands {
             self.world.stand(&self.client);
+            // Recorded input goes on meanwhile.
+            self.shown_at -= Pace::step_length();
         } else {
             let passed = self.world.step(&mut self.client, now, budget, timings)?;
             self.camera.advance(passed as f32);
