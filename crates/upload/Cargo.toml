@@ -14,13 +14,13 @@ placewright-native.workspace = true
 placewright-pack.workspace = true
 placewright-packager.workspace = true
 placewright-place.workspace = true
-placewright-project.workspace = true
 placewright-sound.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true
+placewright-project.workspace = true
 placewright-unify.workspace = true
 placewright-testkit.workspace = true
 

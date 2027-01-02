@@ -11,7 +11,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use placewright_core::value::asset::{canonical, reference_to_path, wrong_path};
+use placewright_core::value::asset::{asset_id, canonical, reference_to_path, wrong_path};
 use placewright_native::asset_folder::{self, id_of_file, is_kept_for_others};
 use placewright_native::asset_lock::{self, Lock};
 use placewright_place::Format;
@@ -155,6 +155,19 @@ pub fn in_tree(
         in_dom(&mut turning, at, text)
     });
     (turning.turned, turning.left)
+}
+
+/// The ids of the meshes that a model file's parts show.
+pub fn meshes_of_model(bytes: &[u8]) -> Result<BTreeSet<u64>, String> {
+    let mut dom = placewright_place::read_dom(bytes).map_err(|why| why.to_string())?;
+    let mut ids = BTreeSet::new();
+    each_text(&mut dom, &mut |at, text| {
+        if ["MeshId", "MeshContent"].contains(&at.property) {
+            ids.extend(asset_id(text));
+        }
+        None
+    });
+    Ok(ids)
 }
 
 fn in_dom(turning: &mut Turning<'_>, at: TextAt<'_>, text: &str) -> Option<String> {
