@@ -427,7 +427,6 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 | A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
 | Two versions of a part are not known to be the same one, as when one side renamed it | A merge makes a copy or loses a change | An instance with an id is matched by it, others by name and place in the tree; what cannot be matched is asked about |
 | A beginner is lost between two programs | They give up at their first script | Opening a script always lands on the right file and line; a saved script is seen in the game at once; M15 slice 10 is tested with such a person |
-| VS Code cannot be installed, as on a school's computers | No scripts there | Any code editor works on the files; the extension adds comfort, not the ability |
 | A plugin does harm | A person's files or logins are taken | Nothing outside the project's tree without a permission that was agreed to, and no installing unasked |
 | The plugin interface is fixed too early | Every later change breaks someone's plugin | Two of our own tools use it first; it has a version, and warnings before anything goes |
 | The editor grows to be all of Studio | It never ships | What is not in this plan stays out until M15's exit test passes |
