@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId};
 
+use crate::local::Locals;
 use crate::world::{BodyId, JointDesc, JointId, Motion, PhysicsWorld};
 use solve::Slot;
 pub(crate) use solve::{arc, turn_between};
@@ -50,19 +51,25 @@ pub(crate) struct Constraints {
     /// What each constraint in the tree asks for, with the revision of its settings
     /// that was read and the step that last saw it.
     known: BTreeMap<InstanceId, (u64, Option<Asked>, u64)>,
+    /// Those of them that only this side has.
+    pub(crate) local: BTreeSet<InstanceId>,
+    /// Whether one of those came since this was last taken back.
+    pub(crate) local_came: bool,
     pass: u64,
 }
 
 impl Constraints {
     /// Brings the constraints up to date with the tree: those enabled among `all`
     /// whose attachments are on parts the world has. `claimed` are the parts something
-    /// else moves: one is held through the body of its character, if it has one.
+    /// else moves: one is held through the body of its character, if it has one. `locals`
+    /// says which only this side has.
     pub(crate) fn read(
         &mut self,
         model: &DataModel,
         workspace: InstanceId,
         world: &mut impl PhysicsWorld,
         claimed: &BTreeSet<InstanceId>,
+        locals: &Locals,
     ) {
         self.pass += 1;
         let mut passing = BTreeSet::new();
@@ -77,7 +84,13 @@ impl Constraints {
             let id = &id;
             let end = |attachment| seat(model, world, claimed, attachment);
             let revision = model.settings_revision(*id).unwrap_or_default();
-            let known = self.known.entry(*id).or_insert((u64::MAX, None, 0));
+            let known = self.known.entry(*id).or_insert_with(|| {
+                if locals.is_own(model, *id) {
+                    self.local.insert(*id);
+                    self.local_came = true;
+                }
+                (u64::MAX, None, 0)
+            });
             if known.0 != revision {
                 *known = (revision, spec::asked(model, *id, class), 0);
             }
@@ -116,7 +129,13 @@ impl Constraints {
             }
         }
         let pass = self.pass;
-        self.known.retain(|_, (_, _, seen)| *seen == pass);
+        self.known.retain(|id, (_, _, seen)| {
+            let keep = *seen == pass;
+            if !keep {
+                self.local.remove(id);
+            }
+            keep
+        });
         self.active.retain(|id, active| {
             let keep = active.seen == pass;
             if !keep {

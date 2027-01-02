@@ -157,6 +157,8 @@ fn nearest(
 impl GameServer {
     /// Takes a client's word for where the bodies it simulates are.
     pub(super) fn parts_arrived(&mut self, index: usize, sequence: u32, parts: &[PartReport]) {
+        // A script may have anchored one since.
+        self.stop_anchored();
         let now = self.runtime.time();
         let mut model = self.runtime.model().borrow_mut();
         for report in parts {
@@ -174,6 +176,7 @@ impl GameServer {
     /// Decides anew who simulates what, if it is time to: before the steps, whose physics
     /// leaves what clients simulate where they say it is.
     pub(super) fn decide_owners(&mut self) {
+        self.stop_anchored();
         let now = self.runtime.time();
         let model = self.runtime.model().borrow();
         let Some(ownership) = Ownership::of(&model) else {
@@ -334,8 +337,17 @@ impl GameServer {
         self.owners.world.borrow_mut().follow_only(simulated);
     }
 
+    /// Has what the server anchored lose the speed a client gave it.
+    fn stop_anchored(&mut self) {
+        let mut model = self.runtime.model().borrow_mut();
+        for client in &mut self.clients {
+            client.view.stop_anchored(&mut model);
+        }
+    }
+
     /// Looks for what the server did to parts its clients simulate, after its steps.
     pub(super) fn check_owners(&mut self) {
+        self.stop_anchored();
         let now = self.runtime.time();
         let model = self.runtime.model().borrow();
         for client in &mut self.clients {

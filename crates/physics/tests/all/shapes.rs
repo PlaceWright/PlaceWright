@@ -340,14 +340,11 @@ fn anchoring_a_part_holds_it_and_unanchoring_lets_it_go() {
     steps(&mut physics, &mut model, 60);
     assert_eq!(cframe(&model, ball), caught);
 
-    // Let go, it falls from where it was held, from rest.
+    // Let go, it falls from where it was held, as fast as it fell then.
     model.set(ball, "Anchored", Value::Bool(false)).unwrap();
     steps(&mut physics, &mut model, 1);
-    let first = cframe(&model, ball).position[1];
-    assert!(
-        first < caught.position[1] && first > caught.position[1] - 0.2,
-        "{first}"
-    );
+    let first = caught.position[1] - cframe(&model, ball).position[1];
+    assert!((1.5..1.8).contains(&first), "{first}");
     steps(&mut physics, &mut model, 300);
     assert!((cframe(&model, ball).position[1] - 1.0).abs() < 0.05);
 }

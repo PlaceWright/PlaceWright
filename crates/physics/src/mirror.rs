@@ -29,7 +29,7 @@ impl<W: PhysicsWorld> Physics<W> {
             };
             // What another side simulates is one body as here, and stands where that side
             // has it.
-            if self.follows.has(*id) {
+            if self.is_theirs(*id) {
                 part.desc.motion = Motion::Fixed;
             }
             parts.push(part);
@@ -82,8 +82,12 @@ impl<W: PhysicsWorld> Physics<W> {
                 massless,
             });
         }
+        let from = known.map(|root| root.desc.cframe);
         if changed {
             self.world.set_assembly(&wanted);
+        }
+        if let Some(from) = from.filter(|_| motion == Motion::Fixed && moved.is_some()) {
+            self.note_way(root, from);
         }
         for (((id, offset), wanted), part) in members.iter().zip(&wanted).zip(&parts) {
             let placed = part.desc.cframe;
@@ -120,6 +124,10 @@ impl<W: PhysicsWorld> Physics<W> {
         if motion != Motion::Dynamic {
             // The surface of an anchored part given a velocity moves; the part stays.
             for ((id, _), part) in members.iter().zip(&parts) {
+                // Let go, it goes on as fast as the tree says.
+                if let Some(tracked) = self.tracked.get_mut(id) {
+                    (tracked.linear, tracked.angular) = (None, None);
+                }
                 let [linear, angular] = part.belt;
                 self.world.set_belt((*id).into(), linear, angular);
             }

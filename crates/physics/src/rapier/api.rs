@@ -98,6 +98,34 @@ impl PhysicsWorld for RapierWorld {
         }
     }
 
+    fn glide(&mut self, id: BodyId, from: CFrame, seconds: f32) {
+        let Some(body) = self.body_of_mut(id).filter(|body| !body.is_dynamic()) else {
+            return;
+        };
+        if !valid(&from) || seconds.is_nan() || seconds <= 0.0 {
+            return;
+        }
+        let (to, from) = (*body.position(), pose(&from));
+        let turn = to.rotation * from.rotation.inverse();
+        body.set_body_type(RigidBodyType::KinematicVelocityBased, false);
+        body.set_position(from, false);
+        body.set_linvel((to.translation - from.translation) / seconds, true);
+        body.set_angvel(turn.to_scaled_axis() / seconds, true);
+        self.gliding.insert(id, to);
+    }
+
+    fn land(&mut self, id: BodyId) {
+        let Some(to) = self.gliding.remove(&id) else {
+            return;
+        };
+        if let Some(body) = self.body_of_mut(id) {
+            body.set_linvel(Vector::ZERO, false);
+            body.set_angvel(Vector::ZERO, false);
+            body.set_body_type(RigidBodyType::Fixed, false);
+            body.set_position(to, false);
+        }
+    }
+
     fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact> {
         self.contacts(wanted)
     }
