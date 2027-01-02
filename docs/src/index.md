@@ -25,7 +25,7 @@ From one project, any of these:
 - **A browser client**, which your server gives to players at a web address.
 - **An Android app**, to hand out yourself or [publish on Google Play](android.md).
 
-Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. PlaceWright loads `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) straight from their folders.
+Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. PlaceWright loads `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) straight from their folders. If only your code is in Rojo, the world can [stay in the place file](project-file.md#code-in-a-folder-world-in-a-place-file).
 
 ## Where to go
 

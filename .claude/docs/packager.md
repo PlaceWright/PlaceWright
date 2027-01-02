@@ -42,6 +42,7 @@ saves = "save"         # where the hosted server keeps saved data, from its fold
 id = 1                 # the id teleports name it by; each its own, 1 to 9007199254740991.
                        # A game of one place may leave it out, and it is then 1
 file = "My Game.rbxl"  # .rbxl or .rbxlx, or a Rojo project: its .project.json or its folder
+# world = "World.rbxl"  # for a Rojo project: the place file it is laid over
 start = true           # players start here; needed when there are several places
 max-players = 50       # players one server of it takes, 1 to 700; default 50
 
@@ -173,6 +174,8 @@ price = "4.99"         # each month in the currency above, or robux in place of 
 `places.id` is a real place id, up to 2^53 - 1, the largest whole number a script holds exactly. With several places every one needs its own, and the error for one without says to run `check` or open the wizard, which [work the ids out](#which-id-each-place-has). **Proposed:** a game of one place may still say `id = 0`.
 
 `places.file` is a place file or a [project folder](design/project-folders.md), whose path may be that of its `.project.json`, or of the folder where that is called `default.project.json`. A folder with none is an error at its line. What a place is called, for its save folder, its card in the wizard and the [guess of the start place](#which-id-each-place-has), is its file's name, or for a default project its folder's.
+
+`places.world` is a place file that a project folder is [laid over](design/project-folders.md#a-world-in-a-place-file), for a project that holds only code. It is an error at its line where `file` is a place file, where it is not there, and where it is itself a project.
 
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md). `standalone-windows` and `standalone-linux` say which platforms it is made for, as `client-windows`, `client-linux`, `server-windows` and `server-linux` say of the client and of the server's programs; `standalone-android` and `client-android`, off unless the file says so, add Android. An output that is asked for needs one of its platforms. **Proposed:** the eight fields and their names.
 

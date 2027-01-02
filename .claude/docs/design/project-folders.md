@@ -24,12 +24,32 @@ Every program of ours that takes a place opens it by this crate, so a folder wor
 
 | Function | Gives |
 |---|---|
+| `open_over(path, world, classes)` | The same, of a project laid over the place file `world`: see [A world in a place file](#a-world-in-a-place-file) |
 | `open(path, classes)` | `Opened`: the tree, what kind of file it was in, where each instance came from, the warnings, and the `placeId` a project states. `path` is a place file, a `.project.json`, or a folder with a default one |
-| `alone(path)` | For a place played with no pack, what its game has for it: what the place is called, the assets folder, and the `placewright.toml`. `Alone::open` opens the place |
+| `alone(path)` | For a place played with no pack, what its game has for it: what the place is called, its `world`, the assets folder, and the `placewright.toml`. `Alone::open` opens the place |
 | `name_of(path)` | What a place is called: its file's name, or its folder's for a default project, which are all called alike |
 
 - **The game of a place played alone** is that of the nearest `placewright.toml`, beside the place or in a folder above, that lists it. A place in `places/lobby/` so has the game's `assets/`. One that none lists has what is beside it. A `placewright.toml` that is not TOML is warned of.
 - **The engine does not know of folders.** `placewright-native` is given an opened tree and the paths (`loose::Around`), and no engine crate depends on this one: `crates/dev/tests/folders_guard.rs` holds that.
+
+## A world in a place file
+
+With `world` beside `file` in `[[places]]`, the project is laid over that place file, as Rojo syncs a project into a place that is open in Studio. `src/over.rs` does it on the two trees before they are converted, so that a reference to what is removed is none.
+
+- **What is one instance.** A service, by its class. Below services, a child of the same name and class under a parent that is itself one; of several alike, the first is the first of theirs, and so on. One of the same name and another class is another instance.
+- **What both have** is the place file's, where it stands among its siblings, with each property the project states set over it. `Attributes` and `Tags` are stated whole, so those the project does not name are gone. `Position` leaves the rotation as it is. What only the project has comes after the place file's.
+- **What only the place file has** is kept where the instance it is in says `$ignoreUnknownInstances` true, and removed where it says false. Where nothing says it, it is kept only under a node with no `$path`. This is what Rojo 7.7.0 is seen to tell its plugin: a node with a `$path`, and all that is in the folder, script or model there, is false; the root and every node without one is true; `init.meta.json` may state it; and a `$path` to another project takes that one's root's answer.
+- **A service and the terrain are never removed**, since Studio lets nobody remove them.
+- **A warning** names what is removed under a node of a project file that only has a `$path` and states nothing, since that may take away a world by mistake.
+- **`Source`** has the place file as the first origin of each instance that is in it, and the project's after. `Source::keeps` is the answer on what is not known.
+
+Rojo's documentation says nothing of how an instance is matched, and its plugin has not been watched. **To compare it with Studio**, once, with Rojo 7.7.0 and its Studio plugin:
+
+1. Copy `fixtures/places/01-baseplate/Baseplate.rbxlx` out of the repo and open the copy in Studio.
+2. In `fixtures/projects/code-only`, run `rojo serve`. In Studio, press Connect in Rojo's plugin and accept the changes.
+3. Save the place as `synced.rbxlx`, outside the repo, and disconnect.
+4. Run `placewright-cli tree synced.rbxlx --properties > studio.txt` and `placewright-cli tree fixtures/projects/code-only --properties > ours.txt`, and compare the two. Differences that come from Studio having saved the place again show when the untouched copy is saved and compared with the fixture in the same way.
+5. For the rules of matching, do it again with a place and a project that have: two folders of one name in both; a `Folder` in the place where the project has a `Model` of that name; something extra in a folder that a `$path` leads to, and in one that a node with no `$path` names; a service renamed in the place; and a part with attributes of its own to which the project gives another.
 
 ## Where an instance came from
 
@@ -41,7 +61,7 @@ Every program of ours that takes a place opens it by this crate, so a folder wor
 | `FileName` | The name of the file or folder, or its ending, which says a script's class and `RunContext` |
 | `Json(steps)` | A value in a JSON file, by fields and item numbers |
 | `JsonName(steps)` | The name of a field, which is an instance's name in a project file |
-| `Model(way)` | An instance in a `.rbxm` or `.rbxmx`, by child numbers from the top. Its properties are not told apart |
+| `Model(way)` | An instance in a `.rbxm` or `.rbxmx`, or in the place file of a `world`, by child numbers from the top. Its properties are not told apart |
 
 - A reference leads to the attribute that states it.
 - `folder` is the folder whose files are the instance's children, and `keeps_unknown` is what its files say of `ignoreUnknownInstances`, or nothing.
@@ -107,5 +127,7 @@ rojo build fixtures/projects/files -o fixtures/projects/files.rbxlx
 ```
 
 `two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back.
+
+`code-only` is a game too, whose world is the Baseplate's place file: the tree of the place file, its code added and one property changed.
 
 The sample `nested` is built from `nested/places/main`. None has a binary model, since the repo holds none: a test writes one from the XML.

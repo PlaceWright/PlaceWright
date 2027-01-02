@@ -14,6 +14,7 @@ use placewright_pack::image::Effort;
 use placewright_packager::assets::{self, Seen};
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::project::{PlaceEntry, Saves};
+use placewright_packager::report::inspect_with;
 use placewright_packager::{place_ids, project, Hosting, Progress, Project};
 use placewright_roles::BUILD_ID;
 
@@ -88,7 +89,9 @@ fn give_secrets(project: &mut Project) {
 pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     let (path, _) = arguments("check", args, false)?;
     if !is_project(&path) {
-        let (_, report) = placewright_packager::inspect(&path).map_err(CliError::failed)?;
+        let world = placewright_project::alone(&path).world;
+        let (_, report) =
+            inspect_with(&path, world.as_deref(), &mut |_| {}).map_err(CliError::failed)?;
         return crate::print(&report.to_string());
     }
     // Places whose ids are not known yet are what `check` helps with.
@@ -102,7 +105,7 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     let mut reports = Vec::new();
     for place in &project.places {
         let (_, report) =
-            placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
+            placewright_packager::inspect_entry(&project, place).map_err(CliError::failed)?;
         let _ = write!(text, "\n{}: {report}", named(place));
         if let Some(stated) = place_ids::stated_otherwise(&project, place, &report) {
             let _ = writeln!(text, "warning: {stated}");
@@ -171,9 +174,14 @@ fn describe(project: &Project) -> String {
     for place in &project.places {
         let _ = writeln!(
             text,
-            "{}: {}{}, at most {} players a server",
+            "{}: {}{}{}, at most {} players a server",
             named(place),
             place.file.display(),
+            place
+                .world
+                .as_ref()
+                .map(|world| format!(" over the world in {}", world.display()))
+                .unwrap_or_default(),
             if place.start { ", the start place" } else { "" },
             place.max_players
         );

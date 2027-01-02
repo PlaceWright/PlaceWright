@@ -41,6 +41,10 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
                 summary.set_aside,
                 summary.unresolved
             ));
+            if wizard.is_folder(index) {
+                style::space_group(ui);
+                world(ui, wizard, index, dialogs);
+            }
             warnings(ui, &wizard.place_warnings(index));
             style::space_group(ui);
             ui.horizontal(|ui| {
@@ -98,6 +102,37 @@ pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) 
             // A refusal is shown by the notice it sets.
             let _ = wizard.start_adding(&paths);
         }
+    }
+}
+
+/// Where the world of a place that is a project folder is: in the folder, or in a place
+/// file that the project is laid over.
+fn world(ui: &mut Ui, wizard: &mut Wizard, index: usize, dialogs: &mut dyn Dialogs) {
+    let given = wizard.project().places[index].world.clone();
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        ui.label(match given {
+            Some(_) => "World from a place file",
+            None => "World from the project itself",
+        });
+        let choose = style::ghost_button(ui, "Choose a place file...");
+        let help = "For a project that holds the code only: the map and the rest are taken from \
+                    the place you save in Studio, and the project is laid over them, as a Rojo \
+                    sync does.";
+        if style::hover(choose, help).clicked() {
+            chosen = dialogs.pick_world().map(Some);
+        }
+        if given.is_some() && style::ghost_button(ui, "Take out").clicked() {
+            chosen = Some(None);
+        }
+    });
+    // On a line of its own: a long path would push the buttons out of the window.
+    if let Some(world) = &given {
+        style::muted(ui, &world.display().to_string());
+    }
+    if let Some(world) = chosen {
+        // A refusal is shown by the notice it sets.
+        let _ = wizard.start_world(index, world.as_deref());
     }
 }
 

@@ -14,6 +14,7 @@ use placewright_roles::Goods;
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::place_ids::Evidence;
+use crate::project::{PlaceEntry, Project};
 use crate::scripts;
 
 /// What a place holds.
@@ -21,6 +22,8 @@ use crate::scripts;
 pub struct PlaceReport {
     /// The place file, or the project the place is a folder by.
     pub file: PathBuf,
+    /// The place file that the project is laid over, if it is over one.
+    pub world: Option<PathBuf>,
     pub form: Form,
     /// How many instances the tree holds, the services among them.
     pub instances: usize,
@@ -182,19 +185,32 @@ impl Stage {
 
 /// Reads a place, a place file or a project folder, into a tree and says what it holds.
 pub fn inspect(path: &Path) -> Result<(DataModel, PlaceReport), String> {
-    inspect_with(path, &mut |_| {})
+    inspect_with(path, None, &mut |_| {})
 }
 
-/// [`inspect`], saying each stage as it starts.
+/// [`inspect`], of one of a game's places.
+pub fn inspect_entry(
+    project: &Project,
+    entry: &PlaceEntry,
+) -> Result<(DataModel, PlaceReport), String> {
+    let world = project.world_path(entry);
+    inspect_with(&project.place_path(entry), world.as_deref(), &mut |_| {})
+}
+
+/// [`inspect`], of a place laid over a `world` if one is given, saying each stage as it
+/// starts.
 pub fn inspect_with(
     path: &Path,
+    world: Option<&Path>,
     said: &mut dyn FnMut(Stage),
 ) -> Result<(DataModel, PlaceReport), String> {
     said(Stage::File);
     let classes = Rc::new(placewright_classdata::class_db());
     said(Stage::Tree);
-    let opened = placewright_project::open(path, &classes).map_err(|why| why.to_string())?;
-    let report = describe(path, &opened, said);
+    let opened =
+        placewright_project::open_over(path, world, &classes).map_err(|why| why.to_string())?;
+    let mut report = describe(path, &opened, said);
+    report.world = world.map(Path::to_owned);
     Ok((opened.model, report))
 }
 
@@ -246,6 +262,7 @@ fn describe(path: &Path, opened: &Opened, said: &mut dyn FnMut(Stage)) -> PlaceR
         find_uses(model, scan, &|id| model.full_name(id).unwrap_or_default());
     PlaceReport {
         file: path.to_owned(),
+        world: None,
         form: opened.form,
         instances: all.len(),
         services,
@@ -474,6 +491,9 @@ impl fmt::Display for PlaceReport {
             self.instances,
             self.services.len()
         )?;
+        if let Some(world) = &self.world {
+            writeln!(f, "  over the world in {}", world.display())?;
+        }
         let mut empty = Vec::new();
         for (service, under) in &self.services {
             if under.is_empty() {

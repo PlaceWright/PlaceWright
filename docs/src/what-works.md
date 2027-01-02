@@ -6,7 +6,7 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 
 | Area | What is there |
 |---|---|
-| Places | `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) without Rojo |
+| Places | `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) without Rojo, with their world in the project or [in a place file](project-file.md#code-in-a-folder-world-in-a-place-file) |
 | Scripts | `Script`, `LocalScript`, `ModuleScript`, `task`, remotes and bindables, attributes, tags, Actors |
 | World | Parts, meshes, unions, terrain with water, materials and variants, lighting, sky, post effects, streaming |
 | Physics | Welds, constraints and movers, collision groups, touch events, ray casts and overlaps, pathfinding |

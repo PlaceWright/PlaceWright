@@ -7,12 +7,12 @@ use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel, InstanceId};
 use placewright_place::{load_with_report, may_hold_unions, Format, Skipped};
-use toml_edit::{DocumentMut, Item};
+use toml_edit::{DocumentMut, Item, Table};
 
-use crate::reader::DEFAULT_PROJECTS;
+use crate::reader::{without_prefix, DEFAULT_PROJECTS};
 use crate::rules::{by_ending, Kind};
 use crate::source::Source;
-use crate::{read, Problem};
+use crate::{over, read, Problem};
 
 /// The file that says what a whole game is.
 const GAME_FILE: &str = "placewright.toml";
@@ -44,7 +44,7 @@ pub struct StatedId {
 pub struct Opened {
     pub model: DataModel,
     pub form: Form,
-    /// What was left out of a place file. Of a project, `warnings` says it.
+    /// What was left out of a place file. Of what is in a project, `warnings` says it.
     pub skipped: Vec<Skipped>,
     /// Where each instance came from. Empty for a place file by itself.
     pub sources: HashMap<InstanceId, Source>,
@@ -57,8 +57,26 @@ pub struct Opened {
 /// Opens a place: a `.rbxl` or `.rbxlx` file, a `.project.json` file, or a folder with a
 /// default one.
 pub fn open(path: &Path, classes: &Rc<ClassDb>) -> Result<Opened, Problem> {
+    open_over(path, None, classes)
+}
+
+/// Opens a place as [`open`] does. With a place file as `world`, `path` is a project, and is
+/// laid over what that holds.
+pub fn open_over(
+    path: &Path,
+    world: Option<&Path>,
+    classes: &Rc<ClassDb>,
+) -> Result<Opened, Problem> {
     if is_project(path) {
-        return open_project(path, classes);
+        return open_project(path, world, classes);
+    }
+    if world.is_some() {
+        return Err(Problem::new(
+            path,
+            None,
+            "a place file holds its own world, and is given one from another file",
+            "Take out `world`, or name a Rojo project's .project.json as the `file`",
+        ));
     }
     let bytes = place_bytes(path)?;
     let (model, report) =
@@ -77,18 +95,41 @@ pub fn open(path: &Path, classes: &Rc<ClassDb>) -> Result<Opened, Problem> {
     })
 }
 
-fn open_project(path: &Path, classes: &Rc<ClassDb>) -> Result<Opened, Problem> {
+fn open_project(
+    path: &Path,
+    world: Option<&Path>,
+    classes: &Rc<ClassDb>,
+) -> Result<Opened, Problem> {
     let mut project = read(path)?;
     let stated_id = project.place_id.take().map(|(id, line)| StatedId {
         id,
         file: absolute(&project_file(path)),
         line,
     });
-    let loaded = project.into_place(classes)?;
+    let (loaded, skipped) = match world {
+        None => (project.into_place(classes)?, Vec::new()),
+        Some(world) if is_project(world) => {
+            return Err(Problem::new(
+                world,
+                None,
+                "a world is taken from a place file, and this is a project",
+                "Give a .rbxl or .rbxlx file, or put what it holds in the place's own project \
+                 by a `$path`",
+            ))
+        }
+        Some(world) => {
+            project.wants_place()?;
+            let bytes = place_bytes(world)?;
+            // One file has one path, by whatever way it was come to.
+            let whole = std::fs::canonicalize(world).map(without_prefix);
+            let world = whole.unwrap_or_else(|_| absolute(world));
+            over::lay(project, &world, &bytes, classes)?
+        }
+    };
     Ok(Opened {
         model: loaded.model,
         form: Form::Project,
-        skipped: Vec::new(),
+        skipped,
         sources: loaded.sources,
         warnings: loaded.warnings,
         files: loaded.files,
@@ -110,6 +151,19 @@ fn not_a_place(path: &Path, why: &placewright_place::Error) -> Problem {
         format!("it is not a place this can read: {why}"),
         "Give a place saved from Studio, .rbxl or .rbxlx, or a Rojo project's .project.json",
     )
+}
+
+pub(crate) fn not_a_world(path: &Path, why: &placewright_place::Error) -> Problem {
+    Problem::new(
+        path,
+        None,
+        format!("the world cannot be taken from it: {why}"),
+        "Give a place saved from Studio, .rbxl or .rbxlx",
+    )
+}
+
+pub(crate) fn is_project_file(path: &Path) -> bool {
+    project_name(path).is_some()
 }
 
 /// Whether a path is of a project folder and not of a place file: any folder, or a
@@ -169,6 +223,8 @@ pub struct Alone {
     pub name: String,
     /// The folder the game's own files are in.
     pub folder: PathBuf,
+    /// The place file the game takes the place's world from, if it takes it from one.
+    pub world: Option<PathBuf>,
     /// The assets folder, which may not be there.
     pub assets: PathBuf,
     /// The game's `placewright.toml`, if there is one.
@@ -185,6 +241,7 @@ pub fn alone(place: &Path) -> Alone {
         place: place.to_owned(),
         name: name_of(place),
         assets: folder.join(ASSETS),
+        world: None,
         game: None,
         broken: None,
         folder: folder.clone(),
@@ -206,7 +263,9 @@ pub fn alone(place: &Path) -> Alone {
                 continue;
             }
         };
-        if lists(&document, above, &file) {
+        if let Some(entry) = entry_of(&document, above, &file) {
+            let world = entry.get("world").and_then(Item::as_str);
+            found.world = world.map(|world| above.join(world));
             let assets = document
                 .get("assets")
                 .and_then(|assets| assets.get("folder"));
@@ -233,21 +292,21 @@ fn broken(game: &Path, text: &str, why: &toml_edit::TomlError) -> Problem {
     Problem::new(game, line, what, "Correct it there")
 }
 
-/// Whether a game's file, in `folder`, has this place among its own.
-fn lists(document: &DocumentMut, folder: &Path, place: &Path) -> bool {
+/// What a game's file, in `folder`, says of this place, if it has it among its own.
+fn entry_of<'d>(document: &'d DocumentMut, folder: &Path, place: &Path) -> Option<&'d Table> {
     let whole = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let place = whole(place);
     let places = document.get("places").and_then(Item::as_array_of_tables);
-    places.into_iter().flatten().any(|entry| {
+    places.into_iter().flatten().find(|entry| {
         let file = entry.get("file").and_then(Item::as_str);
         file.is_some_and(|file| whole(&project_file(&folder.join(file))) == place)
     })
 }
 
 impl Alone {
-    /// Opens the place.
+    /// Opens the place, over its world where the game takes that from a place file.
     pub fn open(&self, classes: &Rc<ClassDb>) -> Result<Opened, Problem> {
-        let mut opened = open(&self.place, classes)?;
+        let mut opened = open_over(&self.place, self.world.as_deref(), classes)?;
         opened.warnings.extend(self.broken.clone());
         Ok(opened)
     }

@@ -199,7 +199,7 @@ pub fn build_for(
             entry.id,
             path.display()
         ));
-        let (mut model, report) = report::inspect(&path)?;
+        let (mut model, report) = report::inspect_entry(project, entry)?;
         say(&format!("baking place {}", entry.id));
         let unions =
             placewright_place::make_unions(&mut model, &|reference| files.bytes_of(reference));
@@ -398,6 +398,13 @@ pub fn check(index: &Index) -> Vec<String> {
     wrong
 }
 
+/// Whether a file is one that Studio saves, and no script's own.
+fn is_model(file: &Path) -> bool {
+    let ending = file.extension().and_then(|ending| ending.to_str());
+    let models = ["rbxl", "rbxlx", "rbxm", "rbxmx"];
+    ending.is_some_and(|ending| models.iter().any(|one| one.eq_ignore_ascii_case(ending)))
+}
+
 /// Compiles every script's source to bytecode in its place, so that the source
 /// itself goes into no pack. Returns how many were compiled. A script that does
 /// not compile is an error naming it, and its own file where `files` has one for it.
@@ -418,6 +425,9 @@ pub fn compile_scripts(
         };
         let bytecode = placewright_script::compile(&source).map_err(|error| {
             let fix = match files.get(&id) {
+                Some(file) if is_model(file) => {
+                    format!("Fix it in Studio and save {} again", file.display())
+                }
                 Some(file) => format!("Fix it in {}", file.display()),
                 None => "Fix it in Studio and save the place again".to_owned(),
             };

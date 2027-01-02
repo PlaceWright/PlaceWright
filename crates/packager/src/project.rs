@@ -188,6 +188,8 @@ pub struct PlaceEntry {
     /// The place file, or the `.project.json` of a place that is a folder, or that folder,
     /// from the project file's folder.
     pub file: PathBuf,
+    /// The place file that the project folder is laid over, from the project file's folder.
+    pub world: Option<PathBuf>,
     /// Whether players start in this place.
     pub start: bool,
     /// How many players one server of this place takes.
@@ -526,9 +528,10 @@ const GAME_FIELDS: [(&str, bool); 8] = [
     ("player-saves", true),
     ("version", true),
 ];
-const PLACE_FIELDS: [(&str, bool); 4] = [
+const PLACE_FIELDS: [(&str, bool); 5] = [
     ("id", true),
     ("file", true),
+    ("world", true),
     ("start", true),
     ("max-players", true),
 ];
@@ -681,7 +684,7 @@ fn read_with(
         let file = project.folder().join(font);
         there("fallback font", font, &file, line.map(|line| line + 1))?;
     }
-    for (entry, line) in project.places.iter().zip(place_lines(&text)) {
+    for (entry, line) in project.places.iter().zip(place_lines(&text, "file")) {
         let file = project.place_path(entry);
         if !file.is_dir() {
             there("place file", &entry.file, &file, line)?;
@@ -697,6 +700,25 @@ fn read_with(
                 ),
             });
         }
+    }
+    let lines = place_lines(&text, "world");
+    for (entry, line) in project.places.iter().zip(lines) {
+        let (Some(given), Some(world)) = (&entry.world, project.world_path(entry)) else {
+            continue;
+        };
+        if placewright_project::is_project(&world) {
+            return Err(ProjectError {
+                file: path.to_owned(),
+                line,
+                message: format!(
+                    "the world `{}` is a project, and a world is taken from a place file. Give a \
+                     .rbxl or .rbxlx file, or put what it holds in the place's own project by a \
+                     `$path`",
+                    given.display()
+                ),
+            });
+        }
+        there("world", given, &world, line)?;
     }
     Ok(project)
 }
@@ -715,8 +737,9 @@ fn game_line(text: &str, field: &str) -> Option<usize> {
     checker.value_line(game, field)
 }
 
-/// The line of each `[[places]]` entry, for the errors of [`read`].
-fn place_lines(text: &str) -> Vec<Option<usize>> {
+/// The line of a field of each `[[places]]` entry, or of the entry, for the errors of
+/// [`read`].
+fn place_lines(text: &str, field: &str) -> Vec<Option<usize>> {
     let Ok(document) = toml_edit::Document::parse(text) else {
         return Vec::new();
     };
@@ -729,7 +752,7 @@ fn place_lines(text: &str) -> Vec<Option<usize>> {
             places
                 .iter()
                 .map(|place| {
-                    let span = place.get("file").and_then(Item::span).or(place.span());
+                    let span = place.get(field).and_then(Item::span).or(place.span());
                     span.map(|span| line_of(text, span.start))
                 })
                 .collect()
@@ -1428,6 +1451,12 @@ impl Project {
         self.folder().join(&place.file)
     }
 
+    /// Where the place file is that a place's project folder is laid over.
+    pub fn world_path(&self, place: &PlaceEntry) -> Option<PathBuf> {
+        let world = place.world.as_ref()?;
+        Some(self.folder().join(world))
+    }
+
     /// What a place is called, by its file: for a project folder, the folder's name.
     pub fn place_name(&self, place: &PlaceEntry) -> String {
         placewright_project::name_of(&self.place_path(place))
@@ -1584,6 +1613,8 @@ impl Project {
                 }
                 let file = path_text(&place.file);
                 put(table, "file", false, file.as_str().into());
+                let world = place.world.as_deref().map(path_text);
+                put_text(table, "world", world.as_deref());
                 put(table, "start", !place.start || one, place.start.into());
                 let most = place.max_players;
                 put(
@@ -2148,6 +2179,20 @@ impl Checker<'_> {
                         "this place has no file. Name its place file, as file = \"My Game.rbxl\"",
                     )
                 })?;
+            let world = self
+                .string(table, "places", "world", "world = \"My World.rbxl\"")?
+                .map(PathBuf::from);
+            let is_place_file = ["rbxl", "rbxlx"].iter().any(|ending| {
+                let given = Path::new(&file).extension();
+                given.is_some_and(|given| given.eq_ignore_ascii_case(ending))
+            });
+            if world.is_some() && is_place_file {
+                return Err(self.error(
+                    self.value_line(table, "world"),
+                    "the place has a world, and its file is a place file, which holds its own. \
+                     Take out `world`, or name a Rojo project's .project.json as the file",
+                ));
+            }
             let start = self.boolean(table, "places", "start")?.unwrap_or(false);
             if start {
                 starts.push(self.value_line(table, "start"));
@@ -2158,6 +2203,7 @@ impl Checker<'_> {
             places.push(PlaceEntry {
                 id,
                 file: PathBuf::from(file),
+                world,
                 start,
                 max_players,
             });

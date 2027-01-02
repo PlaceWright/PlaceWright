@@ -21,6 +21,7 @@ use placewright_wizard::{screens, style, Dialogs, Notice, Step, Wizard};
 #[derive(Default)]
 pub struct TestDialogs {
     places: Vec<PathBuf>,
+    world: Option<PathBuf>,
     project: Option<PathBuf>,
     save: Option<PathBuf>,
     icon: Option<PathBuf>,
@@ -37,6 +38,9 @@ pub struct TestDialogs {
 impl Dialogs for TestDialogs {
     fn pick_places(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.places)
+    }
+    fn pick_world(&mut self) -> Option<PathBuf> {
+        self.world.take()
     }
     fn pick_project(&mut self) -> Option<PathBuf> {
         self.project.take()
@@ -1015,6 +1019,35 @@ fn the_admin_panel_is_turned_off_and_given_a_port_where_there_is_a_server() {
     type_port(&mut harness, "");
     assert_eq!(harness.state().0.project().admin_port, None);
     assert!(harness.state().0.can_next());
+}
+
+#[test]
+fn a_developer_gives_a_project_folder_its_world() {
+    let folder = common::folder("world-screen");
+    places::copy_of_project("code-only", &folder);
+    std::fs::remove_file(folder.join(project::FILE_NAME)).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&folder).unwrap();
+    let baseplate = places::BASEPLATE;
+    let world = places::path(baseplate);
+    let dialogs = TestDialogs {
+        world: Some(world),
+        ..TestDialogs::default()
+    };
+    let mut harness = harness((wizard, dialogs), eframe::egui::Theme::Dark);
+    read_places(&mut harness);
+    harness.get_by_label("World from the project itself");
+    button(&harness, "Choose a place file...").click();
+    harness.run();
+    read_places(&mut harness);
+    picture(&mut harness, "2-places-world");
+    assert!(harness.state().0.project().places[0].world.is_some());
+    button(&harness, "Take out").click();
+    harness.run();
+    read_places(&mut harness);
+    assert!(harness.state().0.project().places[0].world.is_none());
+    harness.get_by_label("World from the project itself");
 }
 
 #[test]

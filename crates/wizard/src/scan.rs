@@ -7,7 +7,7 @@ use std::thread::JoinHandle;
 
 use placewright_packager::assets::Seen;
 use placewright_packager::report::{inspect_with, Stage};
-use placewright_packager::PlaceReport;
+use placewright_packager::{PlaceReport, Project};
 
 /// What reading one place came to: its report, or why it cannot be read.
 pub type Read = Result<PlaceReport, String>;
@@ -42,25 +42,47 @@ pub fn title_of(place: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
+/// A place to read.
+#[derive(Clone, Debug)]
+pub struct ToRead {
+    /// The place file, or the project of a place that is a folder.
+    pub file: PathBuf,
+    /// The place file that the project is laid over.
+    pub world: Option<PathBuf>,
+}
+
+impl ToRead {
+    /// Every place of a game, in order.
+    pub fn of(project: &Project) -> Vec<ToRead> {
+        let places = project.places.iter();
+        places
+            .map(|place| ToRead {
+                file: project.place_path(place),
+                world: project.world_path(place),
+            })
+            .collect()
+    }
+}
+
 /// Places being read on a thread of their own.
 pub struct Scanning {
-    files: Vec<PathBuf>,
+    files: Vec<ToRead>,
     at: (usize, Stage),
     messages: Receiver<Message>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Scanning {
-    /// Starts reading the files, in order, on a new thread.
-    pub fn start(files: Vec<PathBuf>) -> Scanning {
+    /// Starts reading the places, in order, on a new thread.
+    pub fn start(files: Vec<ToRead>) -> Scanning {
         let (send, messages) = channel();
         let paths = files.clone();
         let thread = std::thread::Builder::new()
             .name("places".to_owned())
             .spawn(move || {
                 let mut reads = Vec::new();
-                for (n, path) in paths.iter().enumerate() {
-                    let read = inspect_with(path, &mut |stage| {
+                for (n, place) in paths.iter().enumerate() {
+                    let read = inspect_with(&place.file, place.world.as_deref(), &mut |stage| {
                         let _ = send.send(Message::At(n, stage));
                     });
                     // The tree is not kept: only the report leaves the thread.
@@ -81,7 +103,7 @@ impl Scanning {
         let (n, stage) = self.at;
         let stages = Stage::ALL.len();
         let done = Stage::ALL.iter().position(|&s| s == stage).unwrap_or(0);
-        let name = self.files.get(n).map(|file| title_of(file));
+        let name = self.files.get(n).map(|place| title_of(&place.file));
         Progress {
             file: name.unwrap_or_default(),
             stage,
@@ -104,7 +126,7 @@ impl Scanning {
                 Err(TryRecvError::Disconnected) => {
                     // The thread ended with no result: it panicked.
                     self.join();
-                    let stopped = |_: &PathBuf| Err("reading the place stopped".to_owned());
+                    let stopped = |_: &ToRead| Err("reading the place stopped".to_owned());
                     return Some(self.files.iter().map(stopped).collect());
                 }
             }

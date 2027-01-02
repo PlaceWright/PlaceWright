@@ -247,6 +247,8 @@ impl Reader {
         };
         self.add_origin(id, file, Place::Json(steps.clone()));
         self.source(id).say_by_name("Name");
+        // With a `$path` to another project, that one's answer stands.
+        self.source(id).without_path |= from.is_none();
 
         // Properties before attributes, which have the last word on `Attributes`.
         let mut fields: Vec<_> = fields.iter().collect();

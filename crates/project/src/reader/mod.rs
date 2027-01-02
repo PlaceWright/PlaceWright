@@ -146,7 +146,7 @@ fn file_name(path: &Path) -> Result<&str, Problem> {
 }
 
 /// The path without the prefix Windows puts before one it has made whole.
-fn without_prefix(path: PathBuf) -> PathBuf {
+pub(crate) fn without_prefix(path: PathBuf) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path;
     };

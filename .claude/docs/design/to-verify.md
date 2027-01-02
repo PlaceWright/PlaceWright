@@ -527,3 +527,4 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 564. Why `VideoPlayer.TimeLength` reads 0 in some play-tests in Studio while the player stands still after it has played, with no display wired, and the right length in others. The design gives the length.
 565. Whether the server's scripts hear `DidEnd` of a `VideoPlayer` on a published game's server as they do in a play-test in Studio.
 566. How a `VideoDisplay` in a `CanvasGroup` with a `GroupTransparency` looks. The design fades it with the rest of the group.
+567. How Rojo's plugin finds which instance of an open place is one of the project's, and what it does with attributes and tags that only the place has. The design matches services by class and the rest by name and class, those alike in order, and sets attributes and tags whole. [The steps to compare it with Studio](project-folders.md#a-world-in-a-place-file) are written down.

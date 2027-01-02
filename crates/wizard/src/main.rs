@@ -29,6 +29,13 @@ impl Dialogs for NativeDialogs {
             .unwrap_or_default()
     }
 
+    fn pick_world(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose the place file the world is in")
+            .add_filter("Place files", &["rbxl", "rbxlx"])
+            .pick_file()
+    }
+
     fn pick_project(&mut self) -> Option<PathBuf> {
         rfd::FileDialog::new()
             .set_title("Open a project file")

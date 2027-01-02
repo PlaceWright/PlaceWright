@@ -108,6 +108,42 @@ fn a_project_folder_is_added_as_a_place() {
     assert_eq!(written, "places/lobby/default.project.json");
 }
 
+/// A project folder's world may be a place file's: it is chosen and taken out, one that
+/// cannot be read changes nothing, and it is saved from the folder the project is in.
+#[test]
+fn a_project_folder_takes_its_world_from_a_place_file() {
+    let folder = common::folder("worlds");
+    places::copy_of_project("code-only", &folder);
+    std::fs::remove_file(folder.join(project::FILE_NAME)).unwrap();
+    std::fs::copy(places::path(places::BASEPLATE), folder.join("World.rbxlx")).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&folder).unwrap();
+    assert!(wizard.is_folder(0));
+    let alone = wizard.summaries()[0].instances;
+
+    wizard
+        .set_world(0, Some(&folder.join("World.rbxlx")))
+        .unwrap();
+    let with_world = wizard.summaries()[0].instances;
+    assert!(with_world > alone, "{with_world} and {alone}");
+    let refused = wizard.set_world(0, Some(&folder.join("None.rbxl")));
+    assert!(refused.unwrap_err().contains("cannot be read"));
+    assert!(wizard.project().places[0].world.is_some());
+
+    let saved = folder.join(project::FILE_NAME);
+    wizard.save_as(&saved).unwrap();
+    let back = project::read(&saved).unwrap();
+    assert_eq!(back.places[0].world, Some("World.rbxlx".into()));
+    let mut again = Wizard::new();
+    again.open(&saved).unwrap();
+    assert_eq!(again.summaries()[0].instances, with_world);
+
+    again.set_world(0, None).unwrap();
+    assert_eq!(again.summaries()[0].instances, alone);
+    assert!(again.changed() && again.project().places[0].world.is_none());
+}
+
 #[test]
 fn places_have_their_own_ids_and_one_start() {
     let folder = common::folder("places");

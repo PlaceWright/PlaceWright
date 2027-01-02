@@ -6,7 +6,7 @@ Part of the [headless core design](../core-design.md): reading place files into 
 
 `placewright_place::load(bytes, &ClassDb) -> Result<DataModel>` takes bytes and detects the format. It uses the bundled reflection database explicitly.
 
-- `load_dom` and `load_dom_model` load instances that did not come from a file's bytes, such as a [project folder's](project-folders.md), by the same conversion, and say which instance was made from which. `read_dom` is the first half alone: a file's bytes to the reader's own tree.
+- `load_dom` and `load_dom_model` load instances that did not come from a file's bytes, such as a [project folder's](project-folders.md), by the same conversion, and say which instance was made from which. `load_dom_over` loads some into a tree that is there already, setting what they state over the instances that are in both. `read_dom` is the first half alone: a file's bytes to the reader's own tree.
 - Top-level instances become services, matched by class. Anything that is not a known service class is skipped, which covers `PluginToolbar` and `FilteredSelection`. The Baseplate loads as 84 instances from either format. Service order can differ between the two formats; nothing else does.
 - A [view](values-and-class-data.md#linked-properties) in a file sets the property it is a view of, so only the stored one is held: `TextureContent`, never `Texture`. Where a file states both, the stored one wins.
 - The readers are built with the feature that forces the bundled database, because by default they consult the machine before any database can be passed in.
