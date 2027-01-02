@@ -12,7 +12,7 @@ use toml_edit::{DocumentMut, Item, Table};
 use crate::reader::{without_prefix, DEFAULT_PROJECTS};
 use crate::rules::{by_ending, Kind};
 use crate::source::Source;
-use crate::{over, read, Problem};
+use crate::{over, read, Problem, Project};
 
 /// The file that says what a whole game is.
 const GAME_FILE: &str = "placewright.toml";
@@ -95,41 +95,45 @@ pub fn open_over(
     })
 }
 
-fn open_project(
-    path: &Path,
-    world: Option<&Path>,
-    classes: &Rc<ClassDb>,
-) -> Result<Opened, Problem> {
-    let mut project = read(path)?;
-    let stated_id = project.place_id.take().map(|(id, line)| StatedId {
-        id,
-        file: absolute(&project_file(path)),
-        line,
-    });
-    let (loaded, skipped) = match world {
-        None => (project.into_place(classes)?, Vec::new()),
-        Some(world) if is_project(world) => {
-            return Err(Problem::new(
-                world,
-                None,
-                "a world is taken from a place file, and this is a project",
-                "Give a .rbxl or .rbxlx file, or put what it holds in the place's own project \
-                 by a `$path`",
-            ))
-        }
+/// Reads a project, over the place file it takes its world from if it takes it from one.
+fn read_over(path: &Path, world: Option<&Path>, classes: &ClassDb) -> Result<Project, Problem> {
+    let project = read(path)?;
+    match world {
+        None => Ok(project),
+        Some(world) if is_project(world) => Err(Problem::new(
+            world,
+            None,
+            "a world is taken from a place file, and this is a project",
+            "Give a .rbxl or .rbxlx file, or put what it holds in the place's own project \
+             by a `$path`",
+        )),
         Some(world) => {
             project.wants_place()?;
             let bytes = place_bytes(world)?;
             // One file has one path, by whatever way it was come to.
             let whole = std::fs::canonicalize(world).map(without_prefix);
             let world = whole.unwrap_or_else(|_| absolute(world));
-            over::lay(project, &world, &bytes, classes)?
+            over::lay(project, &world, &bytes, classes)
         }
-    };
+    }
+}
+
+fn open_project(
+    path: &Path,
+    world: Option<&Path>,
+    classes: &Rc<ClassDb>,
+) -> Result<Opened, Problem> {
+    let mut project = read_over(path, world, classes)?;
+    let stated_id = project.place_id.take().map(|(id, line)| StatedId {
+        id,
+        file: absolute(&project_file(path)),
+        line,
+    });
+    let loaded = project.into_place(classes)?;
     Ok(Opened {
         model: loaded.model,
         form: Form::Project,
-        skipped,
+        skipped: loaded.skipped,
         sources: loaded.sources,
         warnings: loaded.warnings,
         files: loaded.files,
@@ -309,6 +313,14 @@ impl Alone {
         let mut opened = open_over(&self.place, self.world.as_deref(), classes)?;
         opened.warnings.extend(self.broken.clone());
         Ok(opened)
+    }
+
+    /// Reads a place that is a project, over its world, without making the tree of it: for
+    /// [`Project::write_place`].
+    pub fn read(&self, classes: &ClassDb) -> Result<Project, Problem> {
+        let mut project = read_over(&self.place, self.world.as_deref(), classes)?;
+        project.warnings.extend(self.broken.clone());
+        Ok(project)
     }
 
     /// Whether the place may hold a union, where that can be told without opening it.
