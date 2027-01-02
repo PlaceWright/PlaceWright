@@ -19,14 +19,14 @@ use crate::world::{Motion, PhysicsWorld};
 const FURTHEST_WAY: f32 = 20.0;
 
 /// Says whether an instance is one that only this side has.
-pub(crate) type IsLocal = fn(&DataModel, InstanceId) -> bool;
+pub(crate) type MadeHere = fn(&DataModel, InstanceId) -> bool;
 
 /// The local parts under `Workspace`, and which bodies stand still for what they are
 /// joined to or where they are.
 #[derive(Debug, Default)]
 pub(crate) struct Locals {
     /// None where no part is: on a server, and where one side is the whole game.
-    pub(crate) is_local: Option<IsLocal>,
+    pub(crate) made_here: Option<MadeHere>,
     pub(crate) parts: BTreeSet<InstanceId>,
     /// The places the client has, each as its middle and how far it goes, in a place that
     /// streams.
@@ -54,16 +54,16 @@ impl Locals {
 
     /// Whether an instance is one that only this side has.
     pub(crate) fn is_own(&self, model: &DataModel, id: InstanceId) -> bool {
-        self.is_local.is_some_and(|is_local| is_local(model, id))
+        self.made_here.is_some_and(|made_here| made_here(model, id))
     }
 }
 
 impl<W: PhysicsWorld> Physics<W> {
-    /// Simulates the parts that `is_local` says only this side has, which no server will
+    /// Simulates the parts that `made_here` says only this side has, which no server will
     /// ever give it. A client does.
-    pub fn simulate_local(&mut self, is_local: fn(&DataModel, InstanceId) -> bool) {
-        self.locals.is_local = Some(is_local);
-        self.welds.is_local = Some(is_local);
+    pub fn simulate_local(&mut self, made_here: fn(&DataModel, InstanceId) -> bool) {
+        self.locals.made_here = Some(made_here);
+        self.welds.made_here = Some(made_here);
         self.arranged = None;
     }
 
@@ -93,7 +93,7 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// Notes which of the parts that came or went are local.
     pub(crate) fn note_locals(&mut self, model: &DataModel, remade: &BTreeSet<InstanceId>) {
-        if self.locals.is_local.is_none() {
+        if self.locals.made_here.is_none() {
             return;
         }
         for part in remade {
