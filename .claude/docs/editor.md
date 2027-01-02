@@ -17,11 +17,13 @@ A design for building a game on PlaceWright from source: a project that is a fol
 9. [The dev runner](#the-dev-runner)
 10. [The editor](#the-editor)
 11. [Git in the editor](#git-in-the-editor)
-12. [Crates](#crates)
-13. [Roadmap](#roadmap)
-14. [Not in this plan](#not-in-this-plan)
-15. [Risks](#risks)
-16. [Open questions](#open-questions)
+12. [Themes](#themes)
+13. [Plugins](#plugins)
+14. [Crates](#crates)
+15. [Roadmap](#roadmap)
+16. [Not in this plan](#not-in-this-plan)
+17. [Risks](#risks)
+18. [Open questions](#open-questions)
 
 ## What it is for
 
@@ -195,7 +197,8 @@ placewright-cli test [<placewright.toml>]
 A window drawn with `egui`, as the [wizard](wizard.md) is, with the game's view drawn by the engine's own renderer. What the editor shows is what a player sees, because it is the same code.
 
 - **Layout:** the explorer on the left, the view in the middle, properties on the right, and changes and output below. A bar on top has the place being edited and Play.
-- **Every change is a command** with an undo. The panels, the handles in the view and the plugins to come all go through the same commands.
+- **Every change is a command** with an undo. The panels, the handles in the view and [plugins](#plugins) all go through the same commands.
+- **Every tool is registered.** Panels, toolbar buttons, menu entries, shortcuts, view tools and property fields are entries in lists, and the editor's own are put there the way a plugin's are. A tool of ours that needs a way in that plugins lack is a sign that they should have it.
 - **A save is not a decision; a commit is.** Saving puts the work on disk, and a commit is the point a person means to keep and can go back to. So saving is automatic unless a person prefers to do it by hand. Studio and most code editors save by hand by default; ours differs because its files are small, in git, and watched by the dev runner. The preference is kept with the editor's own settings on that computer, not in the project, so one person's choice is not put on a team.
 - **Auto save** writes a change about a second after it is finished: when a drag is let go, not while it goes on. An undo is saved like any other change. It never writes over a clash with [a change from outside](#reading-and-writing), which is asked about first, and never saves what was changed in the running game.
 - **Play uses what is on screen,** saved or not. Unsaved changes are kept in `.placewright/recovery` in case of a crash.
@@ -245,12 +248,61 @@ The editor has the part of git that is used every day, and shows what other git 
 
 **Where git is not installed,** or the project is in no repository, checkpoints take its place and nothing asks for git. Once it is installed, the editor can make the project a repository, if asked, with an ignore file for `.placewright/`, build outputs and the game's keys.
 
+## Themes
+
+- **Light or dark follows the computer's setting** unless a person chooses otherwise, and changes with it while the editor is open. The preference is System, or any theme by name; System has one theme for light and one for dark, and either can be changed.
+- **Light and dark are themes like any other,** two files of the same form that come with the editor.
+- **A theme is a TOML file** with a name, `base = "light"` or `"dark"`, and the colours it changes. What it leaves out is its base's, so a short theme works and one made for an older editor still does.
+- **Colours are named for their use,** as `panel`, `text`, `selection`, `added` or `script-keyword`, never for a place in one window. They cover the panels, the marks in the view and the script editor.
+- **Adding one:** a file put in the themes folder of the editor's settings, or a plugin that holds one. Saving the file changes the open editor.
+- **A theme cannot break the editor.** A file that cannot be read is named with its line, and the one before stays. Text too faint to read on its ground is warned of, not refused.
+- **Plugins are given the theme's colours** and told when it changes, so that their panels match.
+- **The game's view is not themed.** It is what a player sees.
+
+Themes and preferences belong to the person, in the editor's settings on their computer, not to the project.
+
+## Plugins
+
+A plugin is a folder or a model file of Luau scripts with a `plugin.toml`, run by the engine's own script host. Luau is what its authors know already, it is kept apart from the computer by design, and the panels of a plugin are ordinary `GuiObject`s drawn by the engine's own interface.
+
+**What a plugin can add**
+
+| To | It can add |
+|---|---|
+| The window | Panels that dock, toolbar buttons, menu entries, shortcuts, preferences |
+| The view | Tools with handles, and things drawn over the world |
+| Properties | A field of its own for a property, an attribute or a tag |
+| The project | Importers and exporters, checks that run with `check`, templates, prefabs |
+| The look | Themes |
+
+**What it works with:** the tree being edited, the selection, commands with their undo, and events for what changes. All it changes is a command, so it can be undone, is saved to the right file, and is shown among the changes. While the game runs, it can look at the server's and each client's tree as the inspector does.
+
+**The names are Roblox's where Roblox has them.** `plugin`, `Selection`, `ChangeHistoryService`, toolbars and dock widgets are publicly documented, and are followed as the rest of the API is, so an author's knowledge carries over and some plugins made for Studio may run. We promise that for none. What only our editor has, such as an instance's file, is under a name of its own.
+
+**Permissions.** A plugin can change the open project's tree and nothing else, unless its `plugin.toml` asks and the person agrees:
+
+| Permission | Lets it |
+|---|---|
+| `files` | Read and write in the project's folder |
+| `network` | Reach the addresses it names |
+| `programs` | Start the programs it names |
+
+An update that asks for more is off until the person agrees again. The [rule that scripts get no access to the host](project-overview.md#design-rules) stands for a game's scripts: these calls are in the editor alone, and no runtime has them.
+
+**A plugin cannot take the editor down.** Each has a script state of its own and a time limit. One that fails or hangs is stopped and named, with its error, and the editor goes on. `--no-plugins` starts without any.
+
+**Getting them.** From a folder, a file, or the address of a git repository at a fixed version. A project can name the plugins it is best worked on with, in `[editor]` in `placewright.toml`; whoever opens it is asked, and nothing is installed unasked. There is no shop.
+
+**Making them.** A plugin in a folder is loaded again when a file is saved, `editor new-plugin` makes a small one to start from, and its output and errors have a panel. The interface has a version, which `plugin.toml` names; what is taken out of it is first marked as going for one release.
+
+**Ours are plugins too, where they can be.** At least two of the editor's own tools are built as plugins and ship with it, so that the interface is used by us before it is promised to others.
+
 ## Crates
 
 | Crate | Holds | Depends on |
 |---|---|---|
 | `placewright-project` | Reading and writing project folders, where each property came from, watching, the cache | place, classdata, core |
-| `placewright-editor` | The window, its commands and its tools | project, packager, and what the player depends on |
+| `placewright-editor` | The window, its commands, its tools, its themes and the host of its plugins | project, packager, and what the player depends on |
 
 - `placewright-place` gains a way in for a tree that did not come from a place file's bytes.
 - The packager, the command, the player and the wizard open a place through `placewright-project`, so a folder works wherever a place file does.
@@ -259,13 +311,14 @@ The editor has the part of git that is used every day, and shows what other git 
 
 ## Roadmap
 
-Three milestones in order, each divided as the [roadmap](roadmap.md) divides the others. Sizes are relative. None starts until the owner asks.
+Four milestones in order, each divided as the [roadmap](roadmap.md) divides the others. Sizes are relative. None starts until the owner asks.
 
 | Milestone | Result | Size | Depends on |
 |---|---|---|---|
 | M13 Project folders | A game of several places is built from Rojo folders, with no Rojo | M | M8 |
 | M14 Dev runner | A programmer's daily work needs no Studio | L | M13 |
 | M15 Editor | A world is built, changed and merged without Studio | XL | M13, and M14 slices 1 and 4 |
+| M16 Plugins | Anyone can add tools to the editor, safely | L | M15 slices 1 to 4 |
 
 ### M13: Project folders (M)
 
@@ -289,7 +342,7 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 
 ### M15: Editor (XL)
 
-1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera.
+1. **The window.** The engine's view inside `egui`, a free camera, the explorer, and properties to read. Ends any doubt that the two can share one graphics device. [Themes](#themes), and the lists that tools are registered in, are here from the start, since both are hard to add later. **Check:** every fixture place opens, and the view is the picture the player draws from the same camera; the editor follows the system from light to dark while open, and a theme of one changed colour works; no colour is named in code outside the two theme files.
 2. **Changing things.** Selection, properties, commands, undo, saving by hand and automatically, recovery, and the changes panel with commit, putting back and checkpoints. **Check:** any mix of changes undone to the start and saved leaves every file as it was, with auto save on and off; one drag with auto save on writes its file once; a killed editor loses no change; a project goes back to its last commit, and one without git to a checkpoint.
 3. **Building.** Move, turn and resize with snapping; insert, copy, paste, delete and group. **Check:** the obstacle course of the place ladder is built with no file edited by hand.
 4. **Owners and Play.** The marks, Play and Stop, and **Keep in project**. **Check:** for each row of [the table](#who-owns-an-instance), a change goes where it says and nowhere else.
@@ -302,12 +355,24 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 11. **Release.** Its download, its page on the documentation site, and the packaged editor's own checks. **Check:** it is installed and opens a project on a clean machine.
 - **Exit test:** a builder in the editor and a programmer in a code editor change one game of two places on two branches, the branches are merged, a part that both moved is settled in the editor, and the merged game plays.
 
+### M16: Plugins (L)
+
+1. **The host.** `plugin.toml`, a script state for each, commands, selection, events, failures and `--no-plugins`. **Check:** a plugin's change is undone with one undo and saved to the right file; one that loops for ever is stopped and the editor answers all the while.
+2. **The window.** Panels, toolbar buttons, menu entries, shortcuts, preferences and the theme's colours. **Check:** a plugin's panel is docked, comes back after a restart, and changes from light to dark with the rest.
+3. **The view and properties.** Tools with handles, drawing over the world, and fields. **Check:** a tool that lays parts along a curve is made as a plugin with no change to the editor.
+4. **The project.** Importers, exporters, checks and templates, with the permissions. **Check:** each permission has a test that fails without it; a check from a plugin runs in `placewright-cli check`.
+5. **Ours.** Two of the editor's own tools moved to plugins. **Check:** they do all they did, by the public interface alone.
+6. **Getting and making them.** Installing, updating, a project's list, loading again on save, `new-plugin`, and the interface's pages on the documentation site. **Check:** a plugin is made from the site's pages alone by someone who did not build it.
+7. **Studio's plugins.** A trial of several that are open source and whose licences allow it, UI Labs among them. **Check:** what runs, what does not and why is written down.
+- **Exit test:** a plugin made by someone outside the project is installed from its repository, used in a game and removed, and leaves nothing behind.
+
 ## Not in this plan
 
 - Terrain sculpting, an animation editor, solid modelling and a visual interface designer. Models come from Blender, and the rest from Studio, until each has a plan of its own.
 - Several people in one world at once. Teams share work through [git](#git-in-the-editor).
 - The rest of a git client: what the table there leaves to other tools.
-- Plugins. Commands are built so that they can be offered later. Studio's plugins are not run.
+- A shop for plugins or themes, and a promise that plugins made for Studio run.
+- Plugins in other languages, or compiled ones.
 - Code editing beyond the simple editor.
 - Changing a world that is in a place file.
 
@@ -321,6 +386,8 @@ Three milestones in order, each divided as the [roadmap](roadmap.md) divides the
 | Large worlds are slow to open | Builders stay in Studio | Measured in M13, with the cache ready as the answer |
 | A roblox-ts library needs what the engine has not built | M14 stalls on gaps in the engine | The trial of Lunit comes early; gaps go on the [feature list](features/index.md) |
 | Two versions of a part are not known to be the same one, as when one side renamed it | A merge makes a copy or loses a change | An instance with an id is matched by it, others by name and place in the tree; what cannot be matched is asked about |
+| A plugin does harm | A person's files or logins are taken | Nothing outside the project's tree without a permission that was agreed to, and no installing unasked |
+| The plugin interface is fixed too early | Every later change breaks someone's plugin | Two of our own tools use it first; it has a version, and warnings before anything goes |
 | The editor grows to be all of Studio | It never ships | What is not in this plan stays out until M15's exit test passes |
 
 ## Open questions
