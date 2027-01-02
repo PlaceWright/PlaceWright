@@ -63,6 +63,14 @@ impl Arguments {
         }
     }
 
+    /// The player they came from, if they came from one.
+    pub(super) fn player(&self) -> Option<InstanceId> {
+        match self {
+            Arguments::Local { .. } => None,
+            Arguments::Remote { player, .. } => *player,
+        }
+    }
+
     /// Holds what the arguments from the other side name, while they wait.
     pub(super) fn keep(&self, shared: &Shared) -> Vec<Keep> {
         let Arguments::Remote { player, args } = self else {

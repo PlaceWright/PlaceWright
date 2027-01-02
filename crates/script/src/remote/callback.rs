@@ -9,7 +9,7 @@ use placewright_core::remote::{RemoteMessage, RemoteTarget};
 use placewright_core::{DataModel, InstanceId};
 
 use super::{
-    carry, decides, has_a_player, is_full, post, report_dropped, Arguments, Invocation,
+    carry, decides, has_a_player, post, report_dropped, user_of, Arguments, Invocation, Running,
     BINDABLE_FUNCTION, ON_CLIENT_INVOKE, ON_INVOKE, ON_SERVER_INVOKE, REMOTE_FUNCTION,
 };
 use crate::runtime::call::{error_message, fail};
@@ -154,30 +154,38 @@ pub(super) fn run_callback(
 ) {
     let Invocation { call, from, .. } = invocation;
     let target = from.map_or(RemoteTarget::Server, RemoteTarget::Player);
+    let user = user_of(shared, from);
+    let shares = &shared.remote.shares;
     let Some(callback) = callback(shared, id, name) else {
-        let full = {
+        if let Some(share) = shares.wait(id, user, &invocation.arguments) {
+            invocation.kept = Some((invocation.arguments.keep(shared), share));
             let mut invoked = shared.remote.invoked.borrow_mut();
-            let queue = invoked.entry(id).or_default();
-            let held = queue.iter().map(|invocation| &invocation.arguments);
-            let full = is_full(held, &invocation.arguments);
-            if !full {
-                invocation.kept = invocation.arguments.keep(shared);
-                queue.push_back(invocation);
-            }
-            full
-        };
-        if full {
+            invoked.entry(id).or_default().push_back(invocation);
+        } else {
             report_dropped(shared, id, name, "queue exhausted");
             let result = Err(format!("nothing is set as {name}"));
             post(shared, target, RemoteMessage::Return { call, result });
         }
         return;
     };
+    // What a server invokes at its client is its own to limit.
+    let running = Running::default();
+    if let Some(user) = user {
+        let share = shares.run(user, &invocation.arguments);
+        if share.is_none() {
+            report_busy(shared, user);
+            let result = Err("too many calls of InvokeServer wait for an answer".to_owned());
+            return post(shared, target, RemoteMessage::Return { call, result });
+        }
+        running.set(share);
+    }
     // Called once: with what the callback gave, or with why it gave nothing.
     let done = Rc::new(Cell::new(false));
+    let ended = Rc::clone(&running);
     let weak = Rc::downgrade(shared);
     let finished = Rc::clone(&done);
     let finish = move |lua: &Lua, values: MultiValue| {
+        ended.take();
         let Some(shared) = weak.upgrade().filter(|_| !finished.replace(true)) else {
             return Ok(());
         };
@@ -195,9 +203,23 @@ pub(super) fn run_callback(
     let failed = run_function(shared, name, callback, finish, |lua| {
         invocation.arguments.to_lua(shared, lua, None)
     });
+    if failed.is_some() {
+        running.take();
+    }
     if let Some(message) = failed.filter(|_| !done.replace(true)) {
         let result = Err(message);
         post(shared, target, RemoteMessage::Return { call, result });
+    }
+}
+
+/// Reports, once for each time a user is in the game, that calls of its client are refused.
+fn report_busy(shared: &Shared, user: i64) {
+    if shared.remote.told_busy.borrow_mut().insert(user) {
+        let text = format!(
+            "calls of InvokeServer from the client of user {user} are refused: too many have \
+             no answer yet; does a function set as OnServerInvoke never return?"
+        );
+        shared.emit(OutputLevel::Warn, &text);
     }
 }
 

@@ -12,6 +12,7 @@ pub(crate) mod callback;
 pub(crate) mod carry;
 mod ownership;
 pub(crate) mod session;
+mod share;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -26,6 +27,7 @@ pub(crate) use self::callback::callback;
 use self::callback::run_callback;
 pub(crate) use self::callback::{outcome, run_function, set_callback, set_only, unreadable};
 use self::carry::Arguments;
+use self::share::{user_of, Running, Shares, Unheard};
 use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::collecting::{forget, Gone, Keep};
 use crate::runtime::signal::{flush_if_immediate, flush_round};
@@ -42,12 +44,6 @@ const ON_CLIENT_EVENT: &str = "OnClientEvent";
 const ON_SERVER_INVOKE: &str = "OnServerInvoke";
 const ON_CLIENT_INVOKE: &str = "OnClientInvoke";
 pub(crate) const ON_INVOKE: &str = "OnInvoke";
-
-/// How many events, or invocations, wait on one remote that nothing listens to, and
-/// about how many bytes they may take; one more is dropped. **Proposed:** Roblox
-/// documents a limit and not its size.
-const MOST_WAITING: usize = 256;
-const MOST_WAITING_BYTES: usize = 4 * 1024 * 1024;
 
 /// The methods only these classes have.
 pub(crate) const METHODS: [(&str, &str); 14] = [
@@ -85,12 +81,12 @@ struct Invocation {
     call: u32,
     arguments: Arguments,
     from: Option<InstanceId>,
-    /// What it names, once it waits.
-    kept: Vec<Keep>,
+    /// What it names, and its share of what may wait, once it waits.
+    kept: Option<(Vec<Keep>, Unheard)>,
 }
 
-/// An event nothing has heard yet, and what it names.
-type Waiting = (Arguments, Vec<Keep>);
+/// An event nothing has heard yet, what it names and its share of what may wait.
+type Waiting = (Arguments, Vec<Keep>, Unheard);
 
 /// Which way a message of a remote goes past a [watcher](Runtime::watch_remotes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +119,9 @@ pub(crate) struct RemoteState {
     last_call: Cell<u32>,
     /// The remotes a dropped event was reported of.
     told: RefCell<HashSet<InstanceId>>,
+    shares: Shares,
+    /// The users of whom it was reported that too many callbacks run for them.
+    told_busy: RefCell<HashSet<i64>>,
     /// Runs a callback and hands on what came of it; see `remote.luau`.
     runner: OnceCell<Function>,
     pub(crate) session: session::SessionState,
@@ -341,13 +340,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
 /// What an `InvokeClient` fails with when its player leaves.
 const PLAYER_LEFT: &str = "the player left the game before their client answered";
 
-/// Whether a queue has no room for one more.
-fn is_full<'a>(held: impl ExactSizeIterator<Item = &'a Arguments>, one: &Arguments) -> bool {
-    held.len() >= MOST_WAITING
-        || held.len() > 0
-            && held.map(Arguments::weight).sum::<usize>() + one.weight() > MOST_WAITING_BYTES
-}
-
 /// Reports, once for each remote, that what arrived on it was dropped.
 fn report_dropped(shared: &Shared, id: InstanceId, handler: &str, what: &str) {
     if !shared.remote.told.borrow_mut().insert(id) {
@@ -395,11 +387,13 @@ pub(crate) fn receive(shared: &Rc<Shared>, message: RemoteMessage, from: Option<
                     let model = shared.model.borrow();
                     waiting.retain(|id, _| model.contains(*id));
                 }
-                let queue = waiting.entry(remote).or_default();
-                let full = is_full(queue.iter().map(|(held, _)| held), &arguments);
-                if !full {
+                let user = user_of(shared, from);
+                let share = shared.remote.shares.wait(remote, user, &arguments);
+                let full = share.is_none();
+                if let Some(share) = share {
                     let kept = arguments.keep(shared);
-                    queue.push_back((arguments, kept));
+                    let queue = waiting.entry(remote).or_default();
+                    queue.push_back((arguments, kept, share));
                 }
                 drop(waiting);
                 if full {
@@ -421,7 +415,7 @@ pub(crate) fn receive(shared: &Rc<Shared>, message: RemoteMessage, from: Option<
                 call,
                 arguments,
                 from,
-                kept: Vec::new(),
+                kept: None,
             };
             run_callback(shared, remote, name, invocation);
         }
@@ -509,7 +503,7 @@ fn deliver_waiting(shared: &Rc<Shared>, id: InstanceId, signal: Signal) {
             }
             next
         };
-        let Some((arguments, _kept)) = next else {
+        let Some((arguments, _kept, _share)) = next else {
             return;
         };
         let args = [arguments.into_value()];
@@ -533,8 +527,24 @@ pub(crate) fn check_side(shared: &Shared, signal: &Signal) -> mlua::Result<()> {
     }
 }
 
-/// A player leaves: every script that waits for its client's answer gets an error.
+/// A player leaves: every script that waits for its client's answer gets an error, and what
+/// it sent that nothing has heard yet is dropped. The callbacks that run for it run on, as
+/// one that saves what the player did must, and their answers go nowhere.
 pub(crate) fn player_left(shared: &Rc<Shared>, player: InstanceId) {
+    let of_it = |from: &Arguments| from.player() == Some(player);
+    let waiting = &shared.remote.waiting;
+    waiting.borrow_mut().retain(|_, queue| {
+        queue.retain(|(arguments, ..)| !of_it(arguments));
+        !queue.is_empty()
+    });
+    let invoked = &shared.remote.invoked;
+    invoked.borrow_mut().retain(|_, queue| {
+        queue.retain(|invocation| !of_it(&invocation.arguments));
+        !queue.is_empty()
+    });
+    if let Some(user) = user_of(shared, Some(player)) {
+        shared.remote.told_busy.borrow_mut().remove(&user);
+    }
     let threads: Vec<Thread> = {
         let mut asked = shared.remote.asked.borrow_mut();
         let mut calls: Vec<u32> = asked

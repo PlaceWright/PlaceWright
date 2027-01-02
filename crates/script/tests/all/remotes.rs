@@ -331,3 +331,184 @@ fn a_standalone_kick_and_the_rest_of_a_session() {
     );
     assert!(world.runtime.loading_screen_removed());
 }
+
+/// A server with a remote function, a remote event and a player of each of two users.
+struct Hosted {
+    world: World,
+    function: InstanceId,
+    players: [InstanceId; 2],
+}
+
+fn player(world: &World, user_id: i64) -> InstanceId {
+    let name = format!("User{user_id}");
+    let user = placewright_script::User {
+        name: name.clone(),
+        display_name: name,
+        user_id,
+    };
+    world.runtime.add_player(&user).unwrap()
+}
+
+impl Hosted {
+    fn new(callback: &str) -> Hosted {
+        let world = World::real();
+        world.run("game:GetService('Players').CharacterAutoLoads = false");
+        let function = world.add("RemoteFunction", "F", world.service("Workspace"));
+        world.runtime.carry_remotes();
+        let players = [1, 2].map(|user| player(&world, user));
+        world.run(callback);
+        world.runtime.take_remotes();
+        Hosted {
+            world,
+            function,
+            players,
+        }
+    }
+
+    fn invoke(&self, from: InstanceId, call: u32) {
+        let message = RemoteMessage::Invoke {
+            remote: self.function,
+            call,
+            args: Vec::new(),
+        };
+        self.world.runtime.receive_remote(message, Some(from));
+    }
+
+    /// The calls answered since the last time: how many were with a value, and the error
+    /// of the last that was with one.
+    fn answers(&self) -> (usize, usize, String) {
+        let (mut good, mut bad, mut why) = (0, 0, String::new());
+        for (_, message) in self.world.runtime.take_remotes() {
+            match message {
+                RemoteMessage::Return { result: Ok(_), .. } => good += 1,
+                RemoteMessage::Return {
+                    result: Err(text), ..
+                } => (bad, why) = (bad + 1, text),
+                _ => {}
+            }
+        }
+        (good, bad, why)
+    }
+}
+
+#[test]
+fn callbacks_that_never_return_are_bounded_for_each_client_and_take_nothing_from_others() {
+    let hosted = Hosted::new(
+        "workspace.F.OnServerInvoke = function(player)
+             if player.UserId == 2 then task.wait() return 'bought' end
+             task.wait(1e6)
+         end",
+    );
+    let [greedy, honest] = hosted.players;
+    for call in 0..5000 {
+        hosted.invoke(greedy, call);
+    }
+    hosted.invoke(honest, 1);
+    hosted.world.steps(2);
+    let (good, bad, why) = hosted.answers();
+    assert_eq!((good, bad), (1, 5000 - 2048));
+    assert_eq!(why, "too many calls of InvokeServer wait for an answer");
+    let lines = hosted.world.lines();
+    assert_eq!(lines.len(), 1, "it is said once: {lines:?}");
+    assert!(lines[0].contains("the client of user 1"), "{lines:?}");
+
+    // One who leaves and comes again begins no new count.
+    let reason = placewright_script::ExitReason::Unknown;
+    hosted.world.runtime.remove_player(greedy, reason);
+    let again = player(&hosted.world, 1);
+    hosted.invoke(again, 1);
+    assert_eq!(hosted.answers().1, 1);
+}
+
+#[test]
+fn slow_callbacks_are_all_answered_and_make_room_for_more() {
+    let hosted = Hosted::new(
+        "waiting = {}
+         workspace.F.OnServerInvoke = function()
+             table.insert(waiting, coroutine.running())
+             return coroutine.yield()
+         end
+         workspace.F:SetAttribute('Ready', true)
+         function _G.choose()
+             local all = waiting
+             waiting = {}
+             for _, thread in all do task.spawn(thread, 'this one') end
+         end",
+    );
+    let ada = hosted.players[0];
+    for _ in 0..3 {
+        for call in 0..2000 {
+            hosted.invoke(ada, call);
+        }
+        assert_eq!(hosted.answers(), (0, 0, String::new()));
+        hosted.world.run("_G.choose()");
+        assert_eq!(hosted.answers(), (2000, 0, String::new()));
+    }
+    // So do those that fail.
+    hosted
+        .world
+        .run("workspace.F.OnServerInvoke = function() error('sold out', 0) end");
+    for call in 0..3000 {
+        hosted.invoke(ada, call);
+    }
+    let (good, bad, why) = hosted.answers();
+    assert_eq!((good, bad, why.as_str()), (0, 3000, "sold out"));
+}
+
+#[test]
+fn what_nobody_hears_is_bounded_for_each_client_and_goes_with_it() {
+    let hosted = Hosted::new("");
+    let [greedy, honest] = hosted.players;
+    let workspace = hosted.world.service("Workspace");
+    let events: Vec<InstanceId> = (0..20)
+        .map(|n| hosted.world.add("RemoteEvent", &format!("E{n}"), workspace))
+        .collect();
+    let fire = |from, remote, times| {
+        for _ in 0..times {
+            let message = RemoteMessage::Event {
+                remote,
+                reliable: true,
+                args: Vec::new(),
+            };
+            hosted.world.runtime.receive_remote(message, Some(from));
+        }
+    };
+    for event in &events {
+        fire(greedy, *event, 300);
+    }
+    hosted.invoke(greedy, 1);
+    fire(honest, events[19], 5);
+    hosted.world.clear();
+    let listen = |event: usize| {
+        let source = format!(
+            "local heard = {{}}
+             workspace.E{event}.OnServerEvent:Connect(function(player)
+                 heard[player.UserId] = (heard[player.UserId] or 0) + 1
+             end)
+             task.wait() print(heard[1], heard[2])"
+        );
+        hosted.world.clear();
+        hosted.world.run(&source);
+        hosted.world.steps(3);
+        hosted.world.lines()
+    };
+    assert_eq!(listen(0), ["256 nil"]);
+    assert_eq!(
+        listen(19),
+        ["nil 5"],
+        "another's events have their own room"
+    );
+    // What the first listener took makes room again.
+    fire(greedy, events[4], 300);
+    assert_eq!(listen(4), ["256 nil"]);
+    // And what is left goes with the player.
+    let reason = placewright_script::ExitReason::Unknown;
+    hosted.world.runtime.remove_player(greedy, reason);
+    assert_eq!(listen(1), ["nil nil"]);
+    hosted.answers();
+    hosted
+        .world
+        .run("workspace.F.OnServerInvoke = function() print('called') end");
+    hosted.world.steps(2);
+    assert!(!hosted.world.lines().contains(&"called".to_owned()));
+}
