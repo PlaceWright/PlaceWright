@@ -1,0 +1,7 @@
+{
+  "className": "Model",
+  "ignoreUnknownInstances": true,
+  "attributes": {
+    "Open": false
+  }
+}

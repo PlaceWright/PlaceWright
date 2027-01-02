@@ -403,9 +403,9 @@ fn a_description_lists_accessories_and_emotes() {
             "2 Wave",
             "nil",
             "the asset 9 of a HumanoidDescription is not among the game's own models",
-            "Animation \"rbxassetid://4\" is not known; its track is empty",
-            "true false Bow is not a valid member of HumanoidDescription",
-            "1"
+            // Nothing here plays emotes: that is for the character's animation script.
+            "false false No emote exists with name Bow",
+            "0"
         ]
     );
     let _ = world;

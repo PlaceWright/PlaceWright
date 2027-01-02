@@ -1,0 +1,251 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="ModuleScript" referent="1">
+      <Properties>
+        <string name="Name">Button.story</string>
+        <string name="Source"><![CDATA[return 1
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="2">
+      <Properties>
+        <string name="Name">a.b</string>
+        <BinaryString name="AttributesSerialize">AQAAAAYAAABCZXNpZGUCAwAAAGEuYg==</BinaryString>
+        <string name="Value"><![CDATA[a.b
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="3">
+      <Properties>
+        <string name="Name">a</string>
+        <BinaryString name="AttributesSerialize">AQAAAAYAAABCZXNpZGUCAQAAAGE=</BinaryString>
+        <string name="Value"><![CDATA[a
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Configuration" referent="4">
+      <Properties>
+        <string name="Name">globs</string>
+      </Properties>
+      <Item class="StringValue" referent="5">
+        <Properties>
+          <string name="Name">e</string>
+          <string name="Value"><![CDATA[e
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="StringValue" referent="6">
+        <Properties>
+          <string name="Name">x</string>
+          <string name="Value"><![CDATA[x
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="StringValue" referent="7">
+        <Properties>
+          <string name="Name">yxx</string>
+          <string name="Value"><![CDATA[yxx
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="8">
+      <Properties>
+        <string name="Name">Inner</string>
+      </Properties>
+      <Item class="Script" referent="9">
+        <Properties>
+          <string name="Name">S</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="10">
+      <Properties>
+        <string name="Name">no</string>
+      </Properties>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">b</string>
+          <string name="Source"><![CDATA[return "the later rule"
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="ModuleScript" referent="12">
+      <Properties>
+        <string name="Name">q</string>
+        <string name="Source">return {
+	a = 1,
+}</string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="13">
+      <Properties>
+        <string name="Name">scripts</string>
+      </Properties>
+      <Item class="Script" referent="14">
+        <Properties>
+          <string name="Name">C</string>
+          <token name="RunContext">2</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="15">
+        <Properties>
+          <string name="Name">Chosen</string>
+          <token name="RunContext">2</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="16">
+        <Properties>
+          <string name="Name">Init</string>
+          <token name="RunContext">2</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="17">
+        <Properties>
+          <string name="Name">M</string>
+          <string name="Source"><![CDATA[return 1
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="18">
+        <Properties>
+          <string name="Name">P</string>
+          <token name="RunContext">3</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="19">
+        <Properties>
+          <string name="Name">S</string>
+          <token name="RunContext">1</token>
+          <string name="Source"><![CDATA[print(1)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="20">
+      <Properties>
+        <string name="Name">uses</string>
+      </Properties>
+      <Item class="Script" referent="21">
+        <Properties>
+          <string name="Name">c</string>
+          <token name="RunContext">2</token>
+          <string name="Source">c</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="22">
+        <Properties>
+          <string name="Name">jm</string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="23">
+        <Properties>
+          <string name="Name">lc</string>
+          <string name="Source">lc</string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="24">
+        <Properties>
+          <string name="Name">ls</string>
+          <token name="RunContext">0</token>
+          <string name="Source">ls</string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="25">
+        <Properties>
+          <string name="Name">m</string>
+          <string name="Source">m</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="26">
+        <Properties>
+          <string name="Name">mx</string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="27">
+        <Properties>
+          <string name="Name">pj</string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="28">
+        <Properties>
+          <string name="Name">pl</string>
+          <token name="RunContext">3</token>
+          <string name="Source">pl</string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="29">
+        <Properties>
+          <string name="Name">rc</string>
+          <token name="RunContext">2</token>
+          <string name="Source">rc</string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="30">
+        <Properties>
+          <string name="Name">rs</string>
+          <token name="RunContext">1</token>
+          <string name="Source">rs</string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="31">
+        <Properties>
+          <string name="Name">s</string>
+          <token name="RunContext">1</token>
+          <string name="Source">s</string>
+        </Properties>
+      </Item>
+      <Item class="LocalizationTable" referent="32">
+        <Properties>
+          <string name="Name">table</string>
+          <string name="Contents">[{"key":"a","source":"b","values":{}}]</string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="33">
+        <Properties>
+          <string name="Name">tm</string>
+          <string name="Source">return {
+	a = 1,
+}</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StringValue" referent="34">
+      <Properties>
+        <string name="Name">whole</string>
+        <string name="Value"><![CDATA[a whole name
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="35">
+      <Properties>
+        <string name="Name">x.wrong</string>
+        <string name="Value"><![CDATA[keeps its ending
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="StringValue" referent="36">
+      <Properties>
+        <string name="Name">Direct</string>
+        <BinaryString name="AttributesSerialize">AQAAAAYAAABCZXNpZGUCAQAAAGE=</BinaryString>
+        <string name="Value"><![CDATA[a
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>

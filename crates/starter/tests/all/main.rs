@@ -1,6 +1,7 @@
 //! The default scripts' tests, in one program: each file is a module.
 
 mod devices;
+mod emotes;
 mod gaits;
 mod health;
 mod install;

@@ -6,6 +6,7 @@
 //! - [`places`]: the saved places of `fixtures/places`, and finding things in a tree.
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
 //! - [`remotes`]: a place whose scripts use every kind of remote.
+//! - [`text`]: a tree as text, to compare two.
 //! - [`travel`]: a game of two places that teleports its players between them.
 //! - [`tree`]: a tree of a test's own, instances in it and what they hold.
 //! - [`unions`]: unions as a place file keeps them.
@@ -21,6 +22,7 @@ pub mod network;
 pub mod places;
 pub mod process;
 pub mod remotes;
+pub mod text;
 pub mod travel;
 pub mod tree;
 pub mod unions;

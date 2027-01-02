@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use placewright_core::{DataModel, Error, InstanceId, Listener, Signal, Value};
+use placewright_core::{players, DataModel, Error, InstanceId, Listener, Signal, Value};
 
 use crate::defaults::{self, is_default, ANIMATE};
 
@@ -182,14 +182,37 @@ pub fn attach(model: &Rc<RefCell<DataModel>>, player: InstanceId) -> Result<(), 
     attach_scripts(model, player, Which::All)
 }
 
-/// As [`attach`], for a tree that is a copy of a game server's, which a client
-/// holds. The server gave the player its settings and its copies of the place's own
+/// As [`attach`], for the client of `player`, whose tree is a copy of a game server's. The server gave the player its settings and its copies of the place's own
 /// starter scripts, and they arrive with the rest of the tree. The
 /// [default scripts](crate::defaults) are the one thing it does not send, so here
 /// they alone are copied: into the player's `PlayerScripts`, and into its character
 /// and every later one.
+///
+/// So are those of a character into the character of every other player, where the client's
+/// scripts find them. They run in none of those: a client runs the scripts of its own
+/// player's character alone.
 pub fn attach_defaults(model: &Rc<RefCell<DataModel>>, player: InstanceId) -> Result<(), Error> {
-    attach_scripts(model, player, Which::Defaults)
+    attach_scripts(model, player, Which::Defaults)?;
+    let others = players::all(&model.borrow());
+    for other in others.into_iter().filter(|other| *other != player) {
+        attach_character(model, other, Which::Defaults)?;
+    }
+    let weak = Rc::downgrade(model);
+    let joined: Listener = Rc::new(move |args: &[Value]| {
+        let (Some(model), Some(Value::Instance(Some(other)))) = (weak.upgrade(), args.first())
+        else {
+            return;
+        };
+        let is_other = *other != player && model.borrow().is_a(*other, "Player") == Ok(true);
+        if is_other {
+            // One that is already gone has no character.
+            let _ = attach_character(&model, *other, Which::Defaults);
+        }
+    });
+    let mut tree = model.borrow_mut();
+    let service = tree.create_service("Players")?;
+    tree.connect(service, Signal::ChildAdded, joined)?;
+    Ok(())
 }
 
 fn attach_scripts(
@@ -197,8 +220,17 @@ fn attach_scripts(
     player: InstanceId,
     which: Which,
 ) -> Result<(), Error> {
+    player_scripts_of(&mut model.borrow_mut(), player, which)?;
+    attach_character(model, player, which)
+}
+
+/// Copies what a character has into the player's, now and whenever it has another.
+fn attach_character(
+    model: &Rc<RefCell<DataModel>>,
+    player: InstanceId,
+    which: Which,
+) -> Result<(), Error> {
     let mut tree = model.borrow_mut();
-    player_scripts_of(&mut tree, player, which)?;
     if let Some(character) = character_of(&tree, player) {
         character_scripts_of(&mut tree, character, which)?;
     }

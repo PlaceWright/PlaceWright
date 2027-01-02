@@ -1,0 +1,10 @@
+{
+  "name": "Its own name",
+  "globIgnorePaths": [
+    "lib/Hidden.luau",
+    "!**/Again.spec.luau"
+  ],
+  "tree": {
+    "$path": "lib"
+  }
+}

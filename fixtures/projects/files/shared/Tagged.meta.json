@@ -1,0 +1,18 @@
+{
+  "properties": {
+    "Tags": [
+      "note",
+      "seen"
+    ]
+  },
+  "attributes": {
+    "Count": 3,
+    "Where": {
+      "Vector3": [
+        1,
+        2,
+        3
+      ]
+    }
+  }
+}

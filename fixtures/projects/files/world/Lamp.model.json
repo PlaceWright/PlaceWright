@@ -1,0 +1,42 @@
+{
+  "Name": "Lamp",
+  "ClassName": "Model",
+  "Children": [
+    {
+      "Name": "Post",
+      "ClassName": "Part",
+      "Properties": {
+        "Size": [
+          1,
+          10,
+          1
+        ],
+        "Position": [
+          0,
+          5,
+          0
+        ],
+        "Color": [
+          0.2,
+          0.3,
+          0.4
+        ],
+        "Anchored": true
+      },
+      "Children": [
+        {
+          "className": "PointLight",
+          "properties": {
+            "Range": 20
+          }
+        }
+      ]
+    },
+    {
+      "className": "Folder"
+    },
+    {
+      "className": "Folder"
+    }
+  ]
+}

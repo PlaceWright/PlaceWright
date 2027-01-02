@@ -1,13 +1,18 @@
 //! Loader behaviour on small places built in the test, so nothing depends on files.
 
-use crate::common::{at, get, lines};
+use crate::common::{at, differences, get, lines, lines_by_service};
 use placewright_classdata::kept::{read_kept, MORE_ATTRIBUTES};
 use placewright_classdata::{attributes, other_variant};
 use placewright_core::Value;
-use placewright_place::{detect, load, load_with_report, Error, Format, SkipReason};
+use placewright_place::{
+    detect, load, load_dom, load_dom_model, load_with_report, Error, Format, SkipReason,
+};
 use placewright_testkit::places::classes;
 use rbx_dom_weak::{InstanceBuilder, WeakDom};
-use rbx_types::{Color3uint8, Content, Enum, Ref, Variant, Vector3};
+use rbx_types::{
+    Attributes, Color3, Color3uint8, Content, Enum, MaterialColors, Ref, TerrainMaterials, Variant,
+    Vector3,
+};
 
 /// A small place: two services, a part that refers to its sibling, a property nobody
 /// knows, and two top-level instances that are not services.
@@ -433,4 +438,45 @@ fn attributes_the_reader_has_no_type_for_are_kept_beside_the_others() {
     let more = read_kept(more).unwrap();
     assert_eq!(&*more[0].0, "Quick");
     assert!(matches!(more[0].1, Value::TweenInfo(info) if info.time == 5.0));
+}
+
+/// What did not come from a file's bytes loads as the same tree as if it had: a file keeps
+/// some values less exactly, and those are made so.
+#[test]
+fn instances_from_elsewhere_load_as_if_from_a_file() {
+    let mut dom = place();
+    let workspace = dom.root().children()[0];
+    let attributes: Attributes = [("Text".to_owned(), Variant::from("words"))]
+        .into_iter()
+        .collect();
+    let mut colors = MaterialColors::new();
+    colors.set_color(TerrainMaterials::Grass, Color3uint8::new(1, 2, 3));
+    let odd = InstanceBuilder::new("Part")
+        .with_name("Odd")
+        .with_property("Color", Color3::new(0.1, 0.5, 3.0))
+        .with_property("Attributes", attributes);
+    dom.insert(workspace, odd);
+    let terrain = InstanceBuilder::new("Terrain").with_property("MaterialColors", colors);
+    dom.insert(workspace, terrain);
+
+    let top = dom.root().children();
+    let loaded = load_dom(&dom, top, &classes()).unwrap();
+    // The binary format gives a property nobody knows to every instance of a class.
+    let (model, report) = load_with_report(&xml(&dom), &classes()).unwrap();
+    let of = |model| lines_by_service(model, true);
+    assert_eq!(differences(&of(&model), &of(&loaded.model)), [""; 0]);
+    let skipped: Vec<_> = loaded
+        .skipped
+        .iter()
+        .map(|(_, left)| left.clone())
+        .collect();
+    assert_eq!(report.skipped, skipped);
+    for (from, id) in &loaded.instances {
+        let name = loaded.model.name(*id).unwrap();
+        assert_eq!(*name, *dom.get_by_ref(*from).unwrap().name);
+    }
+
+    let model = load_dom_model(&dom, top, &classes()).unwrap();
+    let held = model.model.children(model.holder.unwrap()).unwrap();
+    assert_eq!(held.len(), top.len());
 }

@@ -60,7 +60,7 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
     // is but the root and the client's camera. The server keeps to itself its two
     // services and what is in them, and its copy of the default scripts: twelve in
     // the starter containers, eleven in the player's `PlayerScripts` and one in the
-    // character. The one of these that animates holds 27 instances, in both places.
+    // character. The one of these that animates holds 63 instances, in both places.
     let count = |model: &DataModel, skip: &[&str]| {
         let services = model.children(model.root()).unwrap();
         let kept = services.into_iter().filter(|service| {
@@ -70,7 +70,7 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
         kept.map(|service| 1 + model.descendants(service).unwrap().len())
             .sum::<usize>()
     };
-    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 24 - 2 * 27;
+    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 24 - 2 * 63;
     assert_eq!(pair.client.replicated(), told);
     assert_eq!(count(&client, &[]), told + 1);
 }

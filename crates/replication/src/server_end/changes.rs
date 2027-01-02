@@ -135,7 +135,7 @@ impl Replicator {
             // One that comes now comes without it.
             let here = view.told.contains_key(&holder) && !lists.fresh_seen.contains(&holder);
             if here && !gone_seen.contains(&holder) {
-                self.take_own(model, view, holder, &mut lists);
+                self.take_own(holder, &mut lists);
             }
         }
 
@@ -331,7 +331,7 @@ impl Replicator {
                 .class_name(id)
                 .map(|class| class.to_string())
                 .unwrap_or_default();
-            let shared = self.shared.told(model, view, id);
+            let shared = self.shared.told(model, id);
             let own = lists.own.get(&id).or(shared.filter(|_| !view.whole));
             let own = own.cloned();
             match (parent, &own) {
@@ -372,22 +372,16 @@ impl Replicator {
                 }
                 lists.own.insert(id, own);
             } else {
-                self.take_own(model, view, id, lists);
+                self.take_own(id, lists);
             }
             stack.extend(children.into_iter().rev());
         }
     }
 
-    /// Has the client take out of its own character the script it put there from its own
-    /// build, where the server's scripts took theirs out.
-    fn take_own(
-        &mut self,
-        model: &DataModel,
-        view: &ClientView,
-        holder: InstanceId,
-        lists: &mut Lists,
-    ) {
-        if let Some(own) = self.shared.taken(model, view, holder).cloned() {
+    /// Has the client take out of a character the script it put there from its own build,
+    /// where the server's scripts took theirs out.
+    fn take_own(&mut self, holder: InstanceId, lists: &mut Lists) {
+        if let Some(own) = self.shared.taken(holder).cloned() {
             let parent = self.name(holder);
             self.take_out(parent, &own, lists);
         }

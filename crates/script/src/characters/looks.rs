@@ -1,9 +1,8 @@
 //! The script API of how a character looks: accessories, limbs, descriptions put on and
 //! read back, and what is left of the older ways to ask for it.
 
-use mlua::{IntoLuaMulti, Lua, MultiValue, ObjectLike, Value as LuaValue};
+use mlua::{IntoLuaMulti, Lua, MultiValue};
 use placewright_core::humanoid::CLASS as HUMANOID;
-use placewright_core::value::asset::reference_to;
 use placewright_core::{InstanceId, Value};
 use placewright_players::appearance::{description, DESCRIPTION};
 
@@ -24,8 +23,6 @@ pub(super) const HUMANOID_METHODS: Methods = (
         ("ReplaceBodyPartR15", replace_part),
         ("GetBodyPartR15", body_part),
         ("GetLimb", limb),
-        ("PlayEmote", play_emote),
-        ("PlayEmoteAsync", play_emote),
     ],
 );
 
@@ -168,40 +165,6 @@ fn limb(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
     };
     let limb = placewright_players::appearance::body::limb_of(&name);
     item(lua, shared, "Limb", limb.unwrap_or("Unknown"))
-}
-
-/// `Humanoid:PlayEmoteAsync`: plays the first emote of that name in the description the
-/// `Humanoid` wears.
-fn play_emote(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
-    let name = args.cast_string(1)?;
-    let animation = {
-        let mut model = shared.model.borrow_mut();
-        let worn = or_fail(model.find_first_child_of_class(id, DESCRIPTION))?;
-        let emotes = worn.map(|worn| description::emotes(&model, worn));
-        let mut emotes = emotes.unwrap_or_default().into_iter();
-        let ids = emotes.find(|(own, _)| *own == name).map(|(_, ids)| ids);
-        let Some(emote) = ids.and_then(|ids| ids.first().copied()) else {
-            return fail(format!(
-                "{name} is not a valid member of HumanoidDescription"
-            ));
-        };
-        let animation = or_fail(model.create("Animation"))?;
-        let content = Value::string(reference_to(emote.max(0) as u64));
-        or_fail(model.set(animation, "Name", Value::string(name)))?;
-        or_fail(model.set(animation, "AnimationId", content))?;
-        animation
-    };
-    let animation = shared.give(lua, animation)?;
-    let LuaValue::UserData(humanoid) = shared.instance(lua, id)? else {
-        return fail("the Humanoid is gone");
-    };
-    let track: LuaValue = humanoid.call_method("LoadAnimation", animation)?;
-    if let LuaValue::UserData(track) = &track {
-        let action = Value::enum_item("AnimationPriority", 2);
-        track.set("Priority", shared.to_lua(lua, &action)?)?;
-        track.call_method::<()>("Play", ())?;
-    }
-    true.into_lua_multi(lua)
 }
 
 fn load_as(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {

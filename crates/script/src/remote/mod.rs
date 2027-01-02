@@ -22,8 +22,9 @@ use mlua::{Function, Lua, MultiValue, Table, Thread, Value as LuaValue};
 use placewright_core::remote::{RemoteMessage, RemoteTarget};
 use placewright_core::{DataModel, InstanceId, Signal};
 
-use self::callback::{callback, run_callback};
-pub(crate) use self::callback::{set_callback, set_only, unreadable};
+pub(crate) use self::callback::callback;
+use self::callback::run_callback;
+pub(crate) use self::callback::{outcome, run_function, set_callback, set_only, unreadable};
 use self::carry::Arguments;
 use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::collecting::{forget, Gone, Keep};
@@ -34,13 +35,13 @@ use crate::runtime::{OutputLevel, Runtime, Shared, GLUE_NAME};
 const BASE_EVENT: &str = "BaseRemoteEvent";
 const REMOTE_FUNCTION: &str = "RemoteFunction";
 const BINDABLE_EVENT: &str = "BindableEvent";
-const BINDABLE_FUNCTION: &str = "BindableFunction";
+pub(crate) const BINDABLE_FUNCTION: &str = "BindableFunction";
 
 const ON_SERVER_EVENT: &str = "OnServerEvent";
 const ON_CLIENT_EVENT: &str = "OnClientEvent";
 const ON_SERVER_INVOKE: &str = "OnServerInvoke";
 const ON_CLIENT_INVOKE: &str = "OnClientInvoke";
-const ON_INVOKE: &str = "OnInvoke";
+pub(crate) const ON_INVOKE: &str = "OnInvoke";
 
 /// How many events, or invocations, wait on one remote that nothing listens to, and
 /// about how many bytes they may take; one more is dropped. **Proposed:** Roblox

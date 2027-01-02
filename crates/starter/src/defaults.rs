@@ -151,23 +151,47 @@ pub const PLACE_CAMERA: &str = "CameraScript";
 /// The name of a place's own script that replaces the default animation script.
 pub const PLACE_ANIMATE: &str = "Animate";
 
-/// What the animation script plays: the `StringValue` in it for each state, the
-/// `Animation`s in that, and the bundled clip each names. The names are those that scripts
-/// written for Roblox find them by.
-pub const ANIMATIONS: [(&str, &[&str], &str); 12] = [
-    ("idle", &["Animation1", "Animation2"], "idle"),
-    ("walk", &["WalkAnim"], "walk"),
-    ("run", &["RunAnim"], "walk"),
-    ("jump", &["JumpAnim"], "jump"),
-    ("fall", &["FallAnim"], "fall"),
-    ("climb", &["ClimbAnim"], "climb"),
-    ("swim", &["Swim"], "swim"),
-    ("swimidle", &["SwimIdle"], "swimidle"),
-    ("sit", &["SitAnim"], "sit"),
-    ("toolnone", &["ToolNoneAnim"], "toolnone"),
-    ("toolslash", &["ToolSlashAnim"], "toolslash"),
-    ("toollunge", &["ToolLungeAnim"], "toollunge"),
+/// What the animation script plays: the `StringValue` in it for each state and each emote,
+/// the `Animation`s in that, how likely each is among them where it says so, and the bundled
+/// clip they name, if any. The names and the weights are those that scripts written for
+/// Roblox find.
+pub const ANIMATIONS: [Plays; 21] = [
+    ("idle", &["Animation1", "Animation2"], &[9.0, 1.0], "idle"),
+    ("walk", &["WalkAnim"], &[], "walk"),
+    ("run", &["RunAnim"], &[], "walk"),
+    ("jump", &["JumpAnim"], &[], "jump"),
+    ("fall", &["FallAnim"], &[], "fall"),
+    ("climb", &["ClimbAnim"], &[], "climb"),
+    ("swim", &["Swim"], &[], "swim"),
+    ("swimidle", &["SwimIdle"], &[], "swimidle"),
+    ("sit", &["SitAnim"], &[], "sit"),
+    ("toolnone", &["ToolNoneAnim"], &[], "toolnone"),
+    ("toolslash", &["ToolSlashAnim"], &[], "toolslash"),
+    ("toollunge", &["ToolLungeAnim"], &[], "toollunge"),
+    ("wave", &["WaveAnim"], &[], "wave"),
+    ("point", &["PointAnim"], &[], "point"),
+    ("laugh", &["LaughAnim"], &[], "laugh"),
+    ("cheer", &["CheerAnim"], &[], "cheer"),
+    ("dance", THREE, &[10.0; 3], "dance"),
+    ("dance2", THREE, &[10.0; 3], "dance2"),
+    ("dance3", THREE, &[10.0; 3], "dance3"),
+    // The script plays nothing for it, as on Roblox.
+    ("pose", &["RthroIdlePose"], &[0.0], "idle"),
+    ("mood", &["Animation1"], &[], ""),
 ];
+
+/// A row of [`ANIMATIONS`].
+pub type Plays = (
+    &'static str,
+    &'static [&'static str],
+    &'static [f64],
+    &'static str,
+);
+
+const THREE: &[&str] = &["Animation1", "Animation2", "Animation3"];
+
+/// The function in the animation script that a game plays an emote by.
+pub const PLAY_EMOTE: &str = "PlayEmote";
 
 /// The name of a place's own script that replaces the default sounds script.
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
@@ -195,7 +219,7 @@ pub const ALL: [DefaultScript; 12] = [
 ///
 /// A game server and each client put the default scripts into their own trees from
 /// their own builds, so a server tells a client of one only when a script of the place
-/// changed it: the [animation script](ANIMATE) in the client's own player's character.
+/// changed it: the [animation script](ANIMATE) in a player's character.
 pub fn is_default(model: &DataModel, id: InstanceId) -> bool {
     let (Ok(class), Ok(name)) = (model.class_name(id), model.name(id)) else {
         return false;
@@ -293,28 +317,32 @@ fn has_child(model: &DataModel, parent: InstanceId, names: &[&str]) -> bool {
         .any(|name| matches!(model.find_first_child(parent, name), Ok(Some(_))))
 }
 
-/// Puts what it plays into the animation script; see [`ANIMATIONS`].
+/// Puts what it plays into the animation script, see [`ANIMATIONS`], and what else a game
+/// looks for there.
 fn add_animations(model: &mut DataModel, script: InstanceId) -> Result<(), Error> {
-    for (state, animations, clip) in ANIMATIONS {
-        let holder = model.create("StringValue")?;
-        model.set(holder, "Name", Value::string(state))?;
-        for name in animations {
-            let animation = model.create("Animation")?;
-            model.set(animation, "Name", Value::string(*name))?;
-            let id = format!("placewright://animations/{clip}");
-            model.set(animation, "AnimationId", Value::string(id))?;
-            model.set_parent(animation, Some(holder))?;
-            if animations.len() > 1 {
-                // How likely it is among the others.
-                let weight = model.create("NumberValue")?;
-                model.set(weight, "Name", Value::string("Weight"))?;
-                let likely = if *name == animations[0] { 9.0 } else { 1.0 };
-                model.set(weight, "Value", Value::Number(likely))?;
-                model.set_parent(weight, Some(animation))?;
+    let named = |model: &mut DataModel, class: &str, name: &str, parent| {
+        let made = model.create(class)?;
+        model.set(made, "Name", Value::string(name))?;
+        model.set_parent(made, Some(parent))?;
+        Ok::<_, Error>(made)
+    };
+    for (state, animations, weights, clip) in ANIMATIONS {
+        let holder = named(model, "StringValue", state, script)?;
+        for (at, name) in animations.iter().enumerate() {
+            let animation = named(model, "Animation", name, holder)?;
+            if !clip.is_empty() {
+                let id = format!("placewright://animations/{clip}");
+                model.set(animation, "AnimationId", Value::string(id))?;
+            }
+            if let Some(likely) = weights.get(at) {
+                let weight = named(model, "NumberValue", "Weight", animation)?;
+                model.set(weight, "Value", Value::Number(*likely))?;
             }
         }
-        model.set_parent(holder, Some(script))?;
     }
+    let dampening = named(model, "NumberValue", "ScaleDampeningPercent", script)?;
+    model.set(dampening, "Value", Value::Number(1.0))?;
+    named(model, "BindableFunction", PLAY_EMOTE, script)?;
     Ok(())
 }
 

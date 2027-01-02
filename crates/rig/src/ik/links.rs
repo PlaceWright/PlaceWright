@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 
+use placewright_core::humanoid::LIMITED_JOINT;
 use placewright_core::value::CFrame;
-use placewright_core::{constraint, DataModel, InstanceId, Value};
+use placewright_core::{constraint, DataModel, InstanceId};
 
 use super::limit::{self, Limit};
-use crate::bundled;
 use crate::joints::{joint, JOINT_CLASS};
 
 /// The most joints from one to the root. A ring of joints has no root.
@@ -16,9 +16,6 @@ pub(super) const DEEPEST: usize = 128;
 pub(super) const CLASS: &str = "IKControl";
 pub(super) const BONE: &str = "Bone";
 const PART: &str = "BasePart";
-/// What a limb of one of our own characters has in it that no other rig's does: the surface
-/// its clothes lie on, which is one of ours.
-const CAGE: &str = "WrapTarget";
 const BY_ATTACHMENTS: &str = "AnimationConstraint";
 
 /// The welds that hold a part as one with another, by their parts.
@@ -56,9 +53,9 @@ pub(super) struct Links {
     welded: HashMap<InstanceId, Vec<InstanceId>>,
     /// The constraints that may limit a joint, by each part they are on.
     limits: HashMap<InstanceId, Vec<InstanceId>>,
-    /// The limits of the joints that move the limbs of a character of our own, by limb.
-    /// Nothing in the tree says that it has them.
-    own_limits: HashMap<InstanceId, Limit>,
+    /// The limits of the joints that are [marked](LIMITED_JOINT) as a standard character's,
+    /// by the limb each moves. No constraint shows them.
+    standard: HashMap<InstanceId, Limit>,
     /// In the order of the tree.
     pub(super) controls: Vec<InstanceId>,
 }
@@ -109,24 +106,14 @@ impl Links {
                 JOINT_CLASS => {
                     if let Some(joint) = joint(model, id) {
                         self.link(joint.part1, id, joint.part0);
-                    }
-                }
-                CAGE => {
-                    let is_own = match model.get(id, "CageMeshContent") {
-                        Ok(Value::Content(Some(cage))) => {
-                            [bundled::LIMB_CAGE, bundled::HEAD_CAGE].contains(&&*cage)
-                        }
-                        _ => false,
-                    };
-                    if let (true, Ok(Some(limb))) = (is_own, model.parent(id)) {
-                        let limit = model.name(limb).ok().and_then(|name| Limit::of_limb(&name));
-                        self.own_limits.extend(limit.map(|limit| (limb, limit)));
+                        self.mark(model, joint.part1, id);
                     }
                 }
                 BY_ATTACHMENTS => {
                     let parts = seats(model, id).filter(|_| model.read(id).flag("Enabled", true));
                     if let Some([above, moved]) = parts {
                         self.link(moved, id, above);
+                        self.mark(model, moved, id);
                     }
                 }
                 class if limit::CLASSES.contains(&class) => {
@@ -151,6 +138,16 @@ impl Links {
     fn link(&mut self, moved: InstanceId, joint: InstanceId, above: InstanceId) {
         self.of.entry(moved).or_insert(Link { joint, above });
         self.moved.entry(joint).or_insert(moved);
+    }
+
+    fn mark(&mut self, model: &DataModel, moved: InstanceId, joint: InstanceId) {
+        if model.read(joint).flag(LIMITED_JOINT, false) {
+            let limit = model
+                .name(moved)
+                .ok()
+                .and_then(|name| Limit::of_limb(&name));
+            self.standard.extend(limit.map(|limit| (moved, limit)));
+        }
     }
 
     pub(super) fn link_of(&self, moved: InstanceId) -> Option<Link> {
@@ -179,7 +176,7 @@ impl Links {
     }
 
     /// What lets the joint between two parts turn only so far: a constraint in the tree, or
-    /// else what one of our own characters has of itself.
+    /// else what a joint marked as a standard character's has of itself.
     pub(super) fn limit(
         &self,
         model: &DataModel,
@@ -189,7 +186,7 @@ impl Links {
         let on = self.limits.get(&moved).into_iter().flatten();
         on.copied()
             .find_map(|id| Limit::read(model, id, [above, moved], ends))
-            .or_else(|| self.own_limits.get(&moved).copied())
+            .or_else(|| self.standard.get(&moved).copied())
     }
 
     /// The part that a joint moves which holds another by welds, as a hand holds a tool.

@@ -1,0 +1,68 @@
+{
+  "name": "Main",
+  "globIgnorePaths": [
+    "**/*.spec.luau",
+    "**/skip",
+    "!**/kept.spec.luau"
+  ],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "../../shared"
+      },
+      "Package": {
+        "$path": "packages/Named"
+      },
+      "File": {
+        "$path": "packages/other.project.json",
+        "$properties": {
+          "Tags": [
+            "outer"
+          ]
+        },
+        "$attributes": {
+          "Outer": 1
+        },
+        "Added": {
+          "$className": "Folder"
+        }
+      },
+      "Packages": {
+        "$path": "packages"
+      },
+      "Missing": {
+        "$path": {
+          "optional": "not/there"
+        }
+      },
+      "MissingFolder": {
+        "$className": "Folder",
+        "$path": {
+          "optional": "not/there"
+        },
+        "Kid": {
+          "$className": "Folder"
+        }
+      },
+      "Present": {
+        "$path": {
+          "optional": "../../shared/Util.luau"
+        }
+      },
+      "Left out by a pattern": {
+        "$path": "../../shared/Direct.spec.luau"
+      }
+    },
+    "ServerStorage": {
+      "$path": "../../shared"
+    },
+    "ServerScriptService": {
+      "$path": "server.project.json"
+    },
+    "Workspace": {
+      "$path": "workspace.project.json",
+      "Terrain": {}
+    }
+  }
+}

@@ -17,6 +17,7 @@ placewright-testworld = { path = "crates/testworld" }
 placewright-classdata = { path = "crates/classdata" }
 placewright-script = { path = "crates/script" }
 placewright-place = { path = "crates/place" }
+placewright-project = { path = "crates/project" }
 placewright-render = { path = "crates/render" }
 placewright-scene = { path = "crates/scene" }
 placewright-physics = { path = "crates/physics" }
@@ -197,6 +198,10 @@ windows = { version = "0.62.2", default-features = false, features = ["std", "UI
 # The packager reads and writes the project file with it: it keeps every comment and
 # every field it does not know when it writes one back. MIT or Apache-2.0.
 toml_edit = "0.25.22"
+# What project folders are read with, by `placewright-project` alone: the patterns a project
+# ignores files by, and the tables of words a game is translated with. Unlicense or MIT.
+globset = { version = "0.4.22", default-features = false }
+csv = "1.4"
 # The developer wizard's window, drawn with `egui` through `wgpu`, and its native file
 # dialogs. The wizard alone links them. MIT or Apache-2.0; `rfd` MIT.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu"] }

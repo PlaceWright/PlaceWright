@@ -7,7 +7,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
 use super::attachments::{self, RIG};
-use super::{accessories, character_of, scale};
+use super::{accessories, character_of, limits, scale};
 
 /// The joints of a character that hold this part at one end.
 fn joints_at(model: &DataModel, character: InstanceId, part: InstanceId) -> Vec<InstanceId> {
@@ -43,7 +43,8 @@ pub(crate) fn replace(
         let value = model.get(old, property)?;
         model.set(part, property, value)?;
     }
-    for joint in joints_at(model, character, old) {
+    let joints = joints_at(model, character, old);
+    for joint in joints.iter().copied() {
         for (end, frame) in [("Part0", "C0"), ("Part1", "C1")] {
             if model.read(joint).instance(end) != Some(old) {
                 continue;
@@ -64,6 +65,9 @@ pub(crate) fn replace(
     }
     model.set_parent(part, Some(character))?;
     model.destroy(old)?;
+    for joint in joints {
+        limits::mark(model, joint)?;
+    }
     for accessory in accessories::worn_by(model, character) {
         accessories::hang(model, character, accessory)?;
     }
@@ -96,6 +100,7 @@ fn joint_between(
         model.set(joint, property, value)?;
     }
     model.set_parent(joint, Some(to))?;
+    limits::mark(model, joint)?;
     Ok(joint)
 }
 

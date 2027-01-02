@@ -212,6 +212,10 @@ pub const APPLIED_SCALE: &str = "AppliedScale";
 /// See [`APPLIED_SCALE`].
 pub const APPLIED_HEAD_SCALE: &str = "AppliedHeadScale";
 
+/// The hidden property of a joint of an R15 character that says it turns only as far as
+/// that of a standard one on Roblox, where a `BallSocketConstraint` beside it says so.
+pub const LIMITED_JOINT: &str = "TurnsAsStandard";
+
 /// The hidden property that counts the calls of `Humanoid:MoveTo`. It crosses to the
 /// side that moves the character, which starts to walk when the number is one it has not
 /// seen. The side that decides the tree counts in even numbers and one that follows it

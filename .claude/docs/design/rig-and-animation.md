@@ -106,7 +106,7 @@ Two rigs and 36 clips are compiled into the rig crate from `assets/`, and `place
 
 `assets/rigs/classic.rig` is a plain R6 body of our own, for `Players:CreateHumanoidModelFromDescription` asked for one. Each clip has a form for such a body, `placewright://animations/classic/<name>` in `assets/animations/classic`, with the same length, loop and priority. `assets/source/make_classic.rs` makes them from ours for the default rig: a stiff limb points the way the bent one goes from its top to its end, and the body rises or sinks until the lower foot is on the ground.
 
-An `Animation` whose `AnimationId` is one of these names loads that clip. So does one that names a default animation of Roblox's by its id: `bundled::replacement` gives ours that does the same, for the R15 ids and for those of the older R6 character, so that no game asks for Roblox's own and the packager never packs one. [The default animation script](client-scripts.md#the-animation-script) plays all but the emotes, from `classic/` for an R6 character; `Humanoid:PlayEmote` plays those.
+An `Animation` whose `AnimationId` is one of these names loads that clip. So does one that names a default animation of Roblox's by its id: `bundled::replacement` gives ours that does the same, for the R15 ids and for those of the older R6 character, so that no game asks for Roblox's own and the packager never packs one. [The default animation script](client-scripts.md#the-animation-script) plays them all, from `classic/` for an R6 character, and sets [the priority](client-scripts.md#the-animation-script) of each itself.
 
 `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
 
@@ -209,7 +209,21 @@ The default R15 animations of Roblox's avatar play on the default rig: the 15 jo
 - **Without limits** (`solver.rs`) a chain of any length goes by FABRIK from the animated pose: from the end back to the root and out again, each bone turned by the shortest arc every time, for at most 10 rounds or until it is within 0.001 studs. So a knee or an elbow bends to the side of the line from root to end that the animation has it on, whatever the limb is named, and a knee can bend backwards. A chain in one line with its goal stays straight, even with a `Pole`. Studio's joints were the same to 0.005 studs in every pose compared.
 - **`Pole`** then turns the whole chain about the line from root to end.
 - **Limits** (`limit.rs`) are a `HingeConstraint`'s angles, about X, and a `BallSocketConstraint`'s cone and twist, between the two parts a joint joins. A chain with any is first turned to face its goal, then goes by FABRIK with each joint held to its limit in every half round, and then has each joint turned once more from the last to the first. One that is dead straight is bent a little first, to the side its limits leave more room. A constraint that is not `Enabled` is no limit, and `IKControlConstraintSupport` `Disabled` has none read.
-- **Our own characters have limits of their own**, the angles a standard R15 character's joints have on Roblox, so their knees bend forwards and their elbows as an arm does. There the limits are `BallSocketConstraint`s in the character. Here they are a table in `limit.rs`, and no instance is added for a script or the physics to find. A limb has them if its `WrapTarget` names one of our own cages, which a player's character and a model made from a `HumanoidDescription` have, and a clone of either. A constraint on the same joint counts in place of the table. A rig that a developer brings, a `StarterCharacter` included, has only the constraints that are in it, as on Roblox.
+- **A standard R15 character has limits**, so its knees bend forwards and its elbows as an arm does. On Roblox its joints are `AnimationConstraint`s with a `BallSocketConstraint` beside each. Here they are `Motor6D`s with a hidden mark, which crosses to every side and goes with a clone; the angles are a table in `limit.rs`, and no instance is added for a script or the physics to find. A constraint on the same joint counts in place of the table.
+- **Which joints have them** is where Studio was seen to make them (`appearance/limits.rs` in the players crate):
+
+  | Character | Limits |
+  |---|---|
+  | A player's own, or a model made from a `HumanoidDescription`, whatever body parts it wears | Yes |
+  | A rig of `Motor6D`s that a game brings, a `StarterCharacter` included | None but what constraints in it say |
+  | The same after `ApplyDescription`, or the one joint at a part that `ReplaceBodyPartR15` changed | Yes |
+  | A rig of `AnimationConstraint`s, as it comes into `Workspace` | Yes, and a `LeftKneeBallSocket` or the like in it goes back to the standard angles. What a script sets later stays |
+  | The same with no `BodyHeightScale` or the like in its `Humanoid`, or with `AutomaticScalingEnabled` off | None but what constraints in it say |
+  | Joints that `BuildRigFromAttachments` made | Yes |
+  | Any, where `StarterPlayer.AvatarJointUpgrade` is `Disabled` | None: Roblox builds the older `Motor6D`s |
+  | An R6 body | None |
+
+  Each needs both parts to have the joint's rig attachment.
 - **What is missing or not finite** has the control do nothing. It never leaves a joint with a number that is none.
 - With no animation playing, a pose a control gave stays once the control is gone, as on Roblox, and a `Weight` under 1 gets to the target over some steps.
 

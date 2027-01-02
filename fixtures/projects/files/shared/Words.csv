@@ -1,0 +1,6 @@
+Key,Source,Context,Example,es,de,
+greet,Hello,,Said at the door,Hola,Hallo,x
+,Only a source,,,Solo,,
+"a,b","Says ""hi""",menu,,,,
+,,no key,,nada,,
+bye,,,,Adiós,Tschüss,

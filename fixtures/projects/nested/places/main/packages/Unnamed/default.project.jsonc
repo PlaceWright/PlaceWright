@@ -1,0 +1,4 @@
+{
+  // Called after its folder.
+  "tree": { "$className": "Model", "Part": { "$className": "Part" } },
+}

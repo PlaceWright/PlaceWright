@@ -1,0 +1,14 @@
+{
+  "name": "Terrain",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "Terrain": {
+        "$path": "Terrain.rbxmx",
+        "$properties": {
+          "WaterTransparency": 0.75
+        }
+      }
+    }
+  }
+}

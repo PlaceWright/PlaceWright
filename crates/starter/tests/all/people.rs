@@ -123,7 +123,7 @@ fn a_game_puts_other_animations_in_the_animate_script() {
     };
     world.key(Key::W, true);
     world.frames(30);
-    assert_eq!(playing(), ["idle", "walk"]);
+    assert_eq!(playing(), ["walk"]);
     // What plays gives way at once.
     let put = |path: &str, clip: &str| {
         world.eval(&format!(
@@ -133,13 +133,13 @@ fn a_game_puts_other_animations_in_the_animate_script() {
         world.frames(10);
     };
     put("run.RunAnim", "climb");
-    assert_eq!(playing(), ["climb", "idle"]);
-    assert_eq!(world.playing(), ["idle", "run"]);
+    assert_eq!(playing(), ["climb"]);
+    assert_eq!(world.playing(), ["run"]);
     world.eval("game.Players.LocalPlayer.Character.Humanoid.WalkSpeed = 6");
     world.frames(30);
-    assert_eq!(world.playing(), ["idle", "walk"]);
+    assert_eq!(world.playing(), ["walk"]);
     put("walk.WalkAnim", "swim");
-    assert_eq!(playing(), ["idle", "swim"]);
+    assert_eq!(playing(), ["swim"]);
     world.key(Key::W, false);
     world.frames(30);
     put("idle.Animation1", "sit");
@@ -303,7 +303,7 @@ fn it_shows_that_it_sits_and_climbs() {
     world.frames(30);
     world.eval("game.Players.LocalPlayer.Character.Humanoid.Sit = true");
     world.frames(30);
-    assert_eq!(world.playing(), ["idle", "sit"]);
+    assert_eq!(world.playing(), ["sit"]);
     world.key(Key::Space, true);
     world.frames(3);
     world.key(Key::Space, false);
@@ -319,7 +319,7 @@ fn it_shows_that_it_sits_and_climbs() {
     );
     world.key(Key::W, true);
     world.frames(60);
-    assert_eq!(world.playing(), ["climb", "idle"]);
+    assert_eq!(world.playing(), ["climb"]);
 }
 
 #[test]
@@ -417,10 +417,7 @@ fn a_character_of_six_parts_walks_and_jumps_with_clips_of_its_own() {
     for _ in 0..30 {
         world.frames(1);
         let now = world.eval(legs);
-        assert_eq!(
-            now[0],
-            "placewright://animations/classic/idle placewright://animations/classic/walk"
-        );
+        assert_eq!(now[0], "placewright://animations/classic/walk");
         let [left, right] = [&now[1], &now[2]].map(|z| z.parse::<f64>().unwrap());
         furthest = furthest.max((left - right).abs());
     }

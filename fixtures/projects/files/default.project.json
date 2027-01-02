@@ -1,0 +1,23 @@
+// A place with a file of every kind that is read.
+{
+  "name": "Files",
+  "tree": {
+    "$className": "DataModel",
+    /* Services go without a class. */
+    "ReplicatedStorage": { "$path": "shared" },
+    "ServerScriptService": { "$path": "server" },
+    "StarterPlayer": {
+      "StarterPlayerScripts": { "$path": "client" },
+      "StarterCharacterScripts": {},
+    },
+    "Workspace": {
+      "$properties": { "Gravity": 120.5 },
+      "Bench": { "$path": "world/Bench.rbxmx" },
+      "Yard": { "$path": "world/Yard", "$className": "Model" },
+      "Lamp": { "$path": "world/Lamp.model.json" },
+      "zebra": { "$className": "Folder" },
+      "Apple": { "$className": "Folder" },
+    },
+    "Lighting": { "$properties": { "TimeOfDay": "06:30:00" } },
+  },
+}

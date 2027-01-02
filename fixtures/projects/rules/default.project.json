@@ -1,0 +1,109 @@
+{
+  "name": "Rules",
+  "emitLegacyScripts": false,
+  "globIgnorePaths": [
+    "src/globs/[ab].txt",
+    "src/globs/{c,d}.txt",
+    "src/globs/?x.txt",
+    "src/globs/deep*"
+  ],
+  "syncRules": [
+    {
+      "pattern": "*.exclude.foo",
+      "use": "ignore"
+    },
+    {
+      "pattern": "*.foo",
+      "use": "text",
+      "exclude": "**/no/**"
+    },
+    {
+      "pattern": "*.bar.baz",
+      "use": "json",
+      "suffix": ".bar.baz"
+    },
+    {
+      "pattern": "*.foo",
+      "use": "moduleScript"
+    },
+    {
+      "pattern": "src/uses/*.server",
+      "use": "serverScript"
+    },
+    {
+      "pattern": "*.client",
+      "use": "clientScript"
+    },
+    {
+      "pattern": "*.module",
+      "use": "moduleScript"
+    },
+    {
+      "pattern": "*.ls",
+      "use": "legacyServerScript"
+    },
+    {
+      "pattern": "*.lc",
+      "use": "legacyClientScript"
+    },
+    {
+      "pattern": "*.rs",
+      "use": "runContextServerScript"
+    },
+    {
+      "pattern": "*.rc",
+      "use": "runContextClientScript"
+    },
+    {
+      "pattern": "*.pl",
+      "use": "pluginScript"
+    },
+    {
+      "pattern": "*.tm",
+      "use": "toml"
+    },
+    {
+      "pattern": "*.table",
+      "use": "csv"
+    },
+    {
+      "pattern": "*.jm",
+      "use": "jsonModel"
+    },
+    {
+      "pattern": "*.mx",
+      "use": "rbxmx"
+    },
+    {
+      "pattern": "*.pj",
+      "use": "project"
+    },
+    {
+      "pattern": "**/whole",
+      "use": "text"
+    },
+    {
+      "pattern": "*.story.luau",
+      "use": "moduleScript",
+      "suffix": ".luau"
+    },
+    {
+      "pattern": "*.wrong",
+      "use": "text",
+      "suffix": ".other"
+    },
+    {
+      "pattern": "**/secret.luau",
+      "use": "ignore"
+    }
+  ],
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$path": "src",
+      "Direct": {
+        "$path": "src/a.foo"
+      }
+    }
+  }
+}

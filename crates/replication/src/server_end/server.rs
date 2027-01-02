@@ -147,8 +147,8 @@ impl Replicator {
     }
 
     /// Says that a script the [skip test](Self::set_skip) names is, as it is now, what
-    /// every client puts into its player's character from its own build. Once the server's
-    /// scripts change a copy in a character, its player's client is told of it all the same:
+    /// every client puts into each player's character from its own build. Once the server's
+    /// scripts change a copy in a character, the clients are told of it all the same:
     /// [which of its own instances](crate::Change::Own) those are, and what is another in them.
     pub fn share(&mut self, model: &DataModel, script: InstanceId) {
         self.shared.share(model, script);
@@ -204,7 +204,7 @@ impl Replicator {
         {
             return true;
         }
-        self.skip.is_some_and(|skip| skip(model, id)) && self.shared.told(model, view, id).is_none()
+        self.skip.is_some_and(|skip| skip(model, id)) && self.shared.told(model, id).is_none()
     }
 
     /// Whether this client is told of the instance: it is under a service clients
