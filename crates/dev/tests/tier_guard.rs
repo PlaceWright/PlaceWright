@@ -366,10 +366,10 @@ const RULES: &[Rule] = &[
                       running game makes",
             },
             Allow {
-                path: "crates/editor/src/settings.rs",
-                item: Some("fn of_user"),
-                why: "finds the user's configuration folder, for the editor's preferences and \
-                      themes, which no running game reads",
+                path: "crates/native/src/trust.rs",
+                item: Some("fn settings_folder"),
+                why: "the user's own settings folder, where the editor's preferences and the folders \
+                      that are trusted are kept",
             },
             Allow {
                 path: "crates/wizard/src/keys.rs",
