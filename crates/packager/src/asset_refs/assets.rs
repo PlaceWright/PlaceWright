@@ -226,9 +226,11 @@ impl AssetFile {
 /// are read, and of how many, as they are.
 fn read_all(
     paths: &[&Path],
+    at_once: Option<usize>,
     said: &mut dyn FnMut(usize, usize),
 ) -> HashMap<PathBuf, Result<AssetFile, String>> {
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = at_once.map_or(threads, |most| most.clamp(1, threads));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let room = &Room::new(room::MOST);
     let (send, results) = std::sync::mpsc::channel();
@@ -288,9 +290,20 @@ fn file_name(path: &Path) -> String {
 pub struct Seen {
     files: HashMap<PathBuf, (u64, Option<SystemTime>, AssetFile)>,
     programs: Programs,
+    /// How many files are read at a time, where it is not as many as the machine can.
+    at_once: Option<usize>,
 }
 
 impl Seen {
+    /// One that has at most so many files read at a time, for who has a window to draw
+    /// meanwhile.
+    pub fn reading_at_once(most: usize) -> Seen {
+        Seen {
+            at_once: Some(most),
+            ..Seen::default()
+        }
+    }
+
     /// Has the files of an asset read again, however little they seem to have changed.
     pub fn forget(&mut self, id: u64) {
         self.files.retain(|path, _| id_of_file(path) != Some(id));
@@ -489,7 +502,7 @@ impl Files {
             .map(|(path, ..)| path.as_path())
             .filter(|path| named(path))
             .collect();
-        let mut read = read_all(&new, said);
+        let mut read = read_all(&new, seen.at_once, said);
         for (path, size, time) in paths {
             let name = within(folder, &path);
             let of_look = [details::OUTFITS, details::USERS]
@@ -684,6 +697,102 @@ pub fn attach_named(folder: &Path, reference: &str, file: &Path) -> Result<PathB
         !set_aside && of.and_then(|of| file_key(&of)) == file_key(reference)
     };
     asset_folder::store_as(parent, &stem.to_string_lossy(), &bytes, extension, &same)
+}
+
+/// The folder a file that is added goes in, by what it is. `None` for one no asset can be.
+fn folder_for(file_type: FileType) -> Option<&'static str> {
+    Some(match kinds_of(file_type).first() {
+        Some(AssetKind::Image) => "images",
+        Some(AssetKind::Sound) => "sounds",
+        Some(AssetKind::Mesh) => "meshes",
+        Some(AssetKind::Font) => "fonts",
+        Some(AssetKind::Video) => "videos",
+        _ if file_type == FileType::Model => "models",
+        _ => return None,
+    })
+}
+
+/// A file's name with what no path of an asset may hold taken out.
+fn fit_name(name: &str) -> String {
+    let letter = |letter: char| match letter {
+        ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\\' | '/' => '-',
+        letter if letter.is_control() => '-',
+        letter => letter,
+    };
+    let name: String = name.chars().map(letter).collect();
+    let (stem, ending) = name.rsplit_once('.').unwrap_or((&name, ""));
+    let stem = stem.trim_matches(['.', ' ']);
+    let fit = |stem: &str| match ending {
+        "" => stem.to_owned(),
+        ending => format!("{stem}.{}", ending.trim()),
+    };
+    match wrong_path(&fit(stem)) {
+        None => fit(stem),
+        // A name that Windows keeps for a device, or none at all.
+        Some(_) => fit(format!("asset {stem}").trim_end()),
+    }
+}
+
+/// Copies a file the developer chose into the assets folder, to be named by its path, which
+/// this gives: `images/door.png`. One that is in the folder already stays where it is, one
+/// that holds what a file of its name there does is not copied again, and no file is ever
+/// written over.
+pub fn add(folder: &Path, file: &Path) -> Result<String, String> {
+    let paths = asset_folder::by_path(folder);
+    let whole = |path: &Path| path.canonicalize().ok();
+    if let (Some(inner), Some(outer)) = (whole(file), whole(folder)) {
+        if inner.starts_with(&outer) {
+            let path = within(&outer, &inner);
+            return match paths.files.contains_key(&path) {
+                true => Ok(path),
+                false => Err(format!(
+                    "{} is in the assets folder already, where nothing can name it by its path",
+                    file.display()
+                )),
+            };
+        }
+    }
+    let bytes = read_bytes(file)?;
+    let Some(kind) = folder_for(FileType::of(&bytes)) else {
+        return Err(format!(
+            "{} is a {}, which no asset can be",
+            file.display(),
+            FileType::of(&bytes)
+        ));
+    };
+    let name = fit_name(&file_name(file));
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((stem, ending)) => (stem, format!(".{ending}")),
+        None => (name.as_str(), String::new()),
+    };
+    for n in 1.. {
+        let path = match n {
+            1 => format!("{kind}/{stem}{ending}"),
+            n => format!("{kind}/{stem} {n}{ending}"),
+        };
+        let taken = match paths.files.contains_key(&path) {
+            true => Some(path.as_str()),
+            false => paths.in_other_case(&path),
+        };
+        match taken.and_then(|taken| paths.files.get_key_value(taken)) {
+            Some((taken, old)) if std::fs::read(old).is_ok_and(|old| old == bytes) => {
+                return Ok(taken.clone());
+            }
+            Some(_) => {}
+            None => {
+                let to = path
+                    .split('/')
+                    .fold(folder.to_owned(), |at, part| at.join(part));
+                if to.exists() {
+                    // Something that has no path is called so, such as a link.
+                    continue;
+                }
+                placewright_project::write_whole(&to, &bytes).map_err(|why| why.to_string())?;
+                return Ok(path);
+            }
+        }
+    }
+    unreachable!("some number is free")
 }
 
 /// What an asset is known by.

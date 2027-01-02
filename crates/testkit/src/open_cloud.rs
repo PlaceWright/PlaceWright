@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// The one key it takes.
 pub const KEY: &str = "made-up-key-that-may-upload";
@@ -53,6 +54,8 @@ pub struct State {
     pub instead: VecDeque<Instead>,
     /// How many times an operation is asked about before it is done.
     pub waits: usize,
+    /// How long it takes to take a file.
+    pub slow: Duration,
 }
 
 pub struct OpenCloud {
@@ -117,6 +120,10 @@ fn answer(mut stream: TcpStream, here: &str, state: &Mutex<State>) -> std::io::R
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
+    if line.starts_with("POST") {
+        let slow = state.lock().unwrap().slow;
+        std::thread::sleep(slow);
+    }
     let mut state = state.lock().unwrap();
     let has_key = headers.contains(&format!("x-api-key: {KEY}"));
     let line = line.trim().trim_end_matches(" HTTP/1.1").to_owned();
