@@ -3,12 +3,12 @@
 //! When a player joins and when a character spawns is the server's business; this
 //! module is told the player and does the rest by listening to it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, Error, InstanceId, Listener, Signal, Value};
 
-use crate::defaults::is_default;
+use crate::defaults::{self, is_default, ANIMATE};
 
 /// Which children of a starter container are copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,10 +122,42 @@ fn character_scripts_of(
     character: InstanceId,
     which: Which,
 ) -> Result<usize, Error> {
+    if which == Which::Defaults && model.attached::<Given>(character)?.0.replace(true) {
+        return Ok(0);
+    }
     match starter_container(model, "StarterCharacterScripts") {
         Some(from) => copy_children(model, from, character, which),
         None => Ok(0),
     }
+}
+
+/// Whether a client has put its default scripts into a character. It does so once, so that
+/// one a script did away with stays away.
+#[derive(Default)]
+struct Given(Cell<bool>);
+
+/// The default animation script in `StarterCharacterScripts`, if the place has it.
+pub fn default_animate(model: &DataModel) -> Option<InstanceId> {
+    let from = starter_container(model, "StarterCharacterScripts")?;
+    let found = model.find_first_child(from, ANIMATE.name).ok()??;
+    is_default(model, found).then_some(found)
+}
+
+/// Puts a client's own copy of the default animation script into a character whose copy the
+/// server speaks of before the client has given it one. `None` if the client had, and a
+/// script did away with it.
+pub fn put_animate(model: &mut DataModel, character: InstanceId, name: &str) -> Option<InstanceId> {
+    if name != ANIMATE.name || model.attached::<Given>(character).ok()?.0.replace(true) {
+        return None;
+    }
+    let made = match default_animate(model) {
+        Some(own) => model.clone_tree(own),
+        // The server speaks of it as the client joins, before the client has any.
+        None => defaults::make(model, ANIMATE),
+    };
+    let made = made.ok()?;
+    model.set_parent(made, Some(character)).ok()?;
+    Some(made)
 }
 
 fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {

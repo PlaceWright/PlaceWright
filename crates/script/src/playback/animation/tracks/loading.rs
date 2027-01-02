@@ -49,6 +49,7 @@ pub(in crate::playback::animation) fn load(
     let mut handle = Handle {
         id: player.mixer.load(clip),
         instance,
+        animation: canonical(&id),
         written_time: 0.0,
         read: None,
         settled: None,

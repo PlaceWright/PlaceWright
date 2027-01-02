@@ -9,7 +9,7 @@ Build with the server and the client among your outputs, and with the address wh
 3. Start it: double-click `placewright-server.exe` on Windows, or run `./placewright-server-linux` in the folder on [Linux, old or new](install.md#linux).
 4. Open the client from `<Game>-client.zip` on another machine, and join.
 
-As it starts, it says which version of PlaceWright it runs, here and in its log. Once it serves, it says where players join, which ports the game servers use and where the [admin panel](admin-panel.md) is, with the addresses in colour. Ctrl+C stops it. Every setting in `server.toml` has a comment beside it, [how players log in](login.md#changing-it-later) among them. A change takes effect when you start the server again.
+As it starts, it says which version of PlaceWright it runs, with a link to the exact source code on GitHub, and which build of your game, here and in its log. Once it serves, it says where players join, which ports the game servers use and where the [admin panel](admin-panel.md) is, with the addresses in colour. Ctrl+C stops it. Every setting in `server.toml` has a comment beside it, [how players log in](login.md#changing-it-later) among them. A change takes effect when you start the server again.
 
 To see who is playing and run the game from a web page, set a password for [the admin panel](admin-panel.md).
 

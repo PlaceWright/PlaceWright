@@ -42,6 +42,8 @@ const SWEEP: u32 = 64;
 struct Handle {
     id: TrackId,
     instance: InstanceId,
+    /// The id it was loaded by, which its `Animation` may not have any more.
+    animation: String,
     /// The `TimePosition` last written to the instance. If the instance holds
     /// another, a script set it.
     written_time: f64,

@@ -52,6 +52,15 @@ pub enum Change {
     /// client takes it out of its tree and keeps it aside for as long as a script may know
     /// it; made again under the same name, it is the same instance.
     StreamOut { id: NetId },
+    /// What the client itself put under an instance, from its own build, is what the server
+    /// calls by this name: the child of that class and name. The client puts it there if it
+    /// has yet to.
+    Own {
+        id: NetId,
+        parent: NetId,
+        class: String,
+        name: String,
+    },
 }
 
 /// A ball round a point within which the client has everything that is streamed.
@@ -380,6 +389,7 @@ const SET: u8 = 3;
 const PARENT: u8 = 4;
 const REMOVE: u8 = 5;
 const STREAM_OUT: u8 = 6;
+const ITS_OWN: u8 = 7;
 
 /// The numbers of a word from the one `from` on, and its texts.
 pub(crate) fn write_details(out: &mut Writer, details: &Details, from: usize) {
@@ -510,6 +520,18 @@ fn write_change(out: &mut Writer, change: &Change) {
             out.u8(STREAM_OUT);
             out.varint(id.0);
         }
+        Change::Own {
+            id,
+            parent,
+            class,
+            name,
+        } => {
+            out.u8(ITS_OWN);
+            out.varint(id.0);
+            out.varint(parent.0);
+            out.str(class);
+            out.str(name);
+        }
     }
 }
 
@@ -536,6 +558,12 @@ fn read_change(payload: &mut Reader<'_>) -> Result<Change, FrameError> {
         },
         REMOVE => Change::Remove { id },
         STREAM_OUT => Change::StreamOut { id },
+        ITS_OWN => Change::Own {
+            id,
+            parent: NetId(payload.varint()?),
+            class: payload.str()?.to_owned(),
+            name: payload.str()?.to_owned(),
+        },
         other => return Err(FrameError::Payload(format!("a change of kind {other}"))),
     })
 }

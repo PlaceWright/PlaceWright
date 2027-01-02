@@ -57,7 +57,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 |---|---|---|
 | `LoadAnimation`, `GetPlayingAnimationTracks` | Built | As the `Animator`'s, which is made if it is missing |
 | `AnimationPlayed` | Built | |
-| The `Animate` script in a character | Built | [Ours](../design/client-scripts.md#what-a-game-finds-in-it) holds its `Animation`s where Roblox's guide has them. A server script that puts others there changes nothing on the client |
+| The `Animate` script in a character | Built | [Ours](../design/client-scripts.md#what-a-game-finds-in-it) holds its `Animation`s where Roblox's guide has them, for scripts of [the server](../design/client-scripts.md#what-a-server-script-changes-in-it) and of the client to change |
+| The walk giving way to the run | Built | [By the speed](../design/client-scripts.md#the-walk-and-the-run), in step, where a game made them differ |
 | `PlayEmote`, `PlayEmoteAsync` | Built | An emote whose animation the game holds; another plays an empty track |
 
 ## Humanoid: tools and touch

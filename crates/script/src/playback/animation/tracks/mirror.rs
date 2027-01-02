@@ -19,7 +19,6 @@ pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId, whose: Whose) -> 
     let Some(player) = players.get(&animator) else {
         return Vec::new();
     };
-    let model = shared.model.borrow();
     let follows = |id| player.mirrored.values().any(|(theirs, _)| *theirs == id);
     let mut out = Vec::new();
     for handle in &player.handles {
@@ -29,7 +28,7 @@ pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId, whose: Whose) -> 
         let Some(track) = player.mixer.track(handle.id).filter(|t| t.is_active()) else {
             continue;
         };
-        let animation = canonical(&id_of(&model, handle.instance));
+        let animation = handle.animation.clone();
         if crate::playback::animation::library::is_registered(&animation) {
             continue;
         }

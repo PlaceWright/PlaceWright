@@ -10,6 +10,7 @@ pub mod ownership;
 mod pushes;
 pub mod remote;
 pub mod server;
+mod shared;
 pub mod streaming;
 mod units;
 mod view;

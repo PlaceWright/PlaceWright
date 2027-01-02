@@ -11,12 +11,18 @@ local animator = humanoid:WaitForChild("Animator")
 local classic = humanoid.RigType == Enum.HumanoidRigType.R6
 local CLIPS = "placewright://animations/" .. if classic then "classic/" else ""
 
--- The speed, in studs a second, at which the walk clip's feet do not slide.
+-- The speed, in studs a second, at which the feet of our own walk do not slide, and how fast
+-- what a game plays for the walk and the run alike is taken to go.
 local WALK_AUTHORED_SPEED = 16
 -- Below this speed the character stands.
 local MOVING_ABOVE = 0.5
--- From this speed it runs, where a game gave the run an animation of its own.
-local RUNNING_FROM = 12
+-- Where a game gave the run an animation of its own, the character walks up to the first of
+-- these speeds and runs from the second, and between them does both, the run the more the
+-- faster it goes. They are also the speeds at which a game's own walk and run play as they
+-- were made.
+local GAIT_SPEED = { walk = 6.4, run = 12.8 }
+-- The platform's own walks and run, which our walk stands for.
+local STAND_INS = { ["507777826"] = true, ["507767714"] = true, ["180426354"] = true }
 -- The speed, in studs a second, at which the swim plays as it was made: one stroke
 -- every second.
 local SWIM_AUTHORED_SPEED = 11.5
@@ -107,9 +113,11 @@ end
 -- The track of each animation of a state, by its id, and the one that plays now or did last.
 local tracks = {}
 local playing = {}
+-- The id each track was loaded by.
+local idOf = {}
 local dead = false
 
-local start
+local start, arrived
 
 local function trackOf(name, animation)
 	local id = animation.AnimationId
@@ -122,6 +130,13 @@ local function trackOf(name, animation)
 		local track = animator:LoadAnimation(animation)
 		track.Priority = PRIORITY[name]
 		known[id] = track
+		idOf[track] = id
+		if GAIT_SPEED[name] then
+			-- It has no length until it has come.
+			track:GetPropertyChangedSignal("Length"):Connect(function()
+				arrived(name, track)
+			end)
+		end
 		if name == "idle" then
 			-- Each time round it may be another's turn.
 			track.DidLoop:Connect(function()
@@ -141,7 +156,7 @@ local function stop(name, fade)
 	end
 end
 
-function start(name, fade)
+function start(name, fade, weight)
 	local animation = choose(name)
 	local track = animation and trackOf(name, animation)
 	if track and track == playing[name] and track.IsPlaying and track.Looped then
@@ -150,7 +165,7 @@ function start(name, fade)
 	stop(name, fade)
 	if track then
 		playing[name] = track
-		track:Play(fade)
+		track:Play(fade, weight or 1)
 	end
 end
 
@@ -161,29 +176,106 @@ local function atSpeed(name, rate)
 end
 
 local speed = 0
--- Whether it walks or runs, and which.
-local moving = nil
+-- Which of the walk and the run it does: one, or both while the one gives way to the other.
+local gaits = {}
 local airborne = false
 -- Which of the two swims plays, while the character swims.
 local swimming = nil
 -- Whether it climbs or sits.
 local posture = nil
 
--- A run that is the walk goes on from it, without a break.
-local function gait()
-	if speed >= RUNNING_FROM then
-		local walk, run = animationsOf("walk")[1], animationsOf("run")[1]
-		if run and not (walk and walk.AnimationId == run.AnimationId) then
-			return "run"
+-- Whether the run is no other than the walk, which then does for both.
+local function isOneGait()
+	local walks, runs = animationsOf("walk"), animationsOf("run")
+	local first = walks[1] or runs[1]
+	for _, all in { walks, runs } do
+		for _, animation in all do
+			if animation.AnimationId ~= first.AnimationId then
+				return false
+			end
 		end
 	end
-	return "walk"
+	return #walks > 0 or #runs == 0
+end
+
+-- How much of what it does is the run, from 0 to 1.
+local function runShare()
+	if isOneGait() then
+		return 0
+	end
+	return math.clamp((speed - GAIT_SPEED.walk) / (GAIT_SPEED.run - GAIT_SPEED.walk), 0, 1)
+end
+
+-- How far through its stride a gait is, from 0 to 1, if it is in one.
+local function phaseOf(name)
+	local track = gaits[name] and playing[name]
+	if track and track.IsPlaying and track.Length > 0 then
+		return track.TimePosition / track.Length % 1
+	end
+	return nil
+end
+
+local function putAt(name, phase)
+	local track = playing[name]
+	if track and phase then
+		track.TimePosition = phase * track.Length
+	end
+end
+
+-- Has a gait take its share of the movement, going on from how far through the stride is.
+local function setGait(name, share, phase)
+	if share <= 0 then
+		if gaits[name] then
+			gaits[name] = nil
+			stop(name, WALK_FADE)
+		end
+	elseif not gaits[name] then
+		gaits[name] = true
+		start(name, WALK_FADE, share)
+		putAt(name, phase)
+	elseif playing[name] and math.abs(playing[name].WeightTarget - share) > 0.005 then
+		playing[name]:AdjustWeight(share, WALK_FADE)
+	end
+end
+
+-- The speed at which what plays for a gait goes as it was made.
+local function authoredSpeed(name)
+	local id = idOf[playing[name]]
+	local isOurs = string.match(id, "^placewright://animations/") or STAND_INS[string.match(id, "%d+$")]
+	return if isOurs or isOneGait() then WALK_AUTHORED_SPEED else GAIT_SPEED[name]
+end
+
+-- Plays the walk and the run so that the feet keep up with the ground. While both play, a
+-- stride is as long as their shares of it make it, and both take the same time over it, so
+-- that they stay in step whatever the length of each.
+local function keepStride(share)
+	local walk, run = gaits.walk and playing.walk, gaits.run and playing.run
+	if walk and run and walk.Length > 0 and run.Length > 0 then
+		local walked = authoredSpeed("walk") * walk.Length
+		local ran = authoredSpeed("run") * run.Length
+		local strides = speed / (walked + (ran - walked) * share)
+		walk:AdjustSpeed(strides * walk.Length)
+		run:AdjustSpeed(strides * run.Length)
+		return
+	end
+	for name in gaits do
+		if playing[name] then
+			atSpeed(name, speed / authoredSpeed(name))
+		end
+	end
+end
+
+-- An animation that took its time to load falls in with the other's stride.
+function arrived(name, track)
+	if gaits[name] and playing[name] == track and not dead then
+		putAt(name, phaseOf(if name == "walk" then "run" else "walk"))
+		keepStride(runShare())
+	end
 end
 
 local function stopWalk()
-	if moving then
-		stop(moving, WALK_FADE)
-		moving = nil
+	for name in GAIT_SPEED do
+		setGait(name, 0)
 	end
 end
 
@@ -192,13 +284,11 @@ local function onGround()
 		return
 	end
 	if speed > MOVING_ABOVE then
-		local now = gait()
-		if moving ~= now then
-			stopWalk()
-			moving = now
-			start(now, WALK_FADE)
-		end
-		atSpeed(now, speed / WALK_AUTHORED_SPEED)
+		local share = runShare()
+		local phase = phaseOf("walk") or phaseOf("run")
+		setGait("walk", 1 - share, phase)
+		setGait("run", share, phase)
+		keepStride(share)
 	else
 		stopWalk()
 	end
@@ -355,62 +445,83 @@ local function changed(name)
 		return
 	end
 	local was = playing[name]
+	if GAIT_SPEED[name] then
+		local share = runShare()
+		share = if name == "run" then share else 1 - share
+		if gaits[name] and share > 0 then
+			local phase = phaseOf(name)
+			start(name, CHANGE_FADE, share)
+			if playing[name] ~= was then
+				putAt(name, phase)
+			end
+		end
+		-- Which of the two it does goes by whether they are the same.
+		onGround()
+		return
+	end
 	if was and was.IsPlaying and was.Looped then
 		local rate = was.Speed
 		start(name, CHANGE_FADE)
 		atSpeed(name, rate)
 	end
-	-- Which of the two it is goes by whether they are the same.
-	if name == "walk" or name == "run" then
-		onGround()
+end
+
+-- What a server's script puts there is named as for a body of fifteen parts.
+local function fit(animation)
+	local clip = classic and string.match(animation.AnimationId, "^placewright://animations/(%w+)$")
+	if clip then
+		animation.AnimationId = CLIPS .. clip
 	end
 end
 
 local function watch(thing)
 	local holder = thing.Parent
+	if holder == script and PRIORITY[thing.Name] then
+		thing.ChildRemoved:Connect(function(child)
+			if child:IsA("Animation") then
+				changed(thing.Name)
+			end
+		end)
+	end
 	if not (thing:IsA("Animation") and holder and holder.Parent == script and PRIORITY[holder.Name]) then
 		return
 	end
 	local name = holder.Name
+	fit(thing)
 	if thing.AnimationId ~= "" then
 		trackOf(name, thing)
 	end
 	thing:GetPropertyChangedSignal("AnimationId"):Connect(function()
 		if thing.Parent == holder then
+			fit(thing)
 			changed(name)
 		end
 	end)
 end
 
--- The states whose animation the description names, which are its own again without it.
+-- The animation the description last named for a state, which has its own again without it.
 local described = {}
 
 -- A character that is dressed may move in a way of its own. What it wears is made for a body
--- of fifteen parts.
+-- of fifteen parts. What a game put in a state since stays.
 local function describe()
 	local description = humanoid:FindFirstChildOfClass("HumanoidDescription")
 	for name, property in if classic then {} else DESCRIBED do
 		local asset = if description then description[property] else 0
-		local id = nil
-		if asset ~= 0 then
-			id = "rbxassetid://" .. string.format("%d", asset)
-		elseif described[name] then
-			id = CLIPS .. if name == "run" then "walk" else name
-		end
-		described[name] = asset ~= 0
-		for _, animation in if id then animationsOf(name) else {} do
-			animation.AnimationId = id
+		local own = CLIPS .. if name == "run" then "walk" else name
+		local was = described[name] or own
+		described[name] = if asset ~= 0 then "rbxassetid://" .. string.format("%d", asset) else nil
+		for _, animation in animationsOf(name) do
+			if animation.AnimationId == was then
+				animation.AnimationId = described[name] or own
+			end
 		end
 	end
 end
 
-for name in if classic then PRIORITY else {} do
+for name in PRIORITY do
 	for _, animation in animationsOf(name) do
-		-- One that a game put there stays.
-		local clip = string.match(animation.AnimationId, "^placewright://animations/(%w+)$")
-		if clip then
-			animation.AnimationId = CLIPS .. clip
-		end
+		fit(animation)
 	end
 end
 describe()

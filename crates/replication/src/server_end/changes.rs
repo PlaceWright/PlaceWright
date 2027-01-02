@@ -11,10 +11,11 @@ use crate::messages::message::Change;
 use crate::messages::rotation::rounded;
 use crate::messages::terrain::{self, Streaming};
 use crate::messages::told;
-use crate::messages::wire::WireValue;
+use crate::messages::wire::{NetId, WireValue};
 use crate::server_end::ownership::MOVED;
 use crate::server_end::pushes;
 use crate::server_end::server::{class_is, replicates, Replicator, POSE, SIMULATED};
+use crate::server_end::shared::Original;
 use crate::server_end::view::{ClientView, Told};
 
 /// The number of `RunContext.Client`.
@@ -36,6 +37,8 @@ struct Lists {
     /// The instances made in this list, in the order made.
     fresh: Vec<InstanceId>,
     fresh_seen: HashSet<InstanceId>,
+    /// What those of them were as they came that the client has from its own build.
+    own: HashMap<InstanceId, Rc<Original>>,
 }
 
 /// Whether the property is the source of a script that runs on the server only,
@@ -128,6 +131,14 @@ impl Replicator {
             }
         }
 
+        for holder in std::mem::take(&mut view.taken) {
+            // One that comes now comes without it.
+            let here = view.told.contains_key(&holder) && !lists.fresh_seen.contains(&holder);
+            if here && !gone_seen.contains(&holder) {
+                self.take_own(model, view, holder, &mut lists);
+            }
+        }
+
         // A property that was told as a reference to none, because the client did
         // not have the instance it refers to, is told again now that it has.
         for id in &lists.fresh {
@@ -141,8 +152,11 @@ impl Replicator {
             let id = lists.fresh[index];
             let net = self.name(id);
             let class = model.class_name(id).unwrap_or_else(|_| Rc::from(""));
+            // The client has its own copy of this one, and is told what is another in it.
+            let own = lists.own.remove(&id);
             // The client names a new instance after its class, as the tree does.
-            if let Some(name) = model.name(id).ok().filter(|name| *name != class) {
+            let known = own.as_ref().map_or(&class, |own| &own.name);
+            if let Some(name) = model.name(id).ok().filter(|name| name != known) {
                 lists.new_sets.push(Change::Set {
                     id: net,
                     property: "Name".to_owned(),
@@ -153,6 +167,9 @@ impl Replicator {
                 continue;
             };
             for (property, value) in properties {
+                if own.as_ref().is_some_and(|own| own.holds(property, value)) {
+                    continue;
+                }
                 if let Some(value) = self.wire(model, view, id, property, value, true) {
                     lists.new_sets.push(Change::Set {
                         id: net,
@@ -314,9 +331,18 @@ impl Replicator {
                 .class_name(id)
                 .map(|class| class.to_string())
                 .unwrap_or_default();
-            match parent {
-                None => lists.made.push(Change::Service { id: net, class }),
-                Some(parent) => {
+            let shared = self.shared.told(model, view, id);
+            let own = lists.own.get(&id).or(shared.filter(|_| !view.whole));
+            let own = own.cloned();
+            match (parent, &own) {
+                (None, _) => lists.made.push(Change::Service { id: net, class }),
+                (Some(parent), Some(own)) => lists.made.push(Change::Own {
+                    id: net,
+                    parent: self.name(parent),
+                    class,
+                    name: own.name.to_string(),
+                }),
+                (Some(parent), None) => {
                     lists.made.push(Change::Create { id: net, class });
                     let change = Change::Parent {
                         id: net,
@@ -334,8 +360,49 @@ impl Replicator {
             lists.fresh.push(id);
             lists.fresh_seen.insert(id);
             let children = model.children(id).unwrap_or_default();
+            if let Some(own) = own {
+                for part in &own.children {
+                    let mut left = children.iter().filter(|id| !lists.own.contains_key(id));
+                    match left.find(|id| part.is_named(model, **id)).copied() {
+                        Some(child) => {
+                            lists.own.insert(child, Rc::clone(part));
+                        }
+                        None => self.take_out(net, part, lists),
+                    }
+                }
+                lists.own.insert(id, own);
+            } else {
+                self.take_own(model, view, id, lists);
+            }
             stack.extend(children.into_iter().rev());
         }
+    }
+
+    /// Has the client take out of its own character the script it put there from its own
+    /// build, where the server's scripts took theirs out.
+    fn take_own(
+        &mut self,
+        model: &DataModel,
+        view: &ClientView,
+        holder: InstanceId,
+        lists: &mut Lists,
+    ) {
+        if let Some(own) = self.shared.taken(model, view, holder).cloned() {
+            let parent = self.name(holder);
+            self.take_out(parent, &own, lists);
+        }
+    }
+
+    /// Has the client take out what it has from its own build and the server no longer has.
+    fn take_out(&mut self, parent: NetId, own: &Original, lists: &mut Lists) {
+        let id = self.name_of_gone();
+        lists.made.push(Change::Own {
+            id,
+            parent,
+            class: own.class.to_string(),
+            name: own.name.to_string(),
+        });
+        lists.made.push(Change::Remove { id });
     }
 
     /// The wire form of a property's value for this client, or `None` if the client

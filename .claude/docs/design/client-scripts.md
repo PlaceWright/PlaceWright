@@ -24,7 +24,7 @@ An enabled client script runs when it is under the local player's `PlayerScripts
 
 A copy is the whole subtree, and a reference inside it to an instance inside it points at the copy. A child is left out if the target already holds one of its name and class, so copying twice adds nothing. `copy_player_settings` and `copy_player_scripts` do their part alone, as plain functions of the tree.
 
-Whoever decides the tree calls `attach`: a game server, for each player that joins. A client holds a copy of the server's tree, and what `attach` made there arrives with the rest. It calls `attach_defaults(model, player)` instead, which does steps 2 and 3 for the [default scripts](#the-default-scripts) alone, the one thing a server does not send.
+Whoever decides the tree calls `attach`: a game server, for each player that joins. A client holds a copy of the server's tree, and what `attach` made there arrives with the rest. It calls `attach_defaults(model, player)` instead, which does steps 2 and 3 for the [default scripts](#the-default-scripts) alone, the one thing a server does not send. It puts them into a character once, so that one a script does away with stays away.
 
 **Proposed:** the server fills each player's `PlayerScripts` and tells it to that player alone, so that one rule covers every starter container. Roblox's reference pages label `PlayerScripts` "Not Replicated", which suggests that there the client fills it.
 
@@ -51,7 +51,7 @@ Eleven `LocalScript`s and a `ModuleScript`, original Luau written against the sc
 
 So a place's own `PlayerModule`, `Animate` or `RbxCharacterSounds` replaces the default, as on Roblox, and so does an older place's `ControlScript` or `CameraScript`, each only its own; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of them out. The sounds script gives every player's character [its sounds](sound.md#the-characters-sounds).
 
-**Both sides carry a copy, and none crosses.** A game server installs all of them when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: one of a default's class and name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent, nor what is in one; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
+**Both sides carry a copy, and none crosses but [what a game changes](#what-a-server-script-changes-in-it).** A game server installs all of them when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: one of a default's class and name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent, nor what is in one that is as it came; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
 
 ## Starting a client
 
@@ -127,8 +127,7 @@ One copy runs in each character. It loads the [bundled clips](rig-and-animation.
 | Clip | Plays |
 |---|---|
 | idle | Always, under the others |
-| walk | While on the ground and faster than 0.5 studs a second, at the speed divided by 16; fades over 0.15 seconds |
-| run | In place of the walk from 12 studs a second, where a game or the description gave it an animation other than the walk's |
+| walk, run | While on the ground and faster than 0.5 studs a second, [the one, the other or both](#the-walk-and-the-run) by the speed; they fade over 0.15 seconds |
 | jump | From entering `Jumping`, fading in over 0.1 seconds; it ends by itself |
 | fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
 | swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
@@ -141,9 +140,19 @@ One copy runs in each character. It loads the [bundled clips](rig-and-animation.
 
 With `StaticFacialAnimation` the mood is held at its beginning, and the step that poses a rig lets nothing else move the controls of that face, on every side. **Proposed:** the beginning, since the reference says only "a static mood pose".
 
-Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names an animation, that one takes the place of the clip of its kind, until a description without it is applied.
+Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names an animation, that one takes the place of the clip of its kind, until a description without it is applied. What a game put in the script itself stays.
 
 Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops them all over 0.2 seconds and nothing plays again.
+
+### The walk and the run
+
+While every `Animation` of the walk and of the run has the same id, as ours do, that one plays as the walk, at the speed divided by 16. Where a game or a description made them differ:
+
+- **By speed.** Up to 6.4 studs a second it walks, from 12.8 it runs, and between them it does both, the run's weight going up with the speed from 0 to 1 and the walk's down. Studio showed just that on an R15 character: weights of 0.91 and 0.09 at 7 studs a second, 0.45 and 0.55 at 10, 0.14 and 0.86 at 12. There both tracks always play, one of them with no weight; ours plays the other only while it has some.
+- **At the pace of the ground.** A walk of a game's own plays as it was made at 6.4 studs a second and a run at 12.8, as in Studio, where a run at 16 plays at 1.25 times its speed. Ours, and the ids it stands for, do at 16.
+- **In step.** One that joins the other starts as far through its stride. A stride of the two is as long as their shares of it make it, each as long as its authored speed times its length, and both take the same time over it, so they stay in step whatever the length of each. One still loading falls in when it has come. **Proposed:** that each loop of both is the same number of strides and starts with the same foot, which the clips of one bundle are made for.
+
+**Proposed:** the same speeds for an R6 character, and for one whose `HipHeight` is not 2.
 
 ### What a game finds in it
 
@@ -152,9 +161,20 @@ The script is named `Animate` and holds a `StringValue` for each state, with the
 - **To know a track by.** `AnimationTrack.Animation` is the very instance in the script, so a game that wants the arm with a tool to swing with the walk stops the track whose `Animation` is under `toolnone` as `AnimationPlayed` tells of it. The script plays it once for a tool that comes to an empty hand, so it stays stopped.
 - **To put another.** A new `AnimationId`, or an `Animation` put in a state's value, takes the place of what plays at once, fading over 0.1 seconds.
 - **Several of one state** are chosen from by chance, by the number in the `Weight` of each, or 1; the idle is chosen again each time round. The idle's two weigh 9 and 1 and name the same clip.
-- **Only on the client.** What a server script sets there [does not reach the client](known-gaps.md).
+- **Fewer.** One taken out gives way to those that are left, or to nothing.
 
-**Proposed:** the speed the run begins at, where Roblox passes from one to the other gradually, the weights, and the names the guide does not give.
+The names and the two weights are those a play-test in Studio shows. Its script holds more that ours does not: see [the gaps](known-gaps.md).
+
+### What a server script changes in it
+
+Roblox's guide changes the default animations from a server script, on `CharacterAdded`. What the server's scripts change in the copy of a player's character, at once or later, reaches that player's client, which plays it and tells the others [what plays](rig-and-animation.md#what-the-other-sides-see) as of any track.
+
+- **As it came, nothing is told of it.** `Replicator::share` is given the default as the server installed it, and compares a character's copy with that when something in it is set, comes or goes.
+- **Once it differs,** the client is told which of its own instances the server means, with `Change::Own`: the script, and each instance under it that is still there, by class and name. Then it is told what is another in them, what is new, and what is gone. That is under 1 KB, once for each character changed; the source is not sent. From then on the script is told of [like any instance](client-and-server.md#what-a-client-is-told), so `Enabled` and `Destroy` work too.
+- **One copy.** The client may hear of it before it has put its own there, as when it joins. Then `starter::put_animate` puts it there first, and the client does not put another. So the script starts once, and where the change was made on `CharacterAdded`, with it already in place.
+- **What the client changed itself stays** on the client, unless the server sets the same thing, as on Roblox.
+- **A new character** has a new copy. What a server script changes in the default under `StarterCharacterScripts` is in every character that comes after, though the client's own container does not show it. In Studio that container holds no default.
+- **Only its player's client has it.** The others see what plays, and find no `Animate` in the character. On Roblox they find one.
 
 ## What it looks like
 

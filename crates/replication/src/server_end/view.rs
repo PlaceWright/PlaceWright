@@ -44,6 +44,9 @@ pub struct ClientView {
     /// The properties set since the client was last told, oldest first.
     pub(super) sets: Vec<(InstanceId, Rc<str>)>,
     pub(super) sets_seen: HashSet<(InstanceId, Rc<str>)>,
+    /// The characters whose [shared script](crate::server_end::shared) was taken out of them
+    /// while the client had its own.
+    pub(super) taken: Vec<InstanceId>,
     /// For an instance the client does not have: the properties it was told as a
     /// reference to none because they refer to it.
     pub(super) unresolved: HashMap<InstanceId, Holders>,

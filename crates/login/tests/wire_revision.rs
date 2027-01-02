@@ -30,7 +30,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("22", 2_030_435_681);
+const RECORDED: (&str, u32) = ("23", 3_844_646_734);
 
 /// The gist of a chunk of flat ground, as a server sends it.
 fn far_chunks() -> Vec<u8> {
@@ -190,6 +190,12 @@ fn frames() -> Vec<Vec<u8>> {
         },
         Change::Remove { id: NetId(2) },
         Change::StreamOut { id: NetId(2) },
+        Change::Own {
+            id: NetId(3),
+            parent: NetId(1),
+            class: "LocalScript".to_owned(),
+            name: "Animate".to_owned(),
+        },
     ];
     for value in values() {
         changes.push(Change::Set {

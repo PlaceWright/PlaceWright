@@ -14,6 +14,7 @@ use placewright_script::{
     ExitReason, Outcome, OutputSink, Runtime, Stores, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
+use placewright_starter::starter;
 use placewright_ticket::TicketGate;
 use placewright_transport::{Carried, Connection, Listener};
 use std::cell::RefCell;
@@ -176,7 +177,8 @@ impl GameServer {
     ) -> Result<GameServer, String> {
         // The default scripts are in the place's starter containers, where a
         // developer finds them. They never run here and are never sent: each client
-        // has its own copy.
+        // has its own copy. What a script of the place changes in a character's animation
+        // script is.
         let wanted = Wanted {
             player_list: door.player_list,
             ..Wanted::ALL
@@ -184,6 +186,9 @@ impl GameServer {
         defaults::install(&mut model, wanted).map_err(|error| error.to_string())?;
         let mut replicator = Replicator::attach(&mut model);
         replicator.set_skip(defaults::is_default);
+        if let Some(script) = starter::default_animate(&model) {
+            replicator.share(&model, script);
+        }
         replicator.set_other_coder(placewright_classdata::wire::encode_other);
         let runtime =
             Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())?;

@@ -425,6 +425,14 @@ fn a_character_of_six_parts_walks_and_jumps_with_clips_of_its_own() {
         furthest = furthest.max((left - right).abs());
     }
     assert!(furthest > 0.5, "the legs swing only {furthest} apart");
+    // What is put there by the name a body of fifteen parts has it by is its own for six.
+    world.eval(
+        "game.Players.LocalPlayer.Character.Animate.sit.SitAnim.AnimationId =
+            'placewright://animations/dance'",
+    );
+    world.frames(1);
+    let fits = "print(game.Players.LocalPlayer.Character.Animate.sit.SitAnim.AnimationId)";
+    assert_eq!(world.eval(fits), ["placewright://animations/classic/dance"]);
     world.key(Key::Space, true);
     world.frames(5);
     assert!(world.playing().contains(&"jump".to_owned()));
