@@ -73,11 +73,11 @@ A **spread** is a property that stands for several stored ones: setting it sets 
 
 A place file that stores an older name (`Font`, `IgnoreGuiInset`, `CornerRadius`) loads to the newer one: the file readers migrate some, and the links take the rest.
 
-The database has no methods or events. The script crate registers each it has, by hand.
+The database has no methods or events. The script crate registers each it has, by hand, and [says so](#what-is-not-built) of one it has not.
 
 ### The table of the script API
 
-What `ReflectionService` answers is in `classdata/data/api.txt`, which `classdata/src/api.rs` reads the first time a script asks: every class with its members in Studio's order, their types, parameters, capabilities and deprecations. It tells what Roblox has and not what is built here. `scripts/api-table.py` writes it from two sources:
+What `ReflectionService` answers is in `classdata/data/api.txt`, which `classdata/src/api.rs` reads the first time a script asks: every class with its members in Studio's order, their types, parameters, capabilities and deprecations. The callbacks, such as `OnInvoke`, are in it too, though `ReflectionService` tells of none. It tells what Roblox has and not what is built here. `scripts/api-table.py` writes it from two sources:
 
 - the public API dump, of the same version as the reflection database: `python3 scripts/api-table.py Full-API-Dump.json 0.751.0`;
 - `classdata/data/observed.txt`, for what the dump leaves out or has otherwise, seen by asking `ReflectionService` in Studio.
@@ -85,6 +85,23 @@ What `ReflectionService` answers is in `classdata/data/api.txt`, which `classdat
 It is some 670 KB of text and is in the client's program too, since a `LocalScript` may ask (**Proposed**). `scripts/check-features.py` goes by the same table: it fails if the [feature list](../features/index.md) names a class a game's script can come by nowhere.
 
 A capability's bit in a `SecurityCapabilities` is the one place files store, which is not its number in `Enum.SecurityCapability`: `Basic` is item 7 and bit 20.
+
+### What is not built
+
+When a look-up on an instance finds nothing, `script/src/instance/unbuilt.rs` asks the table what the name is. What is found never costs anything, and a name asked for again and again costs a look in a hash table for each class above.
+
+| The name is | The script gets |
+|---|---|
+| A member a game may use | `CaptureTime is a property of Capture that PlaceWright has not built`, with `method`, `event` or `callback` in place of `property`, and the class that declares it |
+| A method Roblox keeps from games | A function that raises `The current thread cannot call 'IsEdit' (lacking capability PluginOrOpenCloud)` when it is called, as in Studio |
+| A property, event or callback kept from games | The same error with `read` or `write`, `connect`, or `assign` when a callback is set; no callback can be read. Studio gives the event and raises at `Connect`; here the read raises |
+| In the table as a property no script sees, or not in it | `Nope is not a valid member of Part "Workspace.Part"`, as in Studio |
+
+- A write to a method or an event is the last of these, as in Studio. `GetPropertyChangedSignal`, `IsPropertyModified`, `GetStyled` and `GetStyledPropertyChangedSignal` say of a property what a read does.
+- `Instance.new` and `GetService` say the same of a class or a service the class data lacks: `Sparkles is a class that PlaceWright has not built`. It lacks none the table has.
+- **The line for the developer.** The first use of each on a side also writes a warning, since a `pcall` can hide the error: `PlaceWright has not built Capture.CaptureTime (property), first used by Workspace.Script, line 12`. It goes to the host's output, which is the terminal or the browser's console, and not into `LogService`: a game that listens to `MessageOut` or reads the history finds nothing there that Roblox would not have written (**Proposed**). A name that is nobody's and one kept from games have no line.
+
+To count what is missing, by class: `cargo test -p placewright-script --test all count_what_is_missing -- --ignored --nocapture`.
 
 ### Serialized values
 

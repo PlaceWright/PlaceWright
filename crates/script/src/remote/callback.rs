@@ -46,11 +46,17 @@ fn callback_name(model: &DataModel, id: InstanceId, key: &str) -> Option<&'stati
 
 /// Why a callback cannot be read, if `key` names one: a script may only set it.
 pub(crate) fn unreadable(model: &DataModel, id: InstanceId, key: &str) -> Option<String> {
-    let name = callback_name(model, id, key)?;
+    let closes = key == "OnClose" && id == model.root();
+    let name = callback_name(model, id, key).or(closes.then_some("OnClose"))?;
     let class = model.class_name(id).unwrap_or_default();
-    Some(format!(
+    Some(set_only(name, &class))
+}
+
+/// Why a callback of a class cannot be read.
+pub(crate) fn set_only(name: &str, class: &str) -> String {
+    format!(
         "{name} is a callback member of {class}; you can only set the callback value, get is not available"
-    ))
+    )
 }
 
 /// Sets the callback `key` names, if it is one: `None` if the instance has no such

@@ -22,7 +22,7 @@ use crate::values;
 pub(crate) struct Shared {
     pub(crate) model: Rc<RefCell<DataModel>>,
     pub(crate) scheduler: RefCell<Scheduler<Task>>,
-    pub(super) sink: Box<dyn OutputSink>,
+    pub(crate) sink: Box<dyn OutputSink>,
     pub(crate) lua: WeakLua,
     /// The global table scripts read through. Read-only once the state is sealed.
     pub(crate) base_env: Table,
@@ -106,6 +106,10 @@ pub(crate) struct Shared {
     /// The classes that have each method of the services, and what they gave scripts.
     pub(crate) service_methods: super::services::ServiceMethods,
     pub(crate) loose: super::services::Loose,
+    /// What scripts asked for and is not built.
+    pub(crate) unbuilt: crate::instance::unbuilt::Unbuilt,
+    /// The glue's function that makes one which raises a message where it is called.
+    pub(crate) refuse: OnceCell<Function>,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
     /// What scripts reach outside the game, and the other utility services.

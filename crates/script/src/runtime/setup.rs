@@ -106,6 +106,8 @@ impl Runtime {
             has_finalizers: Cell::new(false),
             service_methods: Default::default(),
             loose: Default::default(),
+            unbuilt: Default::default(),
+            refuse: Default::default(),
             stores: crate::stores::StoreState::default(),
             services: Default::default(),
             assets: Default::default(),
@@ -256,6 +258,7 @@ impl Runtime {
         values::add_constants(&lua, &globals)?;
         let finish: Function = library.call((raw, glue.raw_get::<Function>("wrap_all")?))?;
         let _ = shared.finish.set(finish);
+        let _ = shared.refuse.set(glue.raw_get("refuse")?);
 
         let (root, workspace) = {
             let mut model = shared.model.borrow_mut();

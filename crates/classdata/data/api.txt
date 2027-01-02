@@ -47,6 +47,7 @@ P	FallbackImage	--rw	ContentId string	2000000	0	Appearance	Image	-
 P	FallbackImageContent	s-rw	Content Content	2000000	2000000	Appearance	Image	-
 M	GetSingleReportAdInfo	---	ValueMap Map	2000008	-
 M	HandleLuaUIEvent	---	Void -	2000008	-	eventType Enum EnumItem AdUIEventType
+K	OnAdEvent	80002000000
 E	ReportIsSubscribedToVideoCompletion	2000010	-
 P	Status	--r-	Enum EnumItem AdUnitStatus	80002000000	80002000000	Behavior	-	-
 E	adGuiStateChanged	2000008	-	adUIState Variant -
@@ -82,6 +83,9 @@ M	HandleWhyThisAdClicked	---	Void -	80000000008	-	advertiserName string string	p
 M	HideEudsaDisclosure	---	Void -	80000000008	-
 M	IsAdLoaded	---	bool boolean	80000000008	-	adFormat Enum EnumItem AdFormat
 M	OnDemandVideoCompleteFromUI	---	Void -	80000000008	-	result Enum EnumItem ShowAdResult	encryptedAdTrackingData string string	encryptionMetadata string string	rewardDetails string string
+K	OnImmersiveBrandedAdDisclosureButtonActivated	80000000008
+K	OnRewardedVideoAdResult	80000000008
+K	OnShowRewardedVideoAd	80000000008
 M	PlayRewardedVideoAdOnClient	---	Void -	80000000008	-	player Instance Instance Player	rewardDetails ValueTable table	placementId int64 number
 M	RegisterAdOpportunityAsync	y--	Void -	80000000000	-	instance Instance Instance Instance	placementId int64 number
 M	RegisterDisclosureButton	---	Void -	80000000000	-	disclosureButton Instance Instance GuiButton	adIntegrationPlacementId string string
@@ -103,6 +107,7 @@ M	SubmitAdNotification	---	Void -	80000000008	-	universeId int64 number	isShowAd
 M	UnregisterAdOpportunity	---	Void -	80000000000	-	instance Instance Instance Instance
 E	VideoAdClosed	80000000000		adShown bool boolean
 E	adGuiRegisterUI	80000000008	-	adGui Instance Instance Instance
+K	onDemandVideoPlayInUI	80000000008
 E	rewardedVideoAdPlayServerToClient	80000000010	-	rewardDetails string string
 E	rewardedVideoAdPlayServerToClientWithPlacement	80000000010	-	rewardDetails string string	placementId int64 number
 E	rewardedVideoAdResultClientToServer	80000000010	-	result Enum EnumItem ShowAdResult	encryptedAdTrackingData string string	encryptionMetadata string string
@@ -1705,6 +1710,7 @@ E	Event	0	-	arguments Tuple ...
 M	Fire	-p-	Void -	0	-	arguments Tuple ...
 C	BindableFunction	Instance	sn	0	-
 M	Invoke	y--	Tuple ...	0	-	arguments Tuple ...
+K	OnInvoke	0
 C	BlockMesh	BevelMesh	sn	100000	-
 C	BloomEffect	PostEffect	sn	80000000	-
 P	Intensity	s-rw	float number	80000000	0	State	-	-
@@ -2569,6 +2575,7 @@ P	JobId	--r-	string string	0	0	JobInfo	-	-
 M	Load	---	Void -	2	-	url ContentId string
 E	Loaded	0	-
 P	MatchmakingType	--r-	Enum EnumItem MatchmakingType	0	0	Data	-	-
+K	OnClose	0
 M	OpenLogsFolder	---	Void -	8	-
 M	OpenScreenshotsFolder	---	Void -	8	-
 M	OpenVideosFolder	---	Void -	8	-
@@ -3828,6 +3835,7 @@ E	ScrollStateChanged	2000008	-	scrollingFrame Instance Instance Instance	newStat
 M	Select	---	Void -	2000000	-	selectionParent Instance Instance Instance
 P	SelectedCoreObject	--rw	RefType Instance GuiObject	2000008	8	Data	-	-
 P	SelectedObject	s-rw	RefType Instance GuiObject	42000000	42000000	Data	-	-
+K	SendCoreUiNotification	2000008
 M	SendNotification	---	string string	2000000	-	notificationInfo ValueTable table
 M	SendUIOcclusionMetricsForQueryRegion	---	Void -	2000008	-	position UDim2 UDim2	size UDim2 UDim2	regionName string string
 M	SetEmotesMenuOpen	---	Void -	2000000	-	isOpen bool boolean
@@ -4619,6 +4627,7 @@ E	Changed	0	-	value int64 number
 P	Value	s-rw	int64 number	0	0	Data	-	-
 E	changed	0	=Changed	value int64 number
 C	IntegrityService	Instance	-g	8000000000000	-
+K	EvaluatePlayerDeviceTrust	8000000000000
 C	IntentService	Instance	-g	8	-
 C	InternalMessagingService	Instance	-g	10	-
 C	InternalMessagingServiceVerifier	Instance	-g	10	-
@@ -5012,6 +5021,7 @@ M	PlayerOwnsBundle	y--	bool boolean	1000000000	=PlayerOwnsBundleAsync	player Ins
 M	PlayerOwnsBundleAsync	y--	bool boolean	1000000000	-	player Instance Instance Player	bundleId int64 number
 M	PrepareCollectiblesPurchase	---	Void -	8	-	player Instance Instance Instance	assetId int64 number	collectibleItemId string string	collectibleItemInstanceId string string	collectibleProductId string string	expectedPrice int number
 E	PrepareCollectiblesPurchaseRequested	8	-	player Instance Instance Instance	assetId int64 number	collectibleItemId string string	collectibleItemInstanceId string string	collectibleProductId string string	expectedPrice int number
+K	ProcessReceipt	80000000000
 M	PromptBulkPurchase	---	Void -	1000000000000	-	player Instance Instance Player	lineItems ValueArray table	options ValueTable table
 E	PromptBulkPurchaseFinished	1000000000000	-	player Instance Instance Instance	status Enum EnumItem MarketplaceBulkPurchasePromptStatus	results ValueTable table
 E	PromptBulkPurchaseRefreshed	8	-	player Instance Instance Instance	status Enum EnumItem MarketplaceBulkPurchasePromptStatus	response ValueTable table
@@ -6356,6 +6366,8 @@ M	OpenScript	---	Void -	1		script Instance Instance LuaSourceContainer	lineNumbe
 M	OpenWikiPage	---	Void -	1	-	url string string
 M	PauseSound	---	Void -	8	-	sound Instance Instance Instance
 M	PlaySound	---	Void -	8	-	sound Instance Instance Instance	normalizedTimePosition double number=0
+K	ProcessAssetInsertionDrag	8
+K	ProcessAssetInsertionDrop	8
 M	PromptForExistingAssetId	y--	int64 number	1	-	assetType string string
 M	PromptForExistingAssetIdAsync	y--	int64 number	1	-	assetType string string
 M	PromptSaveSelection	y--	bool boolean	1	=PromptSaveSelectionAsync	suggestedFileName string string=
@@ -6748,6 +6760,8 @@ E	OnServerEvent	100000000	-	player Instance Instance Player	arguments Tuple ...
 C	RemoteFunction	Instance	sn	100000000	-
 M	InvokeClient	y--	Tuple ...	100000000	-	player Instance Instance Player	arguments Tuple ...
 M	InvokeServer	y--	Tuple ...	100000000	-	arguments Tuple ...
+K	OnClientInvoke	100000000
+K	OnServerInvoke	100000000
 E	RemoteOnInvokeClient	100000000	-	id int number	arguments Tuple ...
 E	RemoteOnInvokeError	100000000	-	id int number	arguments string string
 E	RemoteOnInvokeServer	100000000	-	id int number	player Instance Instance Player	arguments Tuple ...
@@ -7080,6 +7094,7 @@ M	GetRootVariables	---	ValueArray table	1	-	frameId int number
 M	GetStackTrace	---	ValueTable table	1	-	threadId int number	startFrame int number
 M	GetThreads	---	ValueArray table	1	-
 M	GetVariables	---	ValueArray table	1	-	variablesReference int number
+K	OnStopped	1
 M	Pause	---	Void -	1	-
 M	RemoveBreakpoint	---	bool boolean	1	-	scriptInstance Instance Instance LuaSourceContainer	line int number
 E	Resumed	1	-	threadIds ValueArray table
@@ -7410,6 +7425,7 @@ M	InvokeIrisInvite	---	Void -	200000000008	-	player Instance Instance Instance	t
 M	InvokeIrisInvitePromptClosed	---	Void -	200000000008	-	player Instance Instance Instance
 M	InvokeShareSheetClosed	---	Void -	200000000008	-
 E	IrisInviteInitiated	200000000010	-	message string string
+K	OnCallInviteInvoked	200000000000
 E	OpenShareSheetWithLink	200000000008	-	link string string
 E	PhoneBookPromptClosed	200000000000		player Instance Instance Instance
 E	PlayerPartyDataChanged	200000000008	-	partyId string string
@@ -8489,11 +8505,13 @@ P	DirectChatRequester	--r-	RefType Instance Player	8000000	0	Data	-	-
 M	DisplaySystemMessage	---	Instance Instance TextChatMessage	8000000	-	systemMessage string string	metadata string string=
 P	IsDefaultTextChannel	--rw	bool boolean	8000008	8	Data	-	-
 E	MessageReceived	8000000	-	incomingMessage Instance Instance TextChatMessage
+K	OnIncomingMessage	8000000
 M	SendAsync	y--	Instance Instance TextChatMessage	8000000	-	message string string	metadata string string=
 M	SendDictatedSpeechAsync	y--	Instance Instance TextChatMessage	8000008	-	message string string	telemetryData ValueTable table={}
 M	SendInternalAsync	y--	Instance Instance TextChatMessage	8000008	-	message string string	metadata string string=	telemetryData ValueTable table={}
 M	SendPresetAsync	y--	Instance Instance TextChatMessage	8000008	-	presetId string string	telemetryData ValueTable table={}
 M	SetDirectChatRequester	---	Void -	8000000	-	requester Instance Instance Player
+K	ShouldDeliverCallback	8000000
 C	TextChannelWindow	GuiObject	sn	a000000	-
 P	FontFace	s-rw	Font Font	a000000	0	Appearance	-	-
 P	IsRendering	--r-u	bool boolean	a000008	8	Data	-	-
@@ -8572,6 +8590,9 @@ P	HasSeenDeprecationDialog	s-rw	bool boolean	8000008	8	Data	-	-
 P	IsLegacyChatDisabled	s-rw	bool boolean	8000008	8	Data	-	-
 M	IsProtectedChatEnabled	---	bool boolean	8000008	-
 E	MessageReceived	8000000	-	textChatMessage Instance Instance TextChatMessage
+K	OnBubbleAdded	8000000
+K	OnChatWindowAdded	8000000
+K	OnIncomingMessage	8000000
 E	OnIncomingMessageEvent	8000008	-	textChatMessage Instance Instance TextChatMessage
 M	OnUserChatSettingUpdateAsync	y--	bool boolean	8000008	-	featureName string string	featureValue string string
 E	OnUserChatSettingUpdateServer	8000010	-	featureName string string

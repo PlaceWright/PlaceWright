@@ -32,6 +32,20 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 
 [The feature list](https://github.com/PlaceWright/PlaceWright/blob/main/.claude/docs/features/index.md) and [the known gaps](https://github.com/PlaceWright/PlaceWright/blob/main/.claude/docs/design/known-gaps.md) in the repository have every detail.
 
+## When a script uses something missing
+
+Run your game and look at its output: the terminal you started the game or the server from, or the browser's console. The first time a script uses a member of Roblox's that PlaceWright does not have, a warning names the member, the script and the line:
+
+```
+PlaceWright has not built SocialService.PromptGameInvite (method), first used by Players.Player.PlayerScripts.Invite, line 12
+```
+
+The script also gets an error, `PromptGameInvite is a method of SocialService that PlaceWright has not built`, which a `pcall` catches as any other. Each member is named once on the server and once on each client, and only when a script gets to it, so play through the parts of your game you want to be sure of.
+
+- `is not a valid member of` means that Roblox does not have it either: look for a typing mistake.
+- `lacking capability` means that Roblox keeps it for plugins or for itself. It fails there too.
+- **No warning is not a promise.** Some classes load and do nothing, and some properties are kept and have no effect. Those give no warning; the feature list says which they are.
+
 ## Before you release
 
 Test your own game with your own accounts, as with any engine. Each service has a place for it:

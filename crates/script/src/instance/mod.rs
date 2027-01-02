@@ -6,6 +6,7 @@ pub(crate) mod instance_methods;
 pub(crate) mod refused;
 mod selector;
 pub(crate) mod tree_methods;
+pub(crate) mod unbuilt;
 mod worked_out;
 
 use std::cell::Cell;
@@ -551,11 +552,10 @@ pub(crate) fn register(
                 drop(model);
                 return s.instance(lua, child);
             }
-            let missing = not_a_member(&model, id, key);
             drop(model);
             match crate::runtime::settings::child(&s, id, key)? {
                 Some(child) => s.instance(lua, child),
-                None => Err(missing),
+                None => unbuilt::read(lua, &s, id, key),
             }
         })?,
     )?;
@@ -583,15 +583,15 @@ pub(crate) fn register(
             if key == "OnClose" && id == s.model.borrow().root() {
                 return crate::runtime::closing::set_callback(&s, args.get(2));
             }
-            let (expected, classes) = {
+            let found = {
                 let model = s.model.borrow();
                 if !model.contains(id) {
                     return or_fail(Err(TreeError::StaleInstance));
                 }
-                let Some(expected) = scriptable(&model, id, &key) else {
-                    return Err(not_a_member(&model, id, &key));
-                };
-                (expected, model.class_db().clone())
+                scriptable(&model, id, &key).map(|expected| (expected, model.class_db().clone()))
+            };
+            let Some((expected, classes)) = found else {
+                return Err(unbuilt::write(lua, &s, id, &key));
             };
             let given = args.get(2);
             if key == "Parent" && !given.is_nil() && instance_of(given).is_none() {
@@ -724,7 +724,7 @@ pub(crate) fn register(
     method("GetPropertyChangedSignal", |lua, s, id, args| {
         let name = args.string(1)?;
         if scriptable(&s.model.borrow(), id, &name).is_none() {
-            return fail(format!("{name} is not a valid property name."));
+            return Err(unbuilt::no_property(lua, s, id, &name));
         }
         let signal = Signal::property_changed(name);
         Ok(LuaValue::UserData(
@@ -746,7 +746,13 @@ pub(crate) fn register(
             if classes.class(&class).is_some_and(|c| !c.tags().service) {
                 return Ok(LuaValue::Nil);
             }
-            let service = or_fail(model.create_service(&class))?;
+            let service = match model.create_service(&class) {
+                Ok(service) => service,
+                Err(error) => {
+                    drop(model);
+                    return Err(unbuilt::no_service(lua, s, &class, error));
+                }
+            };
             or_fail(crate::interface::core_gui::furnish(&mut model, service))?;
             service
         };
@@ -781,8 +787,9 @@ pub(crate) fn register(
         let class = args.string(0)?;
         let parent = args.optional_instance(1)?;
         let id = {
+            let made = s.model.borrow_mut().create(&class);
+            let id = made.map_err(|error| unbuilt::no_class(lua, &s, &class, error))?;
             let mut model = s.model.borrow_mut();
-            let id = or_fail(model.create(&class))?;
             if parent.is_some() {
                 parallel::check_parent(&s)?;
                 or_fail(model.set_parent(id, parent))?;

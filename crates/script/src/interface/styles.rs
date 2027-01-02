@@ -543,10 +543,10 @@ pub(crate) const STYLED: &str = "Styled ";
 
 fn styled_signal(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
     let name = args.cast_string(1)?;
-    let model = s.model.borrow();
-    if scriptable(&model, id, &name).is_none() {
-        return fail(format!("{name} is not a valid property name."));
+    if scriptable(&s.model.borrow(), id, &name).is_none() {
+        return Err(crate::instance::unbuilt::no_property(lua, s, id, &name));
     }
+    let model = s.model.borrow();
     let class = or_fail(model.class_name(id))?;
     let classes = model.class_db();
     let stored = match (classes.link(&class, &name), classes.spread(&class, &name)) {

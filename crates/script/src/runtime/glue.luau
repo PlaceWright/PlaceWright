@@ -515,6 +515,11 @@ globals.SharedTable.update = update_element
 
 return {
 	update_collections = update_collections,
+	refuse = function(message)
+		return function()
+			error(message, 2)
+		end
+	end,
 	set_game = function(root)
 		game = root
 	end,

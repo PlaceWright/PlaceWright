@@ -172,6 +172,13 @@ pub struct ApiEvent {
     pub message: Option<String>,
 }
 
+/// A function a script sets and the engine calls. `ReflectionService` tells of none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiCallback {
+    pub name: &'static str,
+    pub set: Option<u64>,
+}
+
 /// A class, with the members that are its own and not its superclass's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiClass {
@@ -191,6 +198,7 @@ pub struct ApiClass {
     /// The methods that yield.
     pub waiting: Vec<ApiMethod>,
     pub events: Vec<ApiEvent>,
+    pub callbacks: Vec<ApiCallback>,
 }
 
 /// Every class of the script API, by name.
@@ -213,23 +221,34 @@ pub enum Member {
     Event,
 }
 
-/// The member an instance of `class` has by a name, with the class it is declared in.
-pub fn member(class: &str, name: &str) -> Option<(&'static str, Member)> {
-    type Members = HashMap<(&'static str, &'static str), Member>;
+/// A member as the table has it.
+#[derive(Clone, Copy, Debug)]
+pub enum Declared {
+    Property(&'static ApiProperty),
+    Method(&'static ApiMethod),
+    Event(&'static ApiEvent),
+    Callback(&'static ApiCallback),
+}
+
+/// What an instance of `class` has by a name, as the table has it, with the class it is
+/// declared in.
+pub fn declared(class: &str, name: &str) -> Option<(&'static str, Declared)> {
+    type Members = HashMap<(&'static str, &'static str), Declared>;
     static MEMBERS: OnceLock<Members> = OnceLock::new();
     let members = MEMBERS.get_or_init(|| {
         let mut all = Members::new();
         for class in api().classes() {
             for property in &class.properties {
-                let reads = !property.unsafe_in_parallel;
-                all.insert((class.name, property.name), Member::Property { reads });
+                all.insert((class.name, property.name), Declared::Property(property));
             }
             for method in class.methods.iter().chain(&class.waiting) {
-                let calls = method.call_parallel.is_some();
-                all.insert((class.name, method.name), Member::Method { calls });
+                all.insert((class.name, method.name), Declared::Method(method));
             }
             for event in &class.events {
-                all.insert((class.name, event.name), Member::Event);
+                all.insert((class.name, event.name), Declared::Event(event));
+            }
+            for callback in &class.callbacks {
+                all.insert((class.name, callback.name), Declared::Callback(callback));
             }
         }
         all
@@ -237,6 +256,35 @@ pub fn member(class: &str, name: &str) -> Option<(&'static str, Member)> {
     api()
         .chain(class)
         .find_map(|class| Some((class.name, *members.get(&(class.name, name))?)))
+}
+
+/// The member an instance of `class` has by a name, with the class it is declared in. A
+/// callback, which is only ever set, is none.
+pub fn member(class: &str, name: &str) -> Option<(&'static str, Member)> {
+    let (class, declared) = declared(class, name)?;
+    let member = match declared {
+        Declared::Property(property) => Member::Property {
+            reads: !property.unsafe_in_parallel,
+        },
+        Declared::Method(method) => Member::Method {
+            calls: method.call_parallel.is_some(),
+        },
+        Declared::Event(_) => Member::Event,
+        Declared::Callback(_) => return None,
+    };
+    Some((class, member))
+}
+
+/// What of a set of capabilities a game's script never has, as text; `None` if it may have
+/// them all. A set that is `None` is what nothing has.
+pub fn withheld(needs: Option<u64>) -> Option<String> {
+    match needs {
+        Some(needs) => {
+            let lacks = needs & !game_capabilities();
+            (lacks != 0).then(|| capabilities_text(lacks))
+        }
+        None => Some("NotAccessible".to_owned()),
+    }
 }
 
 /// The script API, of the version the reflection database is of.
@@ -353,6 +401,7 @@ fn class(cells: &[&'static str]) -> Option<ApiClass> {
         methods: Vec::new(),
         waiting: Vec::new(),
         events: Vec::new(),
+        callbacks: Vec::new(),
     })
 }
 
@@ -398,6 +447,10 @@ fn add_member(class: &mut ApiClass, cells: &[&'static str]) -> Option<()> {
             listen: mask(listen),
             message: message(said),
         }),
+        &["K", name, set] => class.callbacks.push(ApiCallback {
+            name,
+            set: mask(set),
+        }),
         _ => return None,
     }
     Some(())
@@ -412,7 +465,11 @@ mod tests {
     fn every_line_of_the_table_is_read() {
         let api = api();
         let members = |class: &ApiClass| {
-            class.properties.len() + class.methods.len() + class.waiting.len() + class.events.len()
+            class.properties.len()
+                + class.methods.len()
+                + class.waiting.len()
+                + class.events.len()
+                + class.callbacks.len()
         };
         let read: usize = api.classes().map(|class| 1 + members(class)).sum();
         let [_, minor, patch, _] = database().version;
@@ -440,6 +497,22 @@ mod tests {
             assert_eq!(member(class, name), Some(expected), "{class}.{name}");
         }
         assert_eq!(member("Part", "Nope"), None);
+        assert_eq!(member("BindableFunction", "OnInvoke"), None);
+        assert!(matches!(
+            declared("BindableFunction", "OnInvoke"),
+            Some(("BindableFunction", Declared::Callback(_)))
+        ));
+    }
+
+    #[test]
+    fn what_a_game_never_has_is_told() {
+        let (_, method) = declared("Workspace", "StepPhysics").unwrap();
+        let Declared::Method(method) = method else {
+            panic!("it is a method")
+        };
+        assert_eq!(withheld(method.call).as_deref(), Some("Plugin"));
+        assert_eq!(withheld(Some(game_capabilities())), None);
+        assert_eq!(withheld(None).as_deref(), Some("NotAccessible"));
     }
 
     #[test]

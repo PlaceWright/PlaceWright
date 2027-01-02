@@ -23,7 +23,7 @@ use placewright_core::remote::{RemoteMessage, RemoteTarget};
 use placewright_core::{DataModel, InstanceId, Signal};
 
 use self::callback::{callback, run_callback};
-pub(crate) use self::callback::{set_callback, unreadable};
+pub(crate) use self::callback::{set_callback, set_only, unreadable};
 use self::carry::Arguments;
 use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::collecting::{forget, Gone, Keep};

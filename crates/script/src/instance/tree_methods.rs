@@ -11,7 +11,7 @@ use placewright_core::{Signal, Value};
 use placewright_terrain::{Live, VOXEL_STUDS};
 
 use crate::instance::selector::Selector;
-use crate::instance::{instances, not_a_member, scriptable};
+use crate::instance::{instances, scriptable, unbuilt};
 use crate::runtime::call::{fail, guard, missing, or_fail, share_method, Args};
 use crate::runtime::signal::{change_foretold, flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
@@ -371,30 +371,26 @@ const ASKS: &[(&str, Ask)] = &[
     ("FindFirstDescendant", |_, _, _, _| {
         fail("FindFirstDescendant is disabled. Use FindFirstChild(name, true) instead")
     }),
-    ("IsPropertyModified", |_, s, id, args| {
+    ("IsPropertyModified", |lua, s, id, args| {
         let name = args.string(1)?;
-        let model = s.model.borrow();
-        if scriptable(&model, id, &name).is_none() {
-            return fail(format!("{name} is not a valid property name."));
+        if scriptable(&s.model.borrow(), id, &name).is_none() {
+            return Err(unbuilt::no_property(lua, s, id, &name));
         }
-        or_fail(model.is_modified(id, &name)).map(LuaValue::Boolean)
+        or_fail(s.model.borrow().is_modified(id, &name)).map(LuaValue::Boolean)
     }),
     // No style sheet reaches a property here, so a styled property is the property.
     ("GetStyled", |lua, s, id, args| {
         let name = args.string(1)?;
-        let value = {
-            let model = s.model.borrow();
-            if scriptable(&model, id, &name).is_none() {
-                return Err(not_a_member(&model, id, &name));
-            }
-            or_fail(model.get(id, &name))?
-        };
+        if scriptable(&s.model.borrow(), id, &name).is_none() {
+            return unbuilt::read(lua, s, id, &name);
+        }
+        let value = or_fail(s.model.borrow().get(id, &name))?;
         s.to_lua(lua, &value)
     }),
     ("GetStyledPropertyChangedSignal", |lua, s, id, args| {
         let name = args.string(1)?;
         if scriptable(&s.model.borrow(), id, &name).is_none() {
-            return fail(format!("{name} is not a valid property name."));
+            return Err(unbuilt::no_property(lua, s, id, &name));
         }
         signal(lua, s, id, Signal::named(format!("Styled {name}")))
     }),

@@ -217,6 +217,10 @@ def main():
                     "E", own, needs(name, own, "use", security, capabilities),
                     message(name, member), *parameters(name, member),
                 ]))
+            elif kind == "Callback":
+                lines.append("\t".join([
+                    "K", own, needs(name, own, "use", security, capabilities),
+                ]))
     path = os.path.join(DATA, "api.txt")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
         file.write("\n".join(lines) + "\n")
