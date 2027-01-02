@@ -4,18 +4,29 @@
 //! value: whatever the frame layer encodes is what the other end decodes. Addresses
 //! are names within one [`LoopbackNetwork`]. Connections open at once, lose nothing
 //! and keep order on both channels; the unreliable channel still enforces its size.
+//!
+//! What waits is held to a limit, as over a network. Datagrams give way as in every
+//! [`Inbox`]. Nothing can hold back what is sent reliably: both ends are in one process,
+//! and it would wait in the same memory on the other side. So a connection closes once
+//! [`LOOPBACK_MOST_WAITING`] bytes wait at one end.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use crate::close::TIMED_OUT;
 use crate::connection::{Channel, CloseInfo, ConnectError, Connection, ConnectionState};
 use crate::connection::{Connector, ListenError, Listener, SendError, Side};
 use crate::frame::{FRAME_OVERHEAD, MAX_PAYLOAD};
+use crate::inbox::{Inbox, Room};
 use crate::lock;
 
 /// The largest unreliable message the loopback takes: QUIC's smallest packet size. A
 /// real transport reports its own, which can be smaller.
 pub const LOOPBACK_MAX_DATAGRAM: usize = 1200;
+
+/// The most bytes that wait to be taken reliably at one end. More than any place a server
+/// sends at once, since the end that reads it has to hold that place too.
+pub const LOOPBACK_MOST_WAITING: usize = 1024 * 1024 * 1024;
 
 // A network and its ends may each be on a thread of its own.
 const _: () = {
@@ -27,10 +38,20 @@ const _: () = {
 
 type Pending = Arc<Mutex<VecDeque<LoopbackConnection>>>;
 
-#[derive(Default)]
 struct Registry {
     listeners: HashMap<String, Pending>,
     next_client: u64,
+    most_waiting: usize,
+}
+
+impl Default for Registry {
+    fn default() -> Registry {
+        Registry {
+            listeners: HashMap::new(),
+            next_client: 0,
+            most_waiting: LOOPBACK_MOST_WAITING,
+        }
+    }
 }
 
 /// One in-process network: a set of named listeners. Cloning gives another handle to
@@ -43,6 +64,13 @@ pub struct LoopbackNetwork {
 impl LoopbackNetwork {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// As [`new`](Self::new), with another limit than [`LOOPBACK_MOST_WAITING`].
+    pub fn with_most_waiting(bytes: usize) -> Self {
+        let network = Self::default();
+        lock(&network.registry).most_waiting = bytes;
+        network
     }
 
     /// Listens at a name. Fails if the name is empty or taken. Dropping the listener
@@ -85,9 +113,14 @@ impl LoopbackNetwork {
             .ok_or_else(|| ConnectError::Refused(name.to_owned()))?;
         registry.next_client += 1;
         let client_name = format!("client-{}", registry.next_client);
+        let most_waiting = registry.most_waiting;
         drop(registry);
 
-        let pipe = Arc::new(Mutex::new(Pipe::default()));
+        let pipe = Arc::new(Mutex::new(Pipe {
+            inbox: [Inbox::new(Room::AT_SERVER), Inbox::new(Room::AT_CLIENT)],
+            most_waiting,
+            closed: None,
+        }));
         let server_end = LoopbackConnection {
             pipe: pipe.clone(),
             end: 0,
@@ -150,26 +183,11 @@ impl Connector for LoopbackConnector {
     }
 }
 
-#[derive(Default)]
-struct Queues {
-    reliable: VecDeque<Vec<u8>>,
-    unreliable: VecDeque<Vec<u8>>,
-}
-
-impl Queues {
-    fn of(&mut self, channel: Channel) -> &mut VecDeque<Vec<u8>> {
-        match channel {
-            Channel::Reliable => &mut self.reliable,
-            Channel::Unreliable => &mut self.unreliable,
-        }
-    }
-}
-
 /// Both directions of one connection. `inbox[e]` holds what end `e` has yet to
 /// receive.
-#[derive(Default)]
 struct Pipe {
-    inbox: [Queues; 2],
+    inbox: [Inbox; 2],
+    most_waiting: usize,
     /// The end that closed, the code and the reason.
     closed: Option<(usize, u32, String)>,
 }
@@ -199,14 +217,19 @@ impl Connection for LoopbackConnection {
         if pipe.closed.is_some() {
             return Err(SendError::Closed);
         }
-        pipe.inbox[1 - self.end]
-            .of(channel)
-            .push_back(bytes.to_vec());
+        let most = pipe.most_waiting;
+        let inbox = &mut pipe.inbox[1 - self.end];
+        if channel == Channel::Reliable && inbox.waiting(channel) + bytes.len() > most {
+            let why = "the other end does not take what it is sent";
+            pipe.closed = Some((self.end, TIMED_OUT, why.to_owned()));
+            return Err(SendError::Closed);
+        }
+        inbox.push(channel, bytes.to_vec());
         Ok(())
     }
 
     fn recv(&mut self, channel: Channel) -> Option<Vec<u8>> {
-        lock(&self.pipe).inbox[self.end].of(channel).pop_front()
+        lock(&self.pipe).inbox[self.end].pop(channel)
     }
 
     fn state(&self) -> ConnectionState {

@@ -9,6 +9,7 @@ use placewright_roles::{
     Exit, InProcessLauncher, Launcher, ServerAddress, ServerNotice, ServerReport, ServerSpec,
     TicketKey,
 };
+use placewright_testkit::links::{CountReceived, Counts};
 use placewright_ticket::TICKET_LIFETIME_MS;
 use placewright_transport::MessageConnection;
 
@@ -594,4 +595,119 @@ fn a_place_is_taken_in_over_frames() {
     assert!(frames > 3, "{frames}");
     client.receive().unwrap();
     assert_eq!(everything(&client), everything(&at_once));
+}
+
+/// A listener whose first connection counts what the server takes of it.
+struct Counting {
+    inner: placewright_transport::LoopbackListener,
+    counts: Option<Counts>,
+}
+
+impl Listener for Counting {
+    fn address(&self) -> &str {
+        self.inner.address()
+    }
+
+    fn accept(&mut self) -> Option<Box<dyn Connection>> {
+        let inner = self.inner.accept_loopback()?;
+        Some(match self.counts.take() {
+            Some(counts) => Box::new(CountReceived { inner, counts }),
+            None => Box::new(inner),
+        })
+    }
+}
+
+#[test]
+fn a_client_that_floods_has_its_share_of_a_turn_and_the_others_have_theirs() {
+    let network = LoopbackNetwork::new();
+    let counts = Counts::default();
+    let listener = Counting {
+        inner: network.listen("game").unwrap(),
+        counts: Some(Rc::clone(&counts)),
+    };
+    let (mut server, _) = serve(place(), Box::new(listener), door());
+    let mut flooding = network.connect("game").unwrap();
+    let join = ToServer::Join {
+        build_id: placewright_roles::BUILD_ID.to_owned(),
+        ticket: ticket(&user()).0,
+        data: Vec::new(),
+        locale: String::new(),
+        platform: 0,
+    };
+    flooding.send_message(Channel::Reliable, &join).unwrap();
+    server.pump_steps(0);
+    assert!(!flooding.is_closed());
+
+    let message = ToServer::LowMemory(true);
+    let size = placewright_transport::encode(&message).unwrap().len() as u64;
+    *counts.borrow_mut() = (0, 0, 0);
+    for _ in 0..5000 {
+        flooding.send_message(Channel::Reliable, &message).unwrap();
+        flooding.send(Channel::Unreliable, &[0; 1000]).unwrap();
+    }
+    // Another is let in in the same turn.
+    let (mut client, _) = visitor(Box::new(network.connect("game").unwrap()));
+    let other = User {
+        name: "Bea".to_owned(),
+        user_id: 43,
+        ..user()
+    };
+    let_in(&mut server, &mut client, &other);
+    let taken = counts.borrow().2;
+    assert!(taken < 3000 * size, "{} at once", taken / size);
+    assert!(counts.borrow().1 <= 1024 * 1024);
+
+    // It leaves, and what it said before is heard, over the turns that takes.
+    flooding.close(0, "");
+    for _ in 0..3 {
+        server.pump_steps(0);
+    }
+    assert_eq!(counts.borrow().2, 5000 * size);
+    client.receive().unwrap();
+    let model = server.runtime().model().borrow();
+    let players = model.children(model.service("Players").unwrap()).unwrap();
+    assert_eq!(players.len(), 1, "it has left and the other plays");
+}
+
+#[test]
+fn a_connection_nobody_joins_over_is_let_go() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let now = Rc::new(std::cell::Cell::new(0.0));
+    let clock = {
+        let now = Rc::clone(&now);
+        move || now.get()
+    };
+    let mut server =
+        GameServer::start(place(), Box::new(listener), door(), stores(), quiet, clock).unwrap();
+    let (mut client, _) = visitor(Box::new(network.connect("game").unwrap()));
+    let_in(&mut server, &mut client, &user());
+    let mut silent = network.connect("game").unwrap();
+    let mut late = network.connect("game").unwrap();
+    server.pump_steps(0);
+    now.set(19.0);
+    server.pump_steps(0);
+    assert!(!silent.is_closed());
+    // A server that stood still hears a join that has come before it looks at the time.
+    now.set(500.0);
+    let other = User {
+        user_id: 43,
+        ..user()
+    };
+    let join = ToServer::Join {
+        build_id: placewright_roles::BUILD_ID.to_owned(),
+        ticket: ticket(&other).0,
+        data: Vec::new(),
+        locale: String::new(),
+        platform: 0,
+    };
+    late.send_message(Channel::Reliable, &join).unwrap();
+    server.pump_steps(0);
+    let ConnectionState::Closed(why) = silent.state() else {
+        panic!("it is still here");
+    };
+    assert_eq!(why.code, close::JOIN_FAILED);
+    assert!(silent.send(Channel::Reliable, b"x").is_err());
+    assert!(!late.is_closed());
+    client.receive().unwrap();
 }

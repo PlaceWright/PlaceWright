@@ -16,7 +16,7 @@ Part of the [headless core design](../core-design.md): the QUIC transport, WebTr
 | `QuicConfig` | The timings and the certificate's lifetime and renewal, below. Tests shorten them |
 | `Dialer` | The [relay's](websocket.md#the-relay) end: connections to game servers on a runtime of the caller's, from one endpoint, each a `RelayEnd` with async calls |
 
-**Threads.** Each endpoint has a thread of its own, `placewright-quic`, which owns a current-thread `tokio` runtime and the `quinn` endpoint: one for a listener and every connection it accepts, and one for each client connection. The two clients, native and WebTransport, share all but how they reach the server, in the crate's `client` module. The caller's side never touches `tokio`, as with the [SQLite store](data-store.md#the-sqlite-store). A connection's handle and its tasks share a mutex holding its state and two queues of what has arrived; `recv` pops a queue, `state` reads the state. A send is checked for size and then put on a channel to the connection's task, which writes it to the stream or sends the datagram. Sends made while connecting wait on that channel until the connection opens. A listener's `bind` is the one call that waits, as a store's `open` does: until the socket is bound and the endpoint made, so a port that cannot be used is an error of `bind`.
+**Threads.** Each endpoint has a thread of its own, `placewright-quic`, which owns a current-thread `tokio` runtime and the `quinn` endpoint: one for a listener and every connection it accepts, and one for each client connection. The two clients, native and WebTransport, share all but how they reach the server, in the crate's `client` module. The caller's side never touches `tokio`, as with the [SQLite store](data-store.md#the-sqlite-store). A connection's handle and its tasks share a mutex holding its state and the `Inbox` of what has arrived; `recv` takes from it, which wakes the reading task if it waited for room, and `state` reads the state. A send is checked for size and then put on a channel to the connection's task, which writes it to the stream or sends the datagram. Sends made while connecting wait on that channel until the connection opens. A listener's `bind` is the one call that waits, as a store's `open` does: until the socket is bound and the endpoint made, so a port that cannot be used is an error of `bind`.
 
 **The reliable channel** is one two-way stream, opened by the client, which first writes four bytes, `PWR1`, so the server sees the stream before the client has anything to say. Each message is its length as a `u32`, little-endian, then its bytes. The stream carries messages, not frames, so that any bytes sent arrive as sent, a damaged frame included, as on the loopback. A length over the frame's limit closes the connection with `PROTOCOL`. The server takes no other stream and the client none at all. `placewright_transport::stream` holds the layout, the preamble and `StreamDecoder`, which cuts messages out of whatever pieces arrive, so the native ends and the browser read the stream with the same code.
 
@@ -36,6 +36,14 @@ Part of the [headless core design](../core-design.md): the QUIC transport, WebTr
 | `CLOSE_LINGER` | 1 s | How long a closing end waits for the other to finish reading |
 | `CERTIFICATE_LIFETIME` | 10 days | How long a certificate the listener makes is valid, from an hour before it is made |
 | `CERTIFICATE_RENEWAL` | 7 days | How long the listener presents a certificate before it makes the next |
+
+**Limits.** What waits to be read, and when an end is too far behind, is the same [for every transport](transport.md#when-an-end-does-not-keep-up); `QuicConfig::for_players` has a game server's numbers. Of QUIC's own:
+
+- At most 1.25 MB of a connection's streams is under way or unread, all its streams together, so those nobody reads take no more. It is `quinn`'s own window for one stream, enough for 100 Mbit/s over 0.1 seconds. Of datagrams, 256 KiB.
+- A listener holds the connections of the server's players and 128 more, or 1,000 where it is told no number of players, and refuses the next, whose client hears `UNREACHABLE`.
+- Once 32 handshakes are under way, a client is first asked to show that its address is its own (QUIC's Retry), which costs it one round trip. Packets with made-up addresses so take no connection.
+
+With all of them full at once, a client can make a server hold about 8 MiB: 2.1 of messages, 4 of one partly come, 0.5 of datagrams, and 1.5 inside `quinn`. **Proposed:** these numbers.
 
 **Connecting to nothing** cannot fail at once over UDP: `connect` returns a connection in `Connecting`, and when nothing answers within the connect timeout it closes with `UNREACHABLE` and a reason naming the address. A host name is looked up on the connection's thread, preferring an IPv4 address; one that cannot be found closes the same way.
 
@@ -82,7 +90,7 @@ What later slices need:
 
 ## The browser's side
 
-`placewright_transport::web`, built for `wasm32` only, is the browser client's transport: `WebTransportConnector` and the `WebTransportConnection` it gives, behind the same traits, over the browser's own `WebTransport`. Its bindings to the browser's objects are declared in the module with `wasm-bindgen`, so it needs no unstable `web-sys` feature; the browser's promises run with `wasm-bindgen-futures`' `spawn_local`, and what arrives waits in queues for `recv`. It is not `Send`. The [browser client](browser-client.md) connects through it.
+`placewright_transport::web`, built for `wasm32` only, is the browser client's transport: `WebTransportConnector` and the `WebTransportConnection` it gives, behind the same traits, over the browser's own `WebTransport`. Its bindings to the browser's objects are declared in the module with `wasm-bindgen`, so it needs no unstable `web-sys` feature; the browser's promises run with `wasm-bindgen-futures`' `spawn_local`, and what arrives waits in an [`Inbox`](transport.md#when-an-end-does-not-keep-up) for `recv`, and the page reads no more of the stream while that is full. It is not `Send`. The [browser client](browser-client.md) connects through it.
 
 What a browser client does, step by step, as the browser client does it and as a check page does it again in plain JavaScript (`crates/server/tests/browser/check.js`):
 

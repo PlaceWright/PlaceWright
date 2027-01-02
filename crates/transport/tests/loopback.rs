@@ -1,6 +1,7 @@
 //! The loopback through the transport interface: the checks every transport passes,
 //! and what is the loopback's own: names for addresses.
 
+use placewright_transport::close::TIMED_OUT;
 use placewright_transport::{
     Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, Control, ListenError,
     Listener, LoopbackNetwork, MessageConnection, Side, LOOPBACK_MAX_DATAGRAM,
@@ -94,4 +95,36 @@ fn a_listener_dropped_before_accepting_closes_the_waiting_client() {
             ..
         })
     ));
+}
+
+#[test]
+fn what_nobody_takes_is_held_to_a_limit() {
+    let network = LoopbackNetwork::with_most_waiting(1_000_000);
+    let mut listener = network.listen("server").unwrap();
+    let mut client = network.connect("server").unwrap();
+    let mut server = listener.accept_loopback().unwrap();
+
+    // Of too many datagrams the newest are kept.
+    for number in 0..10_000u32 {
+        let bytes = number.to_le_bytes().repeat(250);
+        client.send(Channel::Unreliable, &bytes).unwrap();
+    }
+    let kept: Vec<u32> = std::iter::from_fn(|| server.recv(Channel::Unreliable))
+        .map(|bytes| u32::from_le_bytes(bytes[..4].try_into().unwrap()))
+        .collect();
+    assert!((400..600).contains(&kept.len()), "{} were kept", kept.len());
+    assert!(kept.iter().copied().eq(10_000 - kept.len() as u32..10_000));
+
+    // Reliable messages cannot be held back here, so too many close the connection, and
+    // those that were sent still arrive.
+    let sent = (0..).take_while(|_| client.send(Channel::Reliable, &[1; 1000]).is_ok());
+    let sent = sent.count();
+    assert!((900..1000).contains(&sent), "{sent} were sent");
+    let ConnectionState::Closed(why) = server.state() else {
+        panic!("it is still open");
+    };
+    assert_eq!((why.by, why.code), (Side::Remote, TIMED_OUT));
+    assert!(why.reason.contains("does not take"), "{}", why.reason);
+    let came = std::iter::from_fn(|| server.recv(Channel::Reliable)).count();
+    assert_eq!(came, sent);
 }

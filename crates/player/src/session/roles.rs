@@ -785,8 +785,12 @@ fn coordinate(
     let launcher = InProcessLauncher::new(move |spec| {
         let identity = ServerIdentity::generate()?;
         let at = SocketAddr::new(ip, 0).to_string();
-        let listener = QuicListener::bind(&at, &identity, QuicConfig::default())
-            .map_err(|error| format!("cannot listen at {at}: {error}"))?;
+        let listener = QuicListener::bind(
+            &at,
+            &identity,
+            QuicConfig::for_players(Some(spec.max_players)),
+        )
+        .map_err(|error| format!("cannot listen at {at}: {error}"))?;
         let address = ServerAddress(listener.address_for(&ip.to_string()));
         servers.launch(spec, address, listener)
     });

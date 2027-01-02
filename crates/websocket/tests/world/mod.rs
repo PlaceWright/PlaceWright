@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use placewright_quic::{Dialer, QuicConfig, QuicListener, ServerIdentity};
 use placewright_transport::address::with_relay;
 use placewright_transport::conformance::{wait_until, Pair};
+use placewright_transport::stream::MAX_MESSAGE;
 use placewright_transport::{ConnectionState, Connector, Listener};
 use placewright_websocket::{carry, socket_config, WebSocketConnector, FIRST_MESSAGE};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -23,6 +24,8 @@ pub struct Link {
     pub stalled: AtomicBool,
     /// Bytes that have crossed to the client.
     pub crossed: AtomicU64,
+    /// Bytes that have crossed from the client.
+    pub came: AtomicU64,
 }
 
 pub struct World {
@@ -54,6 +57,7 @@ pub fn world_with(patience: Duration) -> World {
         rate: AtomicU64::new(0),
         stalled: AtomicBool::new(false),
         crossed: AtomicU64::new(0),
+        came: AtomicU64::new(0),
     });
     let (relay, proxy) = runtime.block_on(async {
         let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -77,7 +81,7 @@ pub fn world_with(patience: Duration) -> World {
                 let joined = move || {
                     counted.fetch_add(1, Ordering::SeqCst);
                 };
-                carry(socket, server, patience, joined).await;
+                carry(socket, server, patience, MAX_MESSAGE, joined).await;
             });
         }
     });
@@ -132,9 +136,8 @@ async fn pass(
             free_at = free_at.max(Instant::now()) + takes;
             tokio::time::sleep_until(free_at.into()).await;
         }
-        if limited {
-            link.crossed.fetch_add(bytes.len() as u64, Ordering::SeqCst);
-        }
+        let count = if limited { &link.crossed } else { &link.came };
+        count.fetch_add(bytes.len() as u64, Ordering::SeqCst);
         if to.write_all(&bytes).await.is_err() {
             return;
         }

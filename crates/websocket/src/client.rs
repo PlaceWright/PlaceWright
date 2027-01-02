@@ -1,6 +1,6 @@
 //! The native client's end: a WebSocket to the coordinator on a thread of its own.
 
-use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,8 +11,8 @@ use placewright_transport::close::UNREACHABLE;
 use placewright_transport::mux::{Arrived, CONNECT_TIMEOUT};
 use placewright_transport::stream::MAX_MESSAGE;
 use placewright_transport::{
-    lock, Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, SendError,
-    Side, NETWORK_MAX_DATAGRAM,
+    lock, Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, Inbox, Room,
+    SendError, Side, NETWORK_MAX_DATAGRAM,
 };
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -27,8 +27,7 @@ use crate::socket::{info, socket_config, Socket};
 
 struct Shared {
     state: ConnectionState,
-    reliable: VecDeque<Vec<u8>>,
-    unreliable: VecDeque<Vec<u8>>,
+    inbox: Inbox,
     round_trip: Option<f64>,
 }
 
@@ -38,6 +37,7 @@ fn set_closed(shared: &SharedRef, why: CloseInfo) {
     let mut shared = lock(shared);
     if !matches!(shared.state, ConnectionState::Closed(_)) {
         shared.state = ConnectionState::Closed(why);
+        shared.inbox.shut();
     }
 }
 
@@ -91,8 +91,7 @@ impl Connector for WebSocketConnector {
             .ok_or_else(|| ConnectError::InvalidAddress(direct.to_owned()))?;
         let shared = Arc::new(Mutex::new(Shared {
             state: ConnectionState::Connecting,
-            reliable: VecDeque::new(),
-            unreliable: VecDeque::new(),
+            inbox: Inbox::new(Room::AT_CLIENT),
             round_trip: None,
         }));
         let (commands, to_run) = mpsc::unbounded_channel();
@@ -143,11 +142,7 @@ impl Connection for WebSocketConnection {
     }
 
     fn recv(&mut self, channel: Channel) -> Option<Vec<u8>> {
-        let mut shared = lock(&self.shared);
-        match channel {
-            Channel::Reliable => shared.reliable.pop_front(),
-            Channel::Unreliable => shared.unreliable.pop_front(),
-        }
+        lock(&self.shared).inbox.pop(channel)
     }
 
     fn state(&self) -> ConnectionState {
@@ -213,9 +208,12 @@ async fn run(
             shared.state = ConnectionState::Open;
         }
     }
-    let mut socket = Socket::new(socket, false);
+    let mut socket = Socket::new(socket, false, MAX_MESSAGE);
     loop {
+        let full = !lock(&shared).inbox.has_room();
+        socket.mux.hold(full);
         tokio::select! {
+            () = poll_fn(|context| lock(&shared).inbox.poll_room(context)), if full => {}
             command = commands.recv() => {
                 let Some(command) = command else {
                     // The handle closes before it lets go, so this end is over.
@@ -246,8 +244,12 @@ async fn run(
                         shared.round_trip = socket.mux.whole_round_trip();
                         for arrived in arrived {
                             match arrived {
-                                Arrived::Reliable(bytes) => shared.reliable.push_back(bytes),
-                                Arrived::Unreliable(bytes) => shared.unreliable.push_back(bytes),
+                                Arrived::Reliable(bytes) => {
+                                    shared.inbox.push(Channel::Reliable, bytes);
+                                }
+                                Arrived::Unreliable(bytes) => {
+                                    shared.inbox.push(Channel::Unreliable, bytes);
+                                }
                                 Arrived::Close { code, reason } => {
                                     closed = Some(info(Side::Remote, code, reason));
                                 }

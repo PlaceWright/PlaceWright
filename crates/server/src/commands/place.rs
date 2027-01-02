@@ -197,8 +197,14 @@ struct Listening {
 /// `127.0.0.1:0` for a port the system chooses, is QUIC, which also takes browsers
 /// over WebTransport, with a certificate made now whose hash the address carries and
 /// a new one every few days; `host`, if given, is the host clients reach it by. A
-/// launched server whose address another program holds says so to its launcher.
-fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening, String> {
+/// launched server whose address another program holds says so to its launcher. It takes
+/// the connections of `max_players`, and of a few more.
+fn listen(
+    address: &str,
+    host: Option<&str>,
+    launched: bool,
+    max_players: Option<usize>,
+) -> Result<Listening, String> {
     if address.starts_with("local:") {
         let listener = LoopbackNetwork::new()
             .listen(address)
@@ -216,8 +222,8 @@ fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening
         ));
     }
     let identity = ServerIdentity::generate()?;
-    let listener =
-        QuicListener::bind(address, &identity, QuicConfig::default()).map_err(|error| {
+    let listener = QuicListener::bind(address, &identity, QuicConfig::for_players(max_players))
+        .map_err(|error| {
             if launched && matches!(error, ListenError::AddressInUse(_)) {
                 println!("{} {address}", control::TAKEN);
             }
@@ -376,7 +382,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         listener,
         address,
         mut moves,
-    } = listen(&address, options.host.as_deref(), launched)?;
+    } = listen(
+        &address,
+        options.host.as_deref(),
+        launched,
+        options.max_players,
+    )?;
     let (order, orders) = mpsc::channel();
     let stop = Stop::listen_with(launched, move |line| {
         // A server that is gone waits for no answer, and does nothing more.

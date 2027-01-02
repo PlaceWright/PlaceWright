@@ -19,6 +19,15 @@ pub const MOST_UNRELIABLE: usize = 1000;
 /// is our own, so that one client cannot make its server hold what it likes.
 pub const MOST_FROM_CLIENT: usize = 1024 * 1024;
 
+// A game server takes no larger message from a client, and the largest are these: a
+// remote's arguments, and a join's teleport data and ticket.
+const _: () = {
+    let words = 64 * 1024;
+    let largest = placewright_transport::inbox::LARGEST_FROM_CLIENT;
+    assert!(MOST_FROM_CLIENT + words < largest);
+    assert!(super::teleport::MOST_TELEPORT_DATA + words < largest);
+};
+
 /// The most bytes the arguments of one call from a server take, which leaves room in the
 /// frame for the rest of the message.
 pub const MOST_FROM_SERVER: usize = placewright_transport::frame::MAX_PAYLOAD - 1024;

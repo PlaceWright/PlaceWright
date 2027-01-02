@@ -9,6 +9,10 @@
 //! wait, up to a limit. The window follows the path: it grows while it is what holds the
 //! sender back and answers come promptly, and shrinks when they come late.
 //!
+//! The same window holds back a sender whose receiver does not keep up: one that has
+//! enough waiting [says nothing](Mux::hold) of what arrives, and the sender stops once its
+//! window is full. One that sends on all the same breaks the rules.
+//!
 //! Each socket message is a run of records, a kind byte and its fields, little-endian:
 //!
 //! | Kind | Fields | Is |
@@ -146,8 +150,12 @@ pub struct Mux {
 
     decoder: StreamDecoder,
     received: u32,
-    /// Whether something has arrived that the other end has not been told of.
+    /// Whether something has arrived that the other end has not been told of, and the
+    /// bytes of it.
     owes: bool,
+    owed: usize,
+    /// Whether the other end is not to be told for now.
+    holds: bool,
     last_heard: f64,
 }
 
@@ -178,8 +186,28 @@ impl Mux {
             decoder: StreamDecoder::new(true),
             received: 0,
             owes: false,
+            owed: 0,
+            holds: false,
             last_heard: now,
         }
+    }
+
+    /// Has it take no reliable message larger than `largest` bytes.
+    pub fn taking_at_most(mut self, largest: usize) -> Mux {
+        self.decoder = self.decoder.taking_at_most(largest);
+        self
+    }
+
+    /// Says whether enough has arrived for now. While it has, the other end is not told of
+    /// what arrives, so it stops at its window; this end still sends, and still takes what
+    /// was under way. A socket has one window, so this holds back both channels.
+    pub fn hold(&mut self, enough: bool) {
+        self.holds = enough;
+    }
+
+    /// The bytes of the reliable stream that wait to be sent.
+    pub fn waiting(&self) -> usize {
+        self.stream_len
     }
 
     /// Queues a reliable message. After [`close`](Self::close) it does nothing.
@@ -251,7 +279,9 @@ impl Mux {
             self.drop_oldest();
         }
         let mut out = Vec::new();
-        if std::mem::take(&mut self.owes) {
+        if self.owes && !self.holds {
+            self.owes = false;
+            self.owed = 0;
             out.push(ARRIVED);
             out.extend_from_slice(&self.received.to_le_bytes());
         }
@@ -369,6 +399,10 @@ impl Mux {
         if counts {
             self.received = self.received.wrapping_add(1);
             self.owes = true;
+            self.owed += message.len();
+            if self.owed > MOST_WINDOW + MOST_SOCKET_MESSAGE {
+                return Err("more than may be under way");
+            }
         }
         Ok(arrived)
     }
@@ -736,6 +770,57 @@ mod tests {
         mux.heard(STUCK);
         assert_eq!(mux.check(STUCK - 1.0), None);
         assert_eq!(mux.check(STUCK + 1.0).unwrap().code, TIMED_OUT);
+    }
+
+    #[test]
+    fn a_receiver_that_has_enough_stops_the_sender_at_its_window_and_loses_nothing() {
+        let (mut near, mut far) = (Mux::new(0.0), Mux::new(0.0));
+        let sent: Vec<Vec<u8>> = (0..400u32).map(|n| n.to_le_bytes().repeat(5000)).collect();
+        for message in &sent {
+            near.send_reliable(message);
+        }
+        far.hold(true);
+        let (mut came, mut bytes, mut now) = (Vec::new(), 0, 0.0);
+        let mut turn = |near: &mut Mux, far: &mut Mux, now: f64| {
+            while let Some(message) = near.take(now) {
+                bytes += message.len();
+                for arrived in far.receive(&message, now).unwrap() {
+                    match arrived {
+                        Arrived::Reliable(message) => came.push(message),
+                        other => panic!("{other:?}"),
+                    }
+                }
+            }
+            // The one that holds the other back is heard all the while.
+            while let Some(message) = far.take(now) {
+                near.receive(&message, now).unwrap();
+            }
+            assert_eq!((near.check(now), far.check(now)), (None, None));
+            (bytes, came.len())
+        };
+        while now < 30.0 {
+            now += LOOK_EVERY;
+            let (bytes, _) = turn(&mut near, &mut far, now);
+            assert!(bytes <= FIRST_WINDOW + SOCKET_MESSAGE, "{bytes}");
+        }
+        far.hold(false);
+        while turn(&mut near, &mut far, now).1 < sent.len() {
+            now += 0.01;
+            assert!(now < 60.0);
+        }
+        assert!(came == sent, "all of it, in order");
+    }
+
+    #[test]
+    fn a_sender_that_heeds_no_window_is_refused() {
+        let mut mux = Mux::new(0.0);
+        mux.hold(true);
+        let message = vec![BEAT; SOCKET_MESSAGE];
+        let most = (MOST_WINDOW + MOST_SOCKET_MESSAGE) / SOCKET_MESSAGE;
+        for _ in 0..most {
+            mux.receive(&message, 0.0).unwrap();
+        }
+        assert!(mux.receive(&message, 0.0).is_err());
     }
 
     #[test]

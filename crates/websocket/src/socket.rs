@@ -53,13 +53,13 @@ pub(crate) struct Socket<S> {
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Socket<S> {
     /// An end of a socket that has just opened. `pings` says whether this end is the
-    /// relay's.
-    pub fn new(socket: WebSocketStream<S>, pings: bool) -> Socket<S> {
+    /// relay's, and `largest` is the largest reliable message it takes.
+    pub fn new(socket: WebSocketStream<S>, pings: bool, largest: usize) -> Socket<S> {
         let mut look = tokio::time::interval(Duration::from_secs_f64(LOOK_EVERY));
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         Socket {
             socket,
-            mux: Mux::new(0.0),
+            mux: Mux::new(0.0).taking_at_most(largest),
             began: Instant::now(),
             unflushed: false,
             look,

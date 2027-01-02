@@ -111,6 +111,45 @@ fn a_path_that_stalls_for_a_while_brings_nothing_old_after() {
 }
 
 #[test]
+fn a_client_the_server_does_not_read_is_held_back_and_still_hears_it() {
+    let (mut pair, world) = joined();
+    let sent: Vec<Vec<u8>> = (0..3000u32)
+        .map(|number| number.to_le_bytes().repeat(2500))
+        .collect();
+    for message in &sent {
+        pair.client.send(Channel::Reliable, message).unwrap();
+    }
+    // 30 MB. What leaves the client is what each on the way holds, and no more.
+    let began = Instant::now();
+    let ages = play(&mut *pair.server, &mut *pair.client, began, 3.0);
+    let came = world.link.came.load(Ordering::SeqCst);
+    assert!((2_000_000..6_000_000).contains(&came), "{came} bytes came");
+    assert!(usual(&ages) < 0.15, "{}", usual(&ages));
+    assert!(ages.len() > 100, "{} arrived", ages.len());
+    pair.server.send(Channel::Reliable, b"news").unwrap();
+    assert_eq!(recv_wait(&mut *pair.client, Channel::Reliable), b"news");
+
+    for (number, message) in sent.iter().enumerate() {
+        let came = recv_wait(&mut *pair.server, Channel::Reliable);
+        assert!(came == *message, "message {number}");
+    }
+}
+
+#[test]
+fn a_place_larger_than_a_relay_may_hold_waits_at_the_server_and_comes_whole() {
+    let (mut pair, _world) = joined();
+    let part = vec![5; 15_000_000];
+    for _ in 0..5 {
+        pair.server.send(Channel::Reliable, &part).unwrap();
+    }
+    for _ in 0..5 {
+        assert!(recv_wait(&mut *pair.client, Channel::Reliable) == part);
+    }
+    pair.server.close(3, "that was all");
+    assert_eq!(closed_wait(&*pair.client).code, 3);
+}
+
+#[test]
 fn a_path_that_goes_dead_closes_both_ends() {
     let (pair, world) = joined();
     world.link.stalled.store(true, Ordering::SeqCst);

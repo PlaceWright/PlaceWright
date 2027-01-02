@@ -1,7 +1,8 @@
 //! The codes a game server closes a client's connection with. The connection carries
 //! the code and a reason the player can read; 0 is a normal close.
 
-/// The ticket was good but the server could not add the player.
+/// The ticket was good but the server could not add the player, or nobody joined over the
+/// connection in time.
 pub const JOIN_FAILED: u32 = 1;
 /// The join carried no ticket.
 pub const TICKET_MISSING: u32 = 2;
