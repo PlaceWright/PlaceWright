@@ -12,6 +12,8 @@ use placewright_project::{read, Loaded};
 use placewright_testkit::places::classes;
 use placewright_testkit::text::{differences, lines};
 
+use crate::round_trip::exported;
+
 /// Each sample, and where its project is in its folder.
 pub const SAMPLES: [(&str, &str); 6] = [
     ("files", ""),
@@ -34,7 +36,7 @@ pub fn sample(name: &str) -> Loaded {
 
 /// Every reference in a tree, as the numbers of both instances in the tree's order: two
 /// instances of one name are not told apart by their names.
-fn references(model: &DataModel) -> Vec<String> {
+pub fn references(model: &DataModel) -> Vec<String> {
     let all = model.descendants(model.root()).unwrap();
     let numbers: HashMap<_, _> = all.iter().enumerate().map(|(at, id)| (*id, at)).collect();
     let mut found = Vec::new();
@@ -49,33 +51,43 @@ fn references(model: &DataModel) -> Vec<String> {
     found
 }
 
-fn same(name: &str, built: &DataModel, read: &DataModel) {
-    let (built_lines, read_lines) = (lines(built, true), lines(read, true));
-    let different = differences(&built_lines, &read_lines);
-    assert!(
-        different.is_empty(),
-        "{name}: Rojo's place is left, what we read is right\n{}",
-        different.join("\n")
-    );
-    assert_eq!(references(built), references(read), "{name}");
+/// How two trees differ: in their instances, in order, and every property and reference.
+fn different(left: &DataModel, right: &DataModel) -> Vec<String> {
+    let mut found = differences(&lines(left, true), &lines(right, true));
+    found.extend(differences(&references(left), &references(right)));
+    found
 }
 
 #[test]
 fn a_sample_is_the_place_rojo_builds() {
     for (name, _) in SAMPLES {
         let built = fs::read(fixtures().join(name).with_extension("rbxlx")).unwrap();
-        same(
-            name,
-            &load(&built, &classes()).unwrap(),
-            &sample(name).model,
+        let different = different(&load(&built, &classes()).unwrap(), &sample(name).model);
+        assert!(
+            different.is_empty(),
+            "{name}: Rojo's place is left, what we read is right\n{}",
+            different.join("\n")
         );
+    }
+}
+
+#[test]
+fn a_sample_is_the_same_place_in_one_file() {
+    for (name, within) in SAMPLES {
+        let project = fixtures().join(name).join(within);
+        let different = exported(&project, &sample(name).model);
+        assert!(different.is_empty(), "{name}:\n{}", different.join("\n"));
     }
 }
 
 #[test]
 fn every_sample_is_in_the_list() {
     let entries = fs::read_dir(fixtures()).unwrap().map(Result::unwrap);
-    let folders = entries.filter(|entry| entry.file_type().unwrap().is_dir());
+    // A whole game is no sample of Rojo's format, but of ours: its places are its own test's.
+    let folders = entries.filter(|entry| {
+        let path = entry.path();
+        path.is_dir() && !path.join("placewright.toml").is_file()
+    });
     let mut names: Vec<_> = folders.map(|entry| entry.file_name()).collect();
     names.sort_unstable();
     assert_eq!(names, SAMPLES.map(|(name, _)| name));

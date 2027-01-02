@@ -16,7 +16,7 @@ mod solve;
 use std::collections::BTreeSet;
 use std::fmt;
 
-pub use report::{differs, likely_start, of_project, report, untold};
+pub use report::{differs, likely_start, of_project, report, stated_otherwise, untold};
 pub(crate) use scan::scan;
 pub use solve::{solve, Facts};
 

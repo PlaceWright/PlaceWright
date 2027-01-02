@@ -100,6 +100,31 @@ fn the_baseplate_steps_with_no_client() {
     assert!(save.join("data.sqlite").is_file());
 }
 
+/// A folder with a project in it is a place, and is not taken for a pack.
+#[test]
+fn a_place_that_is_a_folder_is_served() {
+    let dir = folder("place", "project-folder");
+    places::copy_of_project("two-places", &dir.join("game"));
+    let script = write(
+        &dir,
+        "look.luau",
+        "print(workspace.Floor.Size.X, game:GetService('ReplicatedStorage').Shared.Travel.Name)",
+    );
+    let save = dir.join("save");
+    let output = run(&[
+        "place",
+        dir.join("game/places/lobby").to_str().unwrap(),
+        "--save",
+        save.to_str().unwrap(),
+        "--server-script",
+        &script,
+        "--steps",
+        "5",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "200 Travel\n");
+}
+
 #[test]
 fn a_time_limit_stops_it() {
     let dir = folder("place", "seconds");
@@ -305,7 +330,7 @@ fn bad_arguments_are_usage_errors() {
     }
     let output = run(&["place", "missing.rbxl", "--save", "unused"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("cannot read `missing.rbxl`"));
+    assert!(stderr(&output).contains("missing.rbxl: the place file cannot be read"));
 }
 
 /// A script saves in one run of the server, and the next run reads what it saved.

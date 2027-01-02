@@ -265,7 +265,7 @@ pub(crate) fn advice(refused: &Refused) -> String {
 mod tests {
     use super::*;
     use placewright_payments::google_play::stand_in::{key_file_of, marked, Google, ADMIN};
-    use placewright_testkit::keys::RsaKey;
+    use placewright_testkeys::RsaKey;
 
     const APPS: [&str; 2] = ["com.studio.mygame", "com.studio.mygame.online"];
 

@@ -40,7 +40,7 @@
 //! The design is in `.claude/docs/design/roles.md`.
 
 pub mod build;
-#[cfg(any(test, feature = "conformance"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod conformance;
 mod coordinator;
 mod erasure;

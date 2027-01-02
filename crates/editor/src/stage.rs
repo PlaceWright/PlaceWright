@@ -95,15 +95,21 @@ impl Stage {
     /// on a thread.
     fn read_files(&mut self, document: &Document) {
         let (send, coming) = mpsc::channel();
-        let (assets, unions) = (document.assets(), Arc::clone(document.unions()));
-        let read = move || {
-            let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
-                placewright_native::loose::add_unions(builder, &unions);
-                placewright_native::loose::add(builder, &assets, |_| true)
-            });
-            // The stage may be gone by now.
-            let _ = send.send(files);
-        };
+        // A tree that was made and not opened has no file, and nothing beside it.
+        let (around, unions) = (document.around(), Arc::clone(document.unions()));
+        let read =
+            move || {
+                let files = placewright_assets::built_in_files(BUILD_ID, Side::Client, |builder| {
+                    match around {
+                        Some(around) => {
+                            placewright_native::loose::add_place(builder, &around, &unions)
+                        }
+                        None => Ok(()),
+                    }
+                });
+                // The stage may be gone by now.
+                let _ = send.send(files);
+            };
         let started = std::thread::Builder::new()
             .name("content".to_owned())
             .spawn(read);

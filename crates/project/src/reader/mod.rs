@@ -30,11 +30,11 @@ use crate::{Problem, Project};
 /// Every `Ref` the reader keeps is of an instance it made, and it destroys none.
 const OURS: &str = "an instance the reader made";
 
-const DEFAULT_PROJECTS: [&str; 2] = ["default.project.json", "default.project.jsonc"];
+pub(crate) const DEFAULT_PROJECTS: [&str; 2] = ["default.project.json", "default.project.jsonc"];
 /// An attribute that gives its instance an id, as an `id` does.
-const ID: &str = "Rojo_Id";
+pub(crate) const ID: &str = "Rojo_Id";
 /// What begins the name of an attribute that says which id a reference is to.
-const TARGET: &str = "Rojo_Target_";
+pub(crate) const TARGET: &str = "Rojo_Target_";
 
 /// What holds in a project: it is another in each project within it, but for the files
 /// left out, where the inner project's patterns are added to the outer's.
@@ -64,6 +64,8 @@ struct Reader {
     real: HashMap<PathBuf, PathBuf>,
     /// The projects and folders that are being read, the outermost first.
     open: Vec<PathBuf>,
+    /// The outermost project's `placeId`, and its line.
+    place_id: Option<(u64, usize)>,
 }
 
 pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
@@ -76,6 +78,7 @@ pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
         listings: HashMap::new(),
         real: HashMap::new(),
         open: Vec::new(),
+        place_id: None,
     };
     let mut path = std::path::absolute(path).map_err(|why| unreadable(path, &why))?;
     let about = fs::metadata(&path).map_err(|why| unreadable(&path, &why))?;
@@ -113,6 +116,7 @@ pub(crate) fn read(path: &Path) -> Result<Project, Problem> {
         sources: reader.sources,
         warnings: reader.warnings,
         files: reader.files,
+        place_id: reader.place_id,
     })
 }
 
@@ -142,7 +146,7 @@ fn file_name(path: &Path) -> Result<&str, Problem> {
 }
 
 /// The path without the prefix Windows puts before one it has made whole.
-fn without_prefix(path: PathBuf) -> PathBuf {
+pub(crate) fn without_prefix(path: PathBuf) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path;
     };
@@ -157,7 +161,7 @@ fn without_prefix(path: PathBuf) -> PathBuf {
 
 /// The class a name stands for where neither a class nor a path is given: a service, and
 /// the few others that a place has one of in a set spot.
-fn inferred(name: &str, parent: Option<&str>) -> Option<&'static str> {
+pub(crate) fn inferred(name: &str, parent: Option<&str>) -> Option<&'static str> {
     let known = match parent? {
         "DataModel" => {
             let class = database().classes.get(name)?;

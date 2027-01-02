@@ -30,7 +30,7 @@ use placewright_payments::{providers, Provider};
 
 use crate::assets::{Assets, Services, Typed};
 use crate::build::{self, Ended, Report, Running, Said, Track};
-use crate::scan::{Looking, Progress, Read, Scanning};
+use crate::scan::{Looking, Progress, Read, Scanning, ToRead};
 
 use android::Phone;
 pub use looked::icon_words;
@@ -168,6 +168,8 @@ struct Reading {
     opening: Option<(PathBuf, Project)>,
     /// The place files being added.
     adding: Vec<PathBuf>,
+    /// The place, by its number, that is read again over another world, or over none.
+    over: Option<(usize, Option<PathBuf>)>,
 }
 
 /// The wizard: a project in memory and the step shown.
@@ -371,7 +373,7 @@ impl Wizard {
         };
         let places = self.project.places.iter();
         places
-            .map(|place| self.project.place_path(place))
+            .map(|place| placewright_project::project_file(&self.project.place_path(place)))
             .any(|place| same(&place, path))
     }
 
@@ -381,6 +383,9 @@ impl Wizard {
         if self.reading.is_some() {
             return self.refuse("wait for the places being read".to_owned());
         }
+        // A folder is its project's file, so that one place is known by one path.
+        let file_of = |path: &PathBuf| placewright_project::project_file(path);
+        let adding: Vec<PathBuf> = adding.iter().map(file_of).collect();
         let mut files = Vec::new();
         let opening = match open {
             Some(path) => {
@@ -389,8 +394,7 @@ impl Wizard {
                     Ok(project) => project,
                     Err(error) => return self.refuse(error.to_string()),
                 };
-                let places = project.places.iter();
-                files.extend(places.map(|place| project.place_path(place)));
+                files.extend(ToRead::of(&project));
                 Some((path, project))
             }
             None => {
@@ -403,13 +407,72 @@ impl Wizard {
                 None
             }
         };
-        files.extend(adding.iter().cloned());
+        files.extend(adding.iter().map(|file| ToRead {
+            file: file.clone(),
+            world: None,
+        }));
         self.notice = None;
         self.reading = Some(Reading {
             scanning: Scanning::start(files),
             opening,
             adding,
+            over: None,
         });
+        Ok(())
+    }
+
+    /// Lays a place that is a project folder over the world of a place file, or over none.
+    /// It waits for the place to be read: a window calls [`Wizard::start_world`] instead.
+    pub fn set_world(&mut self, index: usize, world: Option<&Path>) -> Result<(), String> {
+        self.start_world(index, world)?;
+        self.wait_for_places()
+    }
+
+    /// Starts reading a place again over another world, or over none. It is the place's
+    /// once it is read, by [`Wizard::poll_places`]; one that cannot be is refused, and the
+    /// place stays as it was.
+    pub fn start_world(&mut self, index: usize, world: Option<&Path>) -> Result<(), String> {
+        if self.reading.is_some() {
+            return self.refuse("wait for the places being read".to_owned());
+        }
+        let Some(place) = self.project.places.get(index) else {
+            return Ok(());
+        };
+        let place = ToRead {
+            file: self.project.place_path(place),
+            world: world.map(absolute),
+        };
+        self.notice = None;
+        self.reading = Some(Reading {
+            over: Some((index, place.world.clone())),
+            scanning: Scanning::start(vec![place]),
+            opening: None,
+            adding: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// Takes a place that was read over another world.
+    fn world_read(&mut self, index: usize, world: Option<&Path>, read: Read) -> Result<(), String> {
+        let report = match read {
+            Ok(report) => report,
+            Err(message) => return self.refuse(message),
+        };
+        let given = world.map(|world| self.relative(world));
+        let Some(place) = self.project.places.get_mut(index) else {
+            return Ok(());
+        };
+        place.world = given;
+        self.summaries[index] = PlaceSummary::of(&report);
+        self.reports[index] = report;
+        self.take_sold();
+        self.guess_start();
+        self.changed = true;
+        self.done(match world {
+            Some(world) => format!("The world is from {}.", world.display()),
+            None => "The place has only what its project holds.".to_owned(),
+        });
+        self.place_ids_changed();
         Ok(())
     }
 
@@ -452,7 +515,10 @@ impl Wizard {
 
     fn places_read(&mut self, reads: Vec<Read>) -> Result<(), String> {
         let Some(Reading {
-            opening, adding, ..
+            opening,
+            adding,
+            over,
+            ..
         }) = self.reading.take()
         else {
             return Ok(());
@@ -465,6 +531,12 @@ impl Wizard {
                 Ok(reports) => result = self.opened(&path, project, reports),
                 Err(message) => return self.refuse(message),
             }
+        }
+        if let Some((index, world)) = over {
+            let Some(read) = reads.next() else {
+                return Ok(());
+            };
+            return self.world_read(index, world.as_deref(), read);
         }
         for (path, read) in adding.iter().zip(reads) {
             result = self.added(path, read);
@@ -541,6 +613,7 @@ impl Wizard {
         self.project.places.push(PlaceEntry {
             id: project::NO_ID,
             file,
+            world: None,
             start: first,
             max_players: project::DEFAULT_MAX_PLAYERS,
         });
@@ -550,15 +623,37 @@ impl Wizard {
         self.guess_start();
         self.place_id_added();
         if self.project.name.trim().is_empty() {
-            if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                if project::check_name(stem).is_ok() {
-                    self.project.name = stem.to_owned();
-                }
+            let name = placewright_project::name_of(path);
+            if project::check_name(&name).is_ok() {
+                self.project.name = name;
             }
         }
         self.changed = true;
         self.done(format!("Added {}.", path.display()));
         self.look_at_assets()
+    }
+
+    /// What a place is shown as.
+    pub fn place_title(&self, index: usize) -> String {
+        let place = &self.project.places[index];
+        crate::scan::title_of(&self.project.place_path(place))
+    }
+
+    /// Whether a place is a project folder, which may have its world from a place file.
+    pub fn is_folder(&self, index: usize) -> bool {
+        let report = self.reports.get(index);
+        report.is_some_and(|report| report.form == placewright_project::Form::Project)
+    }
+
+    /// What may be wrong in the files of a place that is a folder, each with what to do.
+    pub fn place_warnings(&self, index: usize) -> Vec<String> {
+        let (Some(place), Some(report)) = (self.project.places.get(index), self.reports.get(index))
+        else {
+            return Vec::new();
+        };
+        let stated =
+            placewright_packager::place_ids::stated_otherwise(&self.project, place, report);
+        report.warnings.iter().cloned().chain(stated).collect()
     }
 
     /// Takes a place out of the game. If it was the start place, the first place
@@ -1163,13 +1258,11 @@ impl Wizard {
     pub fn problem(&self, step: Step) -> Option<String> {
         match step {
             Step::Places if self.project.places.is_empty() => {
-                Some("Add the place files that make up the game.".to_owned())
+                Some("Add the places that make up the game.".to_owned())
             }
             Step::Places => (0..self.project.places.len()).find_map(|index| {
                 let problem = self.place_id(index)?.problem?;
-                let file = &self.project.places[index].file;
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                Some(format!("{name}: {problem}"))
+                Some(format!("{}: {problem}", self.place_title(index)))
             }),
             Step::Assets => self.assets.list().iter().find_map(|asset| {
                 let Status::Clash(names) = &asset.status else {
@@ -1457,23 +1550,19 @@ impl Wizard {
         }
     }
 
-    /// Saves the project file at `path`. Each place's file is written from the
+    /// Saves the project file at `path`. Each place's file and world is written from the
     /// project file's folder when it is inside it, and in full otherwise. The text
     /// is checked by the packager before it is written.
     pub fn save_as(&mut self, path: &Path) -> Result<(), String> {
-        let files: Vec<PathBuf> = self
-            .project
-            .places
-            .iter()
-            .map(|place| self.project.place_path(place))
-            .collect();
+        let files = ToRead::of(&self.project);
         let icon = self.project.icon_path();
         self.look_at_key();
         let mut project = self.project.clone();
         project.path = path.to_owned();
         let folder = project.folder().to_owned();
         for (place, file) in project.places.iter_mut().zip(files) {
-            place.file = relative_to(&folder, &file);
+            place.file = relative_to(&folder, &file.file);
+            place.world = file.world.map(|world| relative_to(&folder, &world));
         }
         // Saved in another folder, the project still reads the assets folder it had.
         if self.saved.is_some() && absolute(&folder) != absolute(self.project.folder()) {

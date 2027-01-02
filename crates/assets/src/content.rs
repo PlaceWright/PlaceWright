@@ -227,7 +227,8 @@ pub fn engine() -> Result<PackBuilder, String> {
     engine_with(Effort::Small)
 }
 
-/// [`engine`], compressing the images and the rest of the pack with the given effort.
+/// [`engine`], compressing the images and the rest of the pack with the given effort. With
+/// [`Effort::Bare`] it has no fonts and no images of terrain.
 pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     let png =
         |image: &Image| image::encode_png_with(image.width(), image.height(), image.rgba(), effort);
@@ -251,7 +252,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, image) in crate::glyphs::all() {
         pack.add(&id, Kind::Image, png(&image)?);
     }
-    for images in TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES) {
+    let is_bare = effort == Effort::Bare;
+    let terrain_images = TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES);
+    for images in terrain_images.filter(|_| !is_bare) {
         let name = images.name;
         pack.add(
             &terrain::image_id(name),
@@ -291,7 +294,8 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, wav) in placewright_sound::CHARACTER_SOUNDS {
         pack.add(id, Kind::Sound, wav.to_vec());
     }
-    for (file, bytes) in placewright_text::FONT_FILES.iter().zip(FONTS) {
+    let fonts = placewright_text::FONT_FILES.iter().zip(FONTS);
+    for (file, bytes) in fonts.filter(|_| !is_bare) {
         pack.add(file.id, Kind::Font, bytes.to_vec());
     }
     placewright_native::sounds::list(&mut pack);

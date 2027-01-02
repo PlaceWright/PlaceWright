@@ -1,27 +1,30 @@
-//! A place played with no pack: the place file, and the assets folder beside it, whose
-//! files are named for the asset ids the place asks for, taken as the packager would take
-//! them.
+//! A place played with no pack: the files of its assets folder, which are named for the
+//! asset ids the place asks for, taken as the packager would take them. Whoever plays the
+//! place opens it and finds the folder, with `placewright-project`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use placewright_core::value::asset::{asset_id, references_to};
-use placewright_core::{ClassDb, DataModel};
+use placewright_core::DataModel;
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
 use placewright_payments::Sales;
-use placewright_place::{
-    load_with_report, make_unions, may_hold_unions, pack_animation, supply, ModelFile, Report,
-    StandsFor, Unions,
-};
+use placewright_place::{make_unions, pack_animation, supply, ModelFile, StandsFor, Unions};
 use placewright_roles::PlaceId;
 
 use crate::details::Details;
 use crate::{files, sounds};
 
-/// The assets folder beside a place file.
-pub fn folder(place: impl AsRef<Path>) -> PathBuf {
-    place.as_ref().with_file_name("assets")
+/// Where what a place played with no pack needs is, beside what is in it.
+#[derive(Clone, Debug)]
+pub struct Around {
+    /// What the place is called.
+    pub name: String,
+    /// The assets folder. It may not be there.
+    pub assets: PathBuf,
+    /// The project file of the game, which says what is sold, if there is one.
+    pub game: Option<PathBuf>,
 }
 
 /// Adds every file of an assets folder that the engine can use, under the ways a place
@@ -114,21 +117,8 @@ pub fn add(
     Ok(())
 }
 
-/// A place file as a tree, its unions made into meshes, with what the reader left out.
-pub fn open(
-    place: impl AsRef<Path>,
-    classes: &Rc<ClassDb>,
-) -> Result<(DataModel, Report, Unions), String> {
-    let place = place.as_ref();
-    let (mut model, report) = load_with_report(&files::read(place)?, classes)
-        .map_err(|error| format!("cannot load `{}`: {error}", place.display()))?;
-    let unions = unions(&mut model, &folder(place));
-    Ok((model, report, unions))
-}
-
-/// Makes the unions of a tree into meshes. Those that were uploaded are looked for among the
-/// files of an assets folder.
-pub fn unions(model: &mut DataModel, assets: &Path) -> Unions {
+/// Makes the unions of a place into meshes, with the files of the assets folder.
+pub fn mesh_unions(model: &mut DataModel, assets: &Path) -> Unions {
     // The folder is listed once, however many parts of however many unions are looked for.
     let files = std::cell::OnceCell::new();
     make_unions(model, &|reference| {
@@ -151,26 +141,23 @@ pub fn add_unions(builder: &mut PackBuilder, unions: &Unions) {
     }
 }
 
-/// Adds what a place file played with no pack shows beside the engine's own: the meshes
-/// of its unions, and the assets folder beside it.
+/// Adds what a place played with no pack shows beside the engine's own: the meshes of its
+/// unions, and the files of its assets folder.
 pub fn add_place(
     builder: &mut PackBuilder,
-    place: &Path,
-    classes: &Rc<ClassDb>,
+    around: &Around,
+    unions: &Unions,
 ) -> Result<(), String> {
-    // The place is read again only for its unions, of which most places have none.
-    if may_hold_unions(&files::read(place)?) {
-        add_unions(builder, &open(place, classes)?.2);
-    }
-    add(builder, &folder(place), |_| true)?;
-    details(place).add(builder, &folder(place))
+    add_unions(builder, unions);
+    add(builder, &around.assets, |_| true)?;
+    details(around).add(builder, &around.assets)
 }
 
-/// What the project file beside a place says is sold, if there is one: names and prices are
-/// nowhere in a place, and a script that sells asks for them.
-fn sales(place: &Path) -> Sales {
-    let file = place.with_file_name("placewright.toml");
-    let text = std::fs::read_to_string(file).unwrap_or_default();
+/// What the game's project file says is sold, if there is one: names and prices are nowhere
+/// in a place, and a script that sells asks for them.
+fn sales(game: Option<&Path>) -> Sales {
+    let text = game.and_then(|file| std::fs::read_to_string(file).ok());
+    let text = text.unwrap_or_default();
     let document: Option<toml_edit::DocumentMut> = text.parse().ok();
     let table = document
         .as_ref()
@@ -179,17 +166,16 @@ fn sales(place: &Path) -> Sales {
     table.map(Sales::read).unwrap_or_default()
 }
 
-/// What is said of a place played with no pack, but for what the folder beside it does.
-fn details(place: &Path) -> Details {
-    let name = place.file_stem().unwrap_or_default().to_string_lossy();
+/// What is said of a place played with no pack, but for what its assets folder says.
+fn details(around: &Around) -> Details {
     Details {
-        places: vec![(name.into_owned(), PlaceId::default().0)],
-        sales: sales(place),
+        places: vec![(around.name.clone(), PlaceId::default().0)],
+        sales: sales(around.game.as_deref()),
         ..Details::default()
     }
 }
 
-/// What a host that draws nothing reads of the assets beside a place file while it runs:
+/// What a host that draws nothing reads of a place's assets folder while it runs:
 /// the meshes parts collide as, those of its unions among them, the animations, the models,
 /// and how long the sounds are.
 #[derive(Clone)]
@@ -198,19 +184,18 @@ pub struct Beside {
     build: String,
 }
 
-/// Reads the assets beside a place file and the meshes of its unions, for a host that draws nothing.
-pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<Beside, String> {
-    let place = place.as_ref();
+/// Reads a place's assets folder and the meshes of its unions, for a host that draws nothing.
+pub fn beside(around: &Around, unions: &Unions, build: &str) -> Result<Beside, String> {
     let mut builder = PackBuilder::new();
     builder.store_plain();
     add_unions(&mut builder, unions);
-    add(&mut builder, &folder(place), |kind| {
+    add(&mut builder, &around.assets, |kind| {
         matches!(
             kind,
             Kind::Mesh | Kind::Animation | Kind::Model | Kind::Sound | Kind::Video
         )
     })?;
-    details(place).add(&mut builder, &folder(place))?;
+    details(around).add(&mut builder, &around.assets)?;
     sounds::list(&mut builder);
     let pack = builder
         .build(build, Side::Server.into())
@@ -256,11 +241,15 @@ mod tests {
     }
 
     #[test]
-    fn a_place_played_alone_takes_the_assets_folder_beside_it() {
-        let place = std::env::temp_dir()
-            .join(format!("pw-loose-{}", std::process::id()))
-            .join("Place.rbxlx");
-        let folder = folder(&place);
+    fn a_place_played_alone_takes_what_is_in_its_assets_folder() {
+        let around = Around {
+            name: "Place".to_owned(),
+            assets: std::env::temp_dir()
+                .join(format!("pw-loose-{}", std::process::id()))
+                .join("assets"),
+            game: None,
+        };
+        let folder = around.assets.clone();
         std::fs::create_dir_all(&folder).unwrap();
         let png = image::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
         std::fs::write(folder.join("42.png"), &png).unwrap();
@@ -300,6 +289,6 @@ mod tests {
         assert!(meshes.resolve("rbxassetid://42").is_none());
         // No folder is no assets, and no fault.
         add(&mut PackBuilder::new(), &folder, |_| true).unwrap();
-        assert!(beside(&place, &Unions::default(), "test").is_ok());
+        assert!(beside(&around, &Unions::default(), "test").is_ok());
     }
 }

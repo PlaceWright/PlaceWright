@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-mesh.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-classdata.workspace = true
 
 [lints]

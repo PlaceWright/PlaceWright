@@ -14,5 +14,8 @@ lewton = "0.10.2"
 # the older layers of MPEG audio.
 nanomp3 = { version = "0.2.0", default-features = false }
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

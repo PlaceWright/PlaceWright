@@ -12,7 +12,7 @@ use placewright_simulation::{
     self as simulation, animations::AnimationFeed, details::DetailFeed, models::ModelFeed, MeshFeed,
 };
 
-use crate::{flags, note_skipped, read_file, CliError};
+use crate::{flags, load_place, read_file, CliError};
 
 /// Steps run when `--steps` is not given: one simulated second.
 const DEFAULT_STEPS: u64 = 60;
@@ -59,7 +59,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
             other => flags::path("", &mut place, other)?,
         }
     }
-    let place = place.ok_or_else(|| CliError::usage("`run` needs a place file"))?;
+    let place = place.ok_or_else(|| CliError::usage("`run` needs a place"))?;
 
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
@@ -75,9 +75,9 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         clips.push((id, clip));
     }
 
-    let classes = Rc::new(placewright_classdata::class_db());
-    let (model, report, unions) = loose::open(place, &classes).map_err(CliError::failed)?;
-    note_skipped(&report);
+    let alone = placewright_project::alone(place.as_ref());
+    let mut model = load_place(&alone)?;
+    let unions = loose::mesh_unions(&mut model, &alone.assets);
     for (name, why) in &unions.boxes {
         eprintln!("placewright: warning: {name} collides as its box: {why}");
     }
@@ -97,9 +97,14 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     }
     // No other side moves any of the characters.
     let world = simulation::attach(&runtime, |_, _| true);
-    // The meshes parts collide as, from the assets folder beside the place.
+    // The meshes parts collide as, from the place's assets folder.
     // The game's own animations come from there too.
-    let beside = loose::beside(place, &unions, BUILD_ID).map_err(CliError::failed)?;
+    let around = loose::Around {
+        name: alone.name,
+        assets: alone.assets,
+        game: alone.game,
+    };
+    let beside = loose::beside(&around, &unions, BUILD_ID).map_err(CliError::failed)?;
     let mut meshes = MeshFeed::new(beside.loader());
     let mut animations = AnimationFeed::new(beside.loader());
     runtime.feed_animations();

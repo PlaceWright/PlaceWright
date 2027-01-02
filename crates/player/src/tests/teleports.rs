@@ -32,7 +32,7 @@ struct Scripts {
 /// A place with a floor, its usual spawn, one far off named `Far`, and those scripts.
 fn place_with(scripts: &Scripts) -> DataModel {
     let mut model = place();
-    placewright_testkit::world::spawn_location(&mut model, "Far", [200.0, 0.5, 0.0]);
+    placewright_testworld::spawn_location(&mut model, "Far", [200.0, 0.5, 0.0]);
     model.create_service("ReplicatedStorage").unwrap();
     let starter = model.create_service("StarterPlayer").unwrap();
     let players_scripts = model.create_unchecked("StarterPlayerScripts").unwrap();
@@ -99,7 +99,7 @@ struct Traveller {
     roles: Roles,
     join: Option<Join>,
     joined: Option<Box<Joined>>,
-    output: placewright_testkit::world::Output,
+    output: placewright_testworld::Output,
     /// The `JobId` of each server it has been let into.
     servers: Vec<String>,
 }
@@ -309,6 +309,43 @@ fn a_player_alone_is_teleported_there_and_back_with_data() {
     let failed = Arc::clone(&setup.failed);
     let roles = Roles::single_player(setup, &folder.join("save")).unwrap();
     drop(there_and_back(roles));
+    assert!(!failed.load(Ordering::Relaxed));
+}
+
+/// The sample game of two project folders, built by the packager from its folders alone: the
+/// player goes from one to the other and back.
+#[test]
+fn a_game_of_two_project_folders_is_built_and_teleported_through() {
+    let folder = files("folders");
+    placewright_testkit::places::copy_of_project("two-places", &folder.join("game"));
+    let file = folder.join("game/placewright.toml");
+    let project = placewright_packager::project::read(&file).unwrap();
+    let built =
+        placewright_packager::build_with(&project, BUILD_ID, Effort::Quick, &mut |_| {}).unwrap();
+    let pack = folder.join("game.pwpack");
+    write_bundle(&built.game, &pack).unwrap();
+    let failed = Arc::new(AtomicBool::new(false));
+    let setup = ServerSetup {
+        places: Places::of(Some(&built.game.index)),
+        place: PlaceFrom::Pack {
+            name: "folders".to_owned(),
+            found: Found::Given(pack.display().to_string()),
+        },
+        scripts: Vec::new(),
+        sells: Default::default(),
+        outside: Default::default(),
+        failed: Arc::clone(&failed),
+    };
+    let roles = Roles::single_player(setup, &folder.join("save")).unwrap();
+    let mut player = Traveller::new(roles);
+    until_said(&mut [&mut player], "back in the lobby with 4 coins");
+    assert!(
+        player.said("in the arena with 3 coins"),
+        "{:?}",
+        player.lines()
+    );
+    assert_eq!(player.servers.len(), 3, "{:?}", player.servers);
+    drop(player);
     assert!(!failed.load(Ordering::Relaxed));
 }
 

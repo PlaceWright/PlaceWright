@@ -1141,7 +1141,7 @@ fn pack_model(
         format!("model {asset}: {name} is drawn and collides as its box: {why}")
     }));
     wants.note_tree(&model.model);
-    crate::build::compile_scripts(&mut model.model)?;
+    crate::build::compile_scripts(&mut model.model, &HashMap::new())?;
     model.write()
 }
 

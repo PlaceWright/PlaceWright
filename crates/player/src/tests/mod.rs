@@ -20,7 +20,7 @@ use placewright_server::pace::Pace;
 use placewright_starter::defaults::Wanted;
 use placewright_testkit::places::{self, find, find_in, BASEPLATE, TERRAIN};
 use placewright_testkit::tree;
-use placewright_testkit::world::{floor, recording, spawn_location, Output};
+use placewright_testworld::{floor, recording, spawn_location, Output};
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{
     Channel, Connection, ConnectionState, Listener, LoopbackConnection, LoopbackNetwork,

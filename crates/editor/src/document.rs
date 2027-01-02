@@ -1,17 +1,21 @@
 //! The place that is open, and how it is opened.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use placewright_core::{DataModel, InstanceId};
+use placewright_native::loose::{mesh_unions, Around};
 use placewright_place::{SkipReason, Unions};
+pub use placewright_project::name_of;
+use placewright_project::{Alone, Form, Source};
 
 use crate::commands::{Edit, History};
 
-/// The ending of a file that says how a place's folders map to its tree.
-const PROJECT: &str = ".project.json";
+/// The file that says what a whole game is.
+const GAME: &str = "placewright.toml";
 
 /// Why a place file is not changed here.
 const IN_A_FILE: &str = "This place is a file, and its world is changed in Studio. To change \
@@ -20,6 +24,7 @@ const IN_A_FILE: &str = "This place is a file, and its world is changed in Studi
 /// A place that is open.
 pub struct Document {
     path: PathBuf,
+    name: String,
     model: DataModel,
     /// Another for every opening, so that what is kept of one is not taken for another's.
     serial: u64,
@@ -28,6 +33,10 @@ pub struct Document {
     only_looked_at: Option<String>,
     /// What its unions were made into.
     unions: Arc<Unions>,
+    /// Where each instance came from, for a project.
+    sources: HashMap<InstanceId, Source>,
+    /// What the game it is of has for it. `None` for a tree that no file was opened for.
+    alone: Option<Alone>,
 }
 
 impl Document {
@@ -35,22 +44,25 @@ impl Document {
     pub fn new(path: PathBuf, model: DataModel) -> Document {
         static OPENED: AtomicU64 = AtomicU64::new(1);
         Document {
+            name: name_of(&path),
             path,
             model,
             serial: OPENED.fetch_add(1, Ordering::Relaxed),
             history: History::default(),
             only_looked_at: None,
             unions: Arc::default(),
+            sources: HashMap::new(),
+            alone: None,
         }
     }
 
-    /// The file it was opened from.
+    /// The place file or the project folder it was opened from.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
     pub fn name(&self) -> String {
-        name_of(&self.path)
+        self.name.clone()
     }
 
     pub fn serial(&self) -> u64 {
@@ -86,9 +98,14 @@ impl Document {
         &self.unions
     }
 
-    /// Where the files of its assets are.
-    pub(crate) fn assets(&self) -> PathBuf {
-        placewright_native::loose::folder(&self.path)
+    /// What is beside it, for who reads its assets.
+    pub(crate) fn around(&self) -> Option<Around> {
+        let alone = self.alone.clone()?;
+        Some(Around {
+            name: alone.name,
+            assets: alone.assets,
+            game: alone.game,
+        })
     }
 
     pub(crate) fn begin(&mut self, name: &str, selected: &[InstanceId]) {
@@ -119,52 +136,18 @@ impl Document {
     }
 }
 
-/// What a place is called: its file's name without the ending, or its folder's where the
-/// file's says nothing.
-pub fn name_of(path: &Path) -> String {
-    let file = path.file_name().unwrap_or(path.as_os_str());
-    let file = file.to_string_lossy();
-    let named = match file.strip_suffix(PROJECT) {
-        Some("default") => path.parent().and_then(Path::file_name),
-        Some(name) => return name.to_owned(),
-        None => path.file_stem(),
-    };
-    named.map_or_else(|| file.into_owned(), |n| n.to_string_lossy().into_owned())
-}
-
-/// Opens a place, with a warning for each thing in it that is left out: a place file, or a
-/// folder by its project file. This is the one way in, whatever a place is kept as.
+/// Opens a place, with a warning for each thing in it that is left out: a place file, a
+/// project folder, or the first place of a game by its `placewright.toml`. This is the one
+/// way in, whatever a place is kept as.
 pub fn open(path: &Path) -> Result<(Document, Vec<String>), String> {
-    let is_project = |path: &Path| path.to_string_lossy().ends_with(PROJECT);
-    if path.is_dir() || is_project(path) {
-        return open_folder(path);
+    if path.file_name().is_some_and(|name| name == GAME) {
+        return open(&first_place(path)?);
     }
-    open_file(path)
-}
-
-fn open_folder(path: &Path) -> Result<(Document, Vec<String>), String> {
     let classes = Rc::new(placewright_classdata::class_db());
-    let project = placewright_project::read(path).map_err(|problem| problem.to_string())?;
-    let loaded = project
-        .into_place(&classes)
-        .map_err(|problem| problem.to_string())?;
-    let file = match path.is_dir() {
-        true => path.join(format!("default{PROJECT}")),
-        false => path.to_owned(),
-    };
-    let mut warnings: Vec<String> = loaded.warnings.iter().map(ToString::to_string).collect();
-    let mut document = Document::new(file, loaded.model);
-    let assets = document.assets();
-    let unions = placewright_native::loose::unions(&mut document.model, &assets);
-    warnings.extend(boxes(&unions));
-    document.unions = Arc::new(unions);
-    Ok((document, warnings))
-}
-
-fn open_file(path: &Path) -> Result<(Document, Vec<String>), String> {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let (model, report, unions) = placewright_native::loose::open(path, &classes)?;
-    let mut warnings: Vec<String> = report
+    let alone = placewright_project::alone(path);
+    let mut opened = alone.open(&classes).map_err(|why| why.to_string())?;
+    let unions = mesh_unions(&mut opened.model, &alone.assets);
+    let mut warnings: Vec<String> = opened
         .skipped
         .iter()
         .map(|skipped| {
@@ -175,14 +158,33 @@ fn open_file(path: &Path) -> Result<(Document, Vec<String>), String> {
             format!("[{}] {} is left out: {why}", skipped.class, skipped.name)
         })
         .collect();
-    warnings.extend(boxes(&unions));
-    let mut document = Document::new(path.to_owned(), model);
-    document.only_looked_at = Some(IN_A_FILE.to_owned());
+    warnings.extend(opened.warnings.iter().map(ToString::to_string));
+    let boxes = unions.boxes.iter();
+    warnings.extend(boxes.map(|(name, why)| format!("{name} is shown as its box: {why}")));
+    let mut document = Document::new(path.to_owned(), opened.model);
+    if opened.form != Form::Project {
+        document.only_looked_at = Some(IN_A_FILE.to_owned());
+    }
+    document.sources = opened.sources;
+    document.alone = Some(alone);
     document.unions = Arc::new(unions);
     Ok((document, warnings))
 }
 
-fn boxes(unions: &Unions) -> impl Iterator<Item = String> + '_ {
-    let boxes = unions.boxes.iter();
-    boxes.map(|(name, why)| format!("{name} is shown as its box: {why}"))
+/// The place a game begins in, or its first.
+fn first_place(game: &Path) -> Result<PathBuf, String> {
+    let said = |why: String| format!("{}: {why}", game.display());
+    let text = std::fs::read_to_string(game).map_err(|why| said(why.to_string()))?;
+    let document: toml_edit::DocumentMut = text.parse().map_err(|why| said(format!("{why}")))?;
+    let places = document
+        .get("places")
+        .and_then(|all| all.as_array_of_tables());
+    let places: Vec<_> = places.into_iter().flatten().collect();
+    let starts = |place: &&&toml_edit::Table| {
+        place.get("start").and_then(toml_edit::Item::as_bool) == Some(true)
+    };
+    let first = places.iter().find(starts).or(places.first());
+    let file = first.and_then(|place| place.get("file")?.as_str());
+    let file = file.ok_or_else(|| said("it lists no place".to_owned()))?;
+    Ok(game.parent().unwrap_or(Path::new("")).join(file))
 }

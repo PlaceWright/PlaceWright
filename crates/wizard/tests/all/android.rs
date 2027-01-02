@@ -15,7 +15,7 @@ const ONE: &str = "com.studio.mygame";
 /// A wizard whose single-player game is made for Android alone, saved in a folder.
 fn phone_game(folder: &Path) -> Wizard {
     let mut wizard = Wizard::new();
-    wizard.set_effort(Effort::Quick);
+    wizard.set_effort(Effort::Bare);
     wizard.start_new();
     let place = common::small_place(folder, "Game.rbxlx");
     wizard.add_place(&place).unwrap();

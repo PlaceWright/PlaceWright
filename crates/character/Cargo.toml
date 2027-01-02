@@ -12,7 +12,9 @@ placewright-core.workspace = true
 placewright-physics.workspace = true
 
 [dev-dependencies]
-placewright-testkit = { workspace = true, features = ["world"] }
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+placewright-testworld.workspace = true
 
 [lints]
 workspace = true

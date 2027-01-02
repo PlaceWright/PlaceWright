@@ -22,5 +22,8 @@ sha2.workspace = true
 # The agents' secret: HMAC and the system's randomness.
 ring.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

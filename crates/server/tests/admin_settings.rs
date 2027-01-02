@@ -469,7 +469,7 @@ fn a_restart_reads_the_file_in_the_same_process_and_undoes_one_it_cannot_start_w
         "placewright-server{}",
         std::env::consts::EXE_SUFFIX
     ));
-    std::fs::copy(env!("CARGO_BIN_EXE_placewright-server"), &program).unwrap();
+    placewright_testkit::process::place_program(env!("CARGO_BIN_EXE_placewright-server"), &program);
     let mut hosted = hosted(Process::start(&mut Command::new(&program)), &dir);
     let cookie = hosted.sign_in(PASSWORD);
     hosted.game.join(1).unwrap();

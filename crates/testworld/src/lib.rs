@@ -10,7 +10,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
 use placewright_script::{Outcome, OutputLevel, Runtime};
 
-use crate::{tree, STEP};
+use placewright_testkit::{tree, STEP};
 
 /// What scripts wrote, in order.
 pub type Output = Rc<RefCell<Vec<(OutputLevel, String)>>>;

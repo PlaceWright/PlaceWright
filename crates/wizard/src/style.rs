@@ -593,7 +593,7 @@ fn with_icon(text: &str) -> String {
         "Next" => return format!("{text}  \u{27a1}"),
         "Save" | "Save as..." => "\u{1f4be}",
         "Build" | "Building..." => "\u{1f528}",
-        "New project" | "Add another key" | "Add the ids" | "Add place files..." => "\u{2795}",
+        "New project" | "Add another key" | "Add the ids" | "Add places..." => "\u{2795}",
         "Remove" | "Clear the cache" => "\u{1f5d1}",
         "Choose icon..." => "\u{1f5bc}",
         "Attach a file..." => "\u{1f4ce}",

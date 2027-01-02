@@ -2,7 +2,7 @@
 
 use placewright_core::{InstanceId, Value};
 use placewright_testkit::tree;
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 use crate::support::playing;
 

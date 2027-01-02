@@ -1,0 +1,20 @@
+# A game of two places, each a folder in Rojo's format, with code that both use.
+[game]
+name = "Two Places"
+id = 5
+
+[[places]]
+id = 101
+file = "places/lobby/default.project.json"
+start = true
+
+[[places]]
+id = 102
+file = "places/arena"
+
+[outputs]
+standalone = true
+client = true
+server = true
+browser = true
+coordinator = "https://play.example.com:50000"

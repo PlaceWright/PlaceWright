@@ -10,19 +10,19 @@ use placewright_script::{InputEvent, Key, Outcome, User};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
 use placewright_testkit::tree;
-use placewright_testkit::world::{self, floor, spawn_location};
 use placewright_testkit::STEP;
+use placewright_testworld::{self, floor, spawn_location};
 
 /// A world with one player in it.
 pub struct World {
-    world: world::World,
+    world: placewright_testworld::World,
     pub player: InstanceId,
 }
 
 impl Deref for World {
-    type Target = world::World;
+    type Target = placewright_testworld::World;
 
-    fn deref(&self) -> &world::World {
+    fn deref(&self) -> &placewright_testworld::World {
         &self.world
     }
 }
@@ -91,7 +91,7 @@ impl World {
     /// Starts a place the way the window does: the place's scripts, the player,
     /// the default scripts, the starter containers, then the client scripts.
     pub fn over(model: DataModel, wanted: Wanted) -> World {
-        let world = world::World::over(model);
+        let world = placewright_testworld::World::over(model);
         let runtime = &world.runtime;
         placewright_simulation::attach(runtime, |_, _| true);
         runtime.set_viewport_size([1280.0, 720.0]);

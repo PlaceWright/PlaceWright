@@ -1,7 +1,7 @@
 //! Ways through a world, as `PathfindingService` finds them for scripts.
 
 use crate::support::{self, playing};
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 /// What the scripts here start with: `find` computes a path with the given parameters, and
 /// `crosses` says whether it goes over a block.

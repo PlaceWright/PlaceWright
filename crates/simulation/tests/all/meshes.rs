@@ -5,7 +5,7 @@ use placewright_pack::Side;
 use placewright_physics::{read_cuts, write_cuts, Fit};
 use placewright_simulation::{cut_mesh, MeshFeed};
 use placewright_testkit::meshes::{trough, troughs, troughs_with};
-use placewright_testkit::world::{floor, World};
+use placewright_testworld::{floor, World};
 
 #[test]
 fn a_mesh_part_collides_as_its_mesh_by_its_fidelity() {
@@ -47,7 +47,7 @@ fn collides(mut feed: MeshFeed) {
         let at = CFrame::from_position([n as f32 * 20.0, 4.0, 0.0]);
         let name = format!("Trough{fidelity}");
         let size = [8.0, 8.0, 8.0];
-        let part = placewright_testkit::world::anchored(&mut model, "MeshPart", &name, at, size);
+        let part = placewright_testworld::anchored(&mut model, "MeshPart", &name, at, size);
         let mesh = Value::string("rbxassetid://1");
         model.set_unchecked(part, "MeshId", mesh).unwrap();
         let fidelity = Value::enum_item("CollisionFidelity", fidelity);

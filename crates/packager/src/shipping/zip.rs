@@ -122,7 +122,7 @@ fn fill(
     let failed = |error: io::Error| disk::cannot_write(zip, &error);
     let level = match effort {
         Effort::Small => 6,
-        Effort::Quick => 1,
+        Effort::Quick | Effort::Bare => 1,
     };
     let mut out = BufWriter::new(file);
     let mut at = 0;

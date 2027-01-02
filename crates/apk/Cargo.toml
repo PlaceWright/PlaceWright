@@ -20,5 +20,8 @@ rsa.workspace = true
 # The form keys and certificates are kept in files as.
 rustls.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

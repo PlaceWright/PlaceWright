@@ -36,5 +36,8 @@ js-sys.workspace = true
 getrandom = { workspace = true, features = ["wasm_js"] }
 web-sys = { workspace = true, features = ["AudioContext", "AudioContextState", "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode", "AudioWorkletNodeOptions", "BaseAudioContext", "CanvasRenderingContext2d", "console", "Document", "Element", "ErrorEvent", "Event", "Headers", "HtmlCanvasElement", "ImageData", "Location", "MediaQueryList", "MessageEvent", "MessagePort", "Navigator", "Performance", "Request", "RequestCache", "RequestInit", "Response", "Storage", "TextMetrics", "Window", "Worker", "WorkerOptions", "WorkerType", "Worklet"] }
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

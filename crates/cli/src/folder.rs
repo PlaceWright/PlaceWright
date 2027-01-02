@@ -1,0 +1,149 @@
+//! `placewright-cli import <place> <folder> [--group-loose-parts] [--over] [--list]`: writes
+//! a place file out as a project folder.
+//!
+//! `placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>`:
+//! writes a project folder as a place file.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use placewright_packager::project;
+use placewright_project::{Folder, Options, LOOSE_PARTS};
+
+use crate::{flags, CliError};
+
+/// Runs `import` with the arguments after it.
+pub(crate) fn import(args: &[String]) -> Result<(), CliError> {
+    let (mut place, mut folder) = (None, None);
+    let (mut group, mut over, mut list) = (false, false, false);
+    for arg in args {
+        match arg.as_str() {
+            "--group-loose-parts" => group = true,
+            "--over" => over = true,
+            "--list" => list = true,
+            other if place.is_none() => flags::path("import: ", &mut place, other)?,
+            other => flags::path("import: ", &mut folder, other)?,
+        }
+    }
+    let (Some(place), Some(folder)) = (place, folder) else {
+        return Err(CliError::usage("import: give a place file and a folder"));
+    };
+    let bytes = crate::read_file(place)?;
+    let dom = placewright_place::read_dom(&bytes)
+        .map_err(|why| CliError::failed(format!("cannot load `{place}`: {why}")))?;
+    let name = Path::new(place).file_stem().unwrap_or_default();
+    let options = Options {
+        name: name.to_string_lossy().into_owned(),
+        group_loose_parts: group,
+    };
+    let files = Folder::of_place(dom, &placewright_classdata::class_db(), &options);
+    let to = Path::new(folder);
+    let changes = files.changes(to);
+    let mut said = String::new();
+    // Writing to a String cannot fail.
+    if list {
+        for path in &changes {
+            let _ = writeln!(said, "{}", path.display());
+        }
+    } else {
+        let failed = |why: placewright_project::Problem| CliError::failed(why.to_string());
+        let others = files.write(to, over).map_err(failed)?;
+        let _ = writeln!(said, "wrote {} files in {folder}", changes.len());
+        for path in others {
+            eprintln!(
+                "placewright: note: {} was there before, and is part of the project still",
+                path.display()
+            );
+        }
+    }
+    crate::print(&said)?;
+    for note in &files.notes {
+        eprintln!("placewright: note: {note}");
+    }
+    if files.loose_parts > LOOSE_PARTS {
+        eprintln!(
+            "placewright: note: {} parts are directly in Workspace, with a file each. \
+             --group-loose-parts puts them in one model, if no script looks for them \
+             where they are",
+            files.loose_parts
+        );
+    }
+    Ok(())
+}
+
+/// Runs `export` with the arguments after it.
+pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
+    let (mut from, mut file, mut id) = (None, None, None);
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--place" => {
+                let needs = "export: --place needs the id of a place";
+                let given = flags::value(&mut rest, needs)?;
+                id = Some(given.parse().map_err(|_| CliError::usage(needs))?);
+            }
+            other if from.is_none() => flags::path("export: ", &mut from, other)?,
+            other => flags::path("export: ", &mut file, other)?,
+        }
+    }
+    let (Some(from), Some(file)) = (from, file) else {
+        return Err(CliError::usage(
+            "export: give a project file and the place file to write",
+        ));
+    };
+    let mut place = PathBuf::from(from);
+    if has_ending(&place, "toml") {
+        place = place_of(&place, id)?;
+    } else if id.is_some() {
+        return Err(CliError::usage(
+            "export: --place is for a placewright.toml, which has several places",
+        ));
+    }
+    if has_ending(&place, "rbxl") || has_ending(&place, "rbxlx") {
+        let place = place.display();
+        return Err(CliError::failed(format!(
+            "`{place}` is a place file already, and no project folder"
+        )));
+    }
+    // The folder alone would be a place without its world, which nobody means to open.
+    if let Some(world) = placewright_project::alone(&place).world {
+        return Err(CliError::failed(format!(
+            "`{}` takes its world from `{}`, and the two cannot be exported as one place yet",
+            place.display(),
+            world.display()
+        )));
+    }
+    let failed = |why: placewright_project::Problem| CliError::failed(why.to_string());
+    let mut project = placewright_project::read(&place).map_err(failed)?;
+    let classes = Rc::new(placewright_classdata::class_db());
+    let written = project.write_place(&classes, Path::new(file));
+    for warning in &project.warnings {
+        eprintln!("placewright: warning: {warning}");
+    }
+    written.map_err(failed)?;
+    crate::print(&format!("wrote {} to {file}\n", place.display()))
+}
+
+fn has_ending(path: &Path, ending: &str) -> bool {
+    path.extension()
+        .is_some_and(|its| its.eq_ignore_ascii_case(ending))
+}
+
+/// Where a game's place of this id is, or its start place.
+fn place_of(game: &Path, id: Option<u64>) -> Result<PathBuf, CliError> {
+    let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
+    let entry = game
+        .places
+        .iter()
+        .find(|place| id.map_or(place.start, |id| place.id == id));
+    let entry = entry.ok_or_else(|| {
+        let ids: Vec<String> = game.places.iter().map(|it| it.id.to_string()).collect();
+        let ids = ids.join(", ");
+        CliError::failed(match id {
+            Some(id) => format!("the game has no place {id}. Its places are {ids}"),
+            None => format!("the game has no start place. Give --place one of {ids}"),
+        })
+    })?;
+    Ok(game.place_path(entry))
+}

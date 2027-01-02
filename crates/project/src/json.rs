@@ -1,10 +1,17 @@
 //! JSON with comments and trailing commas, as project, model and meta files are written.
 //! Every value knows its line, for the errors, and a number keeps its text.
 
-/// A value and the line it starts on, counted from 1.
+use std::ops::Range;
+
+/// A value, and where it is in the text.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Node {
+    /// The line it starts on, counted from 1.
     pub line: usize,
+    /// Where it is in the text, in bytes, a byte order mark not counted.
+    pub span: Range<usize>,
+    /// Where the name of the field it is the value of starts, or it itself for any other.
+    pub from: usize,
     pub value: Json,
 }
 
@@ -21,6 +28,16 @@ pub(crate) enum Json {
 }
 
 impl Node {
+    /// A value that is in no text yet.
+    pub fn new(value: Json) -> Node {
+        Node {
+            line: 0,
+            span: 0..0,
+            from: 0,
+            value,
+        }
+    }
+
     /// What the value is, for a message.
     pub fn kind(&self) -> &'static str {
         match &self.value {
@@ -162,7 +179,7 @@ impl Parser<'_> {
     }
 
     fn value(&mut self) -> Result<Node, Fault> {
-        let line = self.line;
+        let (line, from) = (self.line, self.at);
         let value = match self.peek() {
             None => return Err(self.fault("the file ends where a value should be")),
             Some('{') => self.within(Self::object)?,
@@ -171,7 +188,12 @@ impl Parser<'_> {
             Some('-' | '0'..='9') => self.number()?,
             Some(_) => self.word()?,
         };
-        Ok(Node { line, value })
+        Ok(Node {
+            line,
+            span: from..self.at,
+            from,
+            value,
+        })
     }
 
     fn within(&mut self, read: fn(&mut Self) -> Result<Json, Fault>) -> Result<Json, Fault> {
@@ -222,13 +244,15 @@ impl Parser<'_> {
             if self.peek() != Some('"') {
                 return Err(self.fault("a field whose name is not in double quotes"));
             }
+            let from = self.at;
             let name = self.string()?;
             self.skip()?;
             if !self.eat(':') {
                 return Err(self.fault(format!("no `:` after \"{name}\"")));
             }
             self.skip()?;
-            fields.push((name, self.value()?));
+            let value = self.value()?;
+            fields.push((name, Node { from, ..value }));
             more = self.another('}')?;
         }
         Ok(Json::Object(fields))

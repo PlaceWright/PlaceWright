@@ -19,6 +19,7 @@ rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }
 rustc-hash.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-testkit.workspace = true
 placewright-classdata.workspace = true
 

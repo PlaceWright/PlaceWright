@@ -22,8 +22,9 @@ toml_edit.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
-placewright-roles = { workspace = true, features = ["conformance"] }
-placewright-testkit = { workspace = true, features = ["keys"] }
+placewright-unify.workspace = true
+placewright-roles.workspace = true
+placewright-testkeys.workspace = true
 
 [lints]
 workspace = true

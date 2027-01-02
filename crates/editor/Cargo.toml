@@ -33,6 +33,7 @@ toml_edit.workspace = true
 rbx_types.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-script.workspace = true
 placewright-server.workspace = true
 placewright-testkit.workspace = true
