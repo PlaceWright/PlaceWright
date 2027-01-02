@@ -530,3 +530,38 @@ fn a_place_played_by_itself_has_the_world_its_game_gives_it() {
     let opened = found.open(&classes()).unwrap();
     assert!(find(&opened.model, "Workspace.Floor.Paint").is_some());
 }
+
+/// A project that scales a text the world has unwrapped, as Rojo's sets it in Studio.
+#[test]
+fn what_a_property_sets_along_with_it_is_set_over_the_world() {
+    let dir = project(
+        "pulls",
+        r#"{ "$className": "DataModel", "ReplicatedStorage": {
+            "Scaled": { "$className": "TextLabel", "$properties": { "TextScaled": true } },
+            "Plain": { "$className": "TextLabel", "$properties": { "TextWrapped": false } } } }"#,
+        &[],
+    );
+    let label = |name: &str, on: bool| {
+        format!(
+            r#"<Item class="TextLabel" referent="{name}"><Properties>
+                <string name="Name">{name}</string><bool name="TextScaled">{on}</bool>
+                <bool name="TextWrapped">{on}</bool></Properties></Item>"#
+        )
+    };
+    let world = format!(
+        r#"<roblox version="4"><Item class="ReplicatedStorage" referent="R"><Properties>
+            <string name="Name">ReplicatedStorage</string></Properties>{}{}</Item></roblox>"#,
+        label("Scaled", false),
+        label("Plain", true),
+    );
+    let file = dir.join("World.rbxlx");
+    fs::write(&file, world).unwrap();
+    let model = laid(&dir).model;
+    for (name, is) in [("Scaled", true), ("Plain", false)] {
+        for property in ["TextScaled", "TextWrapped"] {
+            let path = format!("ReplicatedStorage.{name}");
+            assert_eq!(get(&model, &path, property), Value::Bool(is), "{path}");
+        }
+    }
+    is_exported(&dir, &file);
+}

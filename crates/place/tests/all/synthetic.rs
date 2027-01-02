@@ -480,3 +480,31 @@ fn instances_from_elsewhere_load_as_if_from_a_file() {
     let held = model.model.children(model.holder.unwrap()).unwrap();
     assert_eq!(held.len(), top.len());
 }
+
+/// A file that states `TextScaled` without `TextWrapped` gets both, and one that clears
+/// `TextWrapped` has neither, as Studio reads the two in the order it writes them.
+#[test]
+fn scaled_text_loads_wrapped() {
+    for (scaled, wrapped, is) in [
+        (Some(true), Some(false), [false, false]),
+        (Some(true), Some(true), [true, true]),
+        (Some(false), Some(true), [false, true]),
+        (Some(true), None, [true, true]),
+        (None, Some(true), [false, true]),
+    ] {
+        let mut label = InstanceBuilder::new("TextLabel");
+        for (name, value) in [("TextScaled", scaled), ("TextWrapped", wrapped)] {
+            if let Some(value) = value {
+                label = label.with_property(name, value);
+            }
+        }
+        let storage = InstanceBuilder::new("ReplicatedStorage").with_child(label);
+        let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(storage));
+        for bytes in [binary(&dom), xml(&dom)] {
+            let model = load(&bytes, &classes()).unwrap();
+            let label = "ReplicatedStorage.TextLabel";
+            let found = ["TextScaled", "TextWrapped"].map(|name| get(&model, label, name));
+            assert_eq!(found, is.map(Value::Bool), "{scaled:?} {wrapped:?}");
+        }
+    }
+}

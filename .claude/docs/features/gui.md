@@ -40,7 +40,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Active`, `Interactable` | Built | |
 | `AbsolutePosition`, `AbsoluteSize`, `AbsoluteRotation` | Built | Worked out when read |
 | `GuiState` | Built | |
-| `InputSink`, `Draggable` | Built | |
+| `InputSink`, `Draggable` | Built | `Draggable` needs `Active`, and [some things over it stop a drag](../design/gui.md#dragging) |
 | `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Built | |
 | `AutoLocalize`, `RootLocalizationTable` | Built | [How](../design/localization.md#the-interface) |
 
@@ -82,7 +82,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `Text`, `ContentText`, `RichText` | Built | Every tag of the public guide. [Emoji](../design/text.md#emoji) on Android alone |
 | `FontFace`, `Font` | Partial | Every font Roblox names, each drawn with [an open font](../design/text.md#the-families). Characters of other scripts are drawn with [the system's fonts](../design/text.md#characters-our-fonts-lack), so they look a little different from one device to another |
-| `TextSize`, `TextScaled`, `TextWrapped`, `LineHeight` | Built | The older names `FontSize` and `TextWrap` too |
+| `TextSize`, `TextScaled`, `TextWrapped`, `LineHeight` | Built | The older names `FontSize` and `TextWrap` too. `TextScaled` [sets `TextWrapped`](../design/values-and-class-data.md#linked-properties) |
 | `TextXAlignment`, `TextYAlignment`, `TextDirection`, `TextTruncate` | Built | |
 | `MaxVisibleGraphemes` | Built | |
 | `TextColor3`, `TextTransparency`, `TextStrokeColor3`, `TextStrokeTransparency` | Built | |

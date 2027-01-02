@@ -505,3 +505,82 @@ fn the_axes_of_a_drag_detector_are_its_orientation() {
     near(&model, "Axis", [1.0, 0.0, 0.0]);
     near(&model, "SecondaryAxis", [0.0, 1.0, 0.0]);
 }
+
+/// Every way to set `TextScaled` and `TextWrapped`, as measured in Studio: what each
+/// comes to, and what fires in which order. `TextWrap` never tells of itself.
+#[test]
+fn scaled_text_is_wrapped() {
+    const NAMES: [&str; 3] = ["TextScaled", "TextWrapped", "TextWrap"];
+    let (scaled, wrapped) = ("TextScaled", "TextWrapped");
+    // Before, what is set and to what, after, and what fires.
+    type Row = (
+        [bool; 2],
+        &'static str,
+        bool,
+        [bool; 2],
+        &'static [&'static str],
+    );
+    let rows: [Row; 12] = [
+        (
+            [false, false],
+            scaled,
+            true,
+            [true, true],
+            &["TextScaled", "TextWrapped"],
+        ),
+        ([false, false], scaled, false, [false, false], &[]),
+        (
+            [false, false],
+            wrapped,
+            true,
+            [false, true],
+            &["TextWrapped"],
+        ),
+        ([false, false], wrapped, false, [false, false], &[]),
+        ([false, true], scaled, true, [true, true], &["TextScaled"]),
+        ([false, true], scaled, false, [false, true], &[]),
+        ([false, true], wrapped, true, [false, true], &[]),
+        (
+            [false, true],
+            wrapped,
+            false,
+            [false, false],
+            &["TextWrapped"],
+        ),
+        ([true, true], scaled, true, [true, true], &[]),
+        ([true, true], scaled, false, [false, true], &["TextScaled"]),
+        ([true, true], wrapped, true, [true, true], &[]),
+        (
+            [true, true],
+            wrapped,
+            false,
+            [false, false],
+            &["TextWrapped", "TextScaled"],
+        ),
+    ];
+    let mut model = model();
+    for class in ["TextLabel", "TextButton", "TextBox"] {
+        for (before, name, to, after, fires) in rows {
+            let older = (name == wrapped).then_some("TextWrap");
+            for name in [Some(name), older].into_iter().flatten() {
+                let case = format!("{class} {before:?}, {name} = {to}");
+                let label = model.create(class).unwrap();
+                model.set(label, wrapped, Value::Bool(before[1])).unwrap();
+                model.set(label, scaled, Value::Bool(before[0])).unwrap();
+                let log = record(&mut model, label, &NAMES);
+                model.set(label, name, Value::Bool(to)).unwrap();
+                let is = [scaled, wrapped].map(|name| model.get(label, name).unwrap());
+                assert_eq!(is, after.map(Value::Bool), "{case}");
+                assert_eq!(fired(&mut model, &log), each(fires), "{case}");
+
+                let copy = model.clone_tree(label).unwrap();
+                let is = [scaled, wrapped].map(|name| model.get(copy, name).unwrap());
+                assert_eq!(is, after.map(Value::Bool), "a copy of {case}");
+            }
+        }
+    }
+    let label = text_label(&mut model);
+    model.set(label, scaled, Value::Bool(true)).unwrap();
+    model.reset(label, wrapped).unwrap();
+    assert_eq!(model.get(label, scaled), Ok(Value::Bool(false)));
+}

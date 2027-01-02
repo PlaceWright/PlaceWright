@@ -371,3 +371,91 @@ fn a_second_client_sees_the_first_player_but_not_what_is_only_that_players() {
     assert!(find(&bob, "Players.Bob.PlayerGui").is_some());
     assert!(find(&bob, "Players.Bob.Backpack").is_some());
 }
+
+/// What a server sets of `TextScaled` and `TextWrapped` comes to the same on the client,
+/// each change told once and in Studio's order.
+#[test]
+fn scaled_and_wrapped_text_arrive_together_and_are_told_once() {
+    let mut pair = Pair::new();
+    pair.enter();
+    pair.server.run_source(
+        "make",
+        r#"
+        local folder = Instance.new("Folder")
+        folder.Name = "Texts"
+        for _, kind in { "FF", "FT", "TT" } do
+            for number = 1, 5 do
+                local label = Instance.new("TextLabel")
+                label.Name = kind .. number
+                label.TextWrapped = kind ~= "FF"
+                if kind == "TT" then label.TextScaled = true end
+                label.Parent = folder
+            end
+        end
+        folder.Parent = workspace
+        "#,
+    );
+    pair.frames(5);
+    pair.client.runtime.run_source(
+        "watch",
+        r#"
+        _G.told = {}
+        for _, label in workspace.Texts:GetChildren() do
+            assert((label.TextScaled and "T" or "F") .. (label.TextWrapped and "T" or "F")
+                == label.Name:sub(1, 2))
+            _G.told[label.Name] = {}
+            label.Changed:Connect(function(name) table.insert(_G.told[label.Name], name) end)
+        end
+        "#,
+    );
+    pair.server.run_source(
+        "set",
+        r#"
+        local t = workspace.Texts
+        t.FF1.TextScaled = true
+        t.FF2.TextWrapped = true
+        t.FF3.TextScaled = true t.FF3.TextScaled = false
+        t.FF4.TextScaled = true t.FF4.TextWrapped = false
+        t.FT1.TextScaled = true
+        t.FT2.TextWrapped = false
+        t.FT3.TextScaled = true t.FT3.TextWrapped = false
+        t.FT4.TextWrapped = false t.FT4.TextScaled = true
+        t.TT1.TextScaled = false
+        t.TT2.TextWrapped = false
+        t.TT3.TextWrapped = false t.TT3.TextWrapped = true
+        t.TT4.TextWrapped = false t.TT4.TextScaled = true
+        "#,
+    );
+    pair.frames(10);
+    pair.client.runtime.run_source(
+        "tell",
+        r#"
+        local labels = workspace.Texts:GetChildren()
+        table.sort(labels, function(a, b) return a.Name < b.Name end)
+        for _, label in labels do
+            local is = (label.TextScaled and "T" or "F") .. (label.TextWrapped and "T" or "F")
+            print(label.Name, is, table.concat(_G.told[label.Name], " "))
+        end
+        "#,
+    );
+    assert_eq!(
+        pair.printed(),
+        [
+            "FF1 TT TextScaled TextWrapped",
+            "FF2 FT TextWrapped",
+            "FF3 FT TextWrapped",
+            "FF4 FF ",
+            "FF5 FF ",
+            "FT1 TT TextScaled",
+            "FT2 FF TextWrapped",
+            "FT3 FF TextWrapped",
+            "FT4 TT TextScaled",
+            "FT5 FT ",
+            "TT1 FT TextScaled",
+            "TT2 FF TextWrapped TextScaled",
+            "TT3 FT TextScaled",
+            "TT4 TT ",
+            "TT5 TT ",
+        ]
+    );
+}

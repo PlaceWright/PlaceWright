@@ -126,7 +126,8 @@ fn is_of(link: &PropertyLink, name: &str) -> bool {
 
 /// Sets what `ours` states over what `theirs` does, whole: an attribute or a tag that only
 /// theirs has is gone. What ours states of a view, as `Position`, leaves the rest of what it
-/// is a view of.
+/// is a view of. What ours sets along with what it states, as `TextScaled` does
+/// `TextWrapped`, it sets over theirs too.
 pub(crate) fn set_over(theirs: &mut Instance, mut ours: Properties, classes: &ClassDb) {
     let class = theirs.class;
     let called = |name: &str| called(&class, name).to_owned();
@@ -147,6 +148,13 @@ pub(crate) fn set_over(theirs: &mut Instance, mut ours: Properties, classes: &Cl
         let default = default.cloned().unwrap_or(Value::Nil);
         let before = stored(classes, &class, link, &theirs.properties, default);
         let now = stored(classes, &class, link, &ours, before);
+        for pull in link.pulls.iter().filter(|pull| pull.when == now) {
+            if !names.iter().any(|name| **name == *pull.name) {
+                made.extend(
+                    held(&class, &pull.name, &pull.to).map(|to| (pull.name.to_string(), to)),
+                );
+            }
+        }
         if let Some(of) = in_file(&class, link, &now) {
             ours.retain(|name, _| !is_of(link, &called(name)));
             theirs

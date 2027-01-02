@@ -448,6 +448,8 @@ impl Gui {
             response.sunk = true;
             return response;
         }
+        let left = button == MouseButton::Left;
+        let dragged = left.then(|| self.draggable(&targets, false)).flatten();
         let (reached, sunk) = self.reached(targets);
         self.input.sunk[nth] = sunk;
         response.sunk = sunk;
@@ -463,7 +465,7 @@ impl Gui {
                     .is_some_and(|object| object.kind == Kind::Box && object.active)
             });
             self.input.held_on = reached.iter().map(|target| target.id).collect();
-            if let Some(index) = self.draggable(&reached, false) {
+            if let Some(index) = dragged {
                 if let Some(point) = self.point_in(self.tree.get(index).layer) {
                     let hand = Hand::Mouse;
                     self.take_hold(hand, index, point, told(pixel), &mut response.fires);
