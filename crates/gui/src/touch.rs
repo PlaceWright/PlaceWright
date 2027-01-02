@@ -1,13 +1,13 @@
 //! What fingers do to the interface. Each finger presses and scrolls for itself, and
 //! none leaves a pointer behind.
 
-use placewright_core::input::TouchPhase;
+use placewright_core::input::{MouseButton, TouchPhase};
 use placewright_core::value::vector::{length, sub};
 use placewright_core::{DataModel, InstanceId};
 
 use crate::drag::{told, Hand};
 use crate::gesture::{HOLD, SLACK};
-use crate::input::{fire, Input, Target};
+use crate::input::{fire, Act, Input, Target};
 use crate::paging::Turn;
 use crate::style::{Kind, LayoutKind};
 use crate::tree::State;
@@ -58,7 +58,12 @@ pub(crate) struct Finger {
     since: f32,
     speed: [f32; 2],
     over: Vec<InstanceId>,
+    /// The uppermost button it came down on, and every one a tap clicks: those with
+    /// `Active` off let it on to the next.
     pressed: Option<InstanceId>,
+    clicks: Vec<InstanceId>,
+    /// Whether a button was told `MouseButton1Down`.
+    down: bool,
     /// The text box it came down on.
     boxed: Option<InstanceId>,
     sunk: bool,
@@ -133,22 +138,58 @@ impl Gui {
     /// The objects a press at a pixel reaches, the uppermost first, and whether the last
     /// of them takes it.
     pub fn pressed_at(&mut self, pixel: [f32; 2], blocked: Blocked) -> (Vec<InstanceId>, bool) {
-        let targets = self.under(pixel, blocked);
+        let targets = self.hearing(pixel, blocked);
         let (reached, sunk) = self.reached(targets);
         (reached.iter().map(|target| target.id).collect(), sunk)
+    }
+
+    /// Whether the interface takes what the mouse, or a finger if that was last used,
+    /// presses at a pixel.
+    pub fn is_taken_at(&mut self, pixel: [f32; 2], blocked: Blocked) -> bool {
+        if self.by_finger {
+            return self.pressed_at(pixel, blocked).1;
+        }
+        let targets = self.hearing(pixel, blocked);
+        self.comes_to(targets, Act::Press(MouseButton::Left)).1
+    }
+
+    /// The button told `MouseButton1Down` and `MouseButton1Up` of a finger. As in Studio
+    /// that goes through an `Active` frame in its layer, which a click does not, and
+    /// through any text box.
+    fn button_for_finger(&self, targets: &[Target]) -> Option<InstanceId> {
+        let mut targets = targets.to_vec();
+        targets.retain(|target| {
+            let object = self.tree.object(target.index);
+            object.is_some_and(|object| object.kind != Kind::Box)
+        });
+        let (found, _) = self.comes_to(targets, Act::Press(MouseButton::Left));
+        self.button(&found).map(|(target, _)| target.id)
+    }
+
+    /// The buttons among the targets, and whether each is `Active`.
+    fn buttons(&self, targets: &[Target]) -> Vec<(InstanceId, bool)> {
+        let one = |target: &Target| self.button(std::slice::from_ref(target));
+        let found = targets.iter().filter_map(one);
+        found.map(|(target, active)| (target.id, active)).collect()
     }
 
     fn touch_began(&mut self, id: u64, pixel: [f32; 2], blocked: Blocked) -> Response {
         let mut response = Response::default();
         self.by_finger = true;
-        let targets = self.under(pixel, blocked);
+        let under = self.under(pixel, blocked);
+        let hauled = self.draggable(&self.past_tools(under), true);
+        let targets = self.hearing(pixel, blocked);
         let targets = self.past_tools(targets);
         for target in &targets {
             let enters = Carries::Point(told(pixel));
             response.fires.push(fire(target.id, "MouseEnter", enters));
         }
         let over = targets.iter().map(|target| target.id).collect();
-        let hauled = self.draggable(&targets, true);
+        let down = self.button_for_finger(&targets);
+        if let Some(down) = down {
+            let at = Carries::Point(told(pixel));
+            response.fires.push(fire(down, "MouseButton1Down", at));
+        }
         let (reached, sunk) = self.reached(targets);
         for target in &reached {
             let began = fire(target.id, "InputBegan", Carries::Input);
@@ -191,11 +232,9 @@ impl Gui {
         if boxed.is_none() || boxed != self.focused() {
             self.leave(false, &mut response.fires);
         }
-        let pressed = self.button(&reached).map(|(target, _)| target.id);
+        let clicks: Vec<InstanceId> = self.buttons(&reached).iter().map(|(id, _)| *id).collect();
+        let pressed = clicks.first().copied();
         if let Some(pressed) = pressed {
-            let down = Carries::Point(told(pixel));
-            let down = fire(pressed, "MouseButton1Down", down);
-            response.fires.push(down);
             self.set_state(pressed, State::Press);
         }
         let sunk = sunk || pull.is_some() || pages.is_some() || !free;
@@ -209,6 +248,8 @@ impl Gui {
             speed: [0.0; 2],
             over,
             pressed,
+            clicks,
+            down: down.is_some(),
             boxed,
             sunk,
             pull,
@@ -272,7 +313,7 @@ impl Gui {
         let Some(nth) = self.input.fingers.iter().position(|f| f.id == id) else {
             return response;
         };
-        let targets = self.under(pixel, blocked);
+        let targets = self.hearing(pixel, blocked);
         let mut finger = self.input.fingers[nth].clone();
         let step = sub(pixel, finger.now);
         let seconds = finger.since.max(1.0 / 240.0);
@@ -285,6 +326,8 @@ impl Gui {
             finger.held = None;
             // A finger that scrolls presses nothing.
             if finger.pull.is_some() || finger.pages.is_some() {
+                finger.clicks.clear();
+                finger.down = false;
                 if let Some(pressed) = finger.pressed.take() {
                     self.set_state(pressed, State::Idle);
                 }
@@ -378,30 +421,30 @@ impl Gui {
         for id in &finger.minded {
             self.set_state(*id, State::Idle);
         }
-        let targets = self.under(pixel, blocked);
+        let targets = self.hearing(pixel, blocked);
         let targets = self.past_tools(targets);
-        let (reached, _) = self.reached(targets);
-        for target in &reached {
-            let ended = fire(target.id, "InputEnded", Carries::Input);
-            response.fires.push(ended);
-        }
         if let Some(pressed) = finger.pressed {
             self.set_state(pressed, State::Idle);
         }
-        let button = self.button(&reached).filter(|_| whole);
-        if let Some((target, active)) = button {
-            if finger.pressed.is_some() || !finger.away {
-                let up = fire(target.id, "MouseButton1Up", place);
-                response.fires.push(up);
+        let up = self.button_for_finger(&targets);
+        if let Some(up) = up.filter(|_| whole && (finger.down || !finger.away)) {
+            response.fires.push(fire(up, "MouseButton1Up", place));
+        }
+        let (reached, _) = self.reached(targets);
+        for (id, active) in self.buttons(&reached) {
+            if !whole || !finger.clicks.contains(&id) {
+                continue;
             }
-            if finger.pressed == Some(target.id) {
-                let click = fire(target.id, "MouseButton1Click", Carries::Nothing);
-                response.fires.push(click);
-                if active {
-                    let told = fire(target.id, "Activated", Carries::Activated);
-                    response.fires.push(told);
-                }
+            if active {
+                let told = fire(id, "Activated", Carries::Activated);
+                response.fires.push(told);
             }
+            let click = fire(id, "MouseButton1Click", Carries::Nothing);
+            response.fires.push(click);
+        }
+        for target in &reached {
+            let ended = fire(target.id, "InputEnded", Carries::Input);
+            response.fires.push(ended);
         }
         if let Some(boxed) = finger.boxed.filter(|_| whole && !finger.away) {
             let target = reached.last().filter(|target| target.id == boxed);

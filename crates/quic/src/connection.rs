@@ -1,9 +1,9 @@
 //! One connection, native QUIC or WebTransport: the handle a game holds, the tasks on
 //! the endpoint's thread that move its bytes, and the native client's connector.
 
-use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::Instant;
 
 use bytes::Bytes;
 use placewright_transport::close::{HANDSHAKE_FAILED, PROTOCOL, TIMED_OUT, UNREACHABLE};
@@ -11,8 +11,8 @@ use placewright_transport::stream::{
     close_record, hop_record, message_header, Piece, StreamDecoder, MAX_MESSAGE, PREAMBLE,
 };
 use placewright_transport::{
-    lock, Carried, Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector,
-    QuicAddress, SendError, Side,
+    lock, Carried, Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, Inbox,
+    QuicAddress, Room, SendError, Side,
 };
 use quinn::{ConnectionError, RecvStream, SendStream, TransportErrorCode, VarInt};
 use tokio::sync::{mpsc, oneshot, Notify};
@@ -28,11 +28,20 @@ const H3_NO_ERROR: u64 = 0x100;
 /// The highest of the codes HTTP/3 and its parts give errors (QPACK's end at 0x3ff).
 const H3_LAST_CODE: u64 = 0x3ff;
 
+/// The most bytes of the reliable stream the other end may have under way or unread by us:
+/// `quinn`'s own, which fills 100 Mbit/s over a tenth of a second. It holds for all the
+/// streams of a connection together, so that those nobody reads take no memory of their
+/// own.
+const RECEIVE_WINDOW: u32 = 1_250_000;
+
+/// The most bytes of datagrams `quinn` keeps until our task has taken them, which it does
+/// at once.
+const DATAGRAMS_UNREAD: usize = 256 * 1024;
+
 /// What a connection's handle and its tasks share.
 pub(crate) struct Shared {
     state: ConnectionState,
-    reliable: VecDeque<Vec<u8>>,
-    unreliable: VecDeque<Vec<u8>>,
+    inbox: Inbox,
     /// The largest datagram the path took when the connection opened.
     path_max_datagram: Option<usize>,
     /// Over WebTransport, why the other end said it was closing, from its close record
@@ -42,6 +51,8 @@ pub(crate) struct Shared {
     open: Option<quinn::Connection>,
     /// The bytes of reliable messages that are not yet handed to `quinn`.
     unsent: usize,
+    /// When the message was queued that is being handed to `quinn`.
+    sending_since: Option<Instant>,
     /// How long the far side of a relay at the other end takes, in seconds, if there is
     /// one.
     beyond: Option<f64>,
@@ -52,15 +63,16 @@ pub(crate) struct Shared {
 pub(crate) type SharedRef = Arc<Mutex<Shared>>;
 
 impl Shared {
-    pub fn new(state: ConnectionState) -> SharedRef {
+    /// A connection's, with so much room for what arrives.
+    pub fn new(state: ConnectionState, room: Room) -> SharedRef {
         Arc::new(Mutex::new(Shared {
             state,
-            reliable: VecDeque::new(),
-            unreliable: VecDeque::new(),
+            inbox: Inbox::new(room),
             path_max_datagram: None,
             peer_close: None,
             open: None,
             unsent: 0,
+            sending_since: None,
             beyond: None,
             changed: Arc::default(),
         }))
@@ -77,10 +89,23 @@ impl Shared {
 
     /// The next message that has arrived on a channel.
     pub fn next(&mut self, channel: Channel) -> Option<Vec<u8>> {
-        match channel {
-            Channel::Reliable => self.reliable.pop_front(),
-            Channel::Unreliable => self.unreliable.pop_front(),
-        }
+        self.inbox.pop(channel)
+    }
+
+    /// Whether nothing waits on a channel.
+    pub fn is_empty(&self, channel: Channel) -> bool {
+        self.inbox.is_empty(channel)
+    }
+
+    fn arrived(&mut self, channel: Channel, message: Vec<u8>) {
+        self.inbox.push(channel, message);
+        self.changed.notify_one();
+    }
+
+    /// Whether the other end is hopelessly behind with what it is sent.
+    fn too_far_behind(&self, config: &QuicConfig) -> bool {
+        self.unsent > config.most_unsent
+            && (self.sending_since).is_some_and(|since| since.elapsed() > config.too_far_behind)
     }
 
     pub fn unsent(&self) -> usize {
@@ -125,7 +150,7 @@ pub(crate) fn queue(
         match channel {
             Channel::Reliable => {
                 shared.unsent += bytes.len();
-                Command::Reliable(bytes.to_vec())
+                Command::Reliable(bytes.to_vec(), Instant::now())
             }
             Channel::Unreliable => Command::Unreliable(Bytes::copy_from_slice(bytes)),
         }
@@ -155,6 +180,7 @@ pub(crate) fn set_closed(shared: &SharedRef, info: CloseInfo) {
     let mut shared = lock(shared);
     if !matches!(shared.state, ConnectionState::Closed(_)) {
         shared.state = ConnectionState::Closed(info);
+        shared.inbox.shut();
         shared.changed.notify_one();
     }
 }
@@ -266,7 +292,8 @@ impl RecvHalf {
 
 /// What a handle asks of its connection's tasks.
 pub(crate) enum Command {
-    Reliable(Vec<u8>),
+    /// A message, and when it was queued.
+    Reliable(Vec<u8>, Instant),
     Unreliable(Bytes),
     /// A relay's word on its far side, in seconds.
     Hop(f64),
@@ -308,6 +335,12 @@ impl QuicConnection {
     /// the fixed [`QUIC_MAX_DATAGRAM`], which is never more than this.
     pub fn path_max_datagram(&self) -> Option<usize> {
         lock(&self.shared).path_max_datagram
+    }
+
+    /// The bytes that have arrived on a channel and wait to be taken, with what each
+    /// message costs besides.
+    pub fn waiting(&self, channel: Channel) -> usize {
+        lock(&self.shared).inbox.waiting(channel)
     }
 }
 
@@ -355,12 +388,15 @@ impl Drop for QuicConnection {
     }
 }
 
-/// The `quinn` settings both ends share: the idle timeout, the keep-alive, and how
-/// many streams the other end may open.
+/// The `quinn` settings both ends share: the idle timeout, the keep-alive, how much may
+/// arrive unread, and how many streams the other end may open.
 pub(crate) fn transport(config: &QuicConfig, bidi: u32, uni: u32) -> Arc<quinn::TransportConfig> {
     let mut transport = quinn::TransportConfig::default();
     transport.max_idle_timeout(quinn::IdleTimeout::try_from(config.idle_timeout).ok());
     transport.keep_alive_interval(Some(config.keep_alive_interval));
+    transport.stream_receive_window(VarInt::from_u32(RECEIVE_WINDOW));
+    transport.receive_window(VarInt::from_u32(RECEIVE_WINDOW));
+    transport.datagram_receive_buffer_size(Some(DATAGRAMS_UNREAD));
     transport.max_concurrent_bidi_streams(VarInt::from_u32(bidi));
     transport.max_concurrent_uni_streams(VarInt::from_u32(uni));
     Arc::new(transport)
@@ -432,7 +468,7 @@ pub(crate) fn handshake_info(address: &str, error: &ConnectionError) -> CloseInf
 }
 
 enum Write {
-    Message(Vec<u8>),
+    Message(Vec<u8>, Instant),
     Hop(f64),
     /// The close record, then the end of the stream (WebTransport).
     Close(u32, String),
@@ -445,14 +481,19 @@ enum Write {
 /// A close is a short exchange, so that nothing sent before it is lost: the closing
 /// end finishes its stream, over WebTransport after a close record; the other end,
 /// having read everything, finishes its own; and the closing end, having read that,
-/// closes the connection with the code. It waits at most `linger` for the other end.
+/// closes the connection with the code. It waits at most the linger for the other end.
+///
+/// What arrives is read only while there is room for it, so QUIC's flow control holds the
+/// reliable stream at the other end. Datagrams, keep-alives and the close have no part in
+/// that and go on. `largest` is the largest message taken.
 pub(crate) async fn run(
     link: Link,
     send: SendHalf,
     recv: RecvHalf,
     shared: SharedRef,
     mut commands: mpsc::UnboundedReceiver<Command>,
-    linger: Duration,
+    config: &QuicConfig,
+    largest: usize,
 ) {
     let connection = link.quic().clone();
     {
@@ -463,7 +504,7 @@ pub(crate) async fn run(
     let (finished, mut peer_finished) = oneshot::channel();
     let reader = tokio::spawn(read_stream(
         recv,
-        link.close_records(),
+        StreamDecoder::new(link.close_records()).taking_at_most(largest),
         shared.clone(),
         connection.clone(),
         finished,
@@ -478,8 +519,13 @@ pub(crate) async fn run(
     let close = loop {
         tokio::select! {
             command = commands.recv() => match command {
-                Some(Command::Reliable(bytes)) => {
-                    let _ = writes.send(Write::Message(bytes));
+                Some(Command::Reliable(bytes, queued)) => {
+                    let _ = writes.send(Write::Message(bytes, queued));
+                    if lock(&shared).too_far_behind(config) {
+                        let why = "the connection is too slow for the game";
+                        set_closed(&shared, info(Side::Local, TIMED_OUT, why));
+                        break Some((TIMED_OUT, why.to_owned()));
+                    }
                 }
                 Some(Command::Unreliable(bytes)) => link.send_datagram(bytes),
                 Some(Command::Hop(seconds)) => {
@@ -513,7 +559,7 @@ pub(crate) async fn run(
         };
         let _ = writes.send(last);
         if !peer_has_finished {
-            let _ = tokio::time::timeout(linger, &mut peer_finished).await;
+            let _ = tokio::time::timeout(config.close_linger, &mut peer_finished).await;
         }
         connection.close(VarInt::from_u32(code), reason.as_bytes());
     }
@@ -533,11 +579,11 @@ pub(crate) async fn run(
     writer.abort();
 }
 
-/// Reads the reliable stream with a [`StreamDecoder`]. Says so on `finished` when the
-/// other end finishes the stream between two messages.
+/// Reads the reliable stream with a [`StreamDecoder`], while there is room for what comes.
+/// Says so on `finished` when the other end finishes the stream between two messages.
 async fn read_stream(
     mut recv: RecvHalf,
-    close_records: bool,
+    mut decoder: StreamDecoder,
     shared: SharedRef,
     connection: quinn::Connection,
     finished: oneshot::Sender<()>,
@@ -546,18 +592,16 @@ async fn read_stream(
         set_closed(&shared, info(Side::Local, PROTOCOL, why));
         connection.close(VarInt::from_u32(PROTOCOL), why.as_bytes());
     };
-    let mut decoder = StreamDecoder::new(close_records);
     let mut buffer = vec![0; 64 * 1024];
     loop {
+        poll_fn(|context| lock(&shared).inbox.poll_room(context)).await;
         match recv.quic().read(&mut buffer).await {
             Ok(Some(read)) => match decoder.push(&buffer[..read]) {
                 Ok(pieces) => {
                     for piece in pieces {
                         match piece {
                             Piece::Message(bytes) => {
-                                let mut shared = lock(&shared);
-                                shared.reliable.push_back(bytes);
-                                shared.changed.notify_one();
+                                lock(&shared).arrived(Channel::Reliable, bytes);
                             }
                             Piece::Hop(seconds) => lock(&shared).beyond = Some(seconds),
                             Piece::Close { code, reason } => {
@@ -586,11 +630,7 @@ async fn read_stream(
 async fn read_datagrams(link: Link, shared: SharedRef, session_closed: oneshot::Sender<()>) {
     loop {
         match link.read_datagram().await {
-            Ok(bytes) => {
-                let mut shared = lock(&shared);
-                shared.unreliable.push_back(bytes);
-                shared.changed.notify_one();
-            }
+            Ok(bytes) => lock(&shared).arrived(Channel::Unreliable, bytes),
             Err(Some(said)) => {
                 set_peer_close(&shared, said);
                 let _ = session_closed.send(());
@@ -609,7 +649,8 @@ async fn write_stream(
     while let Some(write) = writes.recv().await {
         let stream = send.quic();
         match write {
-            Write::Message(bytes) => {
+            Write::Message(bytes, queued) => {
+                lock(&shared).sending_since = Some(queued);
                 let length = message_header(bytes.len());
                 if stream.write_all(&length).await.is_err()
                     || stream.write_all(&bytes).await.is_err()
@@ -618,6 +659,7 @@ async fn write_stream(
                 }
                 let mut shared = lock(&shared);
                 shared.unsent -= bytes.len();
+                shared.sending_since = None;
                 shared.changed.notify_one();
             }
             Write::Hop(seconds) => {

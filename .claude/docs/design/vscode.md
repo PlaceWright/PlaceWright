@@ -12,6 +12,7 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 | `projects.ts`, `places.ts` | Which `placewright.toml` and which of its places is worked on |
 | `program.ts`, `command.ts` | Where `placewright-cli` is, and running it |
 | `play.ts`, `link.ts`, `positions.ts` | Play, stop and restart; the link; problems; links in the terminal |
+| `debug.ts` | [Breakpoints](#breakpoints) |
 | `tests.ts`, `plan.ts` | The test view, by [`test --json`](tests-and-stories.md#placewright-cli-test) |
 | `source-map.ts` | When the source map is written again |
 
@@ -45,14 +46,46 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 | `game` | `playing`, or `waiting` until something is saved |
 | `problems` | A list, 200 at most and none twice: `severity`, `file`, `line`, `column`, `message`, and `compiled`, the `file` and `line` of the Luau where `file` is TypeScript |
 
-- **To `dev`:** `{"do":"restart"}` and `{"do":"stop"}`.
+- **To `dev`:** `{"do":"restart"}` and `{"do":"stop"}`, and what is said of [breakpoints](#breakpoints).
 - **Problems** are of three kinds, which go each when it is looked for again: what is wrong in the project's files, the compiler's errors, and the errors of scripts in this run of the game. An error's place is the one in its words, or else the first in its traceback. Where [the line of the TypeScript cannot be told](dev-runner.md#errors-name-the-source), `file` is the Luau.
 - **Of a game with several places,** what is wrong in each place's files is told. One that cannot be opened is an error, though the others are played.
 - **With [several players](dev-runner.md#several-players),** the errors that the servers and any player find are in the one list, with no word of who found them, and go when all start again.
 - **Changes are gathered** for 50 ms, so an error in each frame sends little.
 - **The extension** believes the file only as far as it has a port and 64 hexadecimal digits, since it may have come with somebody's folder.
 
-The editor's own link, and breakpoints, are to go the same way.
+The editor's own link is to go the same way.
+
+## Breakpoints
+
+What the player does is in [the dev runner](dev-runner.md#breakpoints), and with it what can be told of TypeScript. This is how VS Code is joined to it.
+
+- **The adapter** speaks VS Code's [debug adapter protocol](https://microsoft.github.io/debug-adapter-protocol/) and runs inside the extension, so there is no program more and no package of anybody else's.
+- **Run and Debug,** or F5, plays the game with `--wait-for-debugger`, and joins one that is played already. No `launch.json` is needed. In one, `launch` does that, and `attach` only joins.
+- **Each debugging has a connection of its own,** and its end is the end of it. Only one editor can debug a game at a time; another is told so.
+- **A thread, as VS Code has them,** is a side of the game: `Server of <place>` or `Player 1`. Any of them going on has them all go on. At a save the sides go and come anew, and the debugging stays.
+- **Stop** in VS Code's debug bar ends a game that Run and Debug started, and leaves one that it joined.
+- **Under the mouse** only names and paths are looked at, as anything else could run code of the game's. The watch list and the console take any expression.
+- **The extension says what `.luau` files are,** as VS Code lets a breakpoint be set only in a language it knows.
+
+Between the extension, `dev` and the player, over [the link](#the-link):
+
+| To `dev`, from the editor | |
+|---|---|
+| `{"do":"debug"}` | Asks to be the one that debugs. `{"event":"debugging"}` comes back, with a `problem` if it cannot be |
+| `breakpoints` | All that are set: `id`, `file`, `line` and `condition` of each. `dev` gives a player the names of the scripts for the file |
+| `go` | A `side`, and `how`: `on`, `over`, `into` or `out` |
+| `pause` | A `side` |
+| `ask` | A `side`, a `number`, and `what`: a `frame`, what is `inside` a value, or an `expression` |
+
+| From `dev` | |
+|---|---|
+| `side`, `gone` | A side of the game, by number and name |
+| `line` | Where a breakpoint is, or the `problem` with it |
+| `stopped` | The `side`, `why`, and `frames`, each with its `name`, `file` and `line` |
+| `going` | The side goes on |
+| `answer` | To an `ask`, by its `number` |
+
+A player says `{"do":"plays"}` in place of `debug`, and hears and says the same with script names for files and its own numbers for sides.
 
 ## Tests
 
@@ -80,8 +113,8 @@ The options are called what Rojo calls them, and [the map](project-folders.md#th
 - **What is installed has no package of anybody else's** and fetches nothing. To build it takes the TypeScript compiler (Apache-2.0) and the types of Node and of VS Code (MIT), at the versions and sums of `package-lock.json`, with no scripts of theirs run.
 - **`pack.mjs`** writes the `.vsix` itself, a zip with two small files of description, in the place of the usual tool and its hundred or so packages.
 - **The tests** run in Node with what the extension uses of VS Code standing in (`test/stand-in.ts`), and so open no window. They say nothing of whether VS Code itself does as the stand-in does.
-- **To try it in VS Code** use one of its own: the archive from Microsoft in an empty folder, with its own `--user-data-dir` and `--extensions-dir`. It writes outside those too: it makes itself what opens `vscode://` links, unless `urlProtocol` in its `product.json` is changed first.
+- **To try it in VS Code** use one of its own: the archive from Microsoft in an empty folder, with its own `--user-data-dir` and `--extensions-dir`. It writes outside those too: it makes itself what opens `vscode://` links, unless it runs with `VSCODE_PORTABLE` naming an empty folder that is there. Changing `urlProtocol` in its `product.json` alone may not do, as its programs hold another copy of that.
 
-**Seen in VS Code 1.151 on Windows:** a folder that is not trusted starts nothing; a script error becomes a problem at its line 2.3 s after Play and goes when it is mended; a roblox-ts project asks for trust in the terminal, and its errors and its compiler's are at their lines in the `.ts` files; tests of `@rbxts/lunit` 4.4.1 are listed, run and fail at their lines; `script.Parent.` and `workspace.` complete in the language server 1.71 with what is in the tree, the world's place file included; and restart and stop work after a long silence.
+**Seen in VS Code 1.151 on Windows:** a folder that is not trusted starts nothing; a script error becomes a problem at its line 2.3 s after Play and goes when it is mended; a roblox-ts project asks for trust in the terminal, and its errors and its compiler's are at their lines in the `.ts` files; tests of `@rbxts/lunit` 4.4.1 are listed, run and fail at their lines; `script.Parent.` and `workspace.` complete in the language server 1.71 with what is in the tree, the world's place file included; and restart and stop work after a long silence; and F5 with no `launch.json` plays the game and stops it at a line of a server script, of a client script with a condition and of a `.ts` file, with their variables, a step, and the same line again after a save.
 
 **Not seen:** a click by hand, macOS, Linux, a folder opened over SSH or in WSL, and editors built from VS Code.

@@ -14,6 +14,7 @@
 //!
 //! The design is in `.claude/docs/design/dev-runner.md`, under "The inspector".
 
+pub mod debug;
 mod hub;
 mod look;
 mod panel;

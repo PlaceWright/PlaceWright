@@ -43,6 +43,9 @@ pub use certificate::{
 pub use connection::{QuicConnection, QuicConnector};
 pub use driver::Driver;
 pub use listener::QuicListener;
+use placewright_transport::inbox::LARGEST_FROM_CLIENT;
+use placewright_transport::stream::MAX_MESSAGE;
+
 pub use placewright_transport::address::{QuicAddress, SCHEME};
 pub use relay::{Dialer, RelayEnd};
 pub use webtransport::WebTransportClient;
@@ -83,7 +86,25 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// it closes anyway.
 pub const CLOSE_LINGER: Duration = Duration::from_secs(1);
 
-/// The timings of one endpoint. Tests shorten them; a game uses the default.
+/// The most bytes of reliable messages that may wait to be sent for longer than
+/// [`TOO_FAR_BEHIND`].
+pub const MOST_UNSENT: usize = 16 * 1024 * 1024;
+
+/// How long, in time, an end may be behind with what it is sent reliably, once more than
+/// [`MOST_UNSENT`] waits for it. It is then closed with
+/// [`placewright_transport::close::TIMED_OUT`]. Either alone is no sign of anything: a
+/// large place is much at once, and a slow path is often a few seconds behind.
+pub const TOO_FAR_BEHIND: Duration = Duration::from_secs(120);
+
+/// The most connections a listener has at once, unless it is told how many players come.
+pub const MOST_CONNECTIONS: usize = 1000;
+
+/// How many connections a listener takes besides those of its players: of those who are
+/// joining, and of those who have left and whose close is under way.
+const SPARE_CONNECTIONS: usize = 128;
+
+/// The timings and limits of one endpoint. Tests change them; a client uses the default,
+/// and a game server [`QuicConfig::for_players`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuicConfig {
     pub idle_timeout: Duration,
@@ -94,6 +115,23 @@ pub struct QuicConfig {
     pub certificate_lifetime: Duration,
     /// How long a listener presents a certificate before it makes a new one.
     pub certificate_renewal: Duration,
+    /// The largest reliable message a listener's connections take.
+    pub largest_received: usize,
+    /// The most connections a listener has at once; more are refused.
+    pub most_connections: usize,
+    pub most_unsent: usize,
+    pub too_far_behind: Duration,
+}
+
+impl QuicConfig {
+    /// A game server's, which takes at most so many players, if it is told how many.
+    pub fn for_players(most: Option<usize>) -> QuicConfig {
+        QuicConfig {
+            largest_received: LARGEST_FROM_CLIENT,
+            most_connections: most.map_or(MOST_CONNECTIONS, |most| most + SPARE_CONNECTIONS),
+            ..QuicConfig::default()
+        }
+    }
 }
 
 impl Default for QuicConfig {
@@ -105,6 +143,10 @@ impl Default for QuicConfig {
             close_linger: CLOSE_LINGER,
             certificate_lifetime: CERTIFICATE_LIFETIME,
             certificate_renewal: CERTIFICATE_RENEWAL,
+            largest_received: MAX_MESSAGE,
+            most_connections: MOST_CONNECTIONS,
+            most_unsent: MOST_UNSENT,
+            too_far_behind: TOO_FAR_BEHIND,
         }
     }
 }

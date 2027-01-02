@@ -23,6 +23,7 @@ use crate::registry::{Action, Panel};
 use crate::saving::{Saved, Unsaved};
 use crate::selection::{Pick, Selection};
 use crate::settings::{PanelPrefers, Preferences};
+use crate::steady::Steady;
 use crate::theme::{Theme, Use};
 use crate::themes::Themes;
 use crate::view::Shown;
@@ -174,6 +175,7 @@ pub struct State {
     pub(crate) looking: bool,
     /// Whether the window does hold it. Then the camera goes by the mouse's own movement.
     pub(crate) cursor_held: bool,
+    pub(crate) steady: Steady,
     over: Option<Over>,
     opening: Option<Opening>,
     /// The project being made, while the person is asked how.
@@ -220,6 +222,7 @@ impl State {
             held: None,
             looking: false,
             cursor_held: false,
+            steady: Steady::default(),
             over: None,
             opening: None,
             making: None,

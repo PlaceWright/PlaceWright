@@ -7,6 +7,7 @@
 import * as vscode from "vscode";
 
 import { type Finder, ours } from "./command";
+import { debugging } from "./debug";
 import { Player } from "./play";
 import { Projects } from "./projects";
 import { SourceMap } from "./source-map";
@@ -25,6 +26,7 @@ export async function activate(context: vscode.ExtensionContext, program: Finder
         player,
         tests,
         map,
+        debugging(player),
         vscode.commands.registerCommand("placewright.choosePlace", () => projects.choose()),
     );
     return { projects, player, tests, map };

@@ -51,7 +51,7 @@ use placewright_roles::{
     LocalIdentity, Login, LoginAsk, LoginReply, PlaceId, PlayerKeys, RunningServer, ServerAddress,
     ServerId, ServerNotice, ServerReply, ServerSpec, UserId, BUILD_ID,
 };
-use placewright_script::{terminal_output, Outside, Stores};
+use placewright_script::{terminal_output, Outside, Runtime, Stores};
 use placewright_simulation::{
     details::DetailFeed, models::ModelFeed, sounds::SoundLengths, MeshFeed,
 };
@@ -785,8 +785,12 @@ fn coordinate(
     let launcher = InProcessLauncher::new(move |spec| {
         let identity = ServerIdentity::generate()?;
         let at = SocketAddr::new(ip, 0).to_string();
-        let listener = QuicListener::bind(&at, &identity, QuicConfig::default())
-            .map_err(|error| format!("cannot listen at {at}: {error}"))?;
+        let listener = QuicListener::bind(
+            &at,
+            &identity,
+            QuicConfig::for_players(Some(spec.max_players)),
+        )
+        .map_err(|error| format!("cannot listen at {at}: {error}"))?;
         let address = ServerAddress(listener.address_for(&ip.to_string()));
         servers.launch(spec, address, listener)
     });
@@ -1023,13 +1027,20 @@ fn start_server(
         Rc::new(move || clock.seconds())
     });
     let scripts = &setup.scripts;
-    let mut served = Served::start(model, listener, door, stores, sink, scripts, clock, || {
-        setup.failed.store(true, Ordering::Relaxed)
-    })?;
+    let before = |runtime: &Runtime| {
+        if let PlaceFrom::Source(source, Some(tool)) = &setup.place {
+            let name = source.place(spec.place).map(|it| it.alone.name.as_str());
+            tool.before(runtime, name.unwrap_or_default(), clock);
+        }
+    };
+    let fails = || setup.failed.store(true, Ordering::Relaxed);
+    let mut served = Served::start(
+        model, listener, door, stores, sink, scripts, clock, before, fails,
+    )?;
     if let PlaceFrom::Source(source, Some(tool)) = &setup.place {
         let alone = &source.place(spec.place)?.alone;
         let is_file = !placewright_project::is_project(&alone.place);
-        served.beside = Some(tool(Started {
+        served.beside = Some(tool.started(Started {
             place: spec.place,
             alone,
             file: is_file.then_some((alone.place.as_path(), there)),

@@ -37,7 +37,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Visible`, `ZIndex`, `ClipsDescendants` | Built | |
 | `BackgroundColor3`, `BackgroundTransparency` | Built | |
 | `BorderColor3`, `BorderSizePixel`, `BorderMode` | Built | |
-| `Active`, `Interactable` | Built | |
+| `Active`, `Interactable` | Built | [What each stops](../design/gui.md#input), for the mouse and for a finger |
 | `AbsolutePosition`, `AbsoluteSize`, `AbsoluteRotation` | Built | Worked out when read |
 | `GuiState` | Built | |
 | `InputSink`, `Draggable` | Built | `Draggable` needs `Active`, and [some things over it stop a drag](../design/gui.md#dragging) |
@@ -46,7 +46,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Event or method | Status | Note |
 |---|---|---|
-| `InputBegan`, `InputChanged`, `InputEnded` | Built | For the mouse and fingers |
+| `InputBegan`, `InputChanged`, `InputEnded` | Built | For the mouse and fingers, with [small differences](../design/known-gaps.md) for a finger that slides and for the wheel |
 | `MouseEnter`, `MouseLeave`, `MouseMoved`, `MouseWheelForward`, `MouseWheelBackward` | Built | |
 | `TweenPosition`, `TweenSize`, `TweenSizeAndPosition` | Built | See [tweens](../design/tweens.md) |
 | `TouchTap`, `TouchPan`, `TouchPinch`, `TouchRotate`, `TouchSwipe`, `TouchLongPress` | Built | |

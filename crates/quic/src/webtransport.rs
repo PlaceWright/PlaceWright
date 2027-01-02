@@ -9,6 +9,7 @@
 //! browser.
 
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use placewright_transport::close::{HANDSHAKE_FAILED, UNREACHABLE};
 use placewright_transport::stream::PREAMBLE;
@@ -29,6 +30,7 @@ pub(crate) async fn accept(
     connecting: quinn::Connecting,
     arrive: Sender<Accepted>,
     config: QuicConfig,
+    shaking: Arc<()>,
 ) {
     let session = async {
         let request = IncomingSessionFuture::with_quic_connecting(connecting)
@@ -52,6 +54,7 @@ pub(crate) async fn accept(
         let code = placewright_transport::close::PROTOCOL;
         return session.close(code.into(), why);
     };
+    drop(shaking);
     let remote = session.remote_address().to_string();
     deliver(
         Link::WebTransport(session),

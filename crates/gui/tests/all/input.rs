@@ -44,12 +44,12 @@ fn a_click_is_told_in_order_and_sunk() {
     assert_eq!(
         told,
         [
-            "B.InputBegan",
             "B.MouseButton1Down",
-            "B.InputEnded",
-            "B.MouseButton1Up",
+            "B.InputBegan",
             "B.MouseButton1Click",
-            "B.Activated"
+            "B.MouseButton1Up",
+            "B.Activated",
+            "B.InputEnded"
         ]
     );
     assert!(sunk);
@@ -97,7 +97,7 @@ fn a_press_let_go_elsewhere_is_no_click() {
         .button_down(&mut w.model, MouseButton::Left, false, &open);
     w.gui.pointer_moved(&mut w.model, at(205.0, 5.0), &open);
     let up = w.gui.button_up(MouseButton::Left, &open);
-    assert_eq!(w.told(&up.fires), ["B.InputEnded", "B.MouseButton1Up"]);
+    assert_eq!(w.told(&up.fires), ["B.MouseButton1Up", "A.InputEnded"]);
 }
 
 #[test]
@@ -257,6 +257,27 @@ fn a_gui_in_the_world_is_pressed_unless_something_hides_it() {
     let wall = |_: [f32; 3], _: [f32; 3]| Some(3.0);
     let gone = w.gui.pointer_moved(&mut w.model, middle, &wall);
     assert_eq!(w.told(&gone.fires)[0], "B.MouseLeave");
+    // The button takes a press through an `Active` frame, which takes none for itself.
+    let whole = [
+        ("Size", px(800, 400)),
+        ("ZIndex", Value::Int(5)),
+        ("Active", Value::Bool(true)),
+    ];
+    w.put(surface, "Frame", &whole);
+    w.refresh();
+    let [x, y] = middle;
+    for (x, on_button) in [(x, true), (x + 100.0, false)] {
+        let moved = w.gui.pointer_moved(&mut w.model, [x, y], &open);
+        assert!(!moved.sunk);
+        let down = w
+            .gui
+            .button_down(&mut w.model, MouseButton::Left, false, &open);
+        let told = w.told(&down.fires);
+        assert!(has(&told, "Frame.InputBegan"), "{told:?}");
+        assert_eq!(has(&told, "B.MouseButton1Down"), on_button);
+        assert_eq!(down.sunk, on_button);
+        w.gui.button_up(MouseButton::Left, &open);
+    }
 }
 
 #[test]
@@ -386,10 +407,10 @@ fn quick_clicks_are_counted_and_the_right_button_is_a_second_use() {
         .button_down(&mut w.model, MouseButton::Right, false, &open);
     let told = w.gui.button_up(MouseButton::Right, &open).fires;
     let expected = [
-        "B.InputEnded",
-        "B.MouseButton2Up",
         "B.MouseButton2Click",
         "B.SecondaryActivated",
+        "B.MouseButton2Up",
+        "B.InputEnded",
     ];
     assert_eq!(w.told(&told), expected);
 }
@@ -500,4 +521,253 @@ fn a_button_with_negative_size_takes_clicks_where_it_lies() {
     assert!(told.is_empty() && !sunk);
     let (told, sunk) = press(&mut w, 100.0, 80.0);
     assert!(told.is_empty() && !sunk);
+}
+
+/// What lies over a button at the top left corner.
+fn cover(w: &mut World, parent: InstanceId, class: &str, set: &[(&str, bool)]) -> InstanceId {
+    let cover = w.put(
+        parent,
+        class,
+        &[
+            ("Name", Value::string("Cover")),
+            ("Size", px(100, 40)),
+            ("ZIndex", Value::Int(5)),
+        ],
+    );
+    for (name, value) in set {
+        w.set(cover, name, Value::Bool(*value));
+    }
+    cover
+}
+
+/// A press and release at the corner with a mouse button: what was told, and whether
+/// each was kept from the game.
+fn push(w: &mut World, button: MouseButton) -> (Vec<String>, [bool; 2]) {
+    w.refresh();
+    w.gui.pointer_moved(&mut w.model, at(5.0, 5.0), &open);
+    let down = w.gui.button_down(&mut w.model, button, false, &open);
+    let up = w.gui.button_up(button, &open);
+    let fires: Vec<_> = down.fires.into_iter().chain(up.fires).collect();
+    (w.told(&fires), [down.sunk, up.sunk])
+}
+
+fn has(told: &[String], what: &str) -> bool {
+    told.iter().any(|told| told == what)
+}
+
+/// As measured in Studio, with a button under a cover beside it, and in a layer above it.
+#[test]
+fn what_covers_a_button_stops_the_mouse_or_does_not() {
+    const ON: &[(&str, bool)] = &[("Active", true)];
+    const OFF: &[(&str, bool)] = &[("Active", false)];
+    const OUT: &[(&str, bool)] = &[("Active", true), ("Interactable", false)];
+    const MODAL: &[(&str, bool)] = &[("Active", false), ("Modal", true)];
+    // The cover, whether it is told, and whether what is under it is clicked with the
+    // first button and with the second: beside it, and in a layer below.
+    let mut rows = vec![
+        ("TextButton", ON, true, [[false; 2]; 2]),
+        ("TextButton", OFF, true, [[false; 2]; 2]),
+        ("ImageButton", OFF, true, [[false; 2]; 2]),
+        ("TextButton", MODAL, true, [[false; 2]; 2]),
+        ("TextButton", OUT, false, [[true; 2]; 2]),
+        ("TextBox", ON, true, [[false, true], [false, false]]),
+        ("TextBox", OFF, true, [[false, true], [false, true]]),
+        ("TextBox", OUT, false, [[true; 2]; 2]),
+        ("Frame", OUT, false, [[true; 2]; 2]),
+    ];
+    for class in [
+        "Frame",
+        "ScrollingFrame",
+        "CanvasGroup",
+        "ImageLabel",
+        "TextLabel",
+        "ViewportFrame",
+    ] {
+        rows.push((class, ON, true, [[true; 2], [false; 2]]));
+        rows.push((class, OFF, true, [[true; 2]; 2]));
+    }
+    for (class, set, is_told, clicks) in rows {
+        for (above, clicks) in [false, true].into_iter().zip(clicks) {
+            let buttons = [(MouseButton::Left, 1), (MouseButton::Right, 2)];
+            for ((button_of, number), clicked) in buttons.into_iter().zip(clicks) {
+                let mut w = World::new();
+                let screen = w.screen;
+                button(&mut w, "Under", screen, 0, 0);
+                let over = if above { w.another_screen(5.0) } else { screen };
+                cover(&mut w, over, class, set);
+                let (told, sunk) = push(&mut w, button_of);
+                let what = format!("{class} {set:?} above: {above}, {button_of:?}: {told:?}");
+                // Something took it, be it the cover or the button.
+                assert_eq!(sunk, [true; 2], "{what}");
+                for event in ["InputBegan", "InputEnded"] {
+                    assert_eq!(has(&told, &format!("Cover.{event}")), is_told, "{what}");
+                    assert_eq!(has(&told, &format!("Under.{event}")), clicked, "{what}");
+                }
+                for event in ["Down", "Up", "Click"] {
+                    let name = format!("Under.MouseButton{number}{event}");
+                    assert_eq!(has(&told, &name), clicked, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn what_the_game_gets_of_a_press_on_one_object() {
+    for (class, active, left, right) in [
+        ("Frame", true, true, true),
+        ("Frame", false, false, false),
+        ("ScrollingFrame", false, false, false),
+        ("TextButton", false, true, true),
+        ("TextBox", true, true, true),
+        ("TextBox", false, true, false),
+    ] {
+        let mut w = World::new();
+        let screen = w.screen;
+        let id = cover(&mut w, screen, class, &[("Active", active)]);
+        assert_eq!(push(&mut w, MouseButton::Right).1, [right; 2], "{class}");
+        assert_eq!(push(&mut w, MouseButton::Left).1, [left; 2], "{class}");
+        let typed = (class == "TextBox").then_some(id);
+        assert_eq!(w.gui.focused(), typed, "{class} {active}");
+        w.set(id, "Interactable", Value::Bool(false));
+        let (told, sunk) = push(&mut w, MouseButton::Left);
+        assert!(!has(&told, "Cover.InputBegan") && sunk == [false; 2]);
+        assert_eq!(w.gui.focused(), None);
+    }
+}
+
+#[test]
+fn a_text_box_under_an_active_frame_is_typed_in() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let under = w.put(screen, "TextBox", &[("Size", px(100, 40))]);
+    cover(&mut w, screen, "Frame", &[("Active", true)]);
+    push(&mut w, MouseButton::Left);
+    assert_eq!(w.gui.focused(), Some(under));
+}
+
+#[test]
+fn what_is_in_an_object_that_is_not_interactable_is_dead_too() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let out = [("Active", true), ("Interactable", false)];
+    let frame = cover(&mut w, screen, "Frame", &out);
+    button(&mut w, "B", frame, 0, 0);
+    assert_eq!(push(&mut w, MouseButton::Left), (vec![], [false; 2]));
+}
+
+#[test]
+fn an_active_cover_keeps_the_pointer_from_the_layers_below_it_alone() {
+    for (above, active, reaches) in [
+        (false, true, true),
+        (true, false, true),
+        (true, true, false),
+    ] {
+        let mut w = World::new();
+        let screen = w.screen;
+        button(&mut w, "Under", screen, 0, 0);
+        let over = if above { w.another_screen(5.0) } else { screen };
+        cover(&mut w, over, "Frame", &[("Active", active)]);
+        w.refresh();
+        let moved = w.gui.pointer_moved(&mut w.model, at(5.0, 5.0), &open);
+        let told = w.told(&moved.fires);
+        for event in ["MouseEnter", "InputBegan", "InputChanged"] {
+            assert!(has(&told, &format!("Cover.{event}")));
+            assert_eq!(has(&told, &format!("Under.{event}")), reaches);
+        }
+        assert!(moved.sunk);
+    }
+}
+
+#[test]
+fn the_end_of_a_press_goes_to_what_was_pressed_and_to_the_game_by_where_it_is() {
+    let mut w = World::new();
+    let screen = w.screen;
+    w.put(
+        screen,
+        "Frame",
+        &[
+            ("Name", Value::string("F")),
+            ("Size", px(100, 40)),
+            ("Active", Value::Bool(true)),
+        ],
+    );
+    let mut press = |from: f32, to: f32| {
+        w.refresh();
+        w.gui.pointer_moved(&mut w.model, at(from, 5.0), &open);
+        let down = w
+            .gui
+            .button_down(&mut w.model, MouseButton::Left, false, &open);
+        w.gui.pointer_moved(&mut w.model, at(to, 5.0), &open);
+        let up = w.gui.button_up(MouseButton::Left, &open);
+        (down.sunk, w.told(&up.fires), up.sunk)
+    };
+    let ended = vec!["F.InputEnded".to_owned()];
+    assert_eq!(press(5.0, 300.0), (true, ended.clone(), false));
+    assert_eq!(press(300.0, 5.0), (false, ended, true));
+}
+
+#[test]
+fn nothing_of_a_press_on_the_engines_own_interface_reaches_the_games() {
+    for class in ["Frame", "ScrollingFrame", "TextButton", "TextBox"] {
+        let mut w = World::new();
+        let screen = w.screen;
+        w.set(screen, "DisplayOrder", Value::Int(1_000_000));
+        button(&mut w, "Under", screen, 0, 0);
+        let core = w.model.service("CoreGui").expect("made for the interface");
+        let own = w.put(core, "ScreenGui", &[]);
+        cover(&mut w, own, class, &[("Active", true)]);
+        for which in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            let (told, sunk) = push(&mut w, which);
+            assert!(!told.iter().any(|told| told.starts_with("Under")));
+            assert_eq!(sunk, [true; 2]);
+        }
+        assert!(w.gui.wheel(&mut w.model, 1.0, &open).sunk);
+        // Nor does its end, where the pointer has left it by then.
+        w.gui
+            .button_down(&mut w.model, MouseButton::Left, false, &open);
+        w.gui.pointer_moved(&mut w.model, at(400.0, 300.0), &open);
+        assert!(w.gui.button_up(MouseButton::Left, &open).sunk);
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_through_what_covers_a_frame_but_not_through_another() {
+    // The cover, whether it is in a layer above, and whether the frame under it scrolls.
+    for (class, above, scrolls) in [
+        ("Frame", false, true),
+        ("TextButton", false, true),
+        ("TextBox", false, true),
+        ("Frame", true, false),
+        ("ScrollingFrame", false, false),
+    ] {
+        let mut w = World::new();
+        let screen = w.screen;
+        let set = [("Size", px(100, 40)), ("CanvasSize", px(0, 500))];
+        let under = w.put(screen, "ScrollingFrame", &set);
+        let over = if above { w.another_screen(5.0) } else { screen };
+        let cover = cover(&mut w, over, class, &[("Active", true)]);
+        if class == "ScrollingFrame" {
+            w.set(cover, "CanvasSize", px(0, 0));
+        }
+        w.refresh();
+        w.gui.pointer_moved(&mut w.model, at(5.0, 5.0), &open);
+        assert!(w.gui.wheel(&mut w.model, -1.0, &open).sunk, "{class}");
+        let [_, y] = w.pair(under, "CanvasPosition");
+        assert_eq!(y > 0.0, scrolls, "{class} above: {above}");
+    }
+}
+
+#[test]
+fn a_frame_with_no_room_leaves_the_wheel_to_what_it_is_in() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let set = [("Size", px(100, 40)), ("CanvasSize", px(0, 500))];
+    let outer = w.put(screen, "ScrollingFrame", &set);
+    let set = [("Size", px(80, 30)), ("CanvasSize", px(0, 0))];
+    w.put(outer, "ScrollingFrame", &set);
+    w.refresh();
+    w.gui.pointer_moved(&mut w.model, at(5.0, 5.0), &open);
+    assert!(w.gui.wheel(&mut w.model, -1.0, &open).sunk);
+    assert!(w.pair(outer, "CanvasPosition")[1] > 0.0);
 }

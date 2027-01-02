@@ -115,7 +115,7 @@ pub(super) fn heard(shared: &Shared, event: InputEvent, took: bool) {
     let signal = match event {
         InputEvent::MouseMove { .. } => Some("Move"),
         InputEvent::MouseButtonDown(which) if !took => button(which, true),
-        InputEvent::MouseButtonUp(which) => button(which, false),
+        InputEvent::MouseButtonUp(which) if !took => button(which, false),
         InputEvent::MouseWheel(turned) if !took && turned > 0.0 => Some("WheelForward"),
         InputEvent::MouseWheel(turned) if !took && turned < 0.0 => Some("WheelBackward"),
         _ => None,

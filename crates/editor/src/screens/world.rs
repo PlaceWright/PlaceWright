@@ -138,14 +138,26 @@ fn fly(ui: &Ui, state: &mut State, response: &egui::Response) {
     // Held where it is, the cursor tells nothing, and the mouse itself is asked. Each
     // movement is counted once.
     let moved = match state.cursor_held {
-        true => ui.input(|input| {
-            let moves = input.events.iter().map(|event| match event {
-                Event::MouseMoved(by) => *by,
-                _ => egui::Vec2::ZERO,
+        true => {
+            let (moved, reports, passed) = ui.input(|input| {
+                let moves = input.events.iter().filter_map(|event| match event {
+                    Event::MouseMoved(by) => Some(*by),
+                    _ => None,
+                });
+                let (mut all, mut reports) = (egui::Vec2::ZERO, 0);
+                for by in moves {
+                    all += by;
+                    reports += 1;
+                }
+                (all, reports, input.unstable_dt)
             });
-            moves.fold(egui::Vec2::ZERO, |all, by| all + by)
-        }),
-        false => response.drag_delta(),
+            let shown = state.steady.show(moved.into(), reports, passed);
+            shown.into()
+        }
+        false => {
+            state.steady.stop();
+            response.drag_delta()
+        }
     };
     let by_mouse =
         response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle);

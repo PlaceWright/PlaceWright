@@ -5,6 +5,7 @@ pub(crate) mod call;
 pub(crate) mod clock;
 pub(crate) mod closing;
 pub(crate) mod collecting;
+pub mod debugged;
 pub(crate) mod given;
 mod hosting;
 pub(crate) mod log;
@@ -73,8 +74,10 @@ enum Optimised {
     ToPlay,
 }
 
-fn compiler(optimised: Optimised) -> mlua::chunk::Compiler {
+/// `named` keeps the names of locals, and each local, for who reads them.
+fn compiler(optimised: Optimised, named: bool) -> mlua::chunk::Compiler {
     mlua::chunk::Compiler::new()
+        .set_debug_level(if named { 2 } else { 1 })
         .set_optimization_level(match optimised {
             Optimised::ToDebug => 1,
             Optimised::ToPlay => 2,
@@ -91,7 +94,7 @@ fn compiler(optimised: Optimised) -> mlua::chunk::Compiler {
 /// safety, so it is only ever loaded from a pack of the same build. A syntax error
 /// is returned in Luau's words.
 pub fn compile(source: &str) -> Result<Vec<u8>, String> {
-    compiler(Optimised::ToPlay)
+    compiler(Optimised::ToPlay, false)
         .compile(source)
         .map_err(|error| error.to_string())
 }

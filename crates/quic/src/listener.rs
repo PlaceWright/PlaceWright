@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use placewright_transport::close::{HANDSHAKE_FAILED, PROTOCOL};
 use placewright_transport::stream::PREAMBLE;
 use placewright_transport::{
-    lock, Connection, ConnectionState, ListenError, Listener, QuicAddress,
+    lock, Connection, ConnectionState, ListenError, Listener, QuicAddress, Room,
 };
 use quinn::VarInt;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
@@ -200,6 +200,11 @@ fn server_config(
     Ok(server)
 }
 
+/// How many handshakes may be under way before a client has to show that its address is
+/// its own, which costs it one more round trip: else packets with made-up addresses could
+/// take every place.
+const HANDSHAKES_UNPROVEN: usize = 32;
+
 /// What the listener's thread is given.
 struct Serving {
     config: QuicConfig,
@@ -242,11 +247,22 @@ async fn serve(
     let mut renew = tokio::time::interval_at(tokio::time::Instant::now() + renewal, renewal);
     let mut connections = JoinSet::new();
     let mut accepting = true;
+    // Held once more by each connection that is not handed out yet.
+    let shaking = Arc::new(());
     loop {
         tokio::select! {
             incoming = endpoint.accept(), if accepting => match incoming {
                 Some(incoming) => {
-                    connections.spawn(handshake(incoming, arrive.clone(), config));
+                    if Arc::strong_count(&shaking) > HANDSHAKES_UNPROVEN
+                        && !incoming.remote_address_validated()
+                    {
+                        let _ = incoming.retry();
+                    } else if connections.len() >= config.most_connections {
+                        incoming.refuse();
+                    } else {
+                        let shaking = shaking.clone();
+                        connections.spawn(handshake(incoming, arrive.clone(), config, shaking));
+                    }
                 }
                 None => accepting = false,
             },
@@ -293,7 +309,12 @@ fn renew_certificate(
 
 /// Completes one incoming connection by the protocol it offers, waits for its stream,
 /// hands it to the listener and runs it.
-async fn handshake(incoming: quinn::Incoming, arrive: Sender<Accepted>, config: QuicConfig) {
+async fn handshake(
+    incoming: quinn::Incoming,
+    arrive: Sender<Accepted>,
+    config: QuicConfig,
+    shaking: Arc<()>,
+) {
     let Ok(mut connecting) = incoming.accept() else {
         return;
     };
@@ -306,7 +327,7 @@ async fn handshake(incoming: quinn::Incoming, arrive: Sender<Accepted>, config: 
     match protocol.as_deref() {
         Some(ALPN) => {}
         Some(WEBTRANSPORT_ALPN) => {
-            return webtransport::accept(connecting, arrive, config).await;
+            return webtransport::accept(connecting, arrive, config, shaking).await;
         }
         _ => {
             if let Ok(Ok(connection)) =
@@ -332,6 +353,7 @@ async fn handshake(incoming: quinn::Incoming, arrive: Sender<Accepted>, config: 
         let why = b"the reliable stream did not open";
         return connection.close(VarInt::from_u32(PROTOCOL), why);
     };
+    drop(shaking);
     let remote = connection.remote_address().to_string();
     deliver(
         Link::Quic(connection),
@@ -353,7 +375,7 @@ pub(crate) async fn deliver(
     arrive: Sender<Accepted>,
     config: QuicConfig,
 ) {
-    let shared = Shared::new(ConnectionState::Open);
+    let shared = Shared::new(ConnectionState::Open, Room::AT_SERVER);
     let (commands, to_run) = async_mpsc::unbounded_channel();
     let accepted = Accepted {
         shared: shared.clone(),
@@ -363,5 +385,6 @@ pub(crate) async fn deliver(
     // If the listener is gone, the handle goes with the message and the connection
     // closes as a dropped one does.
     let _ = arrive.send(accepted);
-    run(link, send, recv, shared, to_run, config.close_linger).await;
+    let largest = config.largest_received;
+    run(link, send, recv, shared, to_run, &config, largest).await;
 }

@@ -22,6 +22,18 @@ Choose **Play** at the bottom of the window. Your game opens, and starts again e
 
 If your game has several places, **PlaceWright: Choose the Place to Work On** in the Command Palette says which is played, tested and completed by.
 
+## Stop at a breakpoint
+
+Click left of a line number in a script, of the server or of a player, and press **F5**, or choose **PlaceWright: Play and Debug** in the Command Palette. If VS Code asks which debugger, choose PlaceWright. The game starts, or the one that runs is joined, and it stops when a script comes to that line.
+
+- While it is stopped the whole game stands still, for every player. The **Variables** list shows what the script holds, and a table or an instance can be opened. Point at a name to see its value, or type an expression in the Debug Console.
+- **Continue**, **Step Over**, **Step Into** and **Step Out** are in the bar at the top. **Pause** stops the game where it is, between two scripts.
+- Right-click a breakpoint to give it a condition, such as `health < 10`.
+- Save a script, and the game starts again with the same breakpoints.
+- A breakpoint on a line with no code moves to the next one that has some.
+
+In a **roblox-ts** project you can set breakpoints in your `.ts` files. The compiler does not say which line of Luau came from which of yours, so PlaceWright works it out from the words in them. Where it cannot, the breakpoint moves to the next line that it can tell, or stays grey: set it in the compiled file in `out` then. Variables have the names that they have in the Luau.
+
 ## Run tests
 
 [Lunit](https://github.com/brandondkong/lunit) tests are in the Testing view. Run all of them, a class or one test. A test that fails shows its message in your `.ts` file, with the line of the compiled Luau in words.

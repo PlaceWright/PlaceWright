@@ -46,6 +46,8 @@ pub(super) struct Remote {
     pub(super) calls: Calls,
     /// The server's time when its round trip was last measured.
     pub(super) measured: Option<f64>,
+    /// When its connection was accepted, by the machine's clock.
+    pub(super) connected: f64,
     /// When its player was let in, by the machine's clock.
     pub(super) came: f64,
     /// The bytes its connection had carried at the last report.

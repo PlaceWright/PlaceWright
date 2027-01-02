@@ -189,14 +189,15 @@ fn clicks_tabs_and_toggles() {
 }
 
 #[test]
-fn a_dialog_covers_what_is_behind_it() {
+fn a_dialog_opens_and_the_mouse_goes_through_its_active_backdrop() {
     let mut g = Gallery::open();
     g.click("NavBar.NavInteraction");
     let at = |path: &str| format!("Pages.Interaction.{path}");
     g.click(&at("DialogCard.OpenDialogButton"));
     assert!(g.shows(&at("DialogBackdrop")));
+    // As in Studio: it is in the same `ScreenGui`.
     g.click(&at("Counter.CounterButton"));
-    assert_eq!(g.text(&at("Counter.CounterLabel")), "Clicks: 0");
+    assert_eq!(g.text(&at("Counter.CounterLabel")), "Clicks: 1");
     g.click(&at("DialogBackdrop.Dialog.DialogConfirm"));
     assert!(!g.shows(&at("DialogBackdrop")));
     assert_eq!(g.text(&at("DialogCard.DialogResult")), "Yes");

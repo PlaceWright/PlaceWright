@@ -39,6 +39,7 @@ pub use playback::animation::{AnimationAsset, ClipTree, TrackMirror};
 pub use playback::video::VideoLoaded;
 pub use remote::session::{ExitReason, SoundPlayed};
 pub use remote::{Passing, RemoteWatcher};
+pub use runtime::debugged;
 pub use runtime::{
     compile, terminal_output, Error, Job, OpenStep, Outcome, OutputLevel, OutputSink, Pulse,
     Runtime, DEFAULT_SCRIPT_TIMEOUT,

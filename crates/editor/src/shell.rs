@@ -149,7 +149,10 @@ impl Shell {
         let attached = self.device(&window)?;
         let size = window.inner_size();
         let scale = window.scale_factor() as f32;
-        let canvas = Canvas::new(attached, [size.width.max(1), size.height.max(1)], scale);
+        let mut canvas = Canvas::new(attached, [size.width.max(1), size.height.max(1)], scale);
+        if self.picks_detail() {
+            canvas.pick_detail(display_period(&window));
+        }
         let mut input = egui_winit::State::new(
             canvas.ctx.clone(),
             ViewportId::ROOT,
@@ -171,6 +174,12 @@ impl Shell {
             held: None,
             cursor: PhysicalPosition::default(),
         })
+    }
+
+    /// Whether the world is drawn in as much detail as the machine has time for. A picture
+    /// that is made to be looked at later has all of it.
+    fn picks_detail(&self) -> bool {
+        !self.options.hidden && self.options.picture.is_none()
     }
 
     /// The graphics device, readied to draw to the window.
@@ -239,7 +248,7 @@ impl Shell {
         self.editor.state.set_cursor_held(held);
         let started = self.started;
         let clock = move || started.elapsed().as_secs_f64();
-        let shown = open.canvas.show(&mut self.editor, &clock, moving);
+        let shown = open.canvas.show(&mut self.editor, &clock, now, moving);
         let title = self.editor.state.title();
         if open.title != title {
             open.window.set_title(&title);
@@ -406,6 +415,13 @@ impl Shell {
     }
 }
 
+/// How often the display a window is on shows a picture, in seconds.
+fn display_period(window: &Window) -> f64 {
+    let display = window.current_monitor();
+    let rate = display.and_then(|display| display.refresh_rate_millihertz());
+    1000.0 / f64::from(rate.filter(|rate| *rate > 0).unwrap_or(60_000))
+}
+
 /// Writes a picture as a PNG file.
 pub fn save(picture: &placewright_render::Image, path: &Path) -> Result<(), String> {
     let (width, height) = (picture.width(), picture.height());
@@ -439,6 +455,7 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let picks_detail = self.picks_detail();
         let Some(open) = &mut self.open else {
             return;
         };
@@ -459,6 +476,10 @@ impl ApplicationHandler<accesskit_winit::Event> for Shell {
             // Where the system puts it while it is held is nowhere it was moved to.
             WindowEvent::CursorMoved { .. } if open.held.is_some() => return,
             WindowEvent::CursorMoved { position, .. } => open.cursor = *position,
+            // It may be on another display now.
+            WindowEvent::Moved(_) if picks_detail => {
+                open.canvas.pick_detail(display_period(&open.window));
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 let size = open.window.inner_size();
                 let scale = open.window.scale_factor() as f32;

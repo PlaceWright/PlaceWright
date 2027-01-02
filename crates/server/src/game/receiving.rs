@@ -6,7 +6,7 @@ use placewright_roles::{build, Platform, ServerNotice, UserRecord};
 use placewright_script::{ExitReason, Request, SoundPlayed, TrackMirror, User};
 use placewright_starter::starter;
 use placewright_ticket::Refusal;
-use placewright_transport::{Carried, Channel, MessageConnection};
+use placewright_transport::{decode, Carried, Channel, ConnectionState, Side};
 
 use super::server::{warn, GameServer, Remote, JOINED_ELSEWHERE_REASON};
 use crate::game::remotes::Calls;
@@ -30,8 +30,23 @@ const FULL_REASON: &str = "the server is full";
 /// What a client is told whose seat was given once the server had begun to drain.
 const DRAINING_REASON: &str = "the server takes no more players: join again";
 
+/// The most that is taken of one client's channel in a turn, in messages and in bytes; the
+/// rest is the next turn's, in the same order. The queues fill again while they are
+/// emptied, so without it a client that sends as fast as the server takes would hold the
+/// turn up for everyone. An honest client sends a few messages a turn.
+const MESSAGES_A_TURN: usize = 2048;
+const BYTES_A_TURN: usize = 1024 * 1024;
+
+/// How long, in seconds, a connection may take to be let in: as long as a client waits for
+/// it. Until then it costs memory and holds a place, and nobody has said whose it is.
+const TO_JOIN_WITHIN: f64 = 20.0;
+
+/// What a connection is told that did not join in time.
+const NO_JOIN_REASON: &str = "nobody joined over this connection";
+
 impl GameServer {
-    /// Accepts new connections and takes every message that has arrived.
+    /// Accepts new connections and takes what has arrived, of each client up to what one
+    /// may have taken in a turn.
     pub fn receive(&mut self) {
         while let Some(mut connection) = self.listener.accept() {
             if self.closing {
@@ -47,18 +62,27 @@ impl GameServer {
                 left: false,
                 calls: Calls::default(),
                 measured: None,
+                connected: (self.clock)(),
                 came: 0.0,
                 carried: Carried::default(),
             });
         }
         let mut index = 0;
         while index < self.clients.len() {
+            let mut more = false;
             for channel in [Channel::Reliable, Channel::Unreliable] {
-                while let Some(message) = self.clients[index]
-                    .connection
-                    .recv_message::<ToServer>(channel)
-                {
-                    match message {
+                let (mut messages, mut bytes) = (0, 0);
+                loop {
+                    if messages >= MESSAGES_A_TURN || bytes >= BYTES_A_TURN {
+                        more = true;
+                        break;
+                    }
+                    let Some(frame) = self.clients[index].connection.recv(channel) else {
+                        break;
+                    };
+                    messages += 1;
+                    bytes += frame.len();
+                    match decode(&frame) {
                         Ok(message) => self.handle(index, message),
                         // Before it has joined, a client's first word is its join, which
                         // a client of this build always sends readably: one that cannot
@@ -76,7 +100,19 @@ impl GameServer {
                 }
             }
             self.run_remotes(index);
-            if self.clients[index].connection.is_closed() {
+            let client = &mut self.clients[index];
+            if client.user.is_none() && (self.clock)() - client.connected > TO_JOIN_WITHIN {
+                // Nothing if it is closed already, as one is whose user joined again.
+                client.connection.close(close::JOIN_FAILED, NO_JOIN_REASON);
+            }
+            // What a client said before it closed is heard first, over as many turns as that
+            // takes; one this end closed has nothing more to say.
+            let state = self.clients[index].connection.state();
+            let gone = match state {
+                ConnectionState::Closed(why) => why.by == Side::Local || !more,
+                _ => false,
+            };
+            if gone {
                 self.leave(index, ExitReason::Unknown);
                 let gone = self.clients.remove(index);
                 if let Some(user) = gone.user {

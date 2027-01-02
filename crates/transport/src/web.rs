@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::rc::Rc;
 
 use js_sys::{Array, Object, Promise, Reflect, Uint8Array};
@@ -22,6 +23,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use crate::close::{TIMED_OUT, UNREACHABLE};
+use crate::inbox::{Inbox, Room};
 use crate::mux::DATAGRAM_AGE;
 use crate::stream::{close_record, cut_reason, message_header, Piece, StreamDecoder};
 use crate::stream::{MAX_MESSAGE, MAX_REASON, PREAMBLE};
@@ -112,8 +114,7 @@ fn ignore(promise: Promise) {
 /// What a connection's handle and its tasks share.
 struct Shared {
     state: ConnectionState,
-    reliable: VecDeque<Vec<u8>>,
-    unreliable: VecDeque<Vec<u8>>,
+    inbox: Inbox,
     /// Messages sent while connecting, written once the stream is open.
     waiting: Vec<Vec<u8>>,
     session: Option<WebTransport>,
@@ -143,6 +144,7 @@ fn set_closed(shared: &SharedRef, why: CloseInfo) {
     let mut shared = shared.borrow_mut();
     if !matches!(shared.state, ConnectionState::Closed(_)) {
         shared.state = ConnectionState::Closed(why);
+        shared.inbox.shut();
     }
 }
 
@@ -239,11 +241,7 @@ impl Connection for WebTransportConnection {
     }
 
     fn recv(&mut self, channel: Channel) -> Option<Vec<u8>> {
-        let mut shared = self.shared.borrow_mut();
-        match channel {
-            Channel::Reliable => shared.reliable.pop_front(),
-            Channel::Unreliable => shared.unreliable.pop_front(),
-        }
+        self.shared.borrow_mut().inbox.pop(channel)
     }
 
     fn state(&self) -> ConnectionState {
@@ -293,8 +291,7 @@ impl Connector for WebTransportConnector {
             .ok_or_else(|| ConnectError::InvalidAddress(address.to_owned()))?;
         let shared = Rc::new(RefCell::new(Shared {
             state: ConnectionState::Connecting,
-            reliable: VecDeque::new(),
-            unreliable: VecDeque::new(),
+            inbox: Inbox::new(Room::AT_CLIENT),
             waiting: Vec::new(),
             session: None,
             writer: None,
@@ -414,12 +411,14 @@ async fn next(reader: &Reader) -> Read {
     }
 }
 
-/// Reads the stream until it ends. When the server finishes it, everything it sent is
+/// Reads the stream until it ends, while there is room for what comes: the browser then
+/// holds back the server. When the server finishes it, everything it sent is
 /// queued: the connection closes with its close record's code and reason, and our end
 /// of the stream is finished in answer.
 async fn read_stream(reader: Reader, shared: SharedRef) {
     let mut decoder = StreamDecoder::new(true);
     loop {
+        poll_fn(|context| shared.borrow_mut().inbox.poll_room(context)).await;
         let chunk = match next(&reader).await {
             Read::Chunk(chunk) => chunk,
             Read::End => break,
@@ -431,7 +430,7 @@ async fn read_stream(reader: Reader, shared: SharedRef) {
                 let mut shared = shared.borrow_mut();
                 for piece in pieces {
                     match piece {
-                        Piece::Message(bytes) => shared.reliable.push_back(bytes),
+                        Piece::Message(bytes) => shared.inbox.push(Channel::Reliable, bytes),
                         // Only a relay writes one, and no relay speaks WebTransport.
                         Piece::Hop(_) => {}
                         Piece::Close { code, reason } => {
@@ -465,7 +464,8 @@ async fn read_stream(reader: Reader, shared: SharedRef) {
 
 async fn read_datagrams(reader: Reader, shared: SharedRef) {
     while let Read::Chunk(datagram) = next(&reader).await {
-        shared.borrow_mut().unreliable.push_back(datagram);
+        let mut shared = shared.borrow_mut();
+        shared.inbox.push(Channel::Unreliable, datagram);
     }
 }
 

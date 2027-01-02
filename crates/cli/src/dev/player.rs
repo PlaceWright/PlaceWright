@@ -4,7 +4,7 @@
 //! It closes when its input ends, and the system ends that with this process, so it does not
 //! outlive the command however that ends.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use placewright_packager::outputs::{Runtimes, DEV_PLAYER, PLAYER};
 use placewright_roles::BUILD_ID;
 
+use super::debug::Relay;
 use super::link::{Errors, Link};
 use super::names::Names;
 use crate::CliError;
@@ -96,6 +97,8 @@ pub(super) struct Launch {
     folder: PathBuf,
     /// Is told how the game gets on, with the errors of its scripts.
     pub link: Link,
+    /// The file that says where the link is, for a player that stops its scripts at a line.
+    linked: Option<PathBuf>,
 }
 
 /// What is said for which player it is, in the options that are handed on.
@@ -120,12 +123,20 @@ impl Launch {
             variable: None,
             folder,
             link: Link::default(),
+            linked: None,
         })
     }
 
-    pub fn telling(mut self, link: Link) -> Launch {
+    /// `file` says where the link is.
+    pub fn telling(mut self, link: Link, file: Option<&Path>) -> Launch {
         self.link = link;
+        self.linked = file.filter(|_| self.program.has_tools).map(Path::to_owned);
         self
+    }
+
+    /// Whether the game is not to start yet, as a code editor is waited for.
+    pub fn waits(&self) -> bool {
+        self.link.debug().is_some_and(Relay::waits)
     }
 
     #[cfg(test)]
@@ -141,7 +152,11 @@ impl Launch {
 
     /// Runs the game. `names` tells the files of the scripts in what it prints.
     pub fn start(&self, names: &Arc<Names>) -> Result<Running, String> {
+        if let Some(debug) = self.link.debug() {
+            debug.plays(names);
+        }
         let mut running = Running {
+            link: self.link.clone(),
             windows: Vec::new(),
             servers: None,
             waits: false,
@@ -216,6 +231,11 @@ impl Launch {
             .args(place)
             .arg("--until-input-ends")
             .args(more)
+            .args(
+                self.linked
+                    .iter()
+                    .flat_map(|link| [OsStr::new("--link"), link.as_ref()]),
+            )
             .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -272,6 +292,7 @@ fn own_folder(path: &Path) -> io::Result<()> {
 /// The game that runs: a program for each player's window, and of several players one with
 /// the servers before them. Dropping it closes it all.
 pub(super) struct Running {
+    link: Link,
     windows: Vec<(u32, Player)>,
     servers: Option<Player>,
     /// Whether the windows are still to come.
@@ -326,6 +347,10 @@ impl Running {
     /// Closes it, and waits until it is: the windows together, and then the servers, so that
     /// each player is seen to leave.
     pub fn stop(&mut self) {
+        // A script that is stopped at a line would not see it close.
+        if let Some(debug) = self.link.debug() {
+            debug.let_go();
+        }
         for (_, window) in &mut self.windows {
             window.ask_to_close();
         }

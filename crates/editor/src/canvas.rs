@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use egui::{ColorImage, ImageData, PlatformOutput, RawInput, TextureId, ViewportId};
 use placewright_render::{
-    Attached, Image, Overlay, OverlayMesh, OverlayVertex, Presented, Renderer, WgpuRenderer,
+    Attached, Automatic, Image, Overlay, OverlayMesh, OverlayVertex, Presented, Renderer,
+    WgpuRenderer,
 };
 use placewright_view::work::Budget;
 
@@ -17,6 +18,11 @@ use crate::Editor;
 /// How long the world's own work of getting ready may take in one picture, in seconds:
 /// short enough that the window answers all the while.
 const BUDGET: f64 = 0.008;
+
+/// Pictures of the world further apart than this, in seconds, had a rest between them, which
+/// tells nothing of how long one takes. A shorter rest is taken for a slow picture, which does
+/// no harm: what picks the detail goes by the middle one of many.
+const RESTED: f64 = 1.0;
 
 /// What a layout leaves for the window to do.
 pub struct Laid {
@@ -36,6 +42,10 @@ pub struct Canvas {
     scale: f32,
     /// What the world's picture was last drawn from.
     drawn: Option<(u64, u64, Shot)>,
+    /// What picks how much detail the world is drawn in, where it is picked.
+    automatic: Option<Automatic>,
+    /// When the world was last drawn and shown, if it was in the last picture.
+    last: Option<f64>,
 }
 
 impl Canvas {
@@ -49,7 +59,18 @@ impl Canvas {
             size,
             scale,
             drawn: None,
+            automatic: None,
+            last: None,
         }
+    }
+
+    /// Has the world drawn in as much detail as the machine has time for, as a game is, on a
+    /// display that shows a picture every `period` seconds. Otherwise it is drawn in all there
+    /// is, so that a picture to compare is the same on every machine.
+    pub fn pick_detail(&mut self, period: f64) {
+        self.automatic
+            .get_or_insert_with(Automatic::new)
+            .set_display(period);
     }
 
     /// Draws with another device from now on, as after the last was lost.
@@ -61,6 +82,9 @@ impl Canvas {
         }
         if let Some(stage) = &mut self.stage {
             stage.renew(&self.renderer);
+        }
+        if let Some(automatic) = &self.automatic {
+            self.renderer.set_detail(automatic.detail());
         }
         self.drawn = None;
     }
@@ -129,7 +153,11 @@ impl Canvas {
             .as_ref()
             .is_some_and(|stage| stage.is_of(document))
         {
-            self.stage = Some(Stage::new(document));
+            let mut stage = Stage::new(document);
+            if let Some(automatic) = &self.automatic {
+                stage.set_detail(&automatic.detail());
+            }
+            self.stage = Some(stage);
         }
         let scale = self.scale;
         let size = [shown.rect.width(), shown.rect.height()];
@@ -145,11 +173,12 @@ impl Canvas {
 
     /// Shows the window as it was last laid out. The world is drawn anew only if it looks
     /// other than it did: with `moving` false, what moves by itself stands still. `clock` is
-    /// in seconds.
+    /// in seconds, and the picture was `began` at a time on it.
     pub fn show(
         &mut self,
         editor: &mut Editor,
         clock: &dyn Fn() -> f64,
+        began: f64,
         moving: bool,
     ) -> Presented {
         let shot = self.shot(editor);
@@ -171,9 +200,21 @@ impl Canvas {
             }
             Some(frame)
         });
+        let worked = clock() - began;
         let shown = self.renderer.show_window(frame.as_ref());
         if shown == Presented::Skipped {
             self.drawn = None;
+        }
+        // Only pictures of the world that follow one another tell how long one takes.
+        let now = (frame.is_some() && shown == Presented::Yes).then(clock);
+        let interval = now.zip(self.last).map(|(now, last)| now - last);
+        self.last = now;
+        if let (Some(interval), Some(stage), Some(automatic)) = (
+            interval.filter(|interval| *interval < RESTED),
+            &mut self.stage,
+            &mut self.automatic,
+        ) {
+            stage.pick_detail(automatic, &mut self.renderer, interval, worked);
         }
         shown
     }

@@ -4,12 +4,13 @@
 //! It is a connection on this computer alone. `.placewright/link.json` in the game's folder
 //! says its port and a secret made for this run, and whoever connects says the secret first.
 //! Then each side writes a line of JSON at a time: this one all that there is to know, again
-//! at each change, and the other what it wants done.
+//! at each change, and the other what it wants done. A code editor that stops scripts at a
+//! line, and the programs that play the game, speak through [`super::debug`] besides.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use placewright_native::files;
 use placewright_project::Problem;
 use serde_json::{json, Value};
 
+use super::debug::Relay;
 use super::names::Names;
 use super::{say, Event};
 use crate::CliError;
@@ -24,11 +26,14 @@ use crate::CliError;
 const FILE: &str = "link.json";
 
 /// Grows when what is said over the link is no longer what it was.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// How long somebody who connects may take to say the secret, and how much they may say.
 const SECRET_WITHIN: Duration = Duration::from_secs(5);
-const LONGEST_LINE: u64 = 1024;
+const LONGEST_SECRET: u64 = 1024;
+
+/// How long a line may be of somebody who is let in: what a stopped script holds is long.
+const LONGEST_LINE: u64 = 16 << 20;
 
 /// How long changes are gathered for, so that a game with an error a frame sends no line for
 /// each.
@@ -75,6 +80,7 @@ struct Shared {
     changed: Condvar,
     secret: String,
     hello: Value,
+    debug: Relay,
 }
 
 /// What is told over the link. Where there is none, telling it does nothing.
@@ -83,6 +89,12 @@ pub(super) struct Link(Option<Arc<Shared>>);
 
 /// The file that says where the link is, which goes when this does.
 pub(super) struct Listed(PathBuf);
+
+impl Listed {
+    pub fn file(&self) -> &Path {
+        &self.0
+    }
+}
 
 impl Drop for Listed {
     fn drop(&mut self) {
@@ -131,6 +143,7 @@ fn listen(game: &Path, events: Sender<Event>) -> Result<(Link, Listed), String> 
         changed: Condvar::new(),
         secret,
         hello: json!({ "event": "hello", "version": VERSION, "project": game }),
+        debug: Relay::default(),
     });
     let link = Link(Some(shared.clone()));
     std::thread::spawn(move || {
@@ -156,7 +169,7 @@ fn let_in(stream: &TcpStream, secret: &str) -> std::io::Result<Option<BufReader<
     let mut reads = BufReader::new(stream.try_clone()?);
     reads.get_ref().set_read_timeout(Some(SECRET_WITHIN))?;
     let mut line = String::new();
-    reads.by_ref().take(LONGEST_LINE).read_line(&mut line)?;
+    reads.by_ref().take(LONGEST_SECRET).read_line(&mut line)?;
     // A page in a browser can connect too, and is stopped here: it cannot read the file.
     if !is_same(line.trim_end().as_bytes(), secret.as_bytes()) {
         return Ok(None);
@@ -169,8 +182,19 @@ fn serve(shared: &Arc<Shared>, stream: TcpStream, events: &Sender<Event>) -> std
     let Some(mut reads) = let_in(&stream, &shared.secret)? else {
         return Ok(());
     };
-    let tells = shared.clone();
-    std::thread::spawn(move || tell(&tells, stream));
+    let stream = Arc::new(Mutex::new(stream));
+    let (tells, to) = (shared.clone(), stream.clone());
+    std::thread::spawn(move || tell(&tells, &to));
+    // What is for this one alone, which nobody who sends it waits for.
+    let (sends, sent) = mpsc::channel::<Value>();
+    std::thread::spawn(move || {
+        for what in sent {
+            if write(&stream, &format!("{what}\n")).is_err() {
+                return;
+            }
+        }
+    });
+    let member = shared.debug.member(sends);
     let mut line = String::new();
     loop {
         line.clear();
@@ -181,7 +205,10 @@ fn serve(shared: &Arc<Shared>, stream: TcpStream, events: &Sender<Event>) -> std
         let event = match wants["do"].as_str() {
             Some("restart") => Event::Restart,
             Some("stop") => Event::Stop,
-            _ => continue,
+            _ => {
+                member.says(&wants);
+                continue;
+            }
         };
         if events.send(event).is_err() {
             return Ok(());
@@ -189,11 +216,17 @@ fn serve(shared: &Arc<Shared>, stream: TcpStream, events: &Sender<Event>) -> std
     }
 }
 
+/// Writes a line whole, as others write to the same one.
+fn write(stream: &Mutex<TcpStream>, line: &str) -> std::io::Result<()> {
+    let mut stream = stream.lock().unwrap_or_else(PoisonError::into_inner);
+    stream.write_all(line.as_bytes())
+}
+
 /// Writes how things are, and again whenever that changes, until nobody reads it.
-fn tell(shared: &Shared, mut stream: TcpStream) {
+fn tell(shared: &Shared, stream: &Mutex<TcpStream>) {
     let mut line = format!("{}\n", shared.hello);
     let mut told = None;
-    while stream.write_all(line.as_bytes()).is_ok() {
+    while write(stream, &line).is_ok() {
         if told.is_some() {
             std::thread::sleep(GATHERED);
         }
@@ -225,6 +258,11 @@ impl Link {
             now.count += 1;
             shared.changed.notify_all();
         }
+    }
+
+    /// What stops scripts at a line for a code editor.
+    pub fn debug(&self) -> Option<&Relay> {
+        self.0.as_ref().map(|shared| &shared.debug)
     }
 
     /// How the game is getting on, and its problems.
@@ -395,7 +433,7 @@ impl Errors {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::{self, Receiver};
+    use std::sync::mpsc::Receiver;
 
     use super::*;
 
@@ -466,6 +504,52 @@ mod tests {
         assert_eq!(std::fs::read(ignore).unwrap(), b"*\n");
         game.listed = None;
         assert!(!game.file().exists());
+        std::fs::remove_dir_all(&game.folder).unwrap();
+    }
+
+    #[test]
+    fn an_editor_and_a_player_speak_to_each_other_of_breakpoints() {
+        let game = game("breaks");
+        let names = Arc::new(Names::for_tests());
+        game.link.debug().unwrap().plays(&names);
+        let says = |who: &mut BufReader<TcpStream>, what: Value| {
+            let line = format!("{what}\n");
+            who.get_mut().write_all(line.as_bytes()).unwrap();
+        };
+        // How the game is comes between, in no order.
+        let hears = |who: &mut BufReader<TcpStream>, is: &dyn Fn(&Value) -> bool| loop {
+            let said = next(who);
+            assert!(!said.is_null(), "the link has ended");
+            if is(&said) {
+                return said;
+            }
+        };
+        let mut editor = game.connect(None);
+        says(&mut editor, json!({ "do": "debug" }));
+        hears(&mut editor, &|it| it["event"] == "debugging");
+        // Longer than who has no secret may say.
+        let condition = "x".repeat(5000);
+        let set =
+            json!({ "id": 1, "file": "/g/Main.server.luau", "line": 2, "condition": condition });
+        says(
+            &mut editor,
+            json!({ "do": "breakpoints", "breakpoints": [set] }),
+        );
+        let mut player = game.connect(None);
+        says(&mut player, json!({ "do": "plays" }));
+        let told = hears(&mut player, &|it| {
+            it["do"] == "breakpoints" && it["breakpoints"][0]["id"] == 1
+        });
+        assert_eq!(told["breakpoints"][0]["condition"], condition);
+        says(
+            &mut player,
+            json!({ "event": "side", "side": 1, "name": "Server" }),
+        );
+        let side = hears(&mut editor, &|it| it["event"] == "side");
+        says(&mut editor, json!({ "do": "pause", "side": side["side"] }));
+        assert_eq!(hears(&mut player, &|it| it["do"] == "pause")["side"], 1);
+        drop(editor);
+        hears(&mut player, &|it| it["do"] == "go");
         std::fs::remove_dir_all(&game.folder).unwrap();
     }
 
