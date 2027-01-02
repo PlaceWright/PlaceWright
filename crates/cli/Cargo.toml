@@ -20,6 +20,7 @@ placewright-assets.workspace = true
 placewright-native.workspace = true
 placewright-packager.workspace = true
 placewright-payments.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 placewright-unify.workspace = true

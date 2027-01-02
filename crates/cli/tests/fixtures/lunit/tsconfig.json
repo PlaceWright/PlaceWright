@@ -1,0 +1,7 @@
+{
+	// The test looks for the TypeScript of a compiled module by these two.
+	"compilerOptions": {
+		"rootDir": "src",
+		"outDir": "compiled",
+	},
+}

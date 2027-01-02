@@ -185,7 +185,7 @@ It is built only when it is shown to be needed: for speed if [M13's measurements
 
 ```text
 placewright-cli dev [<placewright.toml>] [--place <id>] [--clients <n>] [--lag <ms>]
-placewright-cli test [<placewright.toml>]
+placewright-cli test [<placewright.toml | place | package>]
 ```
 
 - **`dev`** runs the game from its folder in a window and watches the files. A saved script restarts the game. The restart is what has to be fast; keeping a game's state across a changed module is not promised, because Luau modules hold state and connections that cannot be moved in general.
@@ -382,7 +382,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 
 ### M14: Dev runner (L)
 
-**Progress:** the studies that slices 3 and 6 begin with are [done](design/tests-and-stories.md): Lunit and a React story run unchanged.
+**Progress:** slice 3 is built: [`placewright-cli test`](design/tests-and-stories.md#placewright-cli-test) runs Lunit's own tests and a small roblox-ts game. Its comparison with Studio is [to verify](design/to-verify.md). The study that slice 6 begins with is [done](design/tests-and-stories.md#interface-stories): a React story runs unchanged.
 
 1. **`dev`.** Runs the game, watches, restarts. **Check:** a saved script is running in the restarted game within 2 seconds on the Baseplate, and the time for a large place is written down.
 2. **roblox-ts.** Starting the compiler, its errors, and trusting a folder. **Check:** a roblox-ts project goes from a saved `.ts` file to the restarted game with one command running, and a script error names the best source position that can be told.

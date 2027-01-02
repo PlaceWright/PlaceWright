@@ -75,6 +75,12 @@ pub fn read(path: &Path) -> Result<Project, Problem> {
     reader::read(path)
 }
 
+/// Reads JSON with comments and trailing commas, as `tsconfig.json` is written too. An
+/// error is the line and what is wrong there; an empty text is null.
+pub fn read_json(text: &str) -> Result<serde_json::Value, (usize, String)> {
+    Ok(json::parse(text)?.map_or(serde_json::Value::Null, |node| node.plain()))
+}
+
 impl Project {
     /// Whether the project is a place, and not a model.
     pub fn is_place(&self) -> bool {

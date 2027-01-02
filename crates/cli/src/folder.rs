@@ -125,13 +125,13 @@ pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
     crate::print(&format!("wrote {} to {file}\n", place.display()))
 }
 
-fn has_ending(path: &Path, ending: &str) -> bool {
+pub(crate) fn has_ending(path: &Path, ending: &str) -> bool {
     path.extension()
         .is_some_and(|its| its.eq_ignore_ascii_case(ending))
 }
 
 /// Where a game's place of this id is, or its start place.
-fn place_of(game: &Path, id: Option<u64>) -> Result<PathBuf, CliError> {
+pub(crate) fn place_of(game: &Path, id: Option<u64>) -> Result<PathBuf, CliError> {
     let game = project::read_unfinished(game).map_err(|why| CliError::failed(why.to_string()))?;
     let entry = game
         .places

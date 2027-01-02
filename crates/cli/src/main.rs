@@ -6,11 +6,13 @@
 
 mod flags;
 mod folder;
+mod headless;
 mod pack;
 mod project;
 mod run;
 mod store_page;
 mod subscriptions;
+mod test;
 mod tree;
 mod upload;
 
@@ -36,6 +38,21 @@ commands:
                                 without yielding is stopped (default 10, 0 for
                                 no limit). Each --animation makes an animation
                                 file loadable under an AnimationId
+  test [<placewright.toml | place | package>] [--place <id>]
+      [--filter <text>]... [--test <Class.method>]... [--tag <tag>]...
+      [--exclude-tag <tag>]... [--bail] [--list] [--json] [--junit <file>]
+      [--test-timeout <seconds>] [--size <width>x<height>]
+                                run the Lunit tests of a roblox-ts game, or of a
+                                package by its package.json, and say how each
+                                ended. With no path it is what the current folder
+                                holds. Exits with 1 if one failed, and 2 if
+                                nothing could be tested. --filter takes the tests
+                                whose name has the text in it, --list names them
+                                and runs none, --bail stops at the first that
+                                fails. --json writes a line of JSON for each,
+                                --junit a file for build servers. A test may take
+                                30 seconds of the game's time unless
+                                --test-timeout says otherwise
   pack <out> [--place <place>] [--side client|server] [--bundle]
                                 write the engine's own images, rig and clips,
                                 and the place as a client is first shown it, as
@@ -114,6 +131,8 @@ pub(crate) enum CliError {
     Usage(String),
     /// The arguments are fine and the work failed.
     Failed(String),
+    /// Nothing could be tested, which is not to be taken for a test that failed.
+    Untested(String),
 }
 
 impl CliError {
@@ -129,7 +148,9 @@ impl CliError {
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CliError::Usage(message) | CliError::Failed(message) => f.write_str(message),
+            CliError::Usage(message) | CliError::Failed(message) | CliError::Untested(message) => {
+                f.write_str(message)
+            }
         }
     }
 }
@@ -149,6 +170,7 @@ fn main() -> ExitCode {
                     ExitCode::from(2)
                 }
                 CliError::Failed(_) => ExitCode::from(1),
+                CliError::Untested(_) => ExitCode::from(2),
             }
         }
     }
@@ -161,6 +183,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
     };
     match command.as_str() {
         "run" => run::command(rest),
+        "test" => test::command(rest),
         "tree" => tree::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
@@ -196,6 +219,11 @@ pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CliError> {
 /// Opens a place, saying on standard error what is to be warned of. Every command that
 /// takes a place goes through here.
 pub(crate) fn load_place(alone: &Alone) -> Result<DataModel, CliError> {
+    Ok(open_place(alone)?.model)
+}
+
+/// The same, with the files that its instances came from.
+pub(crate) fn open_place(alone: &Alone) -> Result<Opened, CliError> {
     let classes = Rc::new(placewright_classdata::class_db());
     let opened = alone
         .open(&classes)
@@ -204,7 +232,7 @@ pub(crate) fn load_place(alone: &Alone) -> Result<DataModel, CliError> {
         eprintln!("placewright: warning: {warning}");
     }
     note_skipped(&opened);
-    Ok(opened.model)
+    Ok(opened)
 }
 
 /// Says on standard error what the loader left out, in one line.

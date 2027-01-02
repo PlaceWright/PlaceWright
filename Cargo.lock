@@ -4387,6 +4387,7 @@ dependencies = [
  "placewright-testkeys",
  "placewright-testkit",
  "placewright-unify",
+ "serde_json",
 ]
 
 [[package]]
