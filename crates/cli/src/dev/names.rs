@@ -35,7 +35,7 @@ const COPIED: [(&str, Before, &str); 4] = [
     ("StarterPack.", Before::Player, "Backpack."),
 ];
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Script {
     before: Before,
     name: String,
@@ -59,25 +59,32 @@ pub(super) struct Found {
 #[derive(Default)]
 pub(super) struct Names {
     scripts: Vec<Script>,
-    typescript: Option<TypeScript>,
+    typescript: Vec<TypeScript>,
 }
 
 impl Names {
-    /// Of an opened place. `compiled` is the folder of the roblox-ts project it is made by.
-    pub fn of(opened: &Opened, compiled: Option<&Path>) -> Names {
-        let mut names = Names {
-            scripts: Vec::new(),
-            typescript: compiled.map(TypeScript::of),
-        };
+    /// Of a game of these places.
+    pub fn of_all<'a>(places: impl Iterator<Item = &'a Names>) -> Names {
+        let mut all = Names::default();
+        for place in places {
+            all.scripts.extend(place.scripts.iter().cloned());
+            all.typescript.extend(place.typescript.iter().cloned());
+        }
+        all
+    }
+
+    /// Adds those of an opened place. `compiled` is the folder of the roblox-ts project it is
+    /// made by.
+    pub fn add_place(&mut self, opened: &Opened, compiled: Option<&Path>) {
+        self.typescript.extend(compiled.map(TypeScript::of));
         for (id, source) in &opened.sources {
             let is_script = opened.model.is_a(*id, "LuaSourceContainer");
             let text = source.of("Source").filter(|_| is_script == Ok(true));
             let (Some(text), Ok(name)) = (text, opened.model.full_name(*id)) else {
                 continue;
             };
-            names.add(&name, &text.file, matches!(text.place, Place::File));
+            self.add(&name, &text.file, matches!(text.place, Place::File));
         }
-        names
     }
 
     fn add(&mut self, name: &str, file: &Path, is_text: bool) {
@@ -150,7 +157,8 @@ impl Names {
     }
 
     fn typescript_of(&self, script: &Script, line: usize) -> Option<(PathBuf, Option<usize>)> {
-        self.typescript.as_ref()?.source_of(&script.file, line)
+        let mut all = self.typescript.iter();
+        all.find_map(|of| of.source_of(&script.file, line))
     }
 
     #[cfg(test)]

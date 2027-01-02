@@ -31,6 +31,7 @@ fn host(test: &str) -> (Roles, Hosting) {
         sells: Default::default(),
         outside: Default::default(),
         failed: Arc::new(AtomicBool::new(false)),
+        lag: Duration::ZERO,
     };
     let localhost = std::net::IpAddr::from([127, 0, 0, 1]);
     Roles::hosting(setup, &save(test, "host"), localhost).unwrap()

@@ -7,3 +7,5 @@ mod files;
 pub(crate) mod locale;
 pub(crate) mod options;
 pub(crate) mod run;
+#[cfg(not(target_os = "android"))]
+pub(crate) mod serve;

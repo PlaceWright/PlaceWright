@@ -15,6 +15,9 @@ filter = '''
 | (package(=placewright-render) & kind(=test))
 | (package(=placewright-wizard) & kind(=test))
 | (package(=placewright-editor) & kind(=test))
+| (package(=placewright-stories) & kind(=test))
+| (package(=placewright-cli) & binary(=stories))
+| (package(=placewright-inspect) & kind(=test))
 '''
 test-group = "graphics"
 

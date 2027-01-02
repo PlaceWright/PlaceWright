@@ -3,7 +3,7 @@
 //! renderer where this leaves room for it.
 
 use egui::{
-    pos2, vec2, Align2, Color32, CornerRadius, Key, Mesh, PointerButton, Pos2, Rect, Sense,
+    pos2, vec2, Align2, Color32, CornerRadius, Event, Key, Mesh, PointerButton, Pos2, Rect, Sense,
     TextureId, Ui, WidgetInfo,
 };
 use placewright_render::Overlay;
@@ -102,7 +102,25 @@ fn fly(ui: &Ui, state: &mut State, response: &egui::Response) {
     let speed = state.preferences.camera_speed;
     let camera = &mut state.camera;
     camera.set_speed(speed);
-    let moved = response.drag_delta();
+    // Held where it is, the cursor tells nothing, and the mouse itself is asked. Each
+    // movement is counted once.
+    let moved = match state.cursor_held {
+        true => ui.input(|input| {
+            let moves = input.events.iter().map(|event| match event {
+                Event::MouseMoved(by) => *by,
+                _ => egui::Vec2::ZERO,
+            });
+            moves.fold(egui::Vec2::ZERO, |all, by| all + by)
+        }),
+        false => response.drag_delta(),
+    };
+    let by_mouse =
+        response.dragged_by(PointerButton::Secondary) || response.dragged_by(PointerButton::Middle);
+    state.looking = by_mouse && ui.input(|input| input.focused);
+    if by_mouse {
+        // At the display's own pace: the mouse's is another, and the two together stutter.
+        ui.ctx().request_repaint();
+    }
     if response.dragged_by(PointerButton::Secondary) {
         camera.hold(Control::Look, true);
         camera.mouse_moved(moved.x, moved.y);

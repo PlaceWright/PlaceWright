@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use crate::adorn::{self, AdornPainter};
-use crate::device::faults::{catch_errors, catch_loss, shader};
+use crate::device::faults::{catch_errors, catch_loss, shader, Faults, Lost};
 use crate::device::graphics::{anisotropy_clamp, Attached};
 use crate::device::images::{hold, SKY_IMAGES};
 use crate::device::later::Later;
@@ -78,6 +78,15 @@ impl WgpuRenderer {
     /// is made later, on the host's runner if it gives one (see
     /// [`set_runner`](Self::set_runner)), else where it is first needed.
     pub fn attached(attached: Attached) -> Self {
+        // From here an error of the device is kept to be told, not a panic of
+        // whichever thread made it.
+        let faults = catch_errors(&attached.device);
+        let lost = catch_loss(&attached.device);
+        Self::told(attached, faults, lost)
+    }
+
+    /// [`attached`](Self::attached), with where the device's errors and its loss are told.
+    pub(super) fn told(attached: Attached, faults: Faults, lost: Lost) -> Self {
         let Attached {
             surface,
             device,
@@ -88,10 +97,6 @@ impl WgpuRenderer {
             bends,
             llvmpipe,
         } = attached;
-        // From here an error of the device is kept to be told, not a panic of
-        // whichever thread made it.
-        let faults = catch_errors(&device);
-        let lost = catch_loss(&device);
         let targets = targets::targets(&device, &config, flat, 1.0);
 
         let globals = uniform_buffer(&device, "globals", GLOBALS_FLOATS * 4);
@@ -381,6 +386,8 @@ impl WgpuRenderer {
             overlay,
             gui,
             flat,
+            bends,
+            llvmpipe,
             terrain,
             models,
             highlights,

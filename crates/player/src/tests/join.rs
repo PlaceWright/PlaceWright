@@ -372,11 +372,12 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
         places: roles::Places::of(None),
-        place: crate::session::roles::PlaceFrom::File(place),
+        place: roles::PlaceFrom::Source(source(&place), None),
         scripts: vec![("hello".to_owned(), "print('hello')".to_owned())],
         sells: Default::default(),
         outside: Default::default(),
         failed: Arc::clone(&failed),
+        lag: Duration::ZERO,
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();
     roles.coordinator.ask_join(roles::GAME, roles::PLACE);

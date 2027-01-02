@@ -36,7 +36,7 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 `crates/cli/src/dev/link.rs`. `dev` opens it for a game with a `placewright.toml`, whoever started it, so a game played from any terminal is followed. There is no `--json`: what a program wants of `dev` is on the link, and what a person wants is in the terminal.
 
 - **It is** a TCP connection on `127.0.0.1`, on a port the system chooses. `.placewright/link.json` has `version`, `port` and `secret`, 32 random bytes made for each run. It is written whole, readable by its owner alone on Unix, and goes when `dev` ends. On Windows it has the rights of the folder it is in.
-- **Git** ignores `.placewright/` by a `.gitignore` in it, which `dev` writes.
+- **Git** ignores `.placewright/` by a `.gitignore` in it, which whatever makes the folder writes with it: `files::own_folder` in `placewright-native`.
 - **Who connects** sends the secret as the first line, within 5 seconds, or is cut off with no answer. So a page in a browser, which can connect, gets nothing.
 - **Then each line is an object of JSON.** From `dev`: `hello` with `version` and `project`, and then `state`, with all there is, at each change:
 
@@ -47,6 +47,8 @@ It is a folder of its own at the top of the repo, beside `crates/`, as it is no 
 
 - **To `dev`:** `{"do":"restart"}` and `{"do":"stop"}`.
 - **Problems** are of three kinds, which go each when it is looked for again: what is wrong in the project's files, the compiler's errors, and the errors of scripts in this run of the game. An error's place is the one in its words, or else the first in its traceback. Where [the line of the TypeScript cannot be told](dev-runner.md#errors-name-the-source), `file` is the Luau.
+- **Of a game with several places,** what is wrong in each place's files is told. One that cannot be opened is an error, though the others are played.
+- **With [several players](dev-runner.md#several-players),** the errors that the servers and any player find are in the one list, with no word of who found them, and go when all start again.
 - **Changes are gathered** for 50 ms, so an error in each frame sends little.
 - **The extension** believes the file only as far as it has a port and 64 hexadecimal digits, since it may have come with somebody's folder.
 

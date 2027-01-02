@@ -21,8 +21,6 @@ use super::names::Names;
 use super::{say, Event};
 use crate::CliError;
 
-/// The folder of a game's that holds what is this computer's own.
-const FOLDER: &str = ".placewright";
 const FILE: &str = "link.json";
 
 /// Grows when what is said over the link is no longer what it was.
@@ -47,6 +45,22 @@ pub(super) enum By {
     Compiler,
     /// A script that ran.
     Script,
+}
+
+/// How bad a problem in the project's files is.
+#[derive(Clone, Copy)]
+pub(super) enum Severity {
+    Error,
+    Warning,
+}
+
+impl Severity {
+    fn word(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        }
+    }
 }
 
 struct Now {
@@ -92,13 +106,7 @@ pub(super) fn open(game: &Path, events: &Sender<Event>) -> (Link, Option<Listed>
 
 fn listen(game: &Path, events: Sender<Event>) -> Result<(Link, Listed), String> {
     let game = placewright_project::whole(game);
-    let folder = game.with_file_name(FOLDER);
-    files::make_folder(&folder)?;
-    // Nothing in it is for git: it is this computer's, and a secret is among it.
-    let ignore = folder.join(".gitignore");
-    if !ignore.exists() {
-        files::write(&ignore, b"*\n")?;
-    }
+    let folder = files::own_folder(game.parent().unwrap_or(Path::new("")))?;
     let mut secret = [0; 32];
     getrandom::fill(&mut secret).map_err(|why| format!("there is no randomness: {why}"))?;
     let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -219,6 +227,14 @@ impl Link {
         }
     }
 
+    /// How the game is getting on, and its problems.
+    #[cfg(test)]
+    pub fn told(&self) -> (&'static str, Vec<Value>) {
+        let now = self.0.as_ref().unwrap().now();
+        let problems = now.problems.iter().map(|(_, it)| it.clone());
+        (now.game, problems.collect())
+    }
+
     /// The game runs from now on, and nothing is wrong with this run of it yet.
     pub fn playing(&self) {
         self.change(|now| now.game = "playing");
@@ -244,19 +260,19 @@ impl Link {
     }
 
     /// What is wrong in the project's files, in the place of what was.
-    pub fn project<'p>(&self, warnings: impl Iterator<Item = &'p Problem>) {
+    pub fn project<'p>(&self, problems: impl Iterator<Item = &'p (Severity, Problem)>) {
         self.clear(By::Project);
-        for warning in warnings {
-            self.project_problem("warning", warning);
+        for (severity, problem) in problems {
+            self.project_problem(*severity, problem);
         }
     }
 
-    fn project_problem(&self, severity: &str, problem: &Problem) {
+    fn project_problem(&self, severity: Severity, problem: &Problem) {
         let message = format!("{}. {}.", problem.what, problem.fix);
         self.add(
             By::Project,
             json!({
-                "severity": severity,
+                "severity": severity.word(),
                 "file": problem.file,
                 "line": problem.line,
                 "message": message,
@@ -265,9 +281,9 @@ impl Link {
     }
 
     /// Why the place cannot be opened.
-    pub fn not_opened(&self, problem: &Problem) -> CliError {
+    pub fn not_opened(&self, problem: Problem) -> CliError {
         self.clear(By::Project);
-        self.project_problem("error", problem);
+        self.project_problem(Severity::Error, &problem);
         CliError::failed(problem.to_string())
     }
 
@@ -407,7 +423,7 @@ mod tests {
 
     impl Game {
         fn file(&self) -> PathBuf {
-            self.folder.join(FOLDER).join(FILE)
+            self.folder.join(files::OWN_FOLDER).join(FILE)
         }
 
         /// Connects, and says this or the secret first.
@@ -446,7 +462,7 @@ mod tests {
         assert!(matches!(game.happens.recv().unwrap(), Event::Restart));
         assert!(matches!(game.happens.recv().unwrap(), Event::Stop));
         // Git keeps nothing of it, and the file goes with the game.
-        let ignore = game.folder.join(FOLDER).join(".gitignore");
+        let ignore = game.folder.join(files::OWN_FOLDER).join(".gitignore");
         assert_eq!(std::fs::read(ignore).unwrap(), b"*\n");
         game.listed = None;
         assert!(!game.file().exists());
@@ -479,8 +495,7 @@ mod tests {
     }
 
     fn problems(link: &Link) -> Vec<Value> {
-        let now = link.0.as_ref().unwrap().now();
-        now.problems.iter().map(|(_, it)| it.clone()).collect()
+        link.told().1
     }
 
     #[test]

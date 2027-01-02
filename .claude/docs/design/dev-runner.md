@@ -1,13 +1,14 @@
 # The dev runner
 
-Part of the [headless core design](../core-design.md): `placewright-cli dev`, which plays a game from its source and starts it again when a file is saved. What it is for, and the slices still to be built on it, are in [the editor and project folders](../editor.md#the-dev-runner). It is `crates/cli/src/dev/`.
+Part of the [headless core design](../core-design.md): `placewright-cli dev`, which plays a game from its source and starts it again when a file is saved, with an [inspector](#the-inspector) in the game's window and, if asked, [several players](#several-players). What it is for, and the slices still to be built on it, are in [the editor and project folders](../editor.md#the-dev-runner). The command is `crates/cli/src/dev/`, and the player it runs, with the inspector, is `crates/inspect`.
 
 ```text
 placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>]
-                    [--trust | --no-compile] [-- <player options>]
+                    [--clients <n>] [--lag <ms>] [--trust | --no-compile]
+                    [-- <player options>]
 ```
 
-**Proposed:** the flags but `--place`, every time and limit here, and what each section says of a choice that [the design](../editor.md#the-dev-runner) leaves open.
+**Proposed:** the flags but `--place`, `--clients` and `--lag`, every time and limit here, and what each section says of a choice that [the design](../editor.md#the-dev-runner) leaves open.
 
 ## The parts
 
@@ -15,7 +16,7 @@ placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>
 |---|---|
 | `mod.rs` | The command line, and `Dev`: one channel that everything which happens comes to, and what is done about it |
 | `watch.rs` | `Known`, what the game is made of; `Settle`, when a burst of changes is over; `Watcher`, over [`notify`](https://docs.rs/notify) (CC0-1.0) |
-| `player.rs` | The player's process: found, started, closed, its output handed on |
+| `player.rs` | The player's processes: found, started, closed, their output handed on |
 | `compiler.rs` | The roblox-ts compiler's process, and asking for trust |
 | `link.rs` | What a code editor is told of the game, and what it asks for: [the link](vscode.md#the-link) |
 | `names.rs`, `typescript.rs` | Which file a script in an error came from, and which TypeScript that was made of |
@@ -27,9 +28,20 @@ placewright-cli dev [<placewright.toml | place>] [--place <id>] [--player <file>
 - **Then the old game is closed, and the new one started.** Both would have the same saved data, so the old one has gone first. It closes as by its window's button, with `BindToClose`, and has 3 seconds for it.
 - **When the window is closed, `dev` ends.** When the player ends by a fault, `dev` says so, goes on watching, and starts the game at the next change.
 
+## What it runs
+
+**`placewright-dev-player`,** which is `placewright-player`'s library with the [inspector](#the-inspector) and [lag](#lag) added. It is beside the command, or among the [runtimes](../packager.md#the-runtimes), where the packager leaves it out of every game. Where only `placewright-player` is found, or `--player` names one, the game is played without the inspector, `dev` says so, and `--clients` and `--lag` are refused.
+
+**The player is given the whole game,** the `placewright.toml` and `--place <id>`, and not a place alone. So places that share one folder with different `world`s are each played with their own, `game.GameId` and `game.PlaceId` are the project's, and [`TeleportService`](teleports.md) goes to the other places. `placewright_project::game` reads what playing needs, which is less than a build does:
+
+- A place with no `id` among several can be played with `--place` left out, if it is the start place, and nobody can go to it.
+- A place played by itself, with no `placewright.toml`, has id 0, and there is nowhere to go.
+- A save in a place that is not being played starts the game again too, as its players may go there.
+- Only the start place's roblox-ts project, or that of `--place`, is compiled.
+
 ## What is watched
 
-`Opened::files`, the project file, the world's place file, `placewright.toml`, and all of the assets folder and of `animations/`.
+Of each place of the game, `Opened::files`, the project file, the world's place file, and all of the assets folder and of `animations/`; and `placewright.toml`. Only a place with a changed file is opened again here.
 
 - **Folders are watched, never a single file,** since many programs save by giving a new file the old one's name, which leaves a watch on the file with the old one. On Windows and macOS the game's folder is one watch with all in it. On Linux each folder is a watch, so only those that were read have one, and `node_modules` is not among them unless the project names it.
 - **A burst is over when nothing has changed for 100 ms.** Then the place is opened once.
@@ -47,12 +59,78 @@ Ctrl-C is heard by `dev` alone, which closes the game first. A second one waits 
 
 `--keep-window <file>` has the player write where its window is as it closes, and open there the next time, without taking the keyboard from the editor that the file was saved in.
 
+## The inspector
+
+F8 opens and closes a panel at the right of the game's window. The game keeps its size and is drawn under it. **Proposed:** the key, the side, and its width of 440 points, which its edge changes.
+
+| Part | Shows |
+|---|---|
+| The bar | Pause or resume, one step, and the time of the game |
+| Tree | The instances of the server and of this window's client as one tree. What is on one side alone, or has another value there, is marked. A box searches names and classes |
+| Properties | Of the instance chosen: each property and attribute, with the server's value and the client's, those that differ marked and, if asked, alone; its tags; and the file it came from, with the part of it, to copy |
+| Remotes | What passes: when, which way, which remote, which player and the arguments |
+
+With [several players](#several-players) a list chooses whose client is set beside the server's tree, and which game server, once they are in different places. Each window can look at every one.
+
+**An instance is one on both sides** by the id it was replicated with. One that a client made has no twin.
+
+**A step** is one simulation step of each server, and then one of each client. While the game is paused its [clock](android-player.md#a-game-stands-still) stands still, as on a phone that is put away: nothing is simulated, no `task.wait` ends, and no time has been missed when it goes on. A script's own time limit is not looked at during a step.
+
+**A click on the panel and what is typed in its boxes are not the game's.** All else still is, so a player can walk with the panel open. A game that has locked the mouse does without it from when the panel is opened or clicked until a click on the game.
+
+### How a tree is read
+
+- **Everyone reads their own.** A tree is never locked or shared. Each game server has an `Asked` beside it, which its own thread turns to between two turns; each window looks at its own client between two frames. What they are asked is a question in words, such as the children of an instance, and so is the answer.
+- **A `Hub`** passes questions and answers on. It is in the process that has the servers, and does nothing unless it is called.
+- **Reading changes nothing.** A look is given the tree as `&DataModel`. A test takes two games through the same steps, one looked at all along, and wants the same trees with the same revisions.
+- **Closed, it asks nothing.** A server's turn then has one look into an empty channel, measured at 7 ns, and a window's frame 12 ns. The remotes are noted down only while some inspector shows them, until 10 seconds after the last ask, 1,000 at most. Open, on a small place, the panel takes 43 µs of a frame before it is drawn.
+
+### A built game has none
+
+A game that is built must not hold the inspector, nor answer one. What makes sure of it:
+
+| What | Test |
+|---|---|
+| `placewright-player` and `placewright-server` do not have the crate in them: no crate depends on `placewright-inspect` | `crates/dev/tests/inspector_guard.rs` |
+| The words that open its connection are in neither program, and are in `placewright-dev-player`, so looking for them does tell | `crates/player/tests/all/uninspected.rs`, `crates/server/tests/uninspected.rs`, `crates/inspect/tests/all/apart.rs` |
+| The player's library drops every tool it is given where the game is not [from its source](../core-design.md), so the dev player plays a pack without them | `a_built_game_is_given_no_tool` |
+| The packager copies the player and the server by name, and never the dev player | `crates/packager/src/shipping/outputs.rs` |
+
+**A game that is run by `dev` cannot see it either.** It is no instance, adds nothing to what scripts can name, and is drawn by the window and not in the tree. A script can tell that time stood still no more than it can on a phone.
+
+**Between processes,** with several players, the servers' process listens on `127.0.0.1` alone. Whoever connects must first say the opening words and a secret of 32 random bytes, which is compared in constant time; anyone else is closed without a word. The secret and the address are in a file in a folder that only the user may look into, which goes when `dev` ends. With one player there is one process, and nothing listens for it.
+
+## Several players
+
+`--clients <n>`, from 2 to 8, runs the servers in a process of their own and a window for each player, all from one `placewright-dev-player`:
+
+```text
+placewright-dev-player <game> --serve <file>                     the coordinator and every server
+placewright-dev-player <game> --with <file> --player 2 --of 3    a window
+```
+
+- **The servers write `<file>`** once they can be joined: the [join code](http-api.md#join-codes) and where the inspector is. `dev` then opens the windows. They join over QUIC on this computer, as friends of a [hosted game](roles.md#taking-in-friends) do, so what passes between the sides is really sent.
+- **Each player** is a guest of their own, whose key is kept in `players/<n>` in the save folder, so they are the same players the next time. A guest's name and `UserId` are by who joins first the first time, so the window of player 1 may be `Guest2`.
+- **A teleport** goes to another server in the same process.
+- **The windows** are laid side by side over the screen's free area, in rows when there are more than three, and do not take the keyboard. Where one was moved to, it comes back to after a save.
+- **Closing a window** is a player leaving. The command ends with the last, or when the servers' process does.
+- **At a save** all the windows are closed together, then the servers, and everything starts again in the start place.
+- **Output** has `[server] ` or `[player 2] ` before each line. `{player}` in an option after `--` is the player's number, as in `--input walk-{player}.txt`.
+
+**Proposed:** two kinds of process and not one for each server; 8 at most; and all of these choices.
+
+### Lag
+
+`--lag <ms>`, up to 10,000 and with any number of players, is what is added to the way to the server and back. `placewright_transport::Lagging` wraps the servers' listener and holds each message back for half of it, by the game's clock and in order, in both directions. It is at the server's end because the server measures the round trip, which `Player:GetNetworkPing` is told from. Nothing is lost and nothing varies.
+
+A message is taken at the first turn after it is due, so an answer takes a little more: with 80 ms, `InvokeServer` took 117 ms and the ping was 80 to 81; without, 16 to 17 ms.
+
 ## Errors name the source
 
 The player knows a script by its name in the tree, and the engine [knows nothing of folders](project-folders.md#opening-a-place). So `dev` reads what the player writes to standard error, and puts the file in the place of each `<script>:<line>`. What scripts `print` is left as it is.
 
 - A copy is known by what it is a copy of: `Players.<name>.PlayerScripts.X` is `StarterPlayerScripts.X`, and so for `PlayerGui`, `Backpack` and a script in a character.
-- Of scripts with one name, all the files are named. A script inside a model file keeps its name, with the model's file after it.
+- Of scripts with one name, in one place or in several, all the files are named. A script inside a model file keeps its name, with the model's file after it.
 
 **TypeScript.** roblox-ts 3.0.0 writes no source map, so the compiler cannot say which line it was. An error is given as `src/server/main.server.ts:6 (out/server/main.server.luau:10)`:
 
@@ -82,4 +160,4 @@ While other builds took most of the machine, the Baseplate took 1.8 s, and 2.4 a
 - Of the large place's, 1.4 is `dev` opening it and about as long the player opening it again.
 - **The large place** is 50,000 parts in 1,000 models, a `.model.json` each, 17 MB in all, imported from a place made for this.
 
-Not seen: a window on the screen coming back where it was, as checks open none; macOS.
+Not seen: a window on the screen coming back where it was, or several laid side by side, as checks open none; macOS.

@@ -238,6 +238,7 @@ def main():
     cli = folder / "placewright-cli.exe"
     for path in [wizard, cli, folder / "runtimes" / "build",
                  folder / "runtimes" / "windows-x86_64" / "placewright-player.exe",
+                 folder / "runtimes" / "windows-x86_64" / "placewright-dev-player.exe",
                  folder / "placewright-vscode.vsix",
                  folder / "LICENSE-MIT", folder / "LICENSE-APACHE",
                  folder / "THIRD-PARTY-NOTICES.txt"]:

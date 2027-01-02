@@ -9,3 +9,4 @@ pub(crate) mod login;
 pub(crate) mod pack;
 pub(crate) mod roles;
 pub(crate) mod saves;
+pub(crate) mod source;

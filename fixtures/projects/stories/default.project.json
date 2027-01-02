@@ -1,0 +1,12 @@
+{
+  "name": "Stories",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Interface": { "$path": "src" },
+      "Libraries": { "$path": "libraries" },
+      "Packages": { "$path": "packages" }
+    },
+    "ServerScriptService": { "Main": { "$path": "main.server.luau" } }
+  }
+}

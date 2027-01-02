@@ -220,7 +220,7 @@ project.warnings;                       // those of reading, and what the file h
 
 It writes the project's own instances and not our tree, as `import` starts from the place's own. A model is refused. The attributes `Rojo_Id` and `Rojo_Target_...` stay, so a place that is exported and imported again keeps its ids.
 
-`placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>` takes a game's start place unless told another. It writes over what is there, but not over the place file that the place takes its world from. A place with a `world` is written with it: [the two are laid together](#a-world-in-a-place-file) before the tree is made, so what is written is what is opened.
+`placewright-cli export <placewright.toml | .project.json> [--place <id>] [--user <id> | --group <id>] <file>` takes a game's start place unless told another. It writes over what is there, but not over the place file that the place takes its world from. A place with a `world` is written with it: [the two are laid together](#a-world-in-a-place-file) before the tree is made, so what is written is what is opened. From a `placewright.toml`, the paths of the game's own assets become [the ids they have on Roblox](asset-uploads.md#the-ids-in-place-of-the-paths).
 
 - **A property that files do not hold** is written as the one of the same value that they do, with the value the loader gives that: a part's `Position` as its `CFrame`, `Enabled` as `Disabled`, `AssemblyLinearVelocity` as `Velocity`. `src/views.rs` does it, and lays a project over a world by the same rule. Rojo writes the `Position` as it is in a `.rbxlx`, and loses it in a `.rbxl`.
 - **With no such other**, as `CurrentCamera` of a `ViewportFrame`, a `.rbxlx` has it as it is, and a `.rbxl` has not, with a warning. The loader tells a part's `CollisionFidelity` by its shape, so that is warned of only where it cannot.
@@ -238,7 +238,7 @@ Every fixture place imported and exported, and every sample exported, loads as t
 rojo build fixtures/projects/files -o fixtures/projects/files.rbxlx
 ```
 
-`two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back.
+`two-places` is no sample of the format but a whole game, with a `placewright.toml`, two places and code they share. Tests build every output from it, and a player teleports from one place to the other and back. `stories` is none either: it is the game that the tests of [interface stories](tests-and-stories.md#interface-stories) show.
 
 `code-only` is a game too, whose world is the Baseplate's place file: the tree of the place file, its code added and one property changed.
 

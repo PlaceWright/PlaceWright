@@ -8,6 +8,8 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
 
+use crate::tool::Tile;
+
 /// A window's place on the screen, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
@@ -87,6 +89,54 @@ impl Kept {
     }
 }
 
+/// What the frame of a window takes of its slot, across and down, in points.
+const FRAME: (f64, f64) = (16.0, 40.0);
+
+/// A window to open beside others on the first display, so that none covers another. It does
+/// not take the keyboard.
+pub fn tiled(
+    attributes: WindowAttributes,
+    event_loop: &ActiveEventLoop,
+    tile: Tile,
+) -> WindowAttributes {
+    let attributes = attributes.with_active(false);
+    let mut displays = event_loop.available_monitors();
+    let Some(display) = (event_loop.primary_monitor()).or_else(|| displays.next()) else {
+        return attributes;
+    };
+    let (from, size) = (display.position(), display.size());
+    let (at, slot) = slot((from.x, from.y), (size.width, size.height), tile);
+    let scale = display.scale_factor();
+    let inner = |slot: u32, frame: f64| slot.saturating_sub((frame * scale) as u32).max(64);
+    attributes
+        .with_position(PhysicalPosition::new(at.0, at.1))
+        .with_inner_size(PhysicalSize::new(
+            inner(slot.0, FRAME.0),
+            inner(slot.1, FRAME.1),
+        ))
+}
+
+/// Where a tile's slot is on a display, and its size: in rows of three at most, each as wide
+/// as it can be and no higher than it is wide. The bar along a display's bottom is left.
+fn slot(from: (i32, i32), size: (u32, u32), tile: Tile) -> ((i32, i32), (u32, u32)) {
+    let of = tile.of.max(1);
+    let across = match of {
+        1..=3 => of.max(2),
+        4 => 2,
+        _ => of.div_ceil(2),
+    };
+    let down = of.div_ceil(across);
+    let usable = size.1 - size.1 / 16;
+    let wide = size.0 / across;
+    let high = (usable / down).min(wide);
+    let (column, row) = (tile.number % across, tile.number / across);
+    let at = |from: i32, by: u32| from.saturating_add(i32::try_from(by).unwrap_or(0));
+    (
+        (at(from.0, column * wide), at(from.1, row * high)),
+        (wide, high),
+    )
+}
+
 /// Whether enough of the top of a window at `at` is on a display to take hold of it by. A
 /// window's edge may lie a little outside the display it fills.
 fn holds(from: (i32, i32), size: (u32, u32), at: (i32, i32)) -> bool {
@@ -114,6 +164,23 @@ mod tests {
         }
         assert_eq!(Kept::parse(""), None);
         assert_eq!(Kept::parse("wide high open"), None);
+    }
+
+    #[test]
+    fn windows_side_by_side_are_on_the_display_and_cover_none_of_each_other() {
+        let (from, size) = ((-1920, 40), (1920, 1080));
+        for of in 1..=8 {
+            let all: Vec<_> = (0..of)
+                .map(|number| slot(from, size, Tile { number, of }))
+                .collect();
+            for (n, ((x, y), (wide, high))) in all.iter().enumerate() {
+                let (right, bottom) = (x + *wide as i32, y + *high as i32);
+                assert!(*x >= -1920 && right <= 0 && *y >= 40 && bottom <= 1120);
+                for ((other_x, other_y), _) in &all[n + 1..] {
+                    assert!(*other_x >= right || *other_y >= bottom, "{n} of {of}");
+                }
+            }
+        }
     }
 
     #[test]
