@@ -1,6 +1,6 @@
 # The packager
 
-The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright-cli` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
+The packager turns a project file and its places into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright-cli` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
 
 **Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML, and [which id each place has](#which-id-each-place-has), where what is proposed is marked.
 
@@ -38,10 +38,11 @@ version = "1.2.3"      # the game's version, on its exes; default 1.0
 player-saves = "My Game"  # where the single-player game and the client keep saves; see below
 saves = "save"         # where the hosted server keeps saved data, from its folder; default save
 
-[[places]]             # one for each place file
+[[places]]             # one for each place
 id = 1                 # the id teleports name it by; each its own, 1 to 9007199254740991.
                        # A game of one place may leave it out, and it is then 1
-file = "My Game.rbxl"  # .rbxl or .rbxlx
+file = "My Game.rbxl"  # .rbxl or .rbxlx, or a Rojo project: its .project.json or its folder
+# world = "World.rbxl"  # for a Rojo project: the place file it is laid over
 start = true           # players start here; needed when there are several places
 max-players = 50       # players one server of it takes, 1 to 700; default 50
 
@@ -172,6 +173,10 @@ price = "4.99"         # each month in the currency above, or robux in place of 
 
 `places.id` is a real place id, up to 2^53 - 1, the largest whole number a script holds exactly. With several places every one needs its own, and the error for one without says to run `check` or open the wizard, which [work the ids out](#which-id-each-place-has). **Proposed:** a game of one place may still say `id = 0`.
 
+`places.file` is a place file or a [project folder](design/project-folders.md), whose path may be that of its `.project.json`, or of the folder where that is called `default.project.json`. A folder with none is an error at its line. What a place is called, for its save folder, its card in the wizard and the [guess of the start place](#which-id-each-place-has), is its file's name, or for a default project its folder's.
+
+`places.world` is a place file that a project folder is [laid over](design/project-folders.md#a-world-in-a-place-file), for a project that holds only code. It is an error at its line where `file` is a place file, where it is not there, and where it is itself a project.
+
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md). `standalone-windows` and `standalone-linux` say which platforms it is made for, as `client-windows`, `client-linux`, `server-windows` and `server-linux` say of the client and of the server's programs; `standalone-android` and `client-android`, off unless the file says so, add Android. An output that is asked for needs one of its platforms. **Proposed:** the eight fields and their names.
 
 `[android]` is what the outputs for [Android](android.md) are made with. `standalone-app-id` and `client-app-id` are what Android and Google Play know each app by. They can never change once published. A phone has one app of an id, and the single-player game and the client may both be installed or published, so each has its own; the same one for both is an error where both are made. An id is needed only for an output that is made, and is checked whenever it is given: two parts or more with dots between, each starting with a letter, of `a` to `z`, digits and `_`, and not under `com.example`, which Google Play refuses. `build-number` is one for both apps, and Google Play takes each number once; `game.version`, which players are shown, is beside it and not in its place. `key` is the folder of [the signing key](#the-outputs), and `key-sha256` the fingerprint of the one the game is signed with: once it is there, `check` and a build stop if the folder has another key or none, rather than make one that can update no copy players have. **Proposed:** the table, its fields, their names and defaults, two ids, and one build number.
@@ -214,12 +219,13 @@ A field the packager does not know is not an error: it is noted with its line, k
 | `project::read_unfinished(path)` | `read`, but places of several may have no id yet and get `NO_ID`, 0: for `check` and the wizard, which tell the ids. An output for Android may have no app id, and Google Login no client id |
 | `project::parse_unfinished_among(path, text, providers)` | `parse` of a project still being filled in, with the same two let through, for the wizard to save. A build takes neither |
 | `place_ids::of_project(project, reports, settled)` | [The id of each place](#which-id-each-place-has) as the scripts tell it, with how sure it is and why, the ids no place was given and where the scripts disagree; `settled` holds ids not to doubt |
+| `place_ids::stated_otherwise(project, entry, report)` | The line that says a Rojo project's `placeId` is not its place's id |
 | `place_ids::report(project, reports)`, `untold(project, reports)`, `check_id(text)` | The lines `check` prints of the ids; the teleports whose place cannot be told; and the place id a text gives |
 | `purchases::of_project(reports)`, `list(purchases, found)`, `missing(project, found)` | [What the places sell](design/purchases.md#what-is-sold), with where each id is used and the uses whose id cannot be told; that put on the project's list; and what the project's outputs need before anything can be bought |
 | `Project::to_toml()` | The project as a project file; see above |
 | `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
 | `project::check_name(name)` | Whether a game's name can name the files built |
-| `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
+| `inspect(place)` | Opens a place file or a project folder, with [`placewright_project::open`](design/project-folders.md#opening-a-place), and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, what the loader left out, and the [warnings](design/project-folders.md#the-interface) of a project folder |
 | `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files named for no asset |
 | `ids::check(text, sure)`, `ids::read_list(text)` | The id a text gives, or why it gives none; and every id in what is typed or pasted by hand |
 | `assets::made(project, reports)`, `assets::refused(project, reports)` | The lines that make ids that cannot be told, and the numbers not taken for ids, each with why |
@@ -253,7 +259,7 @@ placewright-cli cancel-subscriptions <placewright.toml> [--yes]
 placewright-cli build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; for an output for Android its app id, the build number, and the signing key's folder with its fingerprints once it is made, and what Google Cloud needs for Google Login; the compression, the icon, the translations, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. It then says [which id each place has](#which-id-each-place-has), beside the project's own. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; for an output for Android its app id, the build number, and the signing key's folder with its fingerprints once it is made, and what Google Cloud needs for Google Login; the compression, the icon, the translations, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place alone, it prints that place's report. Of a place that is a project folder, the report ends with a warning for each thing that may be wrong in its files, and `check` warns where a `placeId` there differs from the place's id, unless the place was given none. A build's report has the first of these too, and a script that does not compile is named with its file. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. It then says [which id each place has](#which-id-each-place-has), beside the project's own. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 `cancel-subscriptions` [cancels every subscription](design/subscriptions.md#in-a-game-played-alone) of the single-player game, before it is closed.
 

@@ -43,4 +43,4 @@ pub use build::{build, build_for, build_with, Built, Progress};
 pub use project::{
     read, Avatar, Compress, Compression, Hosting, Outputs, PlaceEntry, Project, ProjectError,
 };
-pub use report::{inspect, MadeId, PlaceReport, Reference, Use};
+pub use report::{inspect, inspect_entry, MadeId, PlaceReport, Reference, Use};

@@ -22,11 +22,12 @@ const BOX: u32 = 2;
 const PRECISE: u32 = 3;
 
 /// The fidelity a loaded part has, or none where the file states it itself, or the part
-/// has no such property.
-pub(crate) fn told_by_shape(instance: &Instance, of: Reader<'_>) -> Option<Value> {
+/// has no such property. A part that is laid `over` another has that one's, unless it
+/// states a shape.
+pub(crate) fn told_by_shape(instance: &Instance, of: Reader<'_>, over: bool) -> Option<Value> {
     let mesh = of.is("MeshPart");
     let states = |property: &str| instance.properties.keys().any(|name| name == property);
-    if states(FIDELITY) || !(mesh || of.is(union::CLASS)) {
+    if states(FIDELITY) || (over && !states(SHAPE)) || !(mesh || of.is(union::CLASS)) {
         return None;
     }
     let shape = of.bytes(SHAPE).filter(|shape| !shape.is_empty());

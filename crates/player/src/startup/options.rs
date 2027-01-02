@@ -20,7 +20,8 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
        placewright-player --join <join code> [the same options]
        placewright-player [the options of a place, with no place]
 
-  <place>              a place file, .rbxl or .rbxlx, played alone. Without one
+  <place>              a place played alone: a .rbxl or .rbxlx file, or a Rojo
+                       project's .project.json or its folder. Without one
                        or --join, the game in this program's pack is played: the
                        pack given with --pack, else the one attached to this
                        program, else the one beside it under its name

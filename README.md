@@ -2,7 +2,7 @@
 
 **A Roblox-compatible game engine.**
 
-PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio or built with Rojo) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host: a single-player game for Windows, Linux and Android, or a client for players with a server you run on your own machines, and a browser client that the server gives out.
+PlaceWright loads your place files (`.rbxl` or `.rbxlx`) or your Rojo projects and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host: a single-player game for Windows, Linux and Android, or a client for players with a server you run on your own machines, and a browser client that the server gives out.
 
 **[Documentation](https://placewright.dev/)** · **[Try a demo](#try-it)** · [Download](https://github.com/PlaceWright/PlaceWright/releases) · [What works](https://placewright.dev/what-works.html) · [Discord](https://discord.gg/bHky4EwvVD)
 
@@ -27,7 +27,7 @@ The browser and the client join the same server, so you can play together. Choos
 
 1. Download the installer from [Releases](https://github.com/PlaceWright/PlaceWright/releases) and run it. It needs 64-bit Windows 10 or 11. The builds are not signed yet, so if Windows says it protected your PC, choose **More info**, then **Run anyway**.
 2. Open **PlaceWright** from the Start menu and start a new project.
-3. Add your place file, and press **Next** until **Build**.
+3. Add your place file or Rojo project, and press **Next** until **Build**.
 4. Open the output folder. Your game is in `single-player`, with a zip to give to players.
 
 ![The wizard's Outputs step](docs/src/images/wizard-outputs.png)

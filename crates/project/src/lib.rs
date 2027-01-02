@@ -4,12 +4,15 @@
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
 //! place loader's own conversion, so nothing after that knows it was not a place file.
+//! [`open()`] opens a place of any kind, a place file or a project.
 //!
 //! The reader is our own, made from Rojo's public documentation and from what Rojo is seen
 //! to build. Where the two differ it does what Rojo does.
 
 mod json;
 mod luau;
+mod open;
+mod over;
 mod problem;
 mod reader;
 mod rules;
@@ -25,6 +28,9 @@ use placewright_place::{load_dom, load_dom_model, SkipReason};
 use rbx_dom_weak::WeakDom;
 use rbx_types::Ref;
 
+pub use open::{
+    alone, is_project, name_of, open, open_over, project_file, Alone, Form, Opened, StatedId,
+};
 pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
 
@@ -43,6 +49,8 @@ pub struct Project {
     /// Every file and folder that was read, and those looked for and not found, as
     /// absolute paths: a change to any other changes nothing here.
     pub files: BTreeSet<PathBuf>,
+    /// The `placeId` the project's own file states, and its line.
+    pub place_id: Option<(u64, usize)>,
 }
 
 /// The tree made from a project.
@@ -73,23 +81,28 @@ impl Project {
     /// The place, as [`placewright_place::load`] makes one from a file. A project whose
     /// tree is not a `DataModel` is none.
     pub fn into_place(self, classes: &Rc<ClassDb>) -> Result<Loaded, Problem> {
-        if !self.is_place() {
-            return Err(self.at_root(
-                "the project is a model and not a place",
-                "Give its `tree` the `$className` \"DataModel\", or use it in a place's \
-                 project by a `$path`",
-            ));
-        }
+        self.wants_place()?;
         let root = self.dom.get_by_ref(self.root);
         let top = root.map(|root| root.children().to_vec());
         let loaded = load_dom(&self.dom, &top.unwrap_or_default(), classes);
-        self.finish(loaded)
+        self.finish(loaded, HashMap::new())
     }
 
     /// The tree as a model, as [`placewright_place::load_model`] makes one from a file.
     pub fn into_model(self, classes: &Rc<ClassDb>) -> Result<Loaded, Problem> {
         let loaded = load_dom_model(&self.dom, &[self.root], classes);
-        self.finish(loaded)
+        self.finish(loaded, HashMap::new())
+    }
+
+    fn wants_place(&self) -> Result<(), Problem> {
+        if self.is_place() {
+            return Ok(());
+        }
+        Err(self.at_root(
+            "the project is a model and not a place",
+            "Give its `tree` the `$className` \"DataModel\", or use it in a place's project by \
+             a `$path`",
+        ))
     }
 
     fn at_root(&self, what: &str, fix: &str) -> Problem {
@@ -104,9 +117,11 @@ impl Project {
             .map_or(Path::new(""), |origin| &origin.file)
     }
 
+    /// `sources` has where what was in the tree before the project came from.
     fn finish(
         mut self,
         loaded: Result<placewright_place::Loaded, placewright_place::Error>,
+        mut sources: HashMap<InstanceId, Source>,
     ) -> Result<Loaded, Problem> {
         let loaded = loaded.map_err(|why| {
             self.at_root(
@@ -129,7 +144,6 @@ impl Project {
             let warning = Problem::new(self.file_of(*id), None, what, fix);
             self.warnings.push(warning);
         }
-        let mut sources: HashMap<InstanceId, Source> = HashMap::new();
         for (from, id) in &loaded.instances {
             if let Some(source) = self.sources.remove(from) {
                 sources.entry(*id).or_default().join(source);

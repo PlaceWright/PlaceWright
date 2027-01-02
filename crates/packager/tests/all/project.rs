@@ -51,12 +51,14 @@ fn a_project_file_is_read_with_every_field() {
             PlaceEntry {
                 id: 1,
                 file: PathBuf::from("Lobby.rbxl"),
+                world: None,
                 start: true,
                 max_players: DEFAULT_MAX_PLAYERS,
             },
             PlaceEntry {
                 id: 2,
                 file: PathBuf::from("rooms/Arena.rbxlx"),
+                world: None,
                 start: false,
                 max_players: 8,
             },
@@ -247,6 +249,7 @@ fn a_project_written_back_keeps_what_it_does_not_know() {
     project.places.push(PlaceEntry {
         id: 3,
         file: PathBuf::from("Roof.rbxl"),
+        world: None,
         start: false,
         max_players: 4,
     });
@@ -281,6 +284,7 @@ fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
     new.places.push(PlaceEntry {
         id: 1,
         file: PathBuf::from("Fresh.rbxl"),
+        world: None,
         start: true,
         max_players: 12,
     });

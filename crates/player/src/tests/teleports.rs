@@ -312,6 +312,43 @@ fn a_player_alone_is_teleported_there_and_back_with_data() {
     assert!(!failed.load(Ordering::Relaxed));
 }
 
+/// The sample game of two project folders, built by the packager from its folders alone: the
+/// player goes from one to the other and back.
+#[test]
+fn a_game_of_two_project_folders_is_built_and_teleported_through() {
+    let folder = files("folders");
+    placewright_testkit::places::copy_of_project("two-places", &folder.join("game"));
+    let file = folder.join("game/placewright.toml");
+    let project = placewright_packager::project::read(&file).unwrap();
+    let built =
+        placewright_packager::build_with(&project, BUILD_ID, Effort::Quick, &mut |_| {}).unwrap();
+    let pack = folder.join("game.pwpack");
+    write_bundle(&built.game, &pack).unwrap();
+    let failed = Arc::new(AtomicBool::new(false));
+    let setup = ServerSetup {
+        places: Places::of(Some(&built.game.index)),
+        place: PlaceFrom::Pack {
+            name: "folders".to_owned(),
+            found: Found::Given(pack.display().to_string()),
+        },
+        scripts: Vec::new(),
+        sells: Default::default(),
+        outside: Default::default(),
+        failed: Arc::clone(&failed),
+    };
+    let roles = Roles::single_player(setup, &folder.join("save")).unwrap();
+    let mut player = Traveller::new(roles);
+    until_said(&mut [&mut player], "back in the lobby with 4 coins");
+    assert!(
+        player.said("in the arena with 3 coins"),
+        "{:?}",
+        player.lines()
+    );
+    assert_eq!(player.servers.len(), 3, "{:?}", player.servers);
+    drop(player);
+    assert!(!failed.load(Ordering::Relaxed));
+}
+
 #[test]
 fn a_guest_on_the_network_is_teleported_there_and_back_with_data() {
     let folder = files("friends");

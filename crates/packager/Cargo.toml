@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-apk.workspace = true
 placewright-classdata.workspace = true
 placewright-place.workspace = true
+placewright-project.workspace = true
 placewright-rig.workspace = true
 placewright-script.workspace = true
 placewright-native.workspace = true

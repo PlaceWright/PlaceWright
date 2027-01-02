@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-packager.workspace = true
+placewright-project.workspace = true
 placewright-pack.workspace = true
 placewright-download.workspace = true
 placewright-payments.workspace = true

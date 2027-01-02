@@ -1,13 +1,13 @@
-//! Reading place files, off the window's thread: a large place takes seconds to read,
+//! Reading places, off the window's thread: a large place takes seconds to read,
 //! most of them in its scripts, and the window goes on drawing and says how far it is.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::thread::JoinHandle;
 
 use placewright_packager::assets::Seen;
 use placewright_packager::report::{inspect_with, Stage};
-use placewright_packager::PlaceReport;
+use placewright_packager::{PlaceReport, Project};
 
 /// What reading one place came to: its report, or why it cannot be read.
 pub type Read = Result<PlaceReport, String>;
@@ -32,25 +32,57 @@ pub struct Progress {
     pub files: (usize, usize),
 }
 
-/// Place files being read on a thread of their own.
+/// What a place is shown as: its file's name, or for a project folder, whose files are all
+/// called alike, what the place is called.
+pub fn title_of(place: &Path) -> String {
+    if placewright_project::is_project(place) {
+        return placewright_project::name_of(place);
+    }
+    let name = place.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
+/// A place to read.
+#[derive(Clone, Debug)]
+pub struct ToRead {
+    /// The place file, or the project of a place that is a folder.
+    pub file: PathBuf,
+    /// The place file that the project is laid over.
+    pub world: Option<PathBuf>,
+}
+
+impl ToRead {
+    /// Every place of a game, in order.
+    pub fn of(project: &Project) -> Vec<ToRead> {
+        let places = project.places.iter();
+        places
+            .map(|place| ToRead {
+                file: project.place_path(place),
+                world: project.world_path(place),
+            })
+            .collect()
+    }
+}
+
+/// Places being read on a thread of their own.
 pub struct Scanning {
-    files: Vec<PathBuf>,
+    files: Vec<ToRead>,
     at: (usize, Stage),
     messages: Receiver<Message>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Scanning {
-    /// Starts reading the files, in order, on a new thread.
-    pub fn start(files: Vec<PathBuf>) -> Scanning {
+    /// Starts reading the places, in order, on a new thread.
+    pub fn start(files: Vec<ToRead>) -> Scanning {
         let (send, messages) = channel();
         let paths = files.clone();
         let thread = std::thread::Builder::new()
             .name("places".to_owned())
             .spawn(move || {
                 let mut reads = Vec::new();
-                for (n, path) in paths.iter().enumerate() {
-                    let read = inspect_with(path, &mut |stage| {
+                for (n, place) in paths.iter().enumerate() {
+                    let read = inspect_with(&place.file, place.world.as_deref(), &mut |stage| {
                         let _ = send.send(Message::At(n, stage));
                     });
                     // The tree is not kept: only the report leaves the thread.
@@ -71,9 +103,9 @@ impl Scanning {
         let (n, stage) = self.at;
         let stages = Stage::ALL.len();
         let done = Stage::ALL.iter().position(|&s| s == stage).unwrap_or(0);
-        let name = self.files.get(n).and_then(|file| file.file_name());
+        let name = self.files.get(n).map(|place| title_of(&place.file));
         Progress {
-            file: name.unwrap_or_default().to_string_lossy().into_owned(),
+            file: name.unwrap_or_default(),
             stage,
             steps: (n * stages + done, self.files.len() * stages),
             files: (n + 1, self.files.len()),
@@ -94,7 +126,7 @@ impl Scanning {
                 Err(TryRecvError::Disconnected) => {
                     // The thread ended with no result: it panicked.
                     self.join();
-                    let stopped = |_: &PathBuf| Err("reading the place stopped".to_owned());
+                    let stopped = |_: &ToRead| Err("reading the place stopped".to_owned());
                     return Some(self.files.iter().map(stopped).collect());
                 }
             }

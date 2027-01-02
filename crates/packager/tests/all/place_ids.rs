@@ -32,6 +32,7 @@ impl Game {
             project.places.push(PlaceEntry {
                 id: NO_ID,
                 file: PathBuf::from(file),
+                world: None,
                 start: project.places.is_empty(),
                 max_players: DEFAULT_MAX_PLAYERS,
             });

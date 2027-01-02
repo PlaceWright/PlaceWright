@@ -29,6 +29,26 @@ pub fn path(path: &str) -> PathBuf {
         .join(path)
 }
 
+/// A copy of a folder of `fixtures/projects` at `to`, for a test that writes beside its
+/// files.
+pub fn copy_of_project(name: &str, to: &Path) {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/projects");
+    copy(&from.join(name), to);
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
 /// The bytes of a file of `fixtures/places`.
 pub fn bytes(file: &str) -> Vec<u8> {
     let file = path(file);

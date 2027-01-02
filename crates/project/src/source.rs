@@ -30,7 +30,8 @@ pub enum Place {
     /// instance's name is the name of its field.
     JsonName(Vec<Step>),
     /// An instance in a model file: from the one at its top, the number of the child from
-    /// 0 to go to each time.
+    /// 0 to go to each time. In a place file, which has many at its top, the first number
+    /// is which of those.
     Model(Vec<usize>),
 }
 
@@ -67,6 +68,8 @@ pub struct Source {
     /// What its files say of instances that they do not know of: true to keep them, false
     /// to remove them. None where they do not say.
     pub keeps_unknown: Option<bool>,
+    /// A node of a project file says what it is with no `$path`.
+    pub(crate) without_path: bool,
 }
 
 impl Source {
@@ -101,6 +104,13 @@ impl Source {
             file: origin.file.clone(),
             place,
         })
+    }
+
+    /// Whether the instances that its files do not know of are kept, in a place the project
+    /// is laid over: as they say, and where they do not, only where the instance is from a
+    /// node with no `$path`.
+    pub fn keeps(&self) -> bool {
+        self.keeps_unknown.unwrap_or(self.without_path)
     }
 
     pub(crate) fn add(&mut self, file: Rc<Path>, place: Place) {
@@ -159,6 +169,19 @@ impl Source {
         self.said.insert(property.into(), (*index, at));
     }
 
+    /// Has what a model file states of the instance, which is not told apart there, stated by
+    /// that file, as is needed where the instance is also in another.
+    pub(crate) fn say_of_model<'a>(&mut self, properties: impl Iterator<Item = &'a str>) {
+        let in_model = |origin: &Origin| matches!(origin.place, Place::Model(_));
+        let Some(index) = self.origins.iter().position(in_model) else {
+            return;
+        };
+        let names = ["ClassName"].into_iter().chain(properties);
+        for name in names {
+            self.said.entry(name.into()).or_insert((index, At::Here));
+        }
+    }
+
     /// Takes in what made another copy of the same instance, laid over this one.
     pub(crate) fn join(&mut self, other: Source) {
         let before = self.origins.len();
@@ -168,5 +191,6 @@ impl Source {
             .extend(said.map(|(name, (index, at))| (name, (before + index, at))));
         self.folder = other.folder.or(self.folder.take());
         self.keeps_unknown = other.keeps_unknown.or(self.keeps_unknown);
+        self.without_path |= other.without_path;
     }
 }

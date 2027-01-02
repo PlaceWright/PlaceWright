@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::store_page::{self, policy, Uses};
-use placewright_packager::{inspect, Project};
+use placewright_packager::{inspect_entry, Project};
 use placewright_payments::google_play::upload::page::{self, How};
 use placewright_payments::google_play::upload::Left;
 use placewright_payments::hosts::Job;
@@ -77,7 +77,7 @@ fn make(project: &Project, runtimes: &Runtimes) -> Result<String, CliError> {
     let reports: Result<Vec<_>, _> = project
         .places
         .iter()
-        .map(|place| inspect(&project.place_path(place)).map(|(_, report)| report))
+        .map(|place| inspect_entry(project, place).map(|(_, report)| report))
         .collect();
     let uses = Uses::of(project, &reports.map_err(CliError::failed)?);
     let mut said = String::new();

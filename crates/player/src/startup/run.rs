@@ -138,7 +138,8 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
         .unwrap_or(game_options.fullscreen && !options.host && options.size.is_none());
     let mut clips = files::animations(&options.animations)?;
     if let Some(place) = &options.place {
-        clips.extend(files::own_default_animations(place)?);
+        let folder = placewright_project::alone(place.as_ref()).folder;
+        clips.extend(files::own_default_animations(&folder)?);
     }
 
     let mut replay = files::replay(options)?;
@@ -172,7 +173,9 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (
                     roles::PlaceFrom::File(place.clone()),
-                    placewright_store::place_save_folder(place),
+                    placewright_store::place_save_folder(&placewright_project::name_of(
+                        place.as_ref(),
+                    )),
                 ),
                 (None, Some(found)) => {
                     let name = game_name.clone().unwrap_or_default();

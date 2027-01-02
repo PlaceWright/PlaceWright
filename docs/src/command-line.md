@@ -1,6 +1,6 @@
 # Make a game from the command line
 
-`placewright-cli` does what the wizard does, from a project file. Write `placewright.toml` beside your place file:
+`placewright-cli` does what the wizard does, from a project file. Write `placewright.toml` beside your place file or Rojo project:
 
 ```toml
 [game]
@@ -30,12 +30,14 @@ placewright-cli help                      # every command and option
 
 | Command | Does |
 |---|---|
-| `check <placewright.toml or place>` | Reads the project and its places, or one place file, and says what they hold: scripts, each asset and where it stands, and what is missing |
+| `check <placewright.toml or place>` | Reads the project and its places, or one place, and says what they hold: scripts, each asset and where it stands, and what is missing |
 | `build <placewright.toml>` | Makes the outputs the project asks for. `--out <folder>` writes them elsewhere; `--runtimes <folder>` takes the runtimes from elsewhere. `--free-number` asks Google Play for a build number that is free |
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
+
+`<place>` is a `.rbxl` or `.rbxlx` file, or a [Rojo project](project-file.md#a-place-that-is-a-folder): its `.project.json` or its folder. A project that a `placewright.toml` beside or above it gives a [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) is opened over that.
 
 `build` ends with a line for each thing it `made` and each it `skipped`, with why.
 
