@@ -47,6 +47,12 @@ commands:
                                 would be written and writes nothing.
                                 --group-loose-parts puts the parts directly in
                                 Workspace in one model
+  export <placewright.toml | .project.json> [--place <id>] <file>
+                                write a place that is a project folder as one
+                                place file, over any file there: binary if its
+                                name ends in .rbxl, XML if in .rbxlx. Of a game
+                                with several places it is the start place, unless
+                                --place gives another's id
   check <placewright.toml | place>
                                 read a project file and its places, or a place
                                 file alone, and say what they hold: services,
@@ -150,6 +156,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
         "import" => folder::import(rest),
+        "export" => folder::export(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),

@@ -527,3 +527,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 564. Why `VideoPlayer.TimeLength` reads 0 in some play-tests in Studio while the player stands still after it has played, with no display wired, and the right length in others. The design gives the length.
 565. Whether the server's scripts hear `DidEnd` of a `VideoPlayer` on a published game's server as they do in a play-test in Studio.
 566. How a `VideoDisplay` in a `CanvasGroup` with a `GroupTransparency` looks. The design fades it with the rest of the group.
+567. Whether a place that `placewright-cli export` wrote opens in Studio as the place it was. In the repo's folder, with `out` a folder outside it:
+     1. `cargo run -p placewright-cli -- import fixtures/places/01-baseplate/Baseplate.rbxlx out/baseplate`
+     2. `cargo run -p placewright-cli -- export out/baseplate/default.project.json out/baseplate.rbxl`, and the same again to `out/baseplate.rbxlx`.
+     3. Open each file in Studio by File, Open from File. It must open with no error, and the Output window must have none.
+     4. Beside it open the fixture itself. In the Explorer each service must have the same children, though in another order, and the view and the properties of `Workspace.Baseplate`, `Workspace.SpawnLocation` and `Lighting` must be the same.
+     5. Press Play: the character must spawn and walk. Stop, and save the place under another name: it must save with no error.
+     6. Do the same with `04-terrain/Terrain.rbxlx` (the terrain and its water must be there), `06-gui/Gui.rbxlx` (the interface must look the same) and `08-constraints/Constraints.rbxlx` (in Play the stations must move as in the fixture, which shows that references are kept).

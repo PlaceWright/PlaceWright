@@ -1,6 +1,7 @@
 //! Reads a project folder in Rojo's format into the tree a place file loads as, knows for
 //! each instance which files it came from and where in them, and writes: a whole tree as a
-//! new folder ([`Folder`]), or a change back to the file it came from ([`Changes`]).
+//! new folder ([`Folder`]), a change back to the file it came from ([`Changes`]), or a
+//! project as one place file ([`Project::write_place`]).
 //!
 //! [`read`] follows a `.project.json` file through its `$path`s, its folders and the
 //! projects in it. [`Project::into_place`] turns what it found into the tree, by the
@@ -76,13 +77,7 @@ impl Project {
     /// The place, as [`placewright_place::load`] makes one from a file. A project whose
     /// tree is not a `DataModel` is none.
     pub fn into_place(self, classes: &Rc<ClassDb>) -> Result<Loaded, Problem> {
-        if !self.is_place() {
-            return Err(self.at_root(
-                "the project is a model and not a place",
-                "Give its `tree` the `$className` \"DataModel\", or use it in a place's \
-                 project by a `$path`",
-            ));
-        }
+        self.check_place()?;
         let root = self.dom.get_by_ref(self.root);
         let top = root.map(|root| root.children().to_vec());
         let loaded = load_dom(&self.dom, &top.unwrap_or_default(), classes);
@@ -93,6 +88,17 @@ impl Project {
     pub fn into_model(self, classes: &Rc<ClassDb>) -> Result<Loaded, Problem> {
         let loaded = load_dom_model(&self.dom, &[self.root], classes);
         self.finish(loaded)
+    }
+
+    fn check_place(&self) -> Result<(), Problem> {
+        if self.is_place() {
+            return Ok(());
+        }
+        Err(self.at_root(
+            "the project is a model and not a place",
+            "Give its `tree` the `$className` \"DataModel\", or use it in a place's \
+             project by a `$path`",
+        ))
     }
 
     fn at_root(&self, what: &str, fix: &str) -> Problem {

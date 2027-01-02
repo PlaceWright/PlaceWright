@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): reading and writing a place or a model that is a folder in Rojo's format. What the folders are for, and what is still to be built on this, is in [the editor and project folders](../editor.md).
 
-`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, and [a change](#writing-a-change-back) back to the file it came from.
+`placewright-project` reads a folder into the tree the [place loader](place-loading.md) makes from a file. It is our own reader, made from [Rojo's documentation](https://rojo.space/docs/v7/sync-details/), its change log and what Rojo 7.7.0 is seen to build; its source was not read. It also writes: [a whole tree](#writing-a-tree-as-a-folder) as a new folder, which `placewright-cli import` does, [a change](#writing-a-change-back) back to the file it came from, and [a project as one place file](#writing-a-project-as-a-place-file), which `placewright-cli export` does.
 
 ## The interface
 
@@ -169,6 +169,26 @@ Changes are made in the files' text in memory, one on top of another, and a `Sou
 - **Refused, with the reason:** a `.jsonc` file, a model in XML, the text of a module made from JSON, TOML or CSV, and the name of an instance that is called after its file.
 
 Adding, removing and moving instances, and renaming files, are not built.
+
+## Writing a project as a place file
+
+```rust
+let mut project = placewright_project::read(path)?;
+project.write_place(&classes, file)?;   // .rbxl or .rbxlx, by the file's ending; or place_file for the bytes
+project.warnings;                       // those of reading, and what the file has no room for
+```
+
+It writes the project's own instances and not our tree, as `import` starts from the place's own. A model is refused. The attributes `Rojo_Id` and `Rojo_Target_...` stay, so a place that is exported and imported again keeps its ids.
+
+`placewright-cli export <placewright.toml | .project.json> [--place <id>] <file>` takes a game's start place unless told another. It writes over what is there.
+
+- **A property that files do not hold** is written as the one it is a view of, with the value the loader gives that: a part's `Position` as its `CFrame`, `Enabled` as `Disabled`. Rojo writes the `Position` as it is in a `.rbxlx`, and loses it in a `.rbxl`.
+- **With no such other**, as `CurrentCamera` of a `ViewportFrame`, a `.rbxlx` has it as it is, and a `.rbxl` has not, with a warning. The loader tells a part's `CollisionFidelity` by its shape, so that is warned of only where it cannot.
+- **A number stated as another type** than the property's is made one of the right type.
+- **Any other value of a wrong type** is an error in a `.rbxl`, which has one type for a property, and names the instance. The gate in `12-sound` has such a one, a number for the `NumberRange` `Threshold`, so that place exports as `.rbxlx` alone.
+- **In a `.rbxl` all instances of a class have a property that one has.** One the reflection database does not know is zero or empty in the others, as it is when Rojo builds it.
+
+Every fixture place imported and exported, and every sample exported, loads as the tree read from its folder, in order and in both formats, but for what is said here, a reference stated to be none and the sign of a zero. That it opens in Studio is [to verify](to-verify.md).
 
 ## The samples
 

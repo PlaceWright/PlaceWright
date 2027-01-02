@@ -3,6 +3,7 @@
 mod changes;
 mod disk;
 mod edit;
+mod file;
 mod folder;
 mod names;
 mod print;

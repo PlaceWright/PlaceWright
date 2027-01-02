@@ -36,6 +36,7 @@ placewright-cli help                      # every command and option
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
 | `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
+| `export <project> <file>` | Writes such a folder as [one place file](#make-a-place-file-from-a-folder) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
 
 `build` ends with a line for each thing it `made` and each it `skipped`, with why.
@@ -61,6 +62,18 @@ The folder must be new or empty.
 | `--group-loose-parts` | Puts the parts that are directly in Workspace in one model called `Parts`. Each has a file of its own otherwise. Your scripts must then look for them there |
 
 Two things in a folder on your disk cannot have one name. So the second `Coin` is called `Coin~2` there, and a `.project.json` file says that its name in the game is `Coin`.
+
+### Make a place file from a folder
+
+```sh
+placewright-cli export my-game/default.project.json "My Game.rbxl"
+```
+
+This writes the folder as one place file, to open in Roblox Studio. End the name in `.rbxl`, or in `.rbxlx` for a file in XML. It writes over a file of that name.
+
+You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`.
+
+It warns you of what a `.rbxl` file has no room for, such as the `CurrentCamera` of a `ViewportFrame`. A `.rbxlx` file keeps it.
 
 ## Upload to Google Play
 

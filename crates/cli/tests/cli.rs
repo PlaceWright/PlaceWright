@@ -193,6 +193,83 @@ fn a_place_is_imported_into_a_folder_that_is_empty() {
     assert_eq!(run(&["import", &place]).status.code(), Some(2));
 }
 
+/// A game of a place that is a folder and one that is a file.
+#[test]
+fn a_place_that_is_a_folder_is_exported() {
+    let folder = no_folder("exported");
+    let place = temp_file("export.rbxlx", SMALL_PLACE.as_bytes());
+    let imported = run(&["import", &place, &format!("{folder}/lobby")]);
+    assert!(imported.status.success(), "{}", stderr(&imported));
+    std::fs::copy(&place, format!("{folder}/arena.rbxlx")).unwrap();
+    let game = format!("{folder}/placewright.toml");
+    std::fs::write(
+        &game,
+        "[game]\nname = \"Two\"\nid = 7\n\n\
+         [[places]]\nid = 11\nfile = \"arena.rbxlx\"\n\n\
+         [[places]]\nid = 12\nfile = \"lobby/default.project.json\"\nstart = true\n",
+    )
+    .unwrap();
+    let project = format!("{folder}/lobby/default.project.json");
+    let tree = |file: &str| {
+        let printed = run(&["tree", file, "--properties"]);
+        assert!(printed.status.success(), "{}", stderr(&printed));
+        stdout(&printed)
+    };
+    let (binary, xml) = (format!("{folder}/a.rbxl"), format!("{folder}/a.rbxlx"));
+    let (named, other) = (format!("{folder}/b.rbxl"), format!("{folder}/c.RBXL"));
+    for args in [
+        vec!["export", &game, &binary],
+        vec!["export", &project, &xml],
+        vec!["export", &game, "--place", "12", &named],
+        // Over what is there.
+        vec!["export", &game, &named],
+        vec!["export", &format!("{folder}/lobby"), &other],
+    ] {
+        let exported = run(&args);
+        assert!(exported.status.success(), "{}", stderr(&exported));
+        assert!(stdout(&exported).ends_with(&format!("to {}\n", args.last().unwrap())));
+    }
+    assert!(std::fs::read(&binary).unwrap().starts_with(b"<roblox!"));
+    assert!(std::fs::read(&xml).unwrap().starts_with(b"<roblox "));
+    assert_eq!(
+        std::fs::read(&binary).unwrap(),
+        std::fs::read(&named).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(&binary).unwrap(),
+        std::fs::read(&other).unwrap()
+    );
+    assert_eq!(tree(&binary), tree(&xml));
+    assert!(tree(&xml).contains("[Workspace] Workspace"));
+
+    let refused = |args: &[&str], code, why: &str| {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        assert!(stderr(&output).contains(why), "{}", stderr(&output));
+    };
+    refused(
+        &["export", &game, "--place", "11", &named],
+        1,
+        "place file already",
+    );
+    refused(
+        &["export", &game, "--place", "9", &named],
+        1,
+        "Its places are 11, 12",
+    );
+    refused(
+        &["export", &project, "--place", "12", &named],
+        2,
+        "--place is for",
+    );
+    refused(
+        &["export", &project, &format!("{folder}/a.txt")],
+        1,
+        "End it in .rbxl",
+    );
+    refused(&["export", &project], 2, "give a project file");
+}
+
 #[test]
 fn the_tree_of_the_baseplate() {
     let path = places::path(BASEPLATE);

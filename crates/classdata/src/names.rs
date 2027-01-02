@@ -92,6 +92,20 @@ pub fn stored_type(class: &str, name: &str) -> Option<VariantType> {
     }
 }
 
+/// Whether files hold the property `name` of `class`, under this name or another. One the
+/// database does not know is taken to be held.
+pub fn is_saved(class: &str, name: &str) -> bool {
+    let canonical = script_name(class, name).and_then(|name| descriptor(class, name));
+    !canonical.is_some_and(|property| {
+        matches!(
+            property.kind,
+            PropertyKind::Canonical {
+                serialization: PropertySerialization::DoesNotSerialize
+            }
+        )
+    })
+}
+
 /// The newer properties that files store in place of `name` on `class`: `TextureContent`
 /// for a decal's `Texture`. Most properties have none.
 pub fn replaced_by(class: &str, name: &str) -> Vec<&'static str> {

@@ -133,7 +133,7 @@ Most Rojo projects hold only code, and their world is in a place file that Rojo 
 
 With `world`, the place file is loaded and the Rojo project laid over it by Rojo's rule for what it does not know: under a node with `$ignoreUnknownInstances` true, what the place file has is kept; where it is false, it is removed. The defaults are Rojo's, false with a `$path` and true without.
 
-`placewright-cli import <place> <folder>` splits a place file into a folder. `placewright-cli export <placewright.toml> --place <id> <file>` writes a place file from one. Rojo's own `syncback` command, in 7.7, does what `import` does; its public documentation is the guide to how a tree is laid out as files, so that the two agree where they can.
+`placewright-cli import <place> <folder>` splits a place file into a folder. `placewright-cli export <placewright.toml> [--place <id>] <file>` writes a place file from one. Rojo's own `syncback` command, in 7.7, does what `import` does; its public documentation is the guide to how a tree is laid out as files, so that the two agree where they can.
 
 ## Reading and writing
 
@@ -377,7 +377,7 @@ Four milestones in order, each divided as the [roadmap](roadmap.md) divides the 
 4. **The writer and `import`.** References, names, terrain and unions. **Check:** every fixture place, imported and read again, is the same tree; importing twice gives the same bytes; moving one part changes only that part's lines.
 5. **`export`.** **Check:** an imported fixture, exported, loads as the same tree here and opens in Studio.
 6. **Measuring.** A made world of 50,000 parts as `.rbxlx`, as `.rbxl` and as folders split at several sizes: opening, saving one change, and reading one changed file. **Check:** the numbers are in this doc, and from them the size at which a file is called too large, and whether the cache is built now.
-- **Progress:** slices 1 and 4 are built: [the reader](design/project-folders.md), in `placewright-project`, gives the tree of the place Rojo builds for the six samples in `fixtures/projects`, and tells for every instance and property the file it came from and where in it. [The writer](design/project-folders.md#writing-a-tree-as-a-folder) makes a folder of every fixture place that is the same tree when it is read again, and when Rojo builds it, and writes a changed property, reference or name back to its file. `placewright-cli import` is the writer's command.
+- **Progress:** slices 1, 4 and 5 are built, but for opening an exported place in Studio, which is [to verify](design/to-verify.md): [the reader](design/project-folders.md), in `placewright-project`, gives the tree of the place Rojo builds for the six samples in `fixtures/projects`, and tells for every instance and property the file it came from and where in it. [The writer](design/project-folders.md#writing-a-tree-as-a-folder) makes a folder of every fixture place that is the same tree when it is read again, and when Rojo builds it, and writes a changed property, reference or name back to its file. `placewright-cli import` is the writer's command. [`placewright-cli export`](design/project-folders.md#writing-a-project-as-a-place-file) writes a folder as a `.rbxl` or `.rbxlx`, and every fixture place that was imported loads from it as the same tree, but for one that a `.rbxl` cannot hold.
 - **Exit test:** on a machine without Rojo, a game of two places is built from its folders and a player teleports from one to the other.
 
 ### M14: Dev runner (L)

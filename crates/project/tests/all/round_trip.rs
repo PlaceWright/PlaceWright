@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 
 use placewright_classdata::{class_db, other_variant};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_place::{load, read_dom};
+use placewright_place::{load, read_dom, Format};
 use placewright_project::{read, Folder, Loaded, Options};
 use placewright_testkit::places::{self, classes};
 use placewright_testkit::process::folder;
-use placewright_testkit::text::describe;
+use placewright_testkit::text::{self, describe, lines};
 use rbx_types::{Attributes, Variant};
+
+use crate::samples::references;
 
 /// An empty folder of a test's own.
 pub fn empty(name: &str) -> PathBuf {
@@ -169,6 +171,52 @@ pub fn differences(place: &DataModel, loaded: &Loaded) -> Vec<String> {
     found
 }
 
+/// A value in the sound place that is of the wrong type, which a binary file cannot hold.
+const WRONG_TYPE: &str = "Expected AudioGate.Threshold to be of type NumberRange";
+
+/// How the place files made of a project differ from the tree read from it. Not compared
+/// are references to nothing, and the sign of a zero.
+pub fn exported(project: &Path, tree: &DataModel) -> Vec<String> {
+    let mut project = read(project).unwrap();
+    let before = project.warnings.len();
+    let mut found = Vec::new();
+    for format in [Format::Binary, Format::Xml] {
+        let bytes = match project.place_file(&classes(), format) {
+            Ok(bytes) => bytes,
+            Err(why) if format == Format::Binary && why.what.contains(WRONG_TYPE) => continue,
+            Err(why) => {
+                found.push(format!("{format:?}: {why}"));
+                continue;
+            }
+        };
+        let place = load(&bytes, &classes()).unwrap();
+        let tidy = |model: &DataModel| {
+            let mut all = lines(model, true);
+            all.retain(|line| !line.ends_with(" = Instance(None)"));
+            all.extend(references(model));
+            if format == Format::Binary {
+                // That of a ViewportFrame is not saved.
+                if let Some(warning) = project.warnings.get(before) {
+                    assert!(
+                        warning.what.contains("CurrentCamera of this ViewportFrame"),
+                        "{warning}"
+                    );
+                    all.retain(|line| !line.contains(" CurrentCamera "));
+                }
+                // All of a class have a property that one has, and the samples' own, such as
+                // `NotAProperty`, have no default that could be told from one stated.
+                all.retain(|line| !line.trim_start().starts_with("Not"));
+            }
+            all.iter()
+                .map(|line| line.replace("-0.0", "0.0"))
+                .collect::<Vec<_>>()
+        };
+        let different = text::differences(&tidy(tree), &tidy(&place));
+        found.extend(different.iter().map(|what| format!("{format:?}: {what}")));
+    }
+    found
+}
+
 #[test]
 fn every_fixture_place_is_the_same_tree_again() {
     let fixtures = fixtures();
@@ -189,7 +237,9 @@ fn every_fixture_place_is_the_same_tree_again() {
                 let to = empty(&format!("place-{at}"));
                 folder.write(&to, false).unwrap();
                 let place = load(&bytes, &classes()).unwrap();
-                let mut different = differences(&place, &read_back(&to));
+                let loaded = read_back(&to);
+                let mut different = differences(&place, &loaded);
+                different.extend(exported(&to, &loaded.model));
                 if !same {
                     different.push("the second time other files".to_owned());
                 }
