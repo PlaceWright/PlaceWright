@@ -312,6 +312,7 @@ pub fn run(options: &Options, program: &Program) -> Result<(), Failure> {
             },
             name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
             title,
+            keep_window: options.keep_window.as_ref().map(PathBuf::from),
             found,
             save,
             clips,

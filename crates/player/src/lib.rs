@@ -60,6 +60,12 @@ pub fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if options.until_input_ends {
+        if let Err(error) = machine::life::end_with_input() {
+            eprintln!("placewright-player: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
     log::start();
     // A game started with no arguments was opened by a player, who may see no console:
     // words the window could not show are shown in a box.
@@ -91,6 +97,12 @@ fn play(options: &Options, program: &Program, shows: bool) -> ExitCode {
             shown,
             played,
         }) => {
+            // Whoever started it has read what the scripts said, and asks only whether the
+            // player closed the game.
+            if played && options.until_input_ends {
+                log::note("closed");
+                return ExitCode::SUCCESS;
+            }
             // The window has said it, and the log has it, where it was shown.
             if shown {
                 log::note("closed at a fault");
