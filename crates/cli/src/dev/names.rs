@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use placewright_project::{Opened, Place};
 
-use super::typescript::TypeScript;
+use super::typescript::{self, TypeScript};
 
 /// What is before a script's name, where that is not the name it has in the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +53,18 @@ pub(super) struct Found {
     pub line: Option<usize>,
     /// The file and line of the Luau, where `file` is not that.
     pub compiled: Option<(PathBuf, usize)>,
+}
+
+/// Where a script is to be stopped for a line of a file.
+#[derive(Debug, PartialEq)]
+pub(super) struct Stop {
+    /// What its chunks are called as they run, with a `*` for a player's name.
+    pub names: Vec<String>,
+    /// The Luau.
+    pub file: PathBuf,
+    pub line: usize,
+    /// The line of the TypeScript, where the file that was named is that.
+    pub typescript: Option<usize>,
 }
 
 /// The scripts of a place, and the files they came from.
@@ -141,6 +153,58 @@ impl Names {
             line,
             compiled,
         })
+    }
+
+    /// Where the scripts of a file stop for a line of it, or why none does.
+    pub fn stop(&self, file: &Path, line: usize) -> Result<Stop, &'static str> {
+        let made = self.typescript.iter().find_map(|of| of.made_of(file));
+        let (luau, line, typescript) = match made {
+            None => (file.to_owned(), line, None),
+            Some(luau) => {
+                let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+                let at = typescript::made_at(&read(file), &read(&luau), line);
+                let (from, line) = at.ok_or(
+                    "what this line was compiled to cannot be told. Set it in the Luau instead",
+                )?;
+                (luau, line, Some(from))
+            }
+        };
+        let whole = placewright_project::whole(&luau);
+        // Looked up on the disk only where it may be the one.
+        let last = |path: &Path| path.file_name().map(|it| it.to_ascii_lowercase());
+        let its = self.scripts.iter().filter(|script| {
+            script.is_text
+                && last(&script.file) == last(&luau)
+                && placewright_project::whole(&script.file) == whole
+        });
+        let mut names: Vec<String> = its
+            .map(|script| match script.before {
+                Before::Nothing => script.name.clone(),
+                Before::Player => format!("Players.*.{}", script.name),
+                Before::Character => format!("Workspace.*.{}", script.name),
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        if names.is_empty() {
+            return Err("no script of this game comes from this file");
+        }
+        Ok(Stop {
+            names,
+            file: luau,
+            line,
+            typescript,
+        })
+    }
+
+    /// Where a line of a Luau file is to be shown: the file and line of the TypeScript, where
+    /// that can be told, and its own otherwise.
+    pub fn shown(&self, luau: &Path, line: usize) -> (PathBuf, usize) {
+        let mut all = self.typescript.iter();
+        match all.find_map(|of| of.source_of(luau, line)) {
+            Some((source, Some(line))) => (source, line),
+            _ => (luau.to_owned(), line),
+        }
     }
 
     /// The next script with a line number after `from`: where both are in the line, the colon
@@ -309,6 +373,26 @@ mod tests {
             told("Workspace.Bench.Seat:9: no"),
             format!("Workspace.Bench.Seat:9 (in {bench}): no")
         );
+    }
+
+    #[test]
+    fn a_line_of_a_file_is_known_by_what_its_scripts_are_called_as_they_run() {
+        let names = names();
+        let stop = names.stop(Path::new("/g/Input.client.luau"), 4).unwrap();
+        let called = [
+            "Players.*.PlayerScripts.Input",
+            "StarterPlayer.StarterPlayerScripts.Input",
+        ];
+        assert_eq!(
+            (stop.names.as_slice(), stop.line),
+            (&called.map(str::to_owned)[..], 4)
+        );
+        let health = names.stop(Path::new("/g/Health.luau"), 1).unwrap();
+        assert!(health.names.contains(&"Workspace.*.Health".to_owned()));
+        // Called alike in another folder, in a model, and none of the game's.
+        for other in ["/g/other/Main.luau", "/g/Bench.rbxmx", "/g/README.md"] {
+            assert!(names.stop(Path::new(other), 1).is_err(), "{other}");
+        }
     }
 
     #[test]
