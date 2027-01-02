@@ -40,7 +40,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Active`, `Interactable` | Built | |
 | `AbsolutePosition`, `AbsoluteSize`, `AbsoluteRotation` | Built | Worked out when read |
 | `GuiState` | Built | |
-| `InputSink`, `Draggable` | Built | |
+| `InputSink`, `Draggable` | Built | `Draggable` needs `Active`, and [some things over it stop a drag](../design/gui.md#dragging) |
 | `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Built | |
 | `AutoLocalize`, `RootLocalizationTable` | Built | [How](../design/localization.md#the-interface) |
 

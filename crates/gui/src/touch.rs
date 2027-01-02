@@ -148,12 +148,12 @@ impl Gui {
             response.fires.push(fire(target.id, "MouseEnter", enters));
         }
         let over = targets.iter().map(|target| target.id).collect();
+        let hauled = self.draggable(&targets, true);
         let (reached, sunk) = self.reached(targets);
         for target in &reached {
             let began = fire(target.id, "InputBegan", Carries::Input);
             response.fires.push(began);
         }
-        let hauled = self.draggable(&reached, true);
         if let Some(index) = hauled {
             let layer = self.tree.get(index).layer;
             if let Some(at) = self.pixel_in(pixel, layer) {

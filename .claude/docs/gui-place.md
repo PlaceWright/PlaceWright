@@ -151,7 +151,6 @@ They are not on Roblox, so Studio shows none of them: a comparison of the Images
 - How wide each of the 42 families sets its line, which weights are drawn as another, and which families have an italic of their own.
 - How far a border, and a `UIStroke` in each mode and position, reaches past its frame.
 - `UITableLayout` with both fills on, and `UIFlexItem` ratios.
-- Whether `PassiveButton`, with `Active` off, ever fires `Activated`.
 - What `InputBegan` and `InputEnded` tell for the pointer entering, pressing and leaving.
 - Whether both slots and their overlays still agree in a window that makes the gallery shrink.
 - The scroll bars: their look, whether they take room from the canvas, and what the wheel does on `BothScroller`.
