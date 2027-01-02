@@ -14,5 +14,5 @@ mod variant;
 
 pub use changes::Changes;
 pub use folder::{Folder, Options, LOOSE_PARTS};
-pub use recovery::Recovered;
+pub use recovery::{whole_place, Recovered};
 pub use save::{Changed, Files, Plan};

@@ -214,7 +214,7 @@ Changes are made in the files' text in memory, one on top of another, and a `Sou
 let mut files = Files::new(path, &mut opened)?;         // none for a place file by itself
 let plan = files.plan(&model, &Changed { properties, parents });
 plan.problems;                                          // what cannot be saved; the rest is
-files.write(&plan)?;                                    // or files.keep(&plan, file), for `Recovered`
+files.write(&plan)?;                                    // or files.keep(&plan, place, file), for `Recovered`
 ```
 
 What is to be in the files is worked out from what was in them when the place was opened and from what is different in the place since, and never from an earlier save. So changes that are taken back leave each file as it was, letter for letter, and each `Source` stays good for as long as the place is open.
@@ -222,9 +222,13 @@ What is to be in the files is worked out from what was in them when the place wa
 - **An instance in its place** has its properties and references changed where they are stated, as above.
 - **One that is renamed, or moved to another folder,** takes its files along with all that is in them, those of other tools too. Where its name cannot be a file's or is taken there, it is written anew.
 - **Any other that is new where it is** is taken out of the files it was in and written as `import` would write it: as a file in its parent's folder, or at the end of the children in a `.model.json` or `.rbxm`. A node of a project file is given a folder, and a service with no node is given one.
+- **One that is deleted** takes all that is in its folder along, what is not in the tree too, unless the folder is a git repository. What another place of the tree has by the same file stays, and that is told.
+- **A file or folder that a project file names** keeps its name and place: what is renamed or moved there is written anew.
 - **What cannot have children becomes what can:** a script with something in it becomes a folder, and a `.model.json` that gets a script does too.
 - **An empty folder** that is an instance gets an `init.meta.json`, since git keeps no empty folder.
-- **Refused, with the reason:** what is in a folder that two places of the tree name, where a change in one is made in the other; and what `Changes` refuses. What is refused stays in its files as it was.
+- **Refused, with the reason:** what is in a file or folder that two places of the tree have, where a change in one is made in the other; a folder for a node whose project file is in a folder of the tree; and what `Changes` refuses. What is refused stays in its files as it was.
+- **Files that differ in their ending alone** share one meta file. One of them that needs something in it is written anew under another name.
+- **A name that one of the project's own `syncRules` matches** is not looked for: a file or folder that gets one is read as the rule says.
 - The order of a folder's children is that of their files' names, so one that was changed by hand is not kept.
 
 Files are written only where they differ from what is there, and none is if something else changed one of them since.

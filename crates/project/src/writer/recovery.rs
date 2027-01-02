@@ -3,22 +3,30 @@
 //!
 //! The file has a line of JSON for each of the project's files, with what it is called, what
 //! is in it now by a hash, and how long what it is to hold is; then an empty line, and what
-//! they are to hold, one after another.
+//! they are to hold, one after another. One with no name is the whole place, where the files
+//! cannot hold all that was changed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use placewright_classdata::names::data_type;
+use placewright_core::{DataModel, InstanceId, Value};
+use placewright_place::{write_dom, Format};
+use rbx_dom_weak::{InstanceBuilder, WeakDom};
+use rbx_types::{Ref, Variant};
 use sha2::{Digest, Sha256};
 
 use super::changes::changed_by_another;
 use super::disk::{self, small};
 use super::print::quoted;
+use super::variant::variant;
 use crate::json::{parse, Json};
 use crate::Problem;
 
 /// Changes that were kept and not saved.
 pub struct Recovered {
     files: BTreeMap<PathBuf, Kept>,
+    place: Option<Vec<u8>>,
 }
 
 struct Kept {
@@ -35,12 +43,59 @@ fn hash(bytes: Option<&[u8]>) -> String {
     bytes.map(hex).unwrap_or_default()
 }
 
-/// Writes what files are to hold, each with what is in it now.
+/// A whole place as a place file, with all that one can hold.
+///
+/// What no class is known to have is left out: a binary file has each property for all the
+/// instances of a class or for none, and would give it to the others too.
+pub fn whole_place(model: &DataModel) -> Result<Vec<u8>, String> {
+    let mut dom = WeakDom::new(InstanceBuilder::new("DataModel"));
+    let mut copies: HashMap<InstanceId, Ref> = HashMap::from([(model.root(), dom.root_ref())]);
+    let all = model.descendants(model.root()).unwrap_or_default();
+    for id in &all {
+        let (Ok(class), Ok(name), Ok(Some(parent))) =
+            (model.class_name(*id), model.name(*id), model.parent(*id))
+        else {
+            continue;
+        };
+        let Some(parent) = copies.get(&parent).copied() else {
+            continue;
+        };
+        let held = model.properties(*id).into_iter().flatten();
+        let held = held
+            .filter(|(name, _)| data_type(&class, name).is_some())
+            .filter_map(|(name, value)| Some((name, variant(&class, name, value)?)));
+        let copy = InstanceBuilder::new(&*class).with_name(&*name);
+        let copy = dom.insert(parent, copy.with_properties(held));
+        copies.insert(*id, copy);
+    }
+    for id in &all {
+        let Some(copy) = copies.get(id).copied() else {
+            continue;
+        };
+        for (name, value) in model.properties(*id).into_iter().flatten() {
+            let Value::Instance(Some(to)) = value else {
+                continue;
+            };
+            if let (Some(to), Some(of)) = (copies.get(to), dom.get_by_ref_mut(copy)) {
+                of.properties.insert(name.into(), Variant::Ref(*to));
+            }
+        }
+    }
+    write_dom(&dom, dom.root().children(), Format::Binary)
+}
+
+/// Writes what files are to hold, each with what is in it now, and the whole place where
+/// the files cannot hold all of it.
 pub(crate) fn keep<'a>(
     to: &Path,
+    place: Option<&[u8]>,
     files: impl Iterator<Item = (&'a Path, Option<&'a [u8]>, Option<&'a [u8]>)>,
 ) -> Result<(), Problem> {
     let (mut head, mut all) = (String::new(), Vec::new());
+    if let Some(place) = place {
+        head += &format!("[\"\", \"\", {}]\n", place.len());
+        all.extend_from_slice(place);
+    }
     for (path, was, new) in files {
         let length = new.map_or("null".to_owned(), |new| new.len().to_string());
         let (path, was) = (quoted(&path.to_string_lossy()), hash(was));
@@ -66,7 +121,7 @@ impl Recovered {
                 "Take the file away",
             )
         })?;
-        Ok((!found.files.is_empty()).then_some(found))
+        Ok((!found.files.is_empty() || found.place.is_some()).then_some(found))
     }
 
     fn parse(mut bytes: &[u8]) -> Option<Recovered> {
@@ -103,12 +158,22 @@ impl Recovered {
             };
             files.insert(path, Kept { was, new });
         }
-        bytes.is_empty().then_some(Recovered { files })
+        // The place is no file of the project's.
+        let place = files
+            .remove(Path::new(""))
+            .and_then(|place: Kept| place.new);
+        bytes.is_empty().then_some(Recovered { files, place })
     }
 
     /// The files that are to be made, changed or removed.
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         self.files.keys().map(PathBuf::as_path)
+    }
+
+    /// The whole place, where the files cannot hold all of it. It is made of them and of what
+    /// is different in this.
+    pub fn place(&self) -> Option<&[u8]> {
+        self.place.as_deref()
     }
 
     /// Writes them. Nothing is written if one of them was changed since.
@@ -164,8 +229,10 @@ mod tests {
             (Path::new("gone"), Some(old), None),
             (Path::new("more"), None, Some(b"".as_slice())),
         ];
-        keep(&file, all.into_iter()).unwrap();
+        keep(&file, Some(b"place\n"), all.into_iter()).unwrap();
         let read = Recovered::read(&file).unwrap().unwrap();
+        assert_eq!(read.place(), Some(b"place\n".as_slice()));
+        assert_eq!(read.files().count(), 3);
         for (path, was, new) in all {
             let kept = &read.files[path];
             assert_eq!(kept.was, hash(was));

@@ -96,6 +96,8 @@ enum Opens {
     Place {
         game: PathBuf,
         place: PathBuf,
+        /// What its files could not take the last time, to be put back.
+        more: Option<Rc<Unsaved>>,
     },
 }
 
@@ -303,18 +305,19 @@ impl State {
         if is_saved(self) {
             return self.go_on(then);
         }
-        self.ask_to_save(then, None);
+        self.ask_to_save(then);
     }
 
-    fn ask_to_save(&mut self, then: Leave, failed: Option<String>) {
-        let name = self.document.as_ref().map_or(String::new(), Document::name);
+    fn ask_to_save(&mut self, then: Leave) {
+        let Some(document) = &self.document else {
+            return self.go_on(then);
+        };
+        let name = document.name();
+        let refused = document.refused().to_vec();
         let (one, other) = (then.clone(), then);
         let save = move |state: &mut State| match state.save() {
             true => state.go_on(one.clone()),
-            false => {
-                let why = state.output.lines().last().map(|line| line.words.clone());
-                state.ask_to_save(one.clone(), why);
-            }
+            false => state.ask_to_save(one.clone()),
         };
         let leave = move |state: &mut State| {
             if let Some(document) = &mut state.document {
@@ -322,14 +325,28 @@ impl State {
             }
             state.go_on(other.clone());
         };
+        let (heading, words, save_words, leave_words) = match refused.is_empty() {
+            true => (
+                format!("Save the changes to {name}?"),
+                "What was changed is not in the project's files yet.",
+                "Save",
+                "Do not save",
+            ),
+            false => (
+                format!("Some changes to {name} cannot be saved"),
+                "These would be lost:",
+                "Try again",
+                "Do without them",
+            ),
+        };
         self.question = Some(Question {
-            heading: format!("Save the changes to {name}?"),
-            words: "What was changed is not in the project's files yet.".to_owned(),
-            list: Vec::new(),
-            failed,
+            heading,
+            words: words.to_owned(),
+            list: refused,
+            failed: None,
             answers: vec![
-                ("Save".to_owned(), Rc::new(save)),
-                ("Do not save".to_owned(), Rc::new(leave)),
+                (save_words.to_owned(), Rc::new(save)),
+                (leave_words.to_owned(), Rc::new(leave)),
             ],
         });
     }
@@ -362,14 +379,18 @@ impl State {
     pub fn save_now(&mut self) {
         self.finish();
         if let Some(document) = &mut self.document {
-            let done = document.save();
-            if let Ok(saved) = &done {
-                let words = match saved.files.len() {
-                    1 => "saved 1 file".to_owned(),
-                    count => format!("saved {count} files"),
-                };
-                self.output.say(Level::Plain, words);
-            }
+            let mut done = document.save();
+            let count = match done.files.len() {
+                1 => "saved 1 file".to_owned(),
+                count => format!("saved {count} files"),
+            };
+            let words = match done.refused.is_empty() {
+                true => count,
+                false => format!("{count}, and not all that was changed"),
+            };
+            self.output.say(Level::Plain, words);
+            // Who asks is told again.
+            done.news = std::mem::take(&mut done.refused);
             self.say_saved(done);
         }
     }
@@ -383,15 +404,9 @@ impl State {
         }
     }
 
-    fn say_saved(&mut self, done: Result<Saved, String>) {
-        match done {
-            Ok(saved) => {
-                for problem in saved.problems {
-                    let words = format!("not saved: {problem}");
-                    self.output.say(Level::Warning, words);
-                }
-            }
-            Err(why) => self.output.say(Level::Error, format!("not saved: {why}")),
+    fn say_saved(&mut self, done: Saved) {
+        for why in done.news {
+            self.output.say(Level::Warning, format!("not saved: {why}"));
         }
     }
 
@@ -413,7 +428,7 @@ impl State {
         };
         let whole = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         match opening.does {
-            Opens::Look(path) => self.read(None, &whole(&path)),
+            Opens::Look(path) => drop(self.read(None, &whole(&path))),
             Opens::Given(path) => match making::opens(&whole(&path)) {
                 Ok(making::Opens::Place { game, place }) => self.recover(game, place),
                 Ok(making::Opens::Asks(making)) => self.making = Some(making),
@@ -422,7 +437,11 @@ impl State {
                     self.output.say(Level::Error, why);
                 }
             },
-            Opens::Place { game, place } => self.read(Some(&game), &place),
+            Opens::Place { game, place, more } => {
+                if self.read(Some(&game), &place) {
+                    self.put_back(more);
+                }
+            }
             Opens::Made(making) => match making.make() {
                 Ok(made) => {
                     self.read(Some(&made.game), &made.place);
@@ -451,7 +470,7 @@ impl State {
     /// never saved.
     fn recover(&mut self, game: PathBuf, place: PathBuf) {
         match Unsaved::of(&game, &place) {
-            Ok(None) => self.read(Some(&game), &place),
+            Ok(None) => drop(self.read(Some(&game), &place)),
             Ok(Some(unsaved)) => self.ask_to_recover(game, place, Rc::new(unsaved), None),
             Err(why) => {
                 self.read(Some(&game), &place);
@@ -473,15 +492,17 @@ impl State {
             let file = file.strip_prefix(root).unwrap_or(file);
             file.display().to_string()
         });
-        let list = list.collect();
-        let does = Opens::Place {
+        let list: Vec<String> = list.collect();
+        let does = |more| Opens::Place {
             game: game.clone(),
             place: place.clone(),
+            more,
         };
-        let (opening, other) = (does.clone(), unsaved.clone());
-        let called = name.clone();
+        let (with, without) = (does(Some(unsaved.clone())), does(None));
+        let has_more = unsaved.has_more();
+        let (called, other) = (name.clone(), unsaved.clone());
         let save = move |state: &mut State| match unsaved.save() {
-            Ok(()) => state.start_opening(called.clone(), opening.clone()),
+            Ok(()) => state.start_opening(called.clone(), with.clone()),
             Err(why) => {
                 state.ask_to_recover(game.clone(), place.clone(), unsaved.clone(), Some(why));
             }
@@ -491,12 +512,18 @@ impl State {
             if let Err(why) = other.forget() {
                 state.output.say(Level::Error, why);
             }
-            state.start_opening(called.clone(), does.clone());
+            state.start_opening(called.clone(), without.clone());
+        };
+        let words = match (has_more, list.is_empty()) {
+            (false, _) => "They can be put into the project's files:",
+            (true, true) => "The project's files cannot take them, but they can be made again.",
+            (true, false) => {
+                "They can be made again, in the project's files as far as those can take them:"
+            }
         };
         self.question = Some(Question {
             heading: format!("Changes to {name} were not saved"),
-            words: "The editor ended before they were. They can be put into the project's files:"
-                .to_owned(),
+            words: format!("The editor ended before they were. {words}"),
             list,
             failed,
             answers: vec![
@@ -506,6 +533,24 @@ impl State {
         });
     }
 
+    /// Makes the changes again that the files of a place could not take.
+    fn put_back(&mut self, more: Option<Rc<Unsaved>>) {
+        let Some(unsaved) = more.filter(|unsaved| unsaved.has_more()) else {
+            return;
+        };
+        let done = self.edit("Put back changes", |edit| unsaved.put_into(edit));
+        for why in done.into_iter().flatten() {
+            let words = format!("not put back: {why}");
+            self.output.say(Level::Warning, words);
+        }
+        let is_same = self.document.as_ref().is_none_or(Document::is_saved);
+        if is_same {
+            if let Err(why) = unsaved.forget() {
+                self.output.say(Level::Error, why);
+            }
+        }
+    }
+
     fn say_notes(&mut self, notes: Vec<String>) {
         for note in notes {
             self.output.say(Level::Plain, note);
@@ -513,7 +558,7 @@ impl State {
     }
 
     /// Reads a place, of a project if it is of one, and shows it.
-    fn read(&mut self, game: Option<&Path>, place: &Path) {
+    fn read(&mut self, game: Option<&Path>, place: &Path) -> bool {
         let project = game.and_then(Path::parent);
         match document::open(place, game) {
             Ok((document, warnings)) => {
@@ -530,11 +575,13 @@ impl State {
                     self.preferences.opened(project);
                 }
                 self.show(document);
+                true
             }
             Err(error) => {
                 let recent = &mut self.preferences.recent;
                 recent.retain(|other| Some(other.as_path()) != project);
                 self.output.say(Level::Error, error);
+                false
             }
         }
     }

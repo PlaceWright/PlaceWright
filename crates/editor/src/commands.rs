@@ -474,11 +474,21 @@ impl Edit<'_> {
         all: Vec<(InstanceId, Rc<str>, InstanceId)>,
     ) -> Result<(), String> {
         for (id, stored, to) in all {
-            self.writing(id, std::slice::from_ref(&stored), |model| {
-                model.put_back(id, &stored, Some(to.into()))
-            })?;
+            self.put_back(id, &stored, Some(to.into()))?;
         }
         Ok(())
+    }
+
+    /// Puts a property to what was stored of it, by the name it is stored under.
+    pub(crate) fn put_back(
+        &mut self,
+        id: InstanceId,
+        stored: &Rc<str>,
+        value: Option<Value>,
+    ) -> Result<(), String> {
+        self.writing(id, std::slice::from_ref(stored), |model| {
+            model.put_back(id, stored, value)
+        })
     }
 
     /// Puts an instance in another, after all that is in it.

@@ -46,7 +46,9 @@ pub use problem::Problem;
 pub use source::{Origin, Place, Source, Step};
 pub use sourcemap::sourcemap;
 pub use texts::{each_text, json_texts, write_whole, JsonText, TextAt};
-pub use writer::{Changed, Changes, Files, Folder, Options, Plan, Recovered, LOOSE_PARTS};
+pub use writer::{
+    whole_place, Changed, Changes, Files, Folder, Options, Plan, Recovered, LOOSE_PARTS,
+};
 
 /// A project folder, read.
 pub struct Project {

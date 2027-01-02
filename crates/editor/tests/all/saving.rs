@@ -303,14 +303,20 @@ fn mix(game: &Path, place: &Path, seed: u64, auto: bool, all_saved: bool) {
         } else {
             editor.state.save();
         }
-        let is_saved = editor.state.document.as_ref().unwrap().is_saved();
-        assert!(
-            is_saved,
-            "seed {seed}, round {round}: {:#?}",
-            troubles(&editor)
-        );
+        let document = editor.state.document.as_ref().unwrap();
+        let problems = !document.refused().is_empty();
         let troubles = troubles(&editor);
-        let problems = troubles.iter().any(|line| line.starts_with("not saved"));
+        // Saved is what is all in the files, and nothing else is.
+        assert_eq!(
+            document.is_saved(),
+            !problems,
+            "seed {seed}, round {round}: {troubles:#?}"
+        );
+        let changed = document
+            .refused()
+            .iter()
+            .any(|why| why.contains("something else changed"));
+        assert!(!changed, "seed {seed}, round {round}: {troubles:#?}");
         if all_saved {
             assert!(!problems, "seed {seed}, round {round}: {troubles:#?}");
         }
@@ -383,6 +389,30 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// The projects of `fixtures/projects`, and where in each the place is.
+const EVERY_KIND: &[(&str, &str)] = &[
+    ("files", ""),
+    ("nested", "places/main"),
+    ("references", ""),
+    ("rules", ""),
+    ("terrain", ""),
+    ("values", ""),
+];
+
+fn of_project(name: &str, within: &str) -> (Outside, PathBuf, PathBuf) {
+    let all = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/projects");
+    let outside = Outside::new();
+    copy(&all.join(name), &outside.0.join("place"));
+    let place = match within {
+        "" => "place".to_owned(),
+        within => format!("place/{within}"),
+    };
+    let text = GAME.replace("\"place\"", &format!("{place:?}"));
+    let game = outside.write("placewright.toml", &text);
+    let place = outside.0.join(place);
+    (outside, game, place)
+}
+
 const WRITTEN: &[&str] = &[
     "17-interaction/Interaction.rbxlx",
     "16-services/Services.rbxlx",
@@ -408,46 +438,88 @@ fn any_mix_of_changes_is_saved_when_asked_and_taken_back() {
     mixes(false);
 }
 
-/// An editor that is ended without a word, a moment after some changes, and another that is
-/// asked to put back what was not saved.
+/// Whether something is kept of the places of a project for the next opening.
+pub fn is_kept(root: &Path) -> bool {
+    let kept = fs::read_dir(root.join(".placewright/recovery"));
+    kept.is_ok_and(|mut kept| kept.next().is_some())
+}
+
+/// Opens a project as a person does, and wants back what was not saved.
+fn open_again(root: &Path) -> Editor {
+    let mut next = Editor::new(None);
+    next.state.open(root);
+    let finish = |editor: &mut Editor| {
+        for tick in 0..4 {
+            // The window says what it is opening before it does.
+            egui::__run_test_ui(|ui| editor.ui(ui));
+            editor.tick(f64::from(tick) / 100.0);
+        }
+    };
+    finish(&mut next);
+    if let Some(question) = next.state.question.take() {
+        (question.answers[0].1)(&mut next.state);
+        finish(&mut next);
+    }
+    assert!(next.state.question.is_none(), "asked again");
+    next
+}
+
+/// Does some changes, ends the editor a moment later without a word, and has another put back
+/// what was not saved.
+fn end(game: &Path, place: &Path, seed: u64, what: &str) {
+    let root = game.parent().unwrap();
+    let mut ended = editor(game, place, seed.is_multiple_of(2));
+    let mut dice = Dice(seed);
+    let mut now = 10.0;
+    for _ in 0..20 {
+        change(&mut ended.state, &mut dice);
+        now += dice.one(&[0.01, 0.3, 1.2]);
+        ended.tick(now);
+    }
+    ended.tick(now + 0.3);
+    let ours = all_of(model(&ended.state));
+    drop(ended);
+    let mut next = open_again(root);
+    assert!(
+        next.state.document.is_some(),
+        "seed {seed}, {what}: {:#?}",
+        troubles(&next)
+    );
+    let mut wrong = unlike(&ours, &all_of(model(&next.state)));
+    // A property that no class has is not changed here, and may be in one of two alike.
+    wrong.retain(|line| !line.contains("NotAProperty"));
+    assert!(wrong.is_empty(), "seed {seed}, {what}: {wrong:#?}");
+    assert!(
+        troubles(&next)
+            .iter()
+            .all(|line| !line.starts_with("not put back")),
+        "seed {seed}, {what}: {:#?}",
+        troubles(&next)
+    );
+    // What the files could not take is kept for the next time again.
+    next.tick(5.0);
+    next.tick(5.3);
+    let is_saved = next.state.document.as_ref().unwrap().is_saved();
+    assert_eq!(is_kept(root), !is_saved, "seed {seed}, {what}");
+}
+
 #[test]
 fn an_editor_that_is_ended_loses_no_change() {
     for (n, name) in WRITTEN.iter().enumerate() {
         for seed in seeds(12) {
             let (_outside, game, place) = of_place(name);
-            let auto = seed % 2 == 0;
-            let mut ended = editor(&game, &place, auto);
-            let mut dice = Dice(seed * 10 + 7000 + n as u64);
-            let mut now = 10.0;
-            for _ in 0..20 {
-                change(&mut ended.state, &mut dice);
-                now += dice.one(&[0.01, 0.3, 1.2]);
-                ended.tick(now);
-            }
-            ended.tick(now + 0.3);
-            let ours = all_of(model(&ended.state));
-            drop(ended);
+            end(&game, &place, seed * 10 + 7000 + n as u64, name);
+        }
+    }
+}
 
-            let mut next = Editor::new(None);
-            next.state.open(game.parent().unwrap());
-            let finish = |editor: &mut Editor| {
-                for tick in 0..4 {
-                    // The window says what it is opening before it does.
-                    egui::__run_test_ui(|ui| editor.ui(ui));
-                    editor.tick(f64::from(tick));
-                }
-            };
-            finish(&mut next);
-            if let Some(question) = next.state.question.take() {
-                (question.answers[0].1)(&mut next.state);
-                finish(&mut next);
-            }
-            assert!(
-                next.state.question.is_none(),
-                "seed {seed}, {name}: asked again"
-            );
-            let wrong = unlike(&ours, &all_of(model(&next.state)));
-            assert!(wrong.is_empty(), "seed {seed}, {name}: {wrong:#?}");
+/// The same with files that cannot take every change.
+#[test]
+fn an_editor_that_is_ended_loses_no_change_that_was_refused() {
+    for (name, within) in EVERY_KIND {
+        for seed in seeds(20) {
+            let (_outside, game, place) = of_project(name, within);
+            end(&game, &place, seed, name);
         }
     }
 }
@@ -520,20 +592,9 @@ fn a_folder_is_renamed_by_the_case_of_its_letters() {
 /// changed is said, and all the rest is as it was once it is taken back.
 #[test]
 fn changes_to_projects_of_every_kind_are_taken_back() {
-    let all = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/projects");
-    for (name, within) in [
-        ("files", ""),
-        ("nested", "places/main"),
-        ("references", ""),
-        ("rules", ""),
-        ("terrain", ""),
-        ("values", ""),
-    ] {
+    for (name, within) in EVERY_KIND {
         for seed in seeds(20) {
-            let outside = Outside::new();
-            copy(&all.join(name), &outside.0.join("place"));
-            let game = outside.write("placewright.toml", GAME);
-            let place = outside.0.join("place").join(within);
+            let (_outside, game, place) = of_project(name, within);
             mix(&game, &place, seed, seed % 2 == 0, false);
         }
     }

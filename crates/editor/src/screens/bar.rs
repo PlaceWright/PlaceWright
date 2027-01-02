@@ -58,8 +58,16 @@ pub fn show(ui: &mut Ui, state: &mut State, registry: &Registry) {
                 }
                 if !document.is_saved() {
                     let words = egui::RichText::new("not saved");
-                    ui.label(words.color(state.colour(Use::TextFaint)))
-                        .on_hover_text("Ctrl+S writes what was changed to the project's files");
+                    let why = match document.refused() {
+                        [] => "Ctrl+S writes what was changed to the project's files".to_owned(),
+                        refused => refused.join("\n"),
+                    };
+                    let colour = match document.refused().is_empty() {
+                        true => Use::TextFaint,
+                        false => Use::Warning,
+                    };
+                    ui.label(words.color(state.colour(colour)))
+                        .on_hover_text(why);
                 }
                 if let Some(why) = document.only_looked_at() {
                     let words = egui::RichText::new("only to look at");

@@ -53,6 +53,8 @@ pub struct Files {
     dom: WeakDom,
     instances: HashMap<InstanceId, Ref>,
     stamps: Rc<Stamps>,
+    /// The files that are in more than one place of the tree: a change in one is made in all.
+    twice: HashSet<Rc<Path>>,
     /// What was in each file that was looked at when the place was opened.
     known: HashMap<PathBuf, Option<Vec<u8>>>,
     /// What was written since, in each file where that is something else.
@@ -121,7 +123,18 @@ impl Files {
         let stamps = files.map(|path| (path.clone(), stamp(path))).collect();
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let now = now.map(|since| since.as_nanos()).unwrap_or_default();
+        let mut first: HashMap<&crate::Origin, InstanceId> = HashMap::new();
+        let mut twice = HashSet::new();
+        for (id, source) in &opened.sources {
+            for origin in source.origins() {
+                let is_name = matches!(origin.place, Place::FileName | Place::JsonName(_));
+                if !is_name && first.insert(origin, *id).is_some_and(|other| other != *id) {
+                    twice.insert(origin.file.clone());
+                }
+            }
+        }
         Some(Files {
+            twice,
             project: absolute(&crate::project_file(project)),
             sources: std::mem::take(&mut opened.sources),
             dom: stated.dom,
@@ -185,14 +198,22 @@ impl Files {
             .collect()
     }
 
+    /// Whether the files hold all of a plan already.
+    pub fn is_written(&self, plan: &Plan) -> bool {
+        plan.problems.is_empty() && self.todo(plan).is_empty()
+    }
+
     /// Keeps in a file what saving would write, for [`Recovered`](super::Recovered).
-    pub fn keep(&self, plan: &Plan, to: &Path) -> Result<(), Problem> {
+    ///
+    /// `place` is the whole place as [`whole_place`](super::whole_place) gives it, where
+    /// there is something that saving would leave out.
+    pub fn keep(&self, plan: &Plan, place: Option<&[u8]>, to: &Path) -> Result<(), Problem> {
         let todo = self.todo(plan);
         let all = todo.iter().map(|(path, new)| {
             let now = self.on_disk(path).map(Vec::as_slice);
             (path.as_path(), now, new.as_deref())
         });
-        super::recovery::keep(to, all)
+        super::recovery::keep(to, place, all)
     }
 
     /// Writes what differs from what is in the files. Nothing is written if something else
@@ -300,6 +321,14 @@ impl Files {
     }
 }
 
+/// Whether one of the files in a folder is of a git repository's own.
+fn has_repository(folder: &Path, files: &[PathBuf]) -> bool {
+    let mut inside = files
+        .iter()
+        .filter_map(|file| file.strip_prefix(folder).ok());
+    inside.any(|file| file.components().any(|part| part.as_os_str() == ".git"))
+}
+
 /// Takes away the empty folders in a folder, and it where it is one.
 fn take_away_empty(folder: &Path, removed: &mut BTreeSet<PathBuf>) {
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -315,6 +344,15 @@ fn take_away_empty(folder: &Path, removed: &mut BTreeSet<PathBuf>) {
 /// What a file's or folder's name is without its ending.
 fn stem(name: &str) -> &str {
     by_ending(name).map_or(name, |(_, stem)| stem)
+}
+
+/// Changes that need no meta file: to a script's text, and a name.
+const IN_TEXT: [&str; 2] = ["Source", "Name"];
+
+/// A file's path without its ending.
+fn without_ending(file: &Path) -> PathBuf {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    file.with_file_name(stem(&name))
 }
 
 /// The file or folder directly in `folder` that a path is of.
@@ -344,6 +382,11 @@ struct Saving<'s> {
     sources: HashMap<InstanceId, Source>,
     /// The folders that are in more than one place of the tree.
     shared: HashSet<PathBuf>,
+    /// Each file and folder that a project file names, after that project file.
+    named: Vec<(Rc<Path>, PathBuf)>,
+    /// How many files of instances have one name but for the ending, by their folder and that
+    /// name. A meta file beside them is of all of them.
+    twins: HashMap<PathBuf, HashSet<Rc<Path>>>,
     /// Values of what is written anew that no file has a form for.
     unsaid: Vec<(InstanceId, String)>,
     gone: Vec<PathBuf>,
@@ -364,6 +407,26 @@ impl<'s> Saving<'s> {
                 shared.insert(folder.clone());
             }
         }
+        let mut named = Vec::new();
+        let mut twins: HashMap<PathBuf, HashSet<Rc<Path>>> = HashMap::new();
+        for origin in files.sources.values().flat_map(Source::origins) {
+            if !is_meta(&origin.file) {
+                let name = without_ending(&origin.file);
+                twins.entry(name).or_default().insert(origin.file.clone());
+            }
+        }
+        for source in files.sources.values() {
+            // The tree of a project that another names is a node too, and is what is named.
+            let names = |of: &&crate::Origin| {
+                is_node(of) && matches!(&of.place, Place::Json(steps) if steps.len() > 1)
+            };
+            let (nodes, own): (Vec<_>, Vec<_>) = source.origins().iter().partition(names);
+            if let Some(node) = nodes.first() {
+                let own = own.into_iter().map(|origin| origin.file.to_path_buf());
+                let all = own.chain(source.folder.clone());
+                named.extend(all.map(|path| (node.file.clone(), path)));
+            }
+        }
         Saving {
             files,
             model,
@@ -378,6 +441,8 @@ impl<'s> Saving<'s> {
             refused: HashSet::new(),
             sources: HashMap::new(),
             shared,
+            named,
+            twins,
             unsaid: Vec::new(),
             gone: Vec::new(),
             problems: Vec::new(),
@@ -451,11 +516,21 @@ impl<'s> Saving<'s> {
             let id = to.and_then(|to| writer.id(to)).map(str::to_owned);
             let class = self.class(holder);
             if let Some(source) = self.source(holder).cloned() {
-                let done = self.changes.refer_by_id(&source, &class, &name, id);
+                let can = self.states_twice(holder, &source, &name);
+                let done = can.and_then(|()| self.changes.refer_by_id(&source, &class, &name, id));
                 self.note(done);
             }
         }
         let cut = self.cut();
+        for id in &cut {
+            let folder = self.files.sources[id].folder.as_ref();
+            let has = |folder: &PathBuf| has_repository(folder, &self.files.files_at_first(folder));
+            if folder.is_some_and(has) {
+                let what = "has a folder with a git repository of its own, which is not taken away";
+                let why = self.cannot(*id, what, "Take the folder away by hand");
+                self.problems.push(why);
+            }
+        }
         let out: HashSet<PathBuf> = self.files_out(&cut).into_iter().collect();
         // Before what comes, which may be in files of the same names.
         for file in &out {
@@ -530,6 +605,15 @@ impl<'s> Saving<'s> {
             let mut all = self.changed.properties.iter();
             all.any(|(of, name)| *of == id && &**name == "Name")
         };
+        if self.has_twin(source) {
+            // What the meta file says it says of the others too.
+            let mut all = self.changed.properties.iter();
+            let has_meta = source.origins().iter().any(|origin| is_meta(&origin.file));
+            let goes = was.is_some() || is_named_so(id);
+            if goes && has_meta || all.any(|(of, name)| *of == id && !IN_TEXT.contains(&&**name)) {
+                return false;
+            }
+        }
         let by_file = source
             .of("Name")
             .is_none_or(|origin| matches!(origin.place, Place::FileName | Place::File));
@@ -566,6 +650,11 @@ impl<'s> Saving<'s> {
         let mut moves = Vec::new();
         for old in entries {
             let whole = from.join(&old);
+            // A project file that is not in it would name what is no longer there.
+            let mut named = self.named.iter();
+            if named.any(|(by, path)| path.starts_with(&whole) && !by.starts_with(&whole)) {
+                return false;
+            }
             let mut inside = source.origins().iter().map(|origin| &*origin.file);
             let is_folder = source
                 .folder
@@ -594,10 +683,69 @@ impl<'s> Saving<'s> {
         true
     }
 
+    /// Why what is said of an instance in a file cannot be changed, if that is in another
+    /// place of the tree too.
+    fn twice(&self, id: InstanceId, file: &Path) -> Result<(), Problem> {
+        match self.files.twice.contains(file) {
+            true => Err(self.cannot(
+                id,
+                "is in a file that is in another place of the tree too, where what is done here \
+                 would be done as well",
+                "Name the file, or the folder it is in, once in the project file",
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// The same of a property, which is stated somewhere or is going to be.
+    fn states_twice(&self, id: InstanceId, source: &Source, name: &str) -> Result<(), Problem> {
+        let origins = source.origins();
+        let node = origins.last().filter(|last| is_node(last));
+        let home = node.or_else(|| origins.iter().find(|origin| !is_node(origin)));
+        let home = source.of(name).or_else(|| home.cloned());
+        home.map_or(Ok(()), |home| self.twice(id, &home.file))
+    }
+
+    /// Whether a node that has no folder can be given one.
+    fn can_have_folder(&self, id: InstanceId) -> Result<(), No> {
+        let mut at = Some(id);
+        let root = self.model.root();
+        let node = loop {
+            match at.filter(|at| *at != root) {
+                None => return Ok(()),
+                Some(one) => match self.source(one) {
+                    Some(source) => break source.origins().iter().rev().find(|of| is_node(of)),
+                    None => at = self.model.parent(one).ok().flatten(),
+                },
+            }
+        };
+        let Some(node) = node else { return Ok(()) };
+        self.twice(id, &node.file).map_err(No::Never)?;
+        let beside = node.file.parent().map(Path::to_owned);
+        let mut sources = self.files.sources.values();
+        match sources.any(|source| source.folder.is_some() && source.folder == beside) {
+            true => Err(No::Never(self.cannot(
+                id,
+                "has no folder, and one beside its project file would be in the tree itself",
+                "Name a folder for it in the project file",
+            ))),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether there is another file that a meta file of this one's would be of.
+    fn has_twin(&self, source: &Source) -> bool {
+        let file = source.origins().iter().find(|of| of.place == Place::File);
+        let file = file.filter(|of| source.folder.as_deref() != Some(&*of.file));
+        let is_by_itself = !source.origins().iter().any(is_node);
+        let twins = file.and_then(|of| self.twins.get(&without_ending(&of.file)));
+        is_by_itself && twins.is_some_and(|all| all.len() > 1)
+    }
+
     /// How an instance that stays takes children in.
     fn way(&self, id: InstanceId) -> Result<Way, No> {
         let Some(source) = self.source(id) else {
-            return Ok(Way::Node);
+            return self.can_have_folder(id).map(|()| Way::Node);
         };
         let never = |what: &str, fix: &str| Err(No::Never(self.cannot(id, what, fix)));
         if let Some(folder) = &source.folder {
@@ -612,6 +760,7 @@ impl<'s> Saving<'s> {
         }
         if let Some((file, way)) = in_model(source) {
             if file.extension().is_some_and(|ending| ending == "rbxm") {
+                self.twice(id, &file).map_err(No::Never)?;
                 return Ok(Way::Model(file, way));
             }
             return never(
@@ -629,6 +778,7 @@ impl<'s> Saving<'s> {
                             "Rename the file to end in `.json`",
                         );
                     }
+                    self.twice(id, &origin.file).map_err(No::Never)?;
                     return Ok(Way::Json(origin.file.clone(), steps.clone()));
                 }
                 Place::File => {
@@ -646,7 +796,7 @@ impl<'s> Saving<'s> {
             }
         }
         if source.origins().iter().any(is_node) && source.without_path {
-            return Ok(Way::Node);
+            return self.can_have_folder(id).map(|()| Way::Node);
         }
         never(
             "is made by files that do not say what is in it",
@@ -997,12 +1147,18 @@ impl<'s> Saving<'s> {
                 continue;
             };
             let class = self.class(id);
+            let can = self.states_twice(id, &source, &name);
+            if &*name != "Name" && self.note(can).is_none() {
+                continue;
+            }
             if &*name == "Name" {
                 if let Some(place) = source.of("Name").map(|origin| origin.place) {
                     if matches!(place, Place::Json(_) | Place::Model(_))
                         && place != Place::Model(Vec::new())
                     {
-                        let done = self.changes.rename(&source, &self.name(id));
+                        let can = self.states_twice(id, &source, "Name");
+                        let name = self.name(id);
+                        let done = can.and_then(|()| self.changes.rename(&source, &name));
                         self.note(done);
                     }
                 }
@@ -1061,7 +1217,9 @@ impl<'s> Saving<'s> {
         for (_, id) in all {
             self.changes.settle();
             if let Some(source) = self.source(id).cloned() {
-                let done = self.changes.rename(&source, &self.name(id));
+                let can = self.states_twice(id, &source, "Name");
+                let name = self.name(id);
+                let done = can.and_then(|()| self.changes.rename(&source, &name));
                 self.note(done);
             }
         }
@@ -1134,7 +1292,8 @@ impl<'s> Saving<'s> {
         let Some(id) = self.identify(to) else { return };
         let class = self.class(holder);
         if let Some(source) = self.source(holder).cloned() {
-            let done = self.changes.refer_by_id(&source, &class, name, Some(id));
+            let can = self.states_twice(holder, &source, name);
+            let done = can.and_then(|()| self.changes.refer_by_id(&source, &class, name, Some(id)));
             self.note(done);
         }
     }
@@ -1146,6 +1305,8 @@ impl<'s> Saving<'s> {
             self.note(done)?;
         }
         let source = self.source(id)?.clone();
+        let can = self.states_twice(id, &source, "Attributes");
+        self.note(can)?;
         let hash = Sha256::digest(format!("{}{id:?}", self.files.salt));
         let new: String = hash[..16]
             .iter()
@@ -1187,7 +1348,9 @@ impl<'s> Saving<'s> {
         false
     }
 
-    /// The files that only instances that are cut have anything in.
+    /// The files that only instances that are cut have anything in, and what else is in their
+    /// folders: a folder that is left is an instance still, and a file that was hidden by
+    /// another may come out.
     fn files_out(&self, cut: &[InstanceId]) -> BTreeSet<PathBuf> {
         if cut.is_empty() {
             return BTreeSet::new();
@@ -1203,7 +1366,24 @@ impl<'s> Saving<'s> {
         let files = origins.map(|origin| &origin.file);
         let files = files.filter(|file| !kept.contains(file));
         let files = files.filter(|file| self.files.stamps.contains_key(&***file));
-        files.map(|file| file.to_path_buf()).collect()
+        let mut out: BTreeSet<PathBuf> = files.map(|file| file.to_path_buf()).collect();
+        let folders = |is_cut: bool| {
+            let all = self.files.sources.iter();
+            let all = all.filter(move |(id, _)| gone.contains(id) == is_cut);
+            all.filter_map(|(_, source)| source.folder.as_ref())
+        };
+        let left: Vec<&PathBuf> = folders.clone()(false).collect();
+        for folder in folders(true) {
+            let all = self.files.files_at_first(folder);
+            if has_repository(folder, &all) {
+                continue;
+            }
+            let inside: Vec<_> = left.iter().filter(|of| of.starts_with(folder)).collect();
+            out.extend(all.into_iter().filter(|file| {
+                !kept.contains(&Rc::from(&**file)) && !inside.iter().any(|of| file.starts_with(of))
+            }));
+        }
+        out
     }
 
     /// Takes instances out of the files that have others in them too. Those that have not
@@ -1227,6 +1407,11 @@ impl<'s> Saving<'s> {
                 let file = origin.file.to_path_buf();
                 if origin.place == Place::File && source.folder.as_ref() != Some(&file) {
                     shared.push((*id, file.clone()));
+                } else if self.files.twice.contains(&origin.file)
+                    && source.folder.as_ref() != Some(&file)
+                {
+                    shared.push((*id, file));
+                    continue;
                 }
                 match &origin.place {
                     Place::Json(steps) => match steps.split_last() {
@@ -1355,11 +1540,26 @@ impl<'s> Saving<'s> {
             true => name,
             false => self.class(id),
         };
-        let first = folder_of(&self.class(id), &name);
+        let mut first = folder_of(&self.class(id), &name);
+        // In a folder that is an instance it would be in the tree twice.
+        let whole: PathBuf = beside.join(&first).components().collect();
+        let above = whole.ancestors().take_while(|folder| *folder != beside);
+        let mut folders = self.files.sources.values();
+        if folders.any(|of| {
+            of.folder
+                .as_deref()
+                .is_some_and(|of| above.clone().any(|it| it == of))
+        }) {
+            first = name.to_string();
+        }
         let mut path = first.clone();
         let mut number = 2;
+        // Two that are new may have one name, or one that differs in case alone.
+        let given = self.sources.values().filter_map(|of| of.folder.as_deref());
+        let given: HashSet<String> = given.map(small).collect();
         let is_taken = |folder: PathBuf| {
-            !self.files.files_at_first(&folder).is_empty()
+            given.contains(&small(&folder))
+                || !self.files.files_at_first(&folder).is_empty()
                 || (folder.exists() && !self.files.made.contains(&folder))
         };
         while is_taken(beside.join(&path).components().collect()) {

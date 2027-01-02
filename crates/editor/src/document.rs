@@ -149,32 +149,42 @@ impl Document {
     }
 
     /// Writes its changes to its files.
-    pub(crate) fn save(&mut self) -> Result<Saved, String> {
+    pub(crate) fn save(&mut self) -> Saved {
         match &mut self.saving {
             Some(saving) => saving.save(&self.model, &self.history),
-            None => Ok(Saved::default()),
+            None => Saved::default(),
         }
+    }
+
+    /// Why not all that is in it now is in its files, if saving it was tried: each by
+    /// instance, file and what to do.
+    pub fn refused(&self) -> &[String] {
+        let saving = self.saving.as_ref();
+        saving.map_or(&[], |saving| saving.refused(&self.history))
     }
 
     /// Saves it if that is due and `auto` is on, and until then keeps its changes for the next
     /// time if it is never saved.
-    pub(crate) fn save_if_due(&mut self, auto: bool, now: f64) -> Option<Result<Saved, String>> {
+    pub(crate) fn save_if_due(&mut self, auto: bool, now: f64) -> Option<Saved> {
         let saving = self.saving.as_mut()?;
         if auto && saving.is_due(&self.history, now) {
             return Some(saving.save(&self.model, &self.history));
         }
         if saving.is_to_keep(&self.history, now) {
             let kept = saving.keep(&self.model, &self.history);
-            return kept.err().map(Err);
+            return kept.err().map(|why| Saved {
+                news: vec![why],
+                ..Saved::default()
+            });
         }
         None
     }
 
-    /// Lets go of what was kept of changes that are not wanted.
+    /// Lets go of what was kept of changes that are not wanted, and keeps them no more.
     pub(crate) fn forget_changes(&mut self) {
         if let Some(saving) = &mut self.saving {
             // It is found at the next opening, and asked about.
-            let _ = saving.forget();
+            let _ = saving.give_up(&self.history);
         }
     }
 

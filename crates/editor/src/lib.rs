@@ -17,6 +17,7 @@ pub mod making;
 pub mod output;
 pub mod pick;
 pub mod properties;
+mod recovering;
 pub mod registry;
 mod saving;
 mod screens;

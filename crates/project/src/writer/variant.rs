@@ -5,7 +5,10 @@ use placewright_classdata::{other_variant, to_variant};
 use placewright_core::tags::Tags;
 use placewright_core::Value;
 use rbx_reflection::DataType;
-use rbx_types::{BinaryString, Content, ContentId, Enum, SharedString, Variant, VariantType};
+use rbx_types::{
+    BinaryString, Content, ContentId, CustomPhysicalProperties, Enum, PhysicalProperties,
+    SharedString, Variant, VariantType,
+};
 
 /// The value of a property by its name for scripts. None for no value, for a reference, and
 /// for what files have no form for.
@@ -57,6 +60,18 @@ pub(crate) fn variant(class: &str, name: &str, value: &Value) -> Option<Variant>
             Some(VariantType::String) => String::from_utf8(bytes.to_vec()).ok()?.into(),
             _ => BinaryString::from(&bytes[..]).into(),
         },
+        Value::PhysicalProperties(None) => PhysicalProperties::Default.into(),
+        Value::PhysicalProperties(Some(of)) => {
+            PhysicalProperties::Custom(CustomPhysicalProperties::new(
+                of.density,
+                of.friction,
+                of.elasticity,
+                of.friction_weight,
+                of.elasticity_weight,
+                of.acoustic_absorption,
+            ))
+            .into()
+        }
         Value::CFrame(_) if kind == Some(VariantType::OptionalCFrame) => match to_variant(value)? {
             Variant::CFrame(frame) => Variant::OptionalCFrame(Some(frame)),
             other => other,

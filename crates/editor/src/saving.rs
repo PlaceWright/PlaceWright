@@ -5,30 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use placewright_core::DataModel;
-use placewright_project::{Changed, Files, Opened, Recovered};
+use placewright_native::files::{own_folder, OWN_FOLDER};
+use placewright_project::{whole_place, Changed, Files, Opened, Recovered};
 
-use crate::commands::History;
+use crate::commands::{Edit, History};
+use crate::recovering;
 
 /// How long after the last change it is kept for recovery, in seconds, and how long after it
 /// is saved: steps made quickly after one another are saved together.
 const KEPT_AFTER: f64 = 0.25;
 const SAVED_AFTER: f64 = 1.0;
-
-/// The folder in a project for what the editor keeps there. It is of one computer, and is
-/// left out of git.
-const OURS: &str = ".placewright";
-
-/// The folder of the editor's own in the project of this `placewright.toml`.
-pub(crate) fn own_folder(game: &Path) -> Result<PathBuf, String> {
-    let folder = game.with_file_name(OURS);
-    let ignore = folder.join(".gitignore");
-    if !ignore.exists() {
-        fs::create_dir_all(&folder)
-            .and_then(|()| fs::write(&ignore, "*\n"))
-            .map_err(|why| format!("cannot make {}: {why}", folder.display()))?;
-    }
-    Ok(folder)
-}
 
 /// Where the changes to a place are kept until they are saved.
 fn recovery_file(game: &Path, place: &Path) -> PathBuf {
@@ -40,7 +26,7 @@ fn recovery_file(game: &Path, place: &Path) -> PathBuf {
         false => '-',
     };
     let name: String = name.chars().map(letter).collect();
-    let folder = game.with_file_name(OURS).join("recovery");
+    let folder = game.with_file_name(OWN_FOLDER).join("recovery");
     folder.join(format!("{name}.changes"))
 }
 
@@ -49,14 +35,18 @@ pub(crate) struct Saving {
     files: Files,
     game: PathBuf,
     recovery: PathBuf,
-    /// The states the place was in when it was last saved, kept for recovery and tried to be.
-    saved: u64,
-    kept: u64,
+    /// The state the place was in when all of it was last saved, if what is in the files is
+    /// that still.
+    saved: Option<u64>,
+    /// The state that was last kept for recovery.
+    kept: Option<u64>,
+    /// The state that was last tried to be saved, and why not all of it was.
     tried: Option<u64>,
+    refused: Vec<String>,
+    /// The state that the person does without.
+    given_up: Option<u64>,
     /// The change that was last seen, and when.
     seen: (u64, f64),
-    /// What could not be saved, as it was last told.
-    told: Vec<String>,
 }
 
 /// What came of saving.
@@ -64,8 +54,10 @@ pub(crate) struct Saving {
 pub struct Saved {
     /// The files that were written or removed.
     pub files: Vec<PathBuf>,
-    /// What could not be saved, where that is another than the last time.
-    pub problems: Vec<String>,
+    /// What could not be saved and why, each where that is so since this time.
+    pub news: Vec<String>,
+    /// What could not be saved and why.
+    pub refused: Vec<String>,
 }
 
 fn changed(model: &DataModel, history: &History) -> Changed {
@@ -84,74 +76,112 @@ impl Saving {
             files: Files::new(place, opened)?,
             game: game.to_owned(),
             recovery: recovery_file(game, place),
-            saved: 0,
-            kept: 0,
+            saved: Some(0),
+            kept: Some(0),
             tried: None,
+            refused: Vec::new(),
+            given_up: None,
             seen: (0, 0.0),
-            told: Vec::new(),
         })
     }
 
     pub fn is_saved(&self, history: &History) -> bool {
-        self.saved == history.state()
+        self.saved == Some(history.state())
     }
 
-    /// Whether a save is due: the place was changed, and then left alone for a while.
+    /// Why what is in the place now is not all in the files, if saving it was tried.
+    pub fn refused(&self, history: &History) -> &[String] {
+        match self.tried == Some(history.state()) {
+            true => &self.refused,
+            false => &[],
+        }
+    }
+
+    /// Whether a save is due: the place was changed, and then left alone for a while. What
+    /// was tried is not tried again until something is changed.
     pub fn is_due(&mut self, history: &History, now: f64) -> bool {
-        self.look(history, now);
-        !history.is_open()
-            && now - self.seen.1 >= SAVED_AFTER
+        self.rests(history, now, SAVED_AFTER)
             && self.tried != Some(history.state())
             && !self.is_saved(history)
     }
 
     /// Writes the changes to the project's files.
-    pub fn save(&mut self, model: &DataModel, history: &History) -> Result<Saved, String> {
+    pub fn save(&mut self, model: &DataModel, history: &History) -> Saved {
         self.tried = Some(history.state());
         let plan = self.files.plan(model, &changed(model, history));
-        let files = self.files.write(&plan).map_err(|why| why.to_string())?;
-        let problems: Vec<String> = plan.problems.iter().map(ToString::to_string).collect();
-        let is_new = self.told != problems;
-        self.told.clone_from(&problems);
-        // With all of it in the files, there is nothing to recover.
-        self.saved = history.state();
-        self.kept = self.saved;
-        self.forget()?;
-        Ok(Saved {
+        let mut refused: Vec<String> = plan.problems.iter().map(ToString::to_string).collect();
+        let files = self.files.write(&plan).unwrap_or_else(|why| {
+            refused.insert(0, why.to_string());
+            // Some of them may be written.
+            self.saved = None;
+            Vec::new()
+        });
+        if !files.is_empty() {
+            // They hold something else than at the last time.
+            self.saved = None;
+        }
+        if refused.is_empty() {
+            self.saved = self.tried;
+            self.kept = self.tried;
+            refused.extend(self.forget().err());
+        } else {
+            // What is in the files now is not to be recovered.
+            self.kept = None;
+        }
+        let was = std::mem::replace(&mut self.refused, refused.clone());
+        let news = refused.iter().filter(|why| !was.contains(why));
+        Saved {
             files,
-            problems: if is_new { problems } else { Vec::new() },
-        })
+            news: news.cloned().collect(),
+            refused,
+        }
     }
 
     /// Whether the changes are to be kept for recovery.
     pub fn is_to_keep(&mut self, history: &History, now: f64) -> bool {
-        self.look(history, now);
-        !history.is_open() && now - self.seen.1 >= KEPT_AFTER && self.kept != history.state()
+        self.rests(history, now, KEPT_AFTER) && self.kept != Some(history.state())
     }
 
-    /// Notes when the last change was made.
-    fn look(&mut self, history: &History, now: f64) {
+    /// Whether the last change is done, for so long, and not to be done without.
+    fn rests(&mut self, history: &History, now: f64, time: f64) -> bool {
         if self.seen.0 != history.revision() {
             self.seen = (history.revision(), now);
         }
+        !history.is_open() && now - self.seen.1 >= time && self.given_up != Some(history.state())
     }
 
     /// Keeps the changes in a file of their own, where the next opening finds them if they
     /// are never saved.
     pub fn keep(&mut self, model: &DataModel, history: &History) -> Result<(), String> {
-        self.kept = history.state();
+        self.kept = Some(history.state());
         if self.is_saved(history) {
             return self.forget();
         }
         let plan = self.files.plan(model, &changed(model, history));
-        own_folder(&self.game)?;
-        let kept = self.files.keep(&plan, &self.recovery);
+        if self.files.is_written(&plan) {
+            // The changes come to nothing.
+            self.saved = self.kept;
+            return self.forget();
+        }
+        // What no file can take is in none that saving would write.
+        let place = match plan.problems.is_empty() {
+            true => None,
+            false => Some(whole_place(model)?),
+        };
+        own_folder(self.game.parent().unwrap_or(Path::new("")))?;
+        let kept = self.files.keep(&plan, place.as_deref(), &self.recovery);
         kept.map_err(|why| why.to_string())
     }
 
     /// Takes away what was kept.
-    pub fn forget(&mut self) -> Result<(), String> {
+    fn forget(&mut self) -> Result<(), String> {
         remove(&self.recovery)
+    }
+
+    /// Does without the changes: they are not kept, nor saved by themselves.
+    pub fn give_up(&mut self, history: &History) -> Result<(), String> {
+        self.given_up = Some(history.state());
+        self.forget()
     }
 }
 
@@ -183,10 +213,26 @@ impl Unsaved {
         self.changes.files().collect()
     }
 
+    /// Whether there are changes that the files could not take. They are
+    /// [put into](Self::put_into) the place once it is open.
+    pub fn has_more(&self) -> bool {
+        self.changes.place().is_some()
+    }
+
     /// Writes the changes to the files. None is written if one of them was changed since.
     pub fn save(&self) -> Result<(), String> {
         self.changes.write().map_err(|why| why.to_string())?;
-        self.forget()
+        match self.has_more() {
+            // It is there until they are kept anew.
+            true => Ok(()),
+            false => self.forget(),
+        }
+    }
+
+    /// Makes the changes that the files could not take. Gives what could not be made.
+    pub fn put_into(&self, edit: &mut Edit<'_>) -> Result<Vec<String>, String> {
+        let place = self.changes.place();
+        place.map_or(Ok(Vec::new()), |place| recovering::make_as(edit, place))
     }
 
     /// Takes the changes away.

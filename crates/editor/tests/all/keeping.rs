@@ -14,7 +14,7 @@ use placewright_editor::Editor;
 use crate::building::{press, pull_and, select, vector};
 use crate::course;
 use crate::making::Outside;
-use crate::saving::{contents, differences};
+use crate::saving::{contents, differences, is_kept};
 use crate::support::{keep, Screen};
 use crate::worlds::{find, get, named};
 
@@ -245,4 +245,132 @@ fn changes_are_asked_about_before_the_place_is_let_go_of() {
     // What was not wanted is not offered.
     let screen = open(&outside.0, false).unwrap();
     assert!(find(&screen.editor.state, "Crate").is_some());
+}
+
+/// A model in XML, which is read and never changed.
+const OLD: &str = r#"<roblox version="4">
+  <Item class="Part" referent="A">
+    <Properties>
+      <string name="Name">Old</string>
+      <bool name="Anchored">true</bool>
+    </Properties>
+  </Item>
+</roblox>
+"#;
+
+/// A change that no file can take, with one that can: the place is not saved, that is said
+/// once, and nothing is written for it again.
+#[test]
+fn a_place_that_is_saved_in_part_is_not_saved() {
+    for auto in [false, true] {
+        let outside = project();
+        outside.write("main/world/Old.rbxmx", OLD);
+        let Some(mut screen) = open(&outside.0, auto) else {
+            return;
+        };
+        let (old, block) = (
+            named(&screen.editor.state, "Old"),
+            named(&screen.editor.state, "Block"),
+        );
+        let lift = |screen: &mut Screen, id, height: f32| {
+            let at = Value::Vector3([0.0, height, 0.0]);
+            let state = &mut screen.editor.state;
+            state.edit("Move", |edit| edit.set(id, "Position", at));
+            if !auto {
+                screen.editor.state.save();
+            }
+            screen.wait();
+        };
+        let told = |screen: &Screen| {
+            let troubles = screen.troubles();
+            let told = troubles.iter().filter(|line| line.contains("Old.rbxmx"));
+            told.count()
+        };
+        let times = || -> Vec<_> {
+            let files = contents(&outside.0).into_keys();
+            files
+                .map(|path| fs::metadata(path).unwrap().modified().unwrap())
+                .collect()
+        };
+        lift(&mut screen, old, 7.0);
+        assert!(!is_saved(&screen), "auto {auto}");
+        assert_eq!(told(&screen), 1, "{:?}", screen.troubles());
+        assert!(is_kept(&outside.0));
+        lift(&mut screen, block, 9.0);
+        assert!(!is_saved(&screen), "auto {auto}");
+        let text = fs::read_to_string(outside.0.join("main/world/Block.model.json")).unwrap();
+        assert!(text.contains('9'), "{text}");
+        let written = times();
+        screen.wait();
+        screen.wait();
+        assert_eq!(times(), written, "auto {auto}: it was written again");
+        assert_eq!(told(&screen), 1, "{:?}", screen.troubles());
+
+        // It is asked about, with the reason, and trying again is asked about again.
+        screen.editor.state.quit();
+        screen.rest();
+        let asked = |screen: &Screen| {
+            let question = screen.editor.state.question.as_ref().unwrap();
+            assert!(
+                question.list[0].contains("Old.rbxmx"),
+                "{:?}",
+                question.list
+            );
+            assert_eq!(question.list.len(), 1);
+        };
+        asked(&screen);
+        keep(&screen.picture(), "refused-dark.png");
+        screen.press(Role::Button, "Try again");
+        screen.rest();
+        asked(&screen);
+        assert_eq!(screen.editor.state.take_ask(), None);
+        screen.press(Role::Button, "Cancel");
+        screen.wait();
+        // The program is ended, and the next has it as it was.
+        drop(screen);
+        let mut screen = open(&outside.0, auto).unwrap();
+        keep(&screen.picture(), "recover-more-dark.png");
+        screen.press(Role::Button, "Put them back");
+        screen.wait();
+        let height = |screen: &Screen, name| vector(&screen.editor.state, name, "Position")[1];
+        assert_eq!(
+            (height(&screen, "Old"), height(&screen, "Block")),
+            (7.0, 9.0)
+        );
+        assert!(!is_saved(&screen));
+        assert!(is_kept(&outside.0));
+
+        // Taken back, all is in the files and nothing is left to keep.
+        press(&mut screen, Key::Z, Modifiers::COMMAND);
+        screen.wait();
+        assert!(is_saved(&screen), "auto {auto}");
+        assert!(!is_kept(&outside.0));
+        press(&mut screen, Key::Y, Modifiers::COMMAND);
+        screen.wait();
+        assert!(!is_saved(&screen));
+
+        // Given up, it is not kept and not asked about.
+        screen.editor.state.quit();
+        screen.rest();
+        // By hand it was not tried to be saved since.
+        let answer = match screen.find(Role::Button, "Do not save") {
+            Some(_) => "Do not save",
+            None => "Do without them",
+        };
+        screen.press(Role::Button, answer);
+        screen.wait();
+        assert_eq!(screen.editor.state.take_ask(), Some(Ask::Quit));
+        assert!(!is_kept(&outside.0));
+        drop(screen);
+        let screen = open(&outside.0, auto).unwrap();
+        assert!(screen.editor.state.question.is_none());
+        assert_eq!(
+            (height(&screen, "Old"), height(&screen, "Block")),
+            (0.0, 9.0)
+        );
+        assert_eq!(
+            fs::read_to_string(outside.0.join("main/world/Old.rbxmx")).unwrap(),
+            OLD
+        );
+    }
 }
