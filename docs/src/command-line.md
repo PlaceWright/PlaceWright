@@ -35,6 +35,7 @@ placewright-cli help                      # every command and option
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
 | `run <place>` | Starts the place's scripts with no window and steps them 60 times, or `--steps N`. `--script <file.luau>` runs a script of yours too |
+| `test <placewright.toml, place or package>` | Runs the [Lunit tests](#run-your-tests) of a roblox-ts game |
 | `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
 | `export <project> <file>` | Writes such a folder as [one place file](#make-a-place-file-from-a-folder) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
@@ -46,6 +47,36 @@ placewright-cli help                      # every command and option
 Assets are downloaded in the [wizard](wizard.md) alone. The command uses the files already in the [assets folder](assets.md#where-the-files-are).
 
 A game that sells things needs the payment provider's secret, which is never in the project file. `check` and `build` read it from the environment, as `PLACEWRIGHT_PAYPAL_SECRET` and, for a hosted game that sells through Google Play, `PLACEWRIGHT_GOOGLE_PLAY_SERVICE_ACCOUNT`: the whole text of the key file Google gives you.
+
+## Run your tests
+
+If your game is written in [roblox-ts](https://roblox-ts.com) and has tests for [Lunit](https://github.com/brandondkong/lunit), run them without Studio:
+
+```sh
+npx rbxtsc              # compile first
+placewright-cli test    # in the folder of your placewright.toml or default.project.json
+```
+
+It loads your place, starts its scripts, has one player join, and runs every class in a module named `*.test` or `*.spec`. You see how each test ended, what it printed, and the file and line of each failure. The line is that of the compiled Luau; the TypeScript file is named beside it.
+
+A package with no place of its own is tested by its `package.json`.
+
+| Flag of `test` | Does |
+|---|---|
+| `--filter <text>` | Runs the tests whose name, `Class.method`, has this in it. Give it again for more |
+| `--test <Class.method>` | Runs this test |
+| `--tag <tag>`, `--exclude-tag <tag>` | Runs the tests with a tag, or without it |
+| `--list` | Names the tests and runs none |
+| `--bail` | Stops at the first test that fails |
+| `--test-timeout <seconds>` | How long a test may take, in the game's time. 30 unless you say otherwise. One that takes longer fails, and the others still run |
+| `--size 1280x720` | The size of the player's screen |
+| `--junit <file>` | Also writes the results as XML for a build server |
+| `--json` | Writes a line of JSON for each result, for another program |
+| `--place <id>` | Tests this place of your `placewright.toml`, and not the start place |
+
+It ends with exit code 0 if all passed, 1 if a test failed or a test file did not load, and 2 if nothing could be tested.
+
+Waiting costs no time: a test that waits 5 seconds is over at once. Data stores are empty at the start and kept in memory.
 
 ## Keep a place as a folder
 

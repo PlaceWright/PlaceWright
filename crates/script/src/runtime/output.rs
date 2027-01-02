@@ -66,7 +66,7 @@ impl Shared {
 }
 
 /// Drops the glue's own lines and host frames from an error's traceback.
-fn clean_traceback(text: &str) -> String {
+pub(super) fn clean_traceback(text: &str) -> String {
     let Some((message, trace)) = text.split_once("\nstack traceback:\n") else {
         return text.to_owned();
     };

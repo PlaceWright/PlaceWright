@@ -14,7 +14,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [parallel-luau.md](design/parallel-luau.md) | Working on `Actor`, the parallel phase, thread safety, messages between actors or `SharedTable` |
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [project-folders.md](design/project-folders.md) | Reading a project folder in Rojo's format, telling which file an instance or property came from, or finding out where Rojo and its documentation differ |
-| [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, what each needs of a runner, and the commands proposed |
+| [tests-and-stories.md](design/tests-and-stories.md) | Working on `placewright-cli test` or on showing interface stories: how Lunit and UI Labs' stories work, how the command runs what never ends, what it writes, and the `stories` command proposed |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
 | [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
@@ -124,7 +124,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, project, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
 | `placewright-editor` | core, classdata, place, project, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
-| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager | No |
+| `placewright-cli` | core, classdata, script, place, project, simulation, roles, pack, assets, native, packager, payments, `serde_json` | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `webpki-roots`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |

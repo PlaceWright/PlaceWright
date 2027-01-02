@@ -93,6 +93,11 @@ const STARTUP: &[Allow] = &[
               server.toml names, and says where its coordinator can be reached from",
     },
     Allow {
+        path: "crates/cli/src/test/stores.rs",
+        item: None,
+        why: "startup: the stores in memory that `placewright-cli test` starts a game with",
+    },
+    Allow {
         path: "crates/browser/src/lib.rs",
         item: Some("fn start"),
         why: "the browser client's startup: chooses what stands behind the client's connection",
