@@ -193,8 +193,14 @@ pub struct Told {
     pub stands: Stands,
     /// When it is next to be paid, if it is.
     pub next_ms: Option<u64>,
+    /// Until when the player has it, from a provider that says so itself: also while it tries a
+    /// payment again that failed, and never after it has taken the subscription back. `None`
+    /// where each payment is for the month after it.
+    pub until_ms: Option<u64>,
     /// Whether the last payment that was due could not be taken, and none was since.
     pub failed: bool,
+    /// Whether nobody pays real money for it.
+    pub is_test: bool,
     /// The payments of it, of half a year at the least.
     pub payments: Vec<Taken>,
 }
@@ -299,6 +305,8 @@ pub struct Subscription {
     /// Whether any payment was ever taken since it was begun.
     pub was_paid: bool,
     pub next_ms: Option<u64>,
+    /// [`Told::until_ms`], as it was last said.
+    pub lasts_ms: Option<u64>,
     /// When the provider last answered.
     pub heard_ms: u64,
     /// The oldest first. Those of when the user subscribed before are kept too.
@@ -312,6 +320,7 @@ impl Subscription {
     pub fn hear(&mut self, told: &Told, now_ms: u64) {
         self.heard_ms = now_ms;
         self.failed = told.failed;
+        self.lasts_ms = told.until_ms;
         self.next_ms = told.next_ms.filter(|_| told.stands == Stands::Active);
         self.standing = match (told.stands, self.standing) {
             (Stands::Waiting, Standing::Made) => Standing::Pending,
@@ -397,8 +406,48 @@ impl Subscription {
 
     /// Until when it is paid: nothing, for one that never was or whose money was given back.
     pub fn paid_until_ms(&self) -> Option<u64> {
+        if let Some(lasts) = self.lasts_ms {
+            return (self.last_went() == Some(Went::Paid)).then_some(lasts);
+        }
         let paid = self.payments.iter().filter(|one| one.went == Went::Paid);
         paid.map(|one| one.until_ms).max()
+    }
+
+    /// The payments of one that is over, for the record of the next: nothing of them is left,
+    /// though it ended before its month did.
+    pub fn payments_before(mut self, now_ms: u64) -> Vec<Payment> {
+        for one in &mut self.payments {
+            one.until_ms = one.until_ms.min(now_ms);
+        }
+        self.payments
+    }
+
+    /// What became of the last payment that was taken.
+    fn last_went(&self) -> Option<Went> {
+        let taken = self.payments.iter().rev();
+        taken.map(|one| one.went).find(|went| *went != Went::Failed)
+    }
+
+    /// What is paid each month, as far as is known: what was last paid, where the store of the
+    /// player's device asked its own price.
+    pub fn price(&self) -> Option<Money> {
+        let paid = || self.payments.iter().rev().find_map(|one| one.amount);
+        self.amount.or_else(paid)
+    }
+
+    /// What the provider calls it, for the log: its last payment, where it has no name of its
+    /// own.
+    pub fn called(&self) -> &str {
+        let last = self.payments.last().map(|one| one.receipt.as_str());
+        self.begun.as_deref().or(last).unwrap_or("none")
+    }
+
+    /// Takes in what the store of the player's device gave for it: they have paid there, as
+    /// far as their device says, and the provider is to be asked.
+    pub fn hand_in(&mut self, token: String) {
+        self.token = Some(token);
+        self.standing = Standing::Agreed;
+        self.to_cancel = false;
     }
 
     /// Until when the user has it or had it: what is paid, or what was before it was given
@@ -422,27 +471,24 @@ impl Subscription {
         if now_ms < until {
             return true;
         }
-        let taken = self.payments.iter().rev();
-        let last = taken.map(|one| one.went).find(|went| *went != Went::Failed);
         let goes_on = self.standing == Standing::Active
             && !self.failed
             && !self.to_cancel
             && self.was_paid
-            && last == Some(Went::Paid);
+            && self.last_went() == Some(Went::Paid);
         // A provider that was not reached since may well have been paid: nobody loses what they
         // pay for over that.
         goes_on && (self.heard_ms < until || now_ms < until + GRACE_MS)
     }
 
     pub fn renewal(&self, now_ms: u64) -> Renewal {
-        let taken = self.payments.iter().rev();
-        let last = taken.map(|one| one.went).find(|went| *went != Went::Failed);
-        let Some(last) = last else {
+        let Some(last) = self.last_went() else {
             return Renewal::Never;
         };
         let is_paid = self.paid_until_ms().is_some_and(|until| now_ms < until);
         match (self.is_subscribed(now_ms), self.is_renewing(now_ms)) {
-            (true, true) if is_paid => Renewal::WillRenew,
+            // One that failed is tried again, and the provider lets it last meanwhile.
+            (true, true) if is_paid && !self.failed => Renewal::WillRenew,
             (true, true) => Renewal::Pending,
             (true, false) => Renewal::WillNotRenew,
             (false, _) if last == Went::Refunded => Renewal::Expired(Expiry::Refunded),
@@ -472,6 +518,11 @@ impl Subscription {
         self.may_charge() && !self.was_paid && tried
     }
 
+    /// Whether it is paid in the store of the player's device.
+    pub fn is_in_store(&self) -> bool {
+        self.amount.is_none()
+    }
+
     /// Whether nobody was ever charged for it.
     pub fn is_test(&self) -> bool {
         self.through == "test"
@@ -491,7 +542,10 @@ impl Subscription {
     pub fn is_due(&self, now_ms: u64) -> bool {
         let until = self.paid_until_ms();
         let is_over = until.is_some_and(|until| now_ms >= until && self.heard_ms < until);
-        is_over && self.standing == Standing::Active
+        // Where the store of the player's device says how long it lasts, it also lets the player
+        // take back that they cancelled.
+        let may_go_on = self.standing == Standing::Cancelled && self.lasts_ms.is_some();
+        is_over && (self.standing == Standing::Active || may_go_on)
     }
 
     /// When the provider is to be asked next, whether its player is here or not; `None` once
@@ -505,13 +559,21 @@ impl Subscription {
         match self.standing {
             Standing::Made | Standing::Pending => Some(self.made_ms + UNPAID_MS),
             _ if self.to_cancel && self.may_charge() => Some(now_ms + 10 * MINUTE_MS),
+            // Its player may be paying in a shop, which takes them days.
+            Standing::Agreed if now_ms > self.made_ms + HOUR_MS => Some(now_ms + 15 * MINUTE_MS),
             Standing::Agreed => Some(now_ms + MINUTE_MS),
             Standing::Active if now_ms < until => {
                 Some((until + 15 * MINUTE_MS).min(now_ms + DAY_MS))
             }
             Standing::Active if now_ms < until + 3 * HOUR_MS => Some(now_ms + 15 * MINUTE_MS),
             Standing::Active => Some(now_ms + 6 * HOUR_MS),
+            // The player may have it go on at any time, in the store of their device.
+            Standing::Suspended if self.lasts_ms.is_some() => Some(now_ms + DAY_MS),
             Standing::Suspended => Some(now_ms + 7 * DAY_MS),
+            _ if now_ms < until && self.lasts_ms.is_some() => {
+                Some((until + 15 * MINUTE_MS).min(now_ms + DAY_MS))
+            }
+            _ if self.is_due(now_ms) => Some(now_ms + 15 * MINUTE_MS),
             // It may still be given back.
             _ if now_ms < until => Some(now_ms + DAY_MS),
             _ => None,
@@ -635,6 +697,7 @@ impl Subscription {
             flag(self.was_paid),
             self.next_ms.unwrap_or(0).to_string(),
             self.heard_ms.to_string(),
+            self.lasts_ms.map_or_else(String::new, |ms| ms.to_string()),
         ];
         let mut text = fields.join("\t");
         for payment in &self.payments {
@@ -689,6 +752,7 @@ impl Subscription {
             was_paid: next()? == "1",
             next_ms: Some(next()?.parse().ok()?).filter(|next| *next > 0),
             heard_ms: next()?.parse().ok()?,
+            lasts_ms: next().and_then(|lasts| lasts.parse().ok()),
             payments: lines
                 .map(|line| {
                     let mut parts = line.split('\t');
@@ -785,6 +849,7 @@ mod tests {
             failed: false,
             was_paid: false,
             next_ms: None,
+            lasts_ms: None,
             heard_ms: 0,
             payments: Vec::new(),
         }
@@ -803,7 +868,9 @@ mod tests {
         Told {
             stands,
             next_ms,
+            until_ms: None,
             failed: false,
+            is_test: false,
             payments,
         }
     }
@@ -836,6 +903,7 @@ mod tests {
             assert_eq!(Subscription::read(&one.write()).as_ref(), Some(&one));
             one.amount = None;
             one.token = Some("a.token".to_owned());
+            one.lasts_ms = Some(at("2027-02-28T10:00"));
             one.to_cancel = true;
             one.is_orphan = true;
             assert_eq!(Subscription::read(&one.write()), Some(one));
@@ -939,6 +1007,94 @@ mod tests {
         let old = taken("T-1", back.at_ms, Went::Paid);
         one.hear(&told(Stands::Active, one.next_ms, vec![old]), now);
         assert!(!one.is_subscribed(now));
+    }
+
+    /// One bought in the store of a phone, which says itself how long it lasts.
+    fn in_store() -> Subscription {
+        let mut one = record();
+        one.amount = None;
+        one.hand_in("a.token".to_owned());
+        assert_eq!((one.standing, one.owes()), (Standing::Agreed, Tend::Begin));
+        let first = taken("GPA.1", at("2027-01-31T10:05"), Went::Paid);
+        one.hear(
+            &lasts(Stands::Active, "2027-02-28T10:05", vec![first]),
+            at("2027-01-31T10:06"),
+        );
+        one
+    }
+
+    fn lasts(stands: Stands, until: &str, payments: Vec<Taken>) -> Told {
+        let until_ms = Some(at(until));
+        Told {
+            until_ms,
+            ..told(stands, until_ms, payments)
+        }
+    }
+
+    #[test]
+    fn a_store_that_says_how_long_it_lasts_is_gone_by() {
+        let mut one = in_store();
+        assert!(one.is_in_store());
+        assert_eq!(one.price(), Money::new(499, "USD"));
+        assert_eq!(one.called(), "I-1");
+        // A payment that failed is tried again while it is still had.
+        let now = at("2027-02-28T10:30");
+        let mut grace = lasts(Stands::Active, "2027-03-07T10:05", Vec::new());
+        (grace.failed, grace.next_ms) = (true, None);
+        one.hear(&grace, now);
+        assert!(one.is_subscribed(now) && !one.is_due(now));
+        assert_eq!(one.renewal(now), Renewal::Pending);
+        assert!(!one.is_subscribed(at("2027-03-07T10:05")));
+        // And then while it is not.
+        let now = at("2027-03-08T10:00");
+        let mut hold = lasts(Stands::Suspended, "2027-03-07T10:05", Vec::new());
+        hold.failed = true;
+        one.hear(&hold, now);
+        one.sales_written();
+        assert!(!one.is_subscribed(now) && !one.is_free(now));
+        assert_eq!(one.ask_ms(now), Some(now + DAY_MS));
+        // Paid at last, it lasts from then, whatever month the payment is for.
+        let now = at("2027-03-20T10:00");
+        let second = taken("GPA.1..0", now, Went::Paid);
+        one.hear(
+            &lasts(Stands::Active, "2027-04-20T10:00", vec![second]),
+            now,
+        );
+        assert_eq!(one.renewal(now), Renewal::WillRenew);
+        assert_eq!(one.paid_until_ms(), Some(at("2027-04-20T10:00")));
+    }
+
+    #[test]
+    fn one_cancelled_in_a_store_is_looked_at_once_more_as_it_ends() {
+        let mut one = in_store();
+        let until = at("2027-02-28T10:05");
+        one.hear(
+            &lasts(Stands::Cancelled, "2027-02-28T10:05", Vec::new()),
+            until - HOUR_MS,
+        );
+        assert_eq!(one.renewal(until - 1), Renewal::WillNotRenew);
+        one.sales_written();
+        assert_eq!(one.ask_ms(until - HOUR_MS), Some(until + 15 * MINUTE_MS));
+        // Its player may have taken that back in the last hour.
+        assert!(!one.is_due(until - 1) && one.is_due(until));
+        one.hear(
+            &lasts(Stands::Over, "2027-02-28T10:05", Vec::new()),
+            until + HOUR_MS,
+        );
+        assert!(!one.is_due(until + HOUR_MS) && one.is_free(until + HOUR_MS));
+        assert_eq!(one.ask_ms(until + HOUR_MS), None);
+    }
+
+    #[test]
+    fn what_is_left_of_one_that_ended_early_does_not_pay_for_the_next() {
+        let mut one = in_store();
+        let now = at("2027-02-10T10:00");
+        one.hear(&lasts(Stands::Over, "2027-02-10T10:00", Vec::new()), now);
+        assert!(one.is_free(now));
+        let mut next = record();
+        next.payments = one.payments_before(now);
+        assert_eq!(next.payments.len(), 1);
+        assert!(next.is_free(now));
     }
 
     #[test]

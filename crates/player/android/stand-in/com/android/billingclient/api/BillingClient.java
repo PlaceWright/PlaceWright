@@ -25,10 +25,12 @@ import org.json.JSONObject;
  * In place of Google's billing library, for trying a game's purchases on a phone with no Google
  * and no money: scripts/android-build.sh --stand-in. It has what {@code Billing} uses, by
  * Google's public documentation. Its screen asks how the sale is to go, and what was bought is
- * kept in the app's own settings until it is consumed, as Google keeps it.
+ * kept in the app's own settings until it is consumed, as Google keeps it. It has no subscriptions:
+ * only a game server acknowledges one, with Google.
  */
 public final class BillingClient {
     public static final class BillingResponseCode {
+        public static final int FEATURE_NOT_SUPPORTED = -2;
         public static final int SERVICE_DISCONNECTED = -1;
         public static final int OK = 0;
         public static final int USER_CANCELED = 1;
@@ -40,6 +42,7 @@ public final class BillingClient {
 
     public static final class ProductType {
         public static final String INAPP = "inapp";
+        public static final String SUBS = "subs";
     }
 
     /** How long a payment that is made later takes. */
@@ -108,7 +111,9 @@ public final class BillingClient {
             QueryProductDetailsParams params, ProductDetailsResponseListener listener) {
         List<ProductDetails> found = new ArrayList<>();
         for (QueryProductDetailsParams.Product product : params.products) {
-            found.add(new ProductDetails(product.id));
+            if (product.type.equals(ProductType.INAPP)) {
+                found.add(new ProductDetails(product.id));
+            }
         }
         answer(
                 () ->
@@ -229,7 +234,8 @@ public final class BillingClient {
 
     public void queryPurchasesAsync(
             QueryPurchasesParams params, PurchasesResponseListener listener) {
-        answer(() -> listener.onQueryPurchasesResponse(ok(), all()));
+        boolean isOnce = params.type.equals(ProductType.INAPP);
+        answer(() -> listener.onQueryPurchasesResponse(ok(), isOnce ? all() : List.of()));
     }
 
     public void consumeAsync(ConsumeParams params, ConsumeResponseListener listener) {

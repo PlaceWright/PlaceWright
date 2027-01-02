@@ -50,7 +50,7 @@ Through a [store of the player's device](#a-store-of-the-device) there is no pag
 | The relay, its hosts and what deploys it | `crates/payments/relay`, `src/relay`, `src/hosts` |
 | [Google Play](google-play.md) | `crates/payments/src/google_play` |
 | `MarketplaceService`, both sides, and what becomes of an order | `crates/script/src/market/` |
-| [Subscriptions](subscriptions.md) | `subscriptions.rs` in `crates/roles/src/purchases`, `crates/payments/src/paypal` and `crates/script/src/market`; `crates/payments/src/renewals.rs` |
+| [Subscriptions](subscriptions.md) | `subscriptions.rs` in `crates/roles/src/purchases`, `crates/payments/src/paypal`, `crates/payments/src/google_play` and `crates/script/src/market`; `crates/payments/src/renewals.rs` |
 | The default prompt | `crates/client/src/shop.rs` |
 | Finding ids | `crates/packager/src/purchases.rs` |
 | Looking them up | `crates/download/src/sold.rs`, `open_cloud.rs` |
@@ -106,7 +106,7 @@ The client's half is `placewright_roles::DeviceStore`, which a host gives its cl
 
 | Function | Does |
 |---|---|
-| `price(product)` | Asks what a product costs: `StoreSaid::Price`, with the text to show, or `None` for one not sold; `NoStore` if nothing can be bought on the device, or `NotReached` if it may go later |
+| `price(product, monthly)` | Asks what a product, or a subscription each month, costs: `StoreSaid::Price`, with the text to show, or `None` for one not sold; `NoStore` if nothing can be bought on the device, or `NotReached` if it may go later |
 | `buy(sale)` | Opens the store's screen for a `StoreSale`: the product, and the account and the order to keep with the purchase. Answered with `Purchase`, `Closed` or `Failed` |
 | `unfinished()` | Asks for every purchase not finished: a `Purchase` for each. Once for each client |
 | `finish(order, token)` | Finishes a purchase with the store, in a game played alone. Answered with `Finished`, for one finished before too; one that could not be is not answered, and asked for again |
@@ -190,7 +190,7 @@ A guest is a key on one computer, so what a guest bought is gone when the key is
 ## Not built
 
 - [Restoring](purchase-relay.md#restoring-what-was-bought) what was bought in the single-player game on another machine or after a lost save.
-- [Subscriptions](subscriptions.md#to-come) through Google Play and in the single-player game.
+- [Subscriptions](subscriptions.md#to-come) in the single-player game.
 - `BindReceiptHandler`, `GetDeveloperProductsAsync`, `GetPassOwnershipAsync`.
 - Taking back a product or pass that was refunded.
 - The item's icon in the prompt. A game's own text that says `R$` is left as it is.

@@ -54,7 +54,7 @@ Test your own game with your own accounts, as with any engine. Each service has 
 | If your game has | Test it |
 |---|---|
 | PayPal | In PayPal's sandbox, then with one real payment of your own |
-| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox: subscribe, cancel, and see the sale in the admin panel |
+| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox, and as a Google Play licence tester: subscribe, let a month pass, cancel, and see the sale in the admin panel |
 | Google Play purchases | As a [licence tester](purchases.md#try-it), who pays with test cards |
 | Steam or Google Login | With a real account, on each system you make the game for |
 | An Android app | In Google Play's [internal testing](android.md#publish-on-google-play), on a real phone |

@@ -155,8 +155,8 @@ impl Renewals {
         let left = marked.chargeable.into_iter().map(|(id, record)| Left {
             user: id.user,
             item: id.item,
-            name: Some(record.name),
-            begun: record.begun,
+            name: Some(record.name.clone()),
+            begun: Some(record.called().to_owned()).filter(|called| called != "none"),
             why: whys
                 .remove(&key(&id))
                 .unwrap_or_else(|| "it began while this ran".to_owned()),

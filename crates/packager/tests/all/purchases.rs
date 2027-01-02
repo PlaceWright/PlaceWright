@@ -916,6 +916,10 @@ fn the_ids_of_subscriptions_are_found_and_what_they_need_is_said() {
     let hosted = "standalone = false\nserver = true";
     // PayPal renews them for a hosted game, and nothing does yet for one played alone.
     assert_eq!(said(hosted, MONTHLY), "");
+    // So does Google Play, on a phone.
+    let google = MONTHLY.replace("provider = \"paypal\"", "provider = \"google-play\"");
+    let phone = format!("{hosted}\nclient-android = true\nclient-app-id = \"com.studio.game\"");
+    assert_eq!(said(&phone, &google), "");
     let alone = said("standalone = true\nserver = true", MONTHLY);
     assert!(
         alone.contains("nobody can subscribe in the single-player game yet"),

@@ -326,7 +326,7 @@ pub struct Device {
 }
 
 impl DeviceStore for Device {
-    fn price(&mut self, product: &str) {
+    fn price(&mut self, product: &str, _: bool) {
         self.says.push(StoreSaid::Price {
             product: product.to_owned(),
             price: self.shop.state().prices.get(product).cloned(),

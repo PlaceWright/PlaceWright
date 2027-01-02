@@ -433,7 +433,9 @@ impl Checkout for Practice {
                         Stands::Active
                     },
                     next_ms: Some(at_ms),
+                    until_ms: None,
                     failed: false,
+                    is_test: false,
                     payments,
                 })
             }

@@ -57,6 +57,7 @@ mod packaged;
 mod parts;
 mod pointer;
 mod purchases_google_play;
+mod purchases_monthly_google;
 mod purchases_place;
 mod purchases_stores;
 mod purchases_subscriptions;

@@ -33,7 +33,7 @@ The wizard's **Android** step leads you through this, in this order:
 1. Make the app in the [Play Console](https://play.google.com/console), with a [payments profile](https://support.google.com/googleplay/android-developer/answer/3092739). Once linked it cannot be changed, and if your account is a person's, Google shows your full address to players.
 2. Build, and [upload the bundle](android.md#publish-on-google-play) to internal testing. Google lets you make products only after that.
 3. Make the [keys](#the-keys).
-4. Send your products and passes to Google Play. Your prices are starting prices there: change them in the Play Console afterwards.
+4. Send your products, passes and subscriptions to Google Play. Your prices are starting prices there: change them in the Play Console afterwards.
 
 #### The keys
 
@@ -55,25 +55,30 @@ Make no promo codes for the products and do not feature them in the store. Such 
 
 ## Subscriptions
 
-A hosted game sells monthly subscriptions through PayPal. They renew by themselves until the player cancels. `PromptSubscriptionPurchase`, `GetUserSubscriptionStatusAsync` and the rest work as on Roblox, and you make nothing at PayPal: your server makes the product and plan the first time somebody subscribes.
+A hosted game sells monthly subscriptions, through PayPal and, on Android, Google Play. They renew by themselves until the player cancels. `PromptSubscriptionPurchase`, `GetUserSubscriptionStatusAsync` and the rest work as on Roblox, and you make nothing by hand: your server makes the product and plan at PayPal the first time somebody subscribes, and the wizard makes them in Google Play when you [send your list](#google-play).
 
-1. Use a PayPal **business** account. PayPal asks for one.
+1. With PayPal, use a **business** account. PayPal asks for one.
 2. Let players [log in](login.md) with more than a guest key. Guests are told to log in before they can subscribe.
 3. In the wizard's **Purchases** step, give each subscription its price: in Robux, or in your currency for one you sell for local currency on Roblox. Roblox may refuse to give these to an API key, so be ready to type them.
 4. If your game gives perks to Roblox Premium members, tick **Counts as Roblox Premium** on one subscription. Its subscribers are your Premium members, and the game's Premium prompts offer it.
 
-Test one in the sandbox before you open, and cancel it there.
+Test one before you open, and cancel it: in PayPal's sandbox, and as a [Google Play licence tester](#try-it), for whom a month is 5 minutes.
 
-- **Players cancel** under **Subscriptions** in the game's menu, which lists what they have, in the same prompt they subscribed in, or at PayPal. If you hide the menu with `hide-core-menu`, give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
-- **A new price is for new subscribers.** Those you have go on paying what they agreed to.
-- **A payment that fails** ends the benefits until one goes through. PayPal tries again for some days. A refund ends them at once.
-- **A player who deletes their account** has their subscription cancelled. If PayPal cannot be reached, your server tries again every 10 minutes, and its log names the subscription until it is done.
-- **Before you close your game or take PayPal out of it,** [cancel every subscription](#closing-your-game). PayPal goes on charging your players whether your server runs or not.
-- **Not yet:** subscriptions on Android and in the single-player game. The prompt says so there.
+What a player subscribes to on one device they have on the others, and can cancel there. They cannot buy it twice.
+
+- **Players cancel** under **Subscriptions** in the game's menu, which lists what they have, in the same prompt they subscribed in, or at PayPal or Google Play. If you hide the menu with `hide-core-menu`, give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
+- **A new price is for new subscribers.** Those you have go on paying what they agreed to. In Google Play, change the price in the Play Console or by the wizard, and do not end the old price group there unless you mean to move them.
+- **A payment that fails** ends the benefits until one goes through. PayPal tries again for some days. Google Play lets the player keep them for 7 days while it tries, which you can change in the Play Console. A refund ends them at once. If you refund a month in the Play Console, cancel the subscription too, or the next month is charged.
+- **A player who deletes their account** has their subscription cancelled. If PayPal or Google cannot be reached, your server tries again every 10 minutes, and its log names the subscription until it is done.
+- **In Google Play only,** players can also pause a subscription, and have nothing while it rests. You can turn that off in the Play Console. Free trials and other offers you make there are not sold in the game.
+- **Players who share a Google account** cannot both have the same subscription.
+- **Keep your server running.** Google pays back a purchase that no server confirmed within 3 days.
+- **Before you close your game or take PayPal or Google Play out of it,** [cancel every subscription](#closing-your-game). They go on charging your players whether your server runs or not.
+- **Not yet:** subscriptions in the single-player game. The prompt says so there.
 
 ### Closing your game
 
-1. Stop selling: take the subscriptions' prices out in the **Purchases** step, build, and start the new server. Leave PayPal's settings in.
+1. Stop selling: take the subscriptions' prices out in the **Purchases** step, build, and start the new server. Leave the payment settings in.
 2. In the server's folder, see how many there are. This changes nothing:
 
    ```sh
@@ -81,10 +86,10 @@ Test one in the sandbox before you open, and cancel it there.
    .\placewright-server.exe subscriptions cancel-all        # on Windows
    ```
 
-3. Give the same command with `--yes`. It cancels them all at PayPal. Players keep what they paid for to the end of the month, and nothing is refunded.
-4. If it names any that are left, as when PayPal cannot be reached, give it again later. It is safe to repeat, and to give while the game runs. Close the game or take PayPal out once none is left.
+3. Give the same command with `--yes`. It cancels them all, at PayPal and Google Play. Players keep what they paid for to the end of the month, and nothing is refunded.
+4. If it names any that are left, as when PayPal or Google cannot be reached, give it again later. It is safe to repeat, and to give while the game runs. Close the game or take the payment settings out once none is left.
 
-Run it as the user the server runs as, with the server's environment: `PLACEWRIGHT_DATA_URL`, if you keep the database's address there. With several machines, run it on one that runs game servers, not on the coordinator's. If you took PayPal's settings out of `server.toml` already, name the file with `--payments payments.toml`.
+Run it as the user the server runs as, with the server's environment: `PLACEWRIGHT_DATA_URL`, if you keep the database's address there. With several machines, run it on one that runs game servers, not on the coordinator's. If you took the payment settings out of `server.toml` already, name the file with `--payments payments.toml`.
 
 ## Good to know
 
