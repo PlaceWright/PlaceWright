@@ -53,14 +53,14 @@ fn a_tap_clicks_a_button() {
     let screen = w.screen;
     put(&mut w, "TextButton", "B", screen, 0);
     let (told, sunk) = touch(&mut w, TouchPhase::Began, 10.0, 10.0);
-    assert_eq!(told, ["B.MouseEnter", "B.InputBegan", "B.MouseButton1Down"]);
+    assert_eq!(told, ["B.MouseEnter", "B.MouseButton1Down", "B.InputBegan"]);
     assert!(sunk);
     let (told, sunk) = touch(&mut w, TouchPhase::Ended, 10.0, 10.0);
     let expected = [
-        "B.InputEnded",
         "B.MouseButton1Up",
-        "B.MouseButton1Click",
         "B.Activated",
+        "B.MouseButton1Click",
+        "B.InputEnded",
         "B.MouseLeave",
     ];
     assert_eq!(told, expected);
@@ -244,4 +244,50 @@ fn the_selection_goes_from_page_to_page() {
     w.set(layout, "GamepadInputEnabled", Value::Bool(false));
     w.refresh();
     assert!(w.gui.turn_choice(&mut w.model, one, true).is_none());
+}
+
+/// As measured in Studio: a tap stops at what is `Active`, whatever it is, and goes on
+/// through what is not, a button too.
+#[test]
+fn what_covers_a_button_stops_a_finger_or_does_not() {
+    // The cover, whether it is `Active`, and of the button under it whether it is told of
+    // the finger going down, is clicked, and of both when the cover is in a layer above.
+    for (class, active, down, clicked, above) in [
+        ("Frame", true, true, false, [false, false]),
+        ("Frame", false, true, true, [true, true]),
+        ("TextButton", true, false, false, [false, false]),
+        ("TextButton", false, false, true, [false, true]),
+        ("TextBox", true, true, false, [true, false]),
+        ("TextBox", false, true, true, [true, true]),
+    ] {
+        for (is_above, [down, clicked]) in [(false, [down, clicked]), (true, above)] {
+            let mut w = World::new();
+            let screen = w.screen;
+            put(&mut w, "TextButton", "Under", screen, 0);
+            let over = if is_above {
+                w.another_screen(5.0)
+            } else {
+                screen
+            };
+            let cover = put(&mut w, class, "Cover", over, 0);
+            w.set(cover, "ZIndex", Value::Int(5));
+            w.set(cover, "Active", Value::Bool(active));
+            let (mut told, sunk) = touch(&mut w, TouchPhase::Began, 10.0, 10.0);
+            assert!(sunk);
+            told.extend(touch(&mut w, TouchPhase::Ended, 10.0, 10.0).0);
+            let what = format!("{class} {active} above: {is_above}: {told:?}");
+            let has = |name: &str| told.contains(&name.to_owned());
+            assert!(has("Cover.InputBegan"), "{what}");
+            assert_eq!(has("Under.MouseButton1Down"), down, "{what}");
+            assert_eq!(has("Under.MouseButton1Up"), down, "{what}");
+            for event in ["InputBegan", "InputEnded", "MouseButton1Click", "Activated"] {
+                assert_eq!(has(&format!("Under.{event}")), clicked, "{what}");
+            }
+            assert_eq!(has("Cover.MouseButton1Click"), class == "TextButton");
+            assert_eq!(
+                w.gui.focused(),
+                (class == "TextBox" && active).then_some(cover)
+            );
+        }
+    }
 }

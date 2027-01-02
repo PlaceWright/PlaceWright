@@ -7,9 +7,9 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::drag::{told, Hand, Haul, Proposal};
 use crate::paging::Turn;
-use crate::style::{Kind, LayoutKind, Sink};
+use crate::style::{Kind, LayoutKind, Object, Sink};
 use crate::touch::{Finger, Glide, Spring};
-use crate::tree::{State, Where};
+use crate::tree::{LayerKind, State, Where};
 use crate::world::meet;
 use crate::{turn, Gui, Step, INSET};
 
@@ -78,6 +78,14 @@ struct Drag {
     grip: f32,
 }
 
+/// What the mouse does over the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Act {
+    Press(MouseButton),
+    Move,
+    Wheel,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Input {
     /// In the window's pixels, once it has been anywhere.
@@ -86,8 +94,10 @@ pub(crate) struct Input {
     pub(crate) over: Vec<InstanceId>,
     /// The button each mouse button went down on.
     pressed: [Option<InstanceId>; 4],
-    /// Whether each press was the interface's.
-    sunk: [bool; 4],
+    /// What each mouse button's press was told to, and whether the interface has its
+    /// release too, wherever that is.
+    told: [Vec<InstanceId>; 4],
+    kept: [bool; 4],
     /// The button that shows the pointer is on it.
     lit: Option<InstanceId>,
     drag: Option<Drag>,
@@ -129,6 +139,13 @@ fn number(button: MouseButton) -> usize {
         MouseButton::Middle => 2,
         MouseButton::Back => 3,
     }
+}
+
+/// Whether an object's `InputSink` stops this much. `Press` is what every button and text
+/// box has unless it is set, and says nothing of them.
+fn asked_to_sink(object: &Object, least: Sink) -> bool {
+    let takes_presses = matches!(object.kind, Kind::Button | Kind::Box);
+    object.sink >= least && !(takes_presses && object.sink == Sink::Press)
 }
 
 fn holds(edges: [f32; 4], point: [f32; 2]) -> bool {
@@ -204,23 +221,118 @@ impl Gui {
         found
     }
 
-    /// The targets down to the first that takes a press for itself, and whether one
-    /// does.
-    pub(crate) fn reached(&self, targets: Vec<Target>) -> (Vec<Target>, bool) {
-        self.reached_by(targets, Sink::Press)
+    /// The objects under a pixel that hear of what happens there. One with `Interactable`
+    /// off, and what is in it, is as if it were not there.
+    pub(crate) fn hearing(&mut self, pixel: [f32; 2], blocked: Blocked) -> Vec<Target> {
+        let mut targets = self.under(pixel, blocked);
+        targets.retain(|target| {
+            let mut index = Some(target.index);
+            while let Some(at) = index {
+                if self.tree.object(at).is_some_and(|o| !o.interactable) {
+                    return false;
+                }
+                index = self.tree.owner(at);
+            }
+            true
+        });
+        targets
     }
 
-    /// The same of input that stops at objects whose sink takes at least `sink`.
-    fn reached_by(&self, mut targets: Vec<Target>, sink: Sink) -> (Vec<Target>, bool) {
-        let sink = targets.iter().position(|target| {
+    /// The targets a finger's press comes to, down to the first that takes it, and
+    /// whether one does.
+    pub(crate) fn reached(&self, mut targets: Vec<Target>) -> (Vec<Target>, bool) {
+        let takes = targets.iter().position(|target| {
             self.tree
                 .object(target.index)
-                .is_some_and(|object| object.active || object.sink >= sink)
+                .is_some_and(|object| object.active || asked_to_sink(object, Sink::Press))
         });
-        if let Some(sink) = sink {
-            targets.truncate(sink + 1);
+        if let Some(takes) = takes {
+            targets.truncate(takes + 1);
         }
-        (targets, sink.is_some())
+        (targets, takes.is_some())
+    }
+
+    /// The targets that something the mouse does comes to, and whether the interface
+    /// takes it from the game. As in Studio:
+    ///
+    /// - A press stops at a button, and the first button's at a text box, whatever their
+    ///   `Active`. The wheel stops at a frame it can scroll; one with no room leaves it
+    ///   to what it is in.
+    /// - What else is `Active`, and the box being typed in, lets it on to what is under it
+    ///   in its own layer, and takes it from the layers below and from the game.
+    /// - On a `SurfaceGui` only what a press stops at takes anything.
+    ///
+    /// It also stops at an `InputSink` that says so.
+    pub(crate) fn comes_to(&self, targets: Vec<Target>, act: Act) -> (Vec<Target>, bool) {
+        let mut found = Vec::new();
+        let mut shut_below = None;
+        let mut taken = false;
+        // The frame with no room that only what it is in may scroll for.
+        let mut inside = None;
+        for target in targets {
+            let at = target.index;
+            let Some(object) = self.tree.object(at) else {
+                continue;
+            };
+            let layer = self.tree.get(at).layer;
+            if shut_below.is_some_and(|shut| shut != layer) {
+                break;
+            }
+            if inside.is_some_and(|inside| !self.is_in(inside, at)) {
+                continue;
+            }
+            found.push(target);
+            let least = match act {
+                Act::Press(_) => Sink::Press,
+                Act::Move | Act::Wheel => Sink::All,
+            };
+            let stops = match act {
+                Act::Press(MouseButton::Left) => matches!(object.kind, Kind::Button | Kind::Box),
+                Act::Press(_) => object.kind == Kind::Button,
+                Act::Move => false,
+                Act::Wheel => self.wheel_axis(at).is_some() || self.turned_by_wheel(at).is_some(),
+            };
+            if stops || asked_to_sink(object, least) {
+                return (found, true);
+            }
+            if act == Act::Wheel && object.scroll.as_deref().is_some_and(|s| s.enabled) {
+                taken = true;
+                inside = Some(at);
+            }
+            let on_surface = matches!(self.tree.layer(layer).kind, LayerKind::Surface { .. });
+            let typed_in = self.focused() == Some(target.id);
+            if (object.active || typed_in) && !on_surface {
+                taken = true;
+                shut_below = Some(layer);
+            }
+        }
+        (found, taken)
+    }
+
+    /// Whether an object is somewhere in another.
+    fn is_in(&self, mut index: usize, other: usize) -> bool {
+        while let Some(owner) = self.tree.owner(index) {
+            if owner == other {
+                return true;
+            }
+            index = owner;
+        }
+        false
+    }
+
+    /// Which way the wheel scrolls an object: down if it can, or else across.
+    fn wheel_axis(&self, index: usize) -> Option<usize> {
+        let scroll = self.tree.object(index)?.scroll.as_deref()?;
+        let reach = self.tree.get(index).canvas.reach();
+        [1, 0]
+            .into_iter()
+            .find(|axis| scroll.enabled && scroll.ways[*axis] && reach[*axis] > 0.01)
+    }
+
+    /// The `UIPageLayout` in an object that the wheel turns.
+    fn turned_by_wheel(&self, index: usize) -> Option<InstanceId> {
+        let (id, layout) = self.tree.get(index).parts.layout.as_ref()?;
+        matches!(layout.what, LayoutKind::Page { wheel: true, .. }).then_some(*id)
     }
 
     /// The targets a click acts on: one on a `SurfaceGui` too far away is the held
@@ -237,7 +349,7 @@ impl Gui {
     pub(crate) fn button(&self, targets: &[Target]) -> Option<(Target, bool)> {
         targets.iter().find_map(|target| {
             let object = self.tree.object(target.index)?;
-            (object.kind == Kind::Button && object.interactable).then_some((*target, object.active))
+            (object.kind == Kind::Button).then_some((*target, object.active))
         })
     }
 
@@ -373,9 +485,10 @@ impl Gui {
     pub fn look_again(&mut self, blocked: Blocked) -> Vec<Fire> {
         let mut fires = Vec::new();
         if let Some(pixel) = self.input.pointer {
-            let targets = self.under(pixel, blocked);
-            self.cross(&targets, self.point(), &mut fires);
-            let (reached, _) = self.reached(targets);
+            let targets = self.hearing(pixel, blocked);
+            let (heard, _) = self.comes_to(targets.clone(), Act::Move);
+            self.cross(&heard, self.point(), &mut fires);
+            let (reached, _) = self.comes_to(targets, Act::Press(MouseButton::Left));
             self.light(&reached);
         }
         fires
@@ -390,7 +503,8 @@ impl Gui {
     ) -> Response {
         self.input.pointer = Some(pixel);
         let mut response = Response::default();
-        let targets = self.under(pixel, blocked);
+        let targets = self.hearing(pixel, blocked);
+        let (heard, taken) = self.comes_to(targets.clone(), Act::Move);
         if let Some(drag) = self.input.drag {
             self.drag(model, drag);
             response.sunk = true;
@@ -400,15 +514,15 @@ impl Gui {
             self.haul_mouse(model, &mut response.fires);
         }
         let point = self.point();
-        self.cross(&targets, point, &mut response.fires);
-        for target in &targets {
+        self.cross(&heard, point, &mut response.fires);
+        for target in &heard {
             let fires = &mut response.fires;
             fires.push(fire(target.id, "MouseMoved", Carries::Point(point)));
             fires.push(fire(target.id, "InputChanged", Carries::Input));
         }
         self.select_to(model);
-        response.sunk |= self.reached_by(targets.clone(), Sink::All).1;
-        let (reached, _) = self.reached(targets);
+        response.sunk |= taken;
+        let (reached, _) = self.comes_to(targets, Act::Press(MouseButton::Left));
         self.light(&reached);
         response
     }
@@ -437,42 +551,39 @@ impl Gui {
             return response;
         };
         let nth = number(button);
-        let mut targets = self.under(pixel, blocked);
-        if button == MouseButton::Left {
+        let left = button == MouseButton::Left;
+        let mut targets = self.hearing(pixel, blocked);
+        if left {
             targets = self.past_tools(targets);
         }
-        if button == MouseButton::Left && self.grab(model, &targets) {
+        if left && self.grab(model, &targets) {
             self.leave(false, &mut response.fires);
             self.tell_left(model);
-            self.input.sunk[nth] = true;
+            self.input.kept[nth] = true;
             response.sunk = true;
             return response;
         }
-        let left = button == MouseButton::Left;
-        let dragged = left.then(|| self.draggable(&targets, false)).flatten();
-        let (reached, sunk) = self.reached(targets);
-        self.input.sunk[nth] = sunk;
+        let dragged = if left {
+            let under = self.under(pixel, blocked);
+            self.draggable(&self.past_tools(under), false)
+        } else {
+            None
+        };
+        let (reached, sunk) = self.comes_to(targets, Act::Press(button));
+        // The game never hears the end of a press on the engine's own interface.
+        self.input.kept[nth] = sunk
+            && reached.last().is_some_and(|target| {
+                let layer = self.tree.get(target.index).layer;
+                self.tree.layer(layer).core
+            });
         response.sunk = sunk;
-        for target in &reached {
-            response
-                .fires
-                .push(fire(target.id, "InputBegan", Carries::Input));
-        }
-        if button == MouseButton::Left {
+        self.input.told[nth] = reached.iter().map(|target| target.id).collect();
+        if left {
             let typed = reached.last().filter(|target| {
                 self.tree
                     .object(target.index)
-                    .is_some_and(|object| object.kind == Kind::Box && object.active)
+                    .is_some_and(|object| object.kind == Kind::Box)
             });
-            self.input.held_on = reached.iter().map(|target| target.id).collect();
-            if let Some(index) = dragged {
-                if let Some(point) = self.point_in(self.tree.get(index).layer) {
-                    let hand = Hand::Mouse;
-                    self.take_hold(hand, index, point, told(pixel), &mut response.fires);
-                    self.input.sunk[nth] = true;
-                    response.sunk = true;
-                }
-            }
             match typed.copied() {
                 Some(target) => self.press_box(model, target, shift, &mut response.fires),
                 None => self.leave(false, &mut response.fires),
@@ -491,6 +602,22 @@ impl Gui {
                 response.fires.push(fire(target.id, signal, point));
             }
         }
+        for target in &reached {
+            response
+                .fires
+                .push(fire(target.id, "InputBegan", Carries::Input));
+        }
+        if left {
+            self.input.held_on.clone_from(&self.input.told[nth]);
+        }
+        if let Some(index) = dragged {
+            if let Some(point) = self.point_in(self.tree.get(index).layer) {
+                let hand = Hand::Mouse;
+                self.take_hold(hand, index, point, told(pixel), &mut response.fires);
+                self.input.kept[nth] = true;
+                response.sunk = true;
+            }
+        }
         self.light(&reached);
         response
     }
@@ -499,7 +626,7 @@ impl Gui {
     pub fn button_up(&mut self, button: MouseButton, blocked: Blocked) -> Response {
         let nth = number(button);
         let mut response = Response {
-            sunk: std::mem::take(&mut self.input.sunk[nth]),
+            sunk: std::mem::take(&mut self.input.kept[nth]),
             ..Response::default()
         };
         if button == MouseButton::Left {
@@ -511,47 +638,46 @@ impl Gui {
             }
         }
         let pressed = self.input.pressed[nth].take();
+        let held = std::mem::take(&mut self.input.told[nth]);
+        let ended = |id: InstanceId| fire(id, "InputEnded", Carries::Input);
         let Some(pixel) = self.input.pointer else {
+            response.fires.extend(held.into_iter().map(ended));
             return response;
         };
-        let mut targets = self.under(pixel, blocked);
+        let mut targets = self.hearing(pixel, blocked);
         if button == MouseButton::Left {
             targets = self.past_tools(targets);
         }
-        let (reached, sunk) = self.reached(targets);
+        let (reached, sunk) = self.comes_to(targets, Act::Press(button));
         response.sunk |= sunk;
-        for target in &reached {
-            response
-                .fires
-                .push(fire(target.id, "InputEnded", Carries::Input));
-        }
-        if let Some((target, active)) = self.button(&reached) {
-            let (up, click) = match button {
-                MouseButton::Left => ("MouseButton1Up", "MouseButton1Click"),
-                MouseButton::Right => ("MouseButton2Up", "MouseButton2Click"),
-                MouseButton::Middle | MouseButton::Back => {
-                    self.light(&reached);
-                    return response;
-                }
-            };
+        let signals = match button {
+            MouseButton::Left => Some(("MouseButton1Up", "MouseButton1Click")),
+            MouseButton::Right => Some(("MouseButton2Up", "MouseButton2Click")),
+            MouseButton::Middle | MouseButton::Back => None,
+        };
+        if let (Some((target, active)), Some((up, click))) = (self.button(&reached), signals) {
+            let id = target.id;
+            let clicked = pressed == Some(id);
+            if clicked {
+                response.fires.push(fire(id, click, Carries::Nothing));
+            }
+            if clicked && button == MouseButton::Right {
+                let second = fire(id, "SecondaryActivated", Carries::Input);
+                response.fires.push(second);
+            }
             let point = Carries::Point(self.point());
-            response.fires.push(fire(target.id, up, point));
-            if pressed == Some(target.id) {
-                response
-                    .fires
-                    .push(fire(target.id, click, Carries::Nothing));
-                match button {
-                    MouseButton::Left if active => {
-                        self.activate(target.id, &mut response.fires);
-                    }
-                    MouseButton::Right if active => {
-                        let second = fire(target.id, "SecondaryActivated", Carries::Input);
-                        response.fires.push(second);
-                    }
-                    _ => {}
-                }
+            response.fires.push(fire(id, up, point));
+            if clicked && active && button == MouseButton::Left {
+                self.activate(id, &mut response.fires);
             }
         }
+        // What was told of the press is told of its end, wherever that is.
+        let over = if held.is_empty() {
+            reached.iter().map(|target| target.id).collect()
+        } else {
+            held
+        };
+        response.fires.extend(over.into_iter().map(ended));
         self.light(&reached);
         response
     }
@@ -562,52 +688,36 @@ impl Gui {
         let Some(pixel) = self.input.pointer else {
             return response;
         };
-        let targets = self.under(pixel, blocked);
+        let targets = self.hearing(pixel, blocked);
+        let (heard, taken) = self.comes_to(targets, Act::Wheel);
+        response.sunk = taken;
         let point = Carries::Point(self.point());
         let signal = if turned > 0.0 {
             "MouseWheelForward"
         } else {
             "MouseWheelBackward"
         };
-        for target in &targets {
+        for target in &heard {
             let fires = &mut response.fires;
             fires.push(fire(target.id, signal, point));
             fires.push(fire(target.id, "InputChanged", Carries::Input));
         }
-        response.sunk = self.reached_by(targets.clone(), Sink::All).1;
-        for target in &targets {
-            let Some(object) = self.tree.object(target.index) else {
-                continue;
-            };
-            let node = self.tree.get(target.index);
-            if let Some(scroll) = object.scroll.as_deref().filter(|scroll| scroll.enabled) {
-                let reach = node.canvas.reach();
-                // Down if it can, or else across.
-                let axis = [1, 0]
-                    .into_iter()
-                    .find(|axis| scroll.ways[*axis] && reach[*axis] > 0.01);
-                if let Some(axis) = axis {
-                    let mut to = scroll.position;
-                    to[axis] -= turned * NOTCH;
-                    self.scroll_to(model, target.index, to);
-                    response.sunk = true;
-                    break;
-                }
+        for target in &heard {
+            let index = target.index;
+            let scroll = self.tree.object(index).and_then(|o| o.scroll.as_deref());
+            if let (Some(axis), Some(scroll)) = (self.wheel_axis(index), scroll) {
+                let mut to = scroll.position;
+                to[axis] -= turned * NOTCH;
+                self.scroll_to(model, index, to);
+                break;
             }
-            if let Some((id, layout)) = &node.parts.layout {
-                if matches!(layout.what, LayoutKind::Page { wheel: true, .. }) {
-                    let to = if turned > 0.0 {
-                        Turn::Previous
-                    } else {
-                        Turn::Next
-                    };
-                    let id = *id;
-                    response.fires.extend(self.turn_page(model, id, to));
-                    response.sunk = true;
-                    break;
-                }
-            }
-            if object.active || object.sink == Sink::All {
+            if let Some(id) = self.turned_by_wheel(index) {
+                let to = if turned > 0.0 {
+                    Turn::Previous
+                } else {
+                    Turn::Next
+                };
+                response.fires.extend(self.turn_page(model, id, to));
                 break;
             }
         }
@@ -636,7 +746,7 @@ impl Gui {
     /// Takes hold of a scroll bar if the pointer is on one: its thumb, or a place on
     /// its track, to which the thumb jumps.
     fn grab(&mut self, model: &mut DataModel, targets: &[Target]) -> bool {
-        let (reached, _) = self.reached(targets.to_vec());
+        let (reached, _) = self.comes_to(targets.to_vec(), Act::Press(MouseButton::Left));
         // Whatever is over the bar in its own frame does not cover it.
         let framed = |mut index: usize| loop {
             if self
