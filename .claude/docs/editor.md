@@ -287,7 +287,7 @@ A plugin is a folder or a model file of Luau scripts with a `plugin.toml`, run b
 | `network` | Reach the addresses it names |
 | `programs` | Start the programs it names |
 
-An update that asks for more is off until the person agrees again. The [rule that scripts get no access to the host](project-overview.md#design-rules) stands for a game's scripts: these calls are in the editor alone, and no runtime has them.
+An update that asks for more is off until the person agrees again. The [rule that scripts get no access to the host](project-overview.md#design-rules) stands for a game's scripts: these calls are in the editor and the command alone, and no runtime has them.
 
 **A plugin cannot take the editor down.** Each has a script state of its own and a time limit. One that fails or hangs is stopped and named, with its error, and the editor goes on. `--no-plugins` starts without any.
 
@@ -302,11 +302,12 @@ An update that asks for more is off until the person agrees again. The [rule tha
 | Crate | Holds | Depends on |
 |---|---|---|
 | `placewright-project` | Reading and writing project folders, where each property came from, watching, the cache | place, classdata, core |
-| `placewright-editor` | The window, its commands, its tools, its themes and the host of its plugins | project, packager, and what the player depends on |
+| `placewright-editor` | The window, its commands, its tools, and its themes | project, plugins, packager, and what the player depends on |
+| `placewright-plugins` | Running plugins, their permissions and what they are given; no window | project, script |
 
 - `placewright-place` gains a way in for a tree that did not come from a place file's bytes.
 - The packager, the command, the player and the wizard open a place through `placewright-project`, so a folder works wherever a place file does.
-- **Dependencies go one way.** No engine crate depends on either, or asks whether it is in an editor. A test holds this, as the [tier guard](design/tier-guard.md) does for tiers.
+- **Dependencies go one way.** No engine crate depends on any of them, or asks whether it is in an editor. A test holds this, as the [tier guard](design/tier-guard.md) does for tiers.
 - The editor is in this repo because it uses most of the engine's crates, which have no stable interface, and will need changes in them. It is a download of its own, so that nobody else's grows.
 
 ## Roadmap
