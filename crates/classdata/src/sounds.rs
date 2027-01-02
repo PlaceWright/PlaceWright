@@ -1,10 +1,10 @@
-//! What scripts read of sounds and of the newer audio instances before anything has
+//! What scripts read of sounds, of the newer audio instances and of a `VideoPlayer` before anything has
 //! played, and the property that carries what was done to one to the clients.
 
 use placewright_core::{sound, ClassDbBuilder, PropertyInfo, PropertyTags, Value, ValueType};
 
 pub(crate) fn add(builder: &mut ClassDbBuilder) {
-    for class in ["Sound", "AudioPlayer", "AudioTextToSpeech"] {
+    for class in ["Sound", "AudioPlayer", "AudioTextToSpeech", "VideoPlayer"] {
         builder.add_default(class, "TimeLength", Value::Number(0.0));
         let mut cue = PropertyInfo::new(sound::CUE, ValueType::Bytes);
         cue.tags = PropertyTags {
@@ -23,11 +23,14 @@ pub(crate) fn add(builder: &mut ClassDbBuilder) {
         ("AudioSpeechToText", "VoiceDetected"),
         ("AudioTextToSpeech", "IsLoaded"),
         ("AudioTextToSpeech", "IsPlaying"),
+        ("VideoPlayer", "IsLoaded"),
+        ("VideoPlayer", "IsPlaying"),
         ("Wire", "Connected"),
     ] {
         builder.add_default(class, property, Value::Bool(false));
     }
     builder
+        .add_default("VideoPlayer", "Resolution", Value::Vector2([0.0; 2]))
         .add_default("Sound", "IsPaused", Value::Bool(true))
         .add_default("Sound", "PlaybackLoudness", Value::Number(0.0))
         .add_default("AudioAnalyzer", "PeakLevel", Value::Number(0.0))

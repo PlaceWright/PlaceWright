@@ -7,8 +7,7 @@ use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::value::asset::canonical;
-use placewright_core::value::EnumValue;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{video, DataModel, InstanceId, Value};
 use placewright_sound::mix::Shape;
 use placewright_sound::{gain_at, Command};
 
@@ -75,7 +74,7 @@ const ALL: [Methods; 7] = [
 /// The methods that yield the thread that calls them, and whose they are.
 const YIELDING: [(&str, &[&str]); 2] = [
     ("GetWaveformAsync", &[PLAYER, SPEECH]),
-    ("LoadAsync", &[SPEECH]),
+    ("LoadAsync", &[SPEECH, video::PLAYER]),
 ];
 
 pub(super) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -320,7 +319,7 @@ fn set_access_list(_: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Re
 }
 
 /// Has a thread go on in the next step with a value.
-fn go_on(lua: &Lua, s: &Shared, value: LuaValue) {
+pub(crate) fn go_on(lua: &Lua, s: &Shared, value: LuaValue) {
     let task = Task::Thread {
         thread: lua.current_thread(),
         args: vec![LuaValue::Boolean(true), value],
@@ -371,13 +370,12 @@ pub(super) fn register_yielding(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> 
     let s = Rc::clone(shared);
     // Speech is made by a service of the platform's, which there is none of here.
     let load = guard(lua, "LoadAsync", move |lua, args| {
-        args.this_of(&s, SPEECH)?;
-        const FAILURE: u32 = 1;
-        let status = EnumValue {
-            enum_name: "AssetFetchStatus".into(),
-            value: FAILURE,
-        };
-        go_on(lua, &s, s.to_lua(lua, &Value::Enum(status))?);
+        let id = args.this_of_any(&s, &[SPEECH, video::PLAYER])?;
+        if is(&s.model.borrow(), id, video::PLAYER) {
+            return crate::playback::video::load(lua, &s, id);
+        }
+        let status = Value::enum_item("AssetFetchStatus", crate::playback::video::FAILURE);
+        go_on(lua, &s, s.to_lua(lua, &status)?);
         Ok(())
     })?;
     yielding.raw_set("LoadAsync", load)

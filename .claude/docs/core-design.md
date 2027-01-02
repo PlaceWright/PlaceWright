@@ -36,7 +36,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
 | [game-models.md](design/game-models.md) | Loading a game's own models by asset id, for scripts and descriptions, or on what a pack says of assets, bundles, outfits and users: what the pack holds, and the calls that bring it to a game |
 | [sound.md](design/sound.md) | Working on sound: `Sound`, its groups and effects, the audio instances and their wires, the mix and the engine that renders it, the native or browser output, or the characters' sounds |
-| [video.md](design/video.md) | Working on `VideoFrame`, the format of a video, its decoder, or how a video keeps time and is heard |
+| [video.md](design/video.md) | Working on `VideoFrame`, `VideoPlayer` or `VideoDisplay`, the format of a video, its decoder, or how a video keeps time and is heard |
 | [interaction.md](design/interaction.md) | Working on `ClickDetector`, `ProximityPrompt` or `DragDetector` |
 | [chat.md](design/chat.md) | Working on the chat: channels, commands, delivery, the filter, the window or the bubbles |
 | [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
@@ -106,7 +106,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-assets` | core, classdata, mesh, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-payments` | roles, `toml_edit`, `serde_json`, `base64`, `getrandom`, `ed25519-dalek`, `ring`, `sha2`, `rustls`, `ureq` | No |
-| `placewright-native` | core, classdata, roles, payments, pack, place, players, sound, text, `serde_json`, `toml_edit`, `memmap2`; on Windows, `windows-sys` and `windows`; elsewhere, `rustix`, and on Android `ndk-sys` | No |
+| `placewright-native` | core, classdata, roles, payments, pack, place, players, sound, text, video, `serde_json`, `toml_edit`, `memmap2`; on Windows, `windows-sys` and `windows`; elsewhere, `rustix`, and on Android `ndk-sys` | No |
 | `placewright-datasql` | roles | No |
 | `placewright-store` | datasql, native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | datasql, native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |

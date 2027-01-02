@@ -163,6 +163,7 @@ static SIGNAL_CLASSES: LazyLock<FxHashMap<&str, Vec<&str>>> = LazyLock::new(|| {
         .chain(&crate::market::SIGNALS)
         .chain(crate::playback::animation::SIGNALS)
         .chain(&crate::playback::sound::SIGNALS)
+        .chain([&crate::playback::video::SIGNALS])
         .chain(crate::characters::SIGNALS);
     let mut classes: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
     for (class, names) in all {
@@ -600,6 +601,15 @@ pub(crate) fn register(
                     script_type_name(given)
                 ));
             }
+            // Nothing older names this one, so a script that gives an id as text is told.
+            if given.is_string()
+                && key == "VideoContent"
+                && s.model.borrow().is_a(id, placewright_core::video::PLAYER) == Ok(true)
+            {
+                return fail(
+                    "Unable to assign property VideoContent. Content expected, got string",
+                );
+            }
             // The tree is not borrowed here: a conversion may write to the output.
             let value = property_value(lua, &s, &classes, &key, &expected, given)?;
             // An attachment set by where it is in the world moves in its part.
@@ -624,6 +634,7 @@ pub(crate) fn register(
                         .or_else(|| sensor::constrained(&model, id, &key, &value))
                         .or_else(|| effects::constrained(&model, id, &key, &value))
                         .or_else(|| crate::playback::sound::constrained(&model, id, &key, &value))
+                        .or_else(|| crate::playback::video::constrained(&model, id, &key, &value))
                         .unwrap_or(value)
                 }
             };
@@ -655,6 +666,7 @@ pub(crate) fn register(
             crate::characters::was_set(&s, id, &key);
             crate::playback::animation::was_set(&s, id, &key);
             crate::playback::sound::was_set(&s, id, &key);
+            crate::playback::video::was_set(&s, id, &key);
             crate::interface::was_set(&s, id, &key);
             crate::camera::was_set(&s, id, &key);
             flush_if_immediate(&s);

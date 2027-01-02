@@ -1,6 +1,7 @@
 //! The place in `fixtures/places/15-viewports`, joined, run and used with the mouse:
 //! what its scripts, its drag detectors and its style sheet come to on the client.
 
+use placewright_core::video::{name_of, Pictures};
 use placewright_script::MouseButton;
 use placewright_view::WorldView;
 
@@ -264,5 +265,53 @@ fn a_video_plays_on_the_board_and_in_the_world_while_that_is_hidden() {
     board.pair.frames(30);
     assert_eq!(board.get(clip, "Playing"), Value::Bool(false));
     assert!(time(far(&board, "TimePosition")) > 0.4);
+    assert_eq!(board.pair.printed(), [""; 0]);
+}
+
+#[test]
+fn a_video_player_shows_on_what_it_is_wired_to() {
+    let mut board = Board::open();
+    board.pair.frames(20);
+    // What each display shows: its player, and the number of its picture.
+    let shown = |board: &Board, path: &str| {
+        let model = board.pair.client.runtime.model().borrow();
+        let id = find(&model, &format!("Players.Ada.PlayerGui.Board.{path}")).unwrap();
+        let pictures = Pictures::of(&model);
+        let (name, _) = pictures.on(id)?;
+        let all = pictures.all();
+        let (player, picture) = all.iter().find(|(player, _)| name_of(*player) == name)?;
+        let player = model.name(*player).unwrap();
+        Some((player, picture.serial))
+    };
+    let click = |board: &mut Board, cell: &str| {
+        let middle = board.middle(&format!("{cell}.Switch"));
+        board.point(middle);
+        board.button(true);
+        board.button(false);
+    };
+    let first = shown(&board, "Wired.Whole");
+    assert_eq!(&*first.as_ref().unwrap().0, "Tape");
+    assert_eq!(first, shown(&board, "Wired.Round"));
+    click(&mut board, "Wired");
+    board.pair.frames(20);
+    let later = shown(&board, "Wired.Whole");
+    assert_eq!(later, shown(&board, "Wired.Round"));
+    assert_ne!(later, first);
+
+    for name in [Some("Quick"), Some("Slow"), None, Some("Quick")] {
+        let on = shown(&board, "Switched.Shown").map(|(player, _)| player);
+        assert_eq!(on.as_deref(), name);
+        click(&mut board, "Switched");
+        board.pair.frames(3);
+    }
+
+    assert_eq!(shown(&board, "Ended.Shown"), None);
+    click(&mut board, "Ended");
+    board.pair.frames(200);
+    assert!(shown(&board, "Ended.Shown").is_some());
+    assert_eq!(
+        board.get("Ended.Caption", "Text"),
+        Value::string("Ended at 3.0 s")
+    );
     assert_eq!(board.pair.printed(), [""; 0]);
 }

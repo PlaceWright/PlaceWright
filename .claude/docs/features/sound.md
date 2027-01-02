@@ -70,7 +70,7 @@ Each has `GetConnectedWires`, `GetInputPins`, `GetOutputPins` and `WiringChanged
 
 | Member | Status | Note |
 |---|---|---|
-| `Wire`: `SourceInstance`, `SourceName`, `TargetInstance`, `TargetName`, `Connected` | Built | One that would make a ring is not connected |
+| `Wire`: `SourceInstance`, `SourceName`, `TargetInstance`, `TargetName`, `Connected` | Built | One that would make a ring is not connected. A [`VideoPlayer`](gui.md#videoplayer-and-videodisplay) is a source too |
 | `AudioPlayer`: `Asset`, `AssetId`, `AudioContent`, `AutoLoad`, `AutoPlay`, `IsPlaying`, `IsReady`, `Looping`, `LoopRegion`, `PlaybackRegion`, `PlaybackSpeed`, `TimeLength`, `TimePosition`, `Volume` | Built | |
 | `AudioPlayer`: `Play`, `Stop`, `Cancel`, `GetWaveformAsync`, `Ended`, `Looped` | Built | `Play` and `Stop` at a time of the mixer's too |
 | `AudioEmitter`, `AudioListener`: `SetDistanceAttenuation`, `GetDistanceAttenuation`, `SetAngleAttenuation`, `GetAngleAttenuation`, `AudioInteractionGroup`, `GetAudibilityFor`, `GetInteractingListeners`, `GetInteractingEmitters`, `PositionType`, `PositionInstance` | Built | |
