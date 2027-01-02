@@ -57,7 +57,8 @@ pub struct Due<T> {
     pub task: T,
     /// How it was scheduled.
     pub kind: DueKind,
-    /// Simulated seconds from the scheduling call to this step.
+    /// Simulated seconds from the scheduling call to this step: never less than was asked
+    /// for, whatever the sum of the steps rounds to.
     pub waited: f64,
 }
 
@@ -97,6 +98,8 @@ struct Waiting<T> {
     task: T,
     kind: DueKind,
     scheduled_at: f64,
+    /// What was asked for.
+    seconds: f64,
     deadline: f64,
 }
 
@@ -200,6 +203,7 @@ impl<T> Scheduler<T> {
             task,
             kind,
             scheduled_at: self.time,
+            seconds,
             deadline: self.time + seconds,
         });
         handle
@@ -274,7 +278,7 @@ impl<T> Scheduler<T> {
                     handle: w.handle,
                     task: w.task,
                     kind: w.kind,
-                    waited: now - w.scheduled_at,
+                    waited: (now - w.scheduled_at).max(w.seconds),
                 });
             } else {
                 still_waiting.push(w);

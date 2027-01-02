@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::solve::START_WORDS;
 use super::{solve, Confidence, Facts, PlaceGuess, Solution};
-use crate::project::{PlaceEntry, Project, NO_ID};
+use crate::project::{self, PlaceEntry, Project, NO_ID, ONLY_ID};
 use crate::report::PlaceReport;
 
 /// Works out the ids of a project's places from their reports, in the project's order.
@@ -12,7 +12,10 @@ use crate::report::PlaceReport;
 /// answer is what the scripts alone say.
 pub fn of_project(project: &Project, reports: &[PlaceReport], settled: &[Option<u64>]) -> Solution {
     let places: Vec<_> = project.places.iter().zip(reports).collect();
-    let files: Vec<String> = places.iter().map(|(entry, _)| stem(entry)).collect();
+    let files: Vec<String> = places
+        .iter()
+        .map(|(entry, _)| project.place_name(entry))
+        .collect();
     let contents: Vec<Vec<String>> = places
         .iter()
         .map(|(_, report)| {
@@ -36,11 +39,6 @@ pub fn of_project(project: &Project, reports: &[PlaceReport], settled: &[Option<
     solve(&facts)
 }
 
-fn stem(entry: &PlaceEntry) -> String {
-    let stem = entry.file.file_stem().unwrap_or_default();
-    stem.to_string_lossy().into_owned()
-}
-
 /// Which of a project's places players most likely start in, by its place in the
 /// project, with why in words: the one whose file is named as such a place is, `Lobby`
 /// or `MainMenu`, and the one far smaller than the rest. None for a game of one place,
@@ -53,7 +51,7 @@ pub fn likely_start(project: &Project, reports: &[PlaceReport]) -> Option<(usize
         .places
         .iter()
         .map(|entry| {
-            let words = crate::scripts::words_of(&stem(entry));
+            let words = crate::scripts::words_of(&project.place_name(entry));
             words
                 .into_iter()
                 .find(|word| START_WORDS.contains(&word.as_str()))
@@ -95,12 +93,34 @@ pub fn untold(project: &Project, reports: &[PlaceReport]) -> Vec<String> {
     for (entry, report) in project.places.iter().zip(reports) {
         for one in &report.place_ids.untold {
             all.push(match several {
-                true => format!("{}: {one}", stem(entry)),
+                true => format!("{}: {one}", project.place_name(entry)),
                 false => one.to_string(),
             });
         }
     }
     all
+}
+
+/// That the `placeId` in a place's Rojo project is another than the place's id, if it is.
+/// A place that was given no id has none to differ from.
+pub fn stated_otherwise(
+    project: &Project,
+    entry: &PlaceEntry,
+    report: &PlaceReport,
+) -> Option<String> {
+    let stated = report.stated_id.as_ref()?;
+    let none = entry.id == NO_ID || (project.places.len() == 1 && entry.id == ONLY_ID);
+    (!none && stated.id != entry.id).then(|| {
+        format!(
+            "{}:{}: its `placeId` is {}, and the id of the place in {} is {}. Rojo alone goes \
+             by `placeId`: correct the one that is wrong",
+            stated.file.display(),
+            stated.line,
+            stated.id,
+            project::FILE_NAME,
+            entry.id
+        )
+    })
 }
 
 /// The ids of a project's places as `check` prints them: what each is given and what the

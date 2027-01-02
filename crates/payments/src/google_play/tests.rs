@@ -8,7 +8,7 @@ use placewright_roles::{
     DeviceStore, GameId, Looked, Money, Order, Stands, StoreSaid, StoreSale, Subscription,
     SubscriptionId, Tend, Tended,
 };
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 use serde_json::{json, Value};
 
 use super::catalog::{send, Prices, Sent};
@@ -986,6 +986,7 @@ fn monthly(google: &Google, teller: &mut dyn Teller) -> (SubscriptionId, Subscri
         next_ms: None,
         lasts_ms: None,
         heard_ms: 0,
+        seen_ms: 0,
         payments: Vec::new(),
     };
     record.hand_in(google.handed_monthly(&token));

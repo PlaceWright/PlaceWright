@@ -98,7 +98,7 @@ impl Project {
         classes: &Rc<ClassDb>,
         format: Format,
     ) -> Result<Vec<u8>, Problem> {
-        self.check_place()?;
+        self.wants_place()?;
         let root = self.dom.get_by_ref(self.root);
         let services = root.map(|root| root.children().to_vec());
         let services = services.unwrap_or_default();

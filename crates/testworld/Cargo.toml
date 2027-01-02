@@ -1,0 +1,21 @@
+[package]
+name = "placewright-testworld"
+description = "The world with a simulation that the crates' tests share. A dev-dependency alone: no crate links it."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-testkit.workspace = true
+placewright-script.workspace = true
+placewright-physics.workspace = true
+placewright-character.workspace = true
+
+[dev-dependencies]
+placewright-unify.workspace = true
+
+[lints]
+workspace = true

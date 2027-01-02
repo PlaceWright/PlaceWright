@@ -21,6 +21,7 @@ globset.workspace = true
 csv.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-testkit.workspace = true
 rbx_binary.workspace = true
 

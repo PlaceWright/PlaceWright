@@ -12,7 +12,7 @@
 
 pub mod address;
 pub mod close;
-#[cfg(any(test, feature = "conformance"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod conformance;
 pub mod connection;
 pub mod control;

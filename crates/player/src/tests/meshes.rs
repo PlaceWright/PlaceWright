@@ -20,7 +20,7 @@ fn a_ball_lies_in_a_concave_mesh_and_on_its_box() {
         ("FarBox", 2, [180.0, 4.0, 0.0]),
     ];
     for (name, fidelity, at) in spots {
-        let part = placewright_testkit::world::anchored(
+        let part = placewright_testworld::anchored(
             &mut place,
             "MeshPart",
             name,
@@ -84,7 +84,7 @@ fn a_ball_lies_in_a_concave_mesh_and_on_its_box() {
 fn a_ball_lies_in_what_was_cut_from_a_union() {
     let mut place = place();
     let at = CFrame::from_position([-12.0, 4.0, 16.0]);
-    let world = placewright_testkit::world::anchored;
+    let world = placewright_testworld::anchored;
     let part = world(&mut place, "UnionOperation", "Trough", at, [8.0; 3]);
     let parts = Value::Bytes(unions::binary(unions::trough()).into());
     place.set_unchecked(part, "ChildData2", parts).unwrap();

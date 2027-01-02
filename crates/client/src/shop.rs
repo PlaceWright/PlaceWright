@@ -18,6 +18,11 @@ const WIDE: f32 = 420.0;
 const HIGH: f32 = 236.0;
 /// How much higher it is where there is more to know before the player agrees.
 const NOTED: f32 = 70.0;
+/// The room a message has with none of that, and how many letters are sure to fit a line, whose
+/// height follows.
+const SAID: f32 = 50.0;
+const LETTERS: usize = 50;
+const LINE: f32 = 17.0;
 const EDGE: f32 = 20.0;
 const BUTTON: f32 = 44.0;
 
@@ -34,6 +39,8 @@ pub(crate) struct Panel {
     says: ShopPrompt,
     top: InstanceId,
     scale: InstanceId,
+    /// The room it needs.
+    high: f32,
     pressed: Rc<RefCell<Vec<Press>>>,
 }
 
@@ -108,6 +115,14 @@ fn message(prompt: &ShopPrompt) -> String {
     }
 }
 
+/// How much higher the panel is for what it has to say, which is never cut off: some of it the
+/// player must have read before they pay.
+fn extra(prompt: &ShopPrompt, says: &str) -> f32 {
+    let least = if prompt.note.is_empty() { 0.0 } else { NOTED };
+    let lines = says.chars().count().div_ceil(LETTERS);
+    least.max(lines as f32 * LINE - SAID)
+}
+
 fn words(text: &str, size: f64, weight: u16, tint: [u8; 3]) -> Vec<(&'static str, Value)> {
     vec![
         ("BackgroundTransparency", Value::Number(1.0)),
@@ -124,7 +139,8 @@ impl Panel {
     fn open(model: &mut DataModel, prompt: ShopPrompt) -> Option<Panel> {
         let core = model.create_service("CoreGui").ok()?;
         let item = Value::enum_item;
-        let more = if prompt.note.is_empty() { 0.0 } else { NOTED };
+        let says = message(&prompt);
+        let more = extra(&prompt, &says);
         let layer = [
             ("ResetOnSpawn", Value::Bool(false)),
             ("DisplayOrder", Value::Int(30)),
@@ -153,15 +169,7 @@ impl Panel {
             ("Title", title, 20.0, 700, LIGHT, EDGE, 24.0),
             ("Item", &prompt.name, 18.0, 500, LIGHT, 58.0, 24.0),
             ("Price", &prompt.price, 24.0, 700, LIGHT, 84.0, 30.0),
-            (
-                "Message",
-                &message(&prompt),
-                14.0,
-                400,
-                QUIET,
-                116.0,
-                50.0 + more,
-            ),
+            ("Message", &says, 14.0, 400, QUIET, 116.0, SAID + more),
         ] {
             let mut line = words(text, size, weight, tint);
             line.extend([
@@ -199,6 +207,7 @@ impl Panel {
             let _ = model.connect(button, Signal::named("Activated"), Rc::new(hear));
         }
         Some(Panel {
+            high: HIGH + more.max(NOTED),
             says: prompt,
             top,
             scale,
@@ -246,8 +255,7 @@ impl Client {
         };
         // Made smaller where the screen has no room for it under the top bar.
         let screen = size.unwrap_or([1280.0, 720.0]);
-        let high = HIGH + NOTED;
-        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - INSET - 16.0) / high);
+        let room = ((screen[0] - 16.0) / WIDE).min((screen[1] - INSET - 16.0) / panel.high);
         let scale = Value::Number(f64::from(room.clamp(0.3, 1.0)));
         dress(&mut model, panel.scale, &[("Scale", scale)]);
     }

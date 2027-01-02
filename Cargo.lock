@@ -4254,6 +4254,7 @@ dependencies = [
  "placewright-http",
  "placewright-native",
  "placewright-roles",
+ "placewright-unify",
  "rustls",
  "serde",
  "serde_json",
@@ -4275,6 +4276,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "placewright-native",
  "placewright-pack",
+ "placewright-unify",
  "rcgen",
  "ring",
  "rsa",
@@ -4300,6 +4302,7 @@ dependencies = [
  "placewright-sound",
  "placewright-testkit",
  "placewright-text",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4322,6 +4325,7 @@ dependencies = [
  "placewright-starter",
  "placewright-text",
  "placewright-transport",
+ "placewright-unify",
  "placewright-view",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -4336,6 +4340,8 @@ dependencies = [
  "placewright-core",
  "placewright-physics",
  "placewright-testkit",
+ "placewright-testworld",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4345,6 +4351,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-gui",
+ "placewright-unify",
  "rbx_types",
 ]
 
@@ -4355,6 +4362,7 @@ dependencies = [
  "getrandom 0.4.4",
  "placewright-core",
  "placewright-terrain",
+ "placewright-unify",
  "rbx_reflection",
  "rbx_reflection_database",
  "rbx_types",
@@ -4376,7 +4384,9 @@ dependencies = [
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
+ "placewright-testkeys",
  "placewright-testkit",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4398,6 +4408,7 @@ dependencies = [
  "placewright-sound",
  "placewright-starter",
  "placewright-transport",
+ "placewright-unify",
  "placewright-video",
 ]
 
@@ -4405,6 +4416,7 @@ dependencies = [
 name = "placewright-core"
 version = "0.2.0"
 dependencies = [
+ "placewright-unify",
  "rustc-hash 2.1.5",
 ]
 
@@ -4413,11 +4425,15 @@ name = "placewright-datasql"
 version = "0.2.0"
 dependencies = [
  "placewright-roles",
+ "placewright-unify",
 ]
 
 [[package]]
 name = "placewright-dev"
 version = "0.2.0"
+dependencies = [
+ "placewright-unify",
+]
 
 [[package]]
 name = "placewright-download"
@@ -4428,9 +4444,41 @@ dependencies = [
  "placewright-pack",
  "placewright-roles",
  "placewright-testkit",
+ "placewright-unify",
  "rustls",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "placewright-editor"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "egui-winit",
+ "placewright-assets",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-gui",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-place",
+ "placewright-project",
+ "placewright-render",
+ "placewright-roles",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-server",
+ "placewright-testkit",
+ "placewright-ticket",
+ "placewright-transport",
+ "placewright-unify",
+ "placewright-view",
+ "pollster",
+ "rfd",
+ "toml_edit",
+ "winit",
 ]
 
 [[package]]
@@ -4440,6 +4488,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-text",
+ "placewright-unify",
  "rbx_types",
  "unicode-segmentation",
 ]
@@ -4452,6 +4501,7 @@ dependencies = [
  "placewright-login",
  "placewright-native",
  "placewright-roles",
+ "placewright-unify",
  "rcgen",
  "ring",
  "rustls",
@@ -4465,6 +4515,9 @@ dependencies = [
 [[package]]
 name = "placewright-http1"
 version = "0.2.0"
+dependencies = [
+ "placewright-unify",
+]
 
 [[package]]
 name = "placewright-identity"
@@ -4481,6 +4534,7 @@ dependencies = [
  "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
+ "placewright-unify",
  "ring",
  "rustls",
  "serde_json",
@@ -4495,6 +4549,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-gui",
+ "placewright-unify",
  "rbx_types",
 ]
 
@@ -4511,6 +4566,7 @@ dependencies = [
  "placewright-terrain",
  "placewright-ticket",
  "placewright-transport",
+ "placewright-unify",
  "sha2",
 ]
 
@@ -4520,6 +4576,7 @@ version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "placewright-testkit",
+ "placewright-unify",
  "rustc-hash 2.1.5",
 ]
 
@@ -4538,6 +4595,7 @@ dependencies = [
  "placewright-roles",
  "placewright-sound",
  "placewright-text",
+ "placewright-unify",
  "placewright-video",
  "rustix 1.1.6",
  "serde_json",
@@ -4555,6 +4613,7 @@ dependencies = [
  "placewright-datasql",
  "placewright-native",
  "placewright-roles",
+ "placewright-unify",
  "redis",
  "sqlx",
  "tokio",
@@ -4568,6 +4627,7 @@ dependencies = [
  "bcdec_rs",
  "miniz_oxide 0.8.9",
  "placewright-roles",
+ "placewright-unify",
  "png",
  "sha2",
  "zune-jpeg",
@@ -4594,14 +4654,18 @@ dependencies = [
  "placewright-payments",
  "placewright-physics",
  "placewright-place",
+ "placewright-project",
  "placewright-render",
  "placewright-rig",
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
  "placewright-sound",
+ "placewright-testkeys",
  "placewright-testkit",
+ "placewright-testworld",
  "placewright-text",
+ "placewright-unify",
  "placewright-video",
  "serde_json",
  "sha2",
@@ -4612,6 +4676,9 @@ dependencies = [
 [[package]]
 name = "placewright-path"
 version = "0.2.0"
+dependencies = [
+ "placewright-unify",
+]
 
 [[package]]
 name = "placewright-payments"
@@ -4621,7 +4688,8 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.4",
  "placewright-roles",
- "placewright-testkit",
+ "placewright-testkeys",
+ "placewright-unify",
  "ring",
  "rustls",
  "serde_json",
@@ -4639,6 +4707,7 @@ dependencies = [
  "placewright-mesh",
  "placewright-terrain",
  "placewright-testkit",
+ "placewright-unify",
  "rapier3d",
  "rustc-hash 2.1.5",
 ]
@@ -4658,6 +4727,7 @@ dependencies = [
  "placewright-solid",
  "placewright-sound",
  "placewright-testkit",
+ "placewright-unify",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection_database",
@@ -4695,6 +4765,7 @@ dependencies = [
  "placewright-packager",
  "placewright-payments",
  "placewright-place",
+ "placewright-project",
  "placewright-quic",
  "placewright-render",
  "placewright-replication",
@@ -4707,10 +4778,13 @@ dependencies = [
  "placewright-sound",
  "placewright-starter",
  "placewright-store",
+ "placewright-testkeys",
  "placewright-testkit",
+ "placewright-testworld",
  "placewright-text",
  "placewright-ticket",
  "placewright-transport",
+ "placewright-unify",
  "placewright-view",
  "placewright-web",
  "placewright-websocket",
@@ -4738,6 +4812,8 @@ dependencies = [
  "placewright-script",
  "placewright-simulation",
  "placewright-testkit",
+ "placewright-testworld",
+ "placewright-unify",
  "serde",
  "serde_json",
 ]
@@ -4752,6 +4828,7 @@ dependencies = [
  "placewright-core",
  "placewright-place",
  "placewright-testkit",
+ "placewright-unify",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection",
@@ -4768,6 +4845,7 @@ dependencies = [
  "bytes",
  "placewright-testkit",
  "placewright-transport",
+ "placewright-unify",
  "quinn",
  "rcgen",
  "ring",
@@ -4784,6 +4862,7 @@ dependencies = [
  "intel_tex_2",
  "js-sys",
  "placewright-mesh",
+ "placewright-unify",
  "pollster",
  "rustc-hash 2.1.5",
  "wasm-bindgen",
@@ -4801,6 +4880,7 @@ dependencies = [
  "placewright-terrain",
  "placewright-testkit",
  "placewright-transport",
+ "placewright-unify",
  "rbx_types",
 ]
 
@@ -4810,12 +4890,14 @@ version = "0.2.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-unify",
 ]
 
 [[package]]
 name = "placewright-roles"
 version = "0.2.0"
 dependencies = [
+ "placewright-unify",
  "sha2",
 ]
 
@@ -4832,6 +4914,7 @@ dependencies = [
  "placewright-terrain",
  "placewright-testkit",
  "placewright-text",
+ "placewright-unify",
  "rbx_types",
  "rustc-hash 2.1.5",
 ]
@@ -4862,6 +4945,7 @@ dependencies = [
  "placewright-sound",
  "placewright-terrain",
  "placewright-text",
+ "placewright-unify",
  "rbx_types",
  "rustc-hash 2.1.5",
  "sha1",
@@ -4893,6 +4977,7 @@ dependencies = [
  "placewright-pack",
  "placewright-packager",
  "placewright-payments",
+ "placewright-project",
  "placewright-quic",
  "placewright-replication",
  "placewright-roles",
@@ -4903,6 +4988,7 @@ dependencies = [
  "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
+ "placewright-unify",
  "placewright-web",
  "placewright-websocket",
  "rcgen",
@@ -4933,7 +5019,9 @@ dependencies = [
  "placewright-script",
  "placewright-sound",
  "placewright-testkit",
+ "placewright-testworld",
  "placewright-transport",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4943,6 +5031,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-mesh",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4951,6 +5040,7 @@ version = "0.2.0"
 dependencies = [
  "lewton",
  "nanomp3",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4963,6 +5053,8 @@ dependencies = [
  "placewright-script",
  "placewright-simulation",
  "placewright-testkit",
+ "placewright-testworld",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -4974,6 +5066,7 @@ dependencies = [
  "placewright-login",
  "placewright-native",
  "placewright-roles",
+ "placewright-unify",
  "sqlx",
  "tokio",
  "windows-sys 0.61.2",
@@ -4985,28 +5078,46 @@ version = "0.2.0"
 dependencies = [
  "placewright-core",
  "placewright-testkit",
+ "placewright-unify",
+]
+
+[[package]]
+name = "placewright-testkeys"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.4.4",
+ "placewright-unify",
+ "ring",
+ "rsa",
 ]
 
 [[package]]
 name = "placewright-testkit"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
- "getrandom 0.4.4",
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-pack",
- "placewright-physics",
  "placewright-place",
- "placewright-script",
  "placewright-transport",
+ "placewright-unify",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection_database",
  "rbx_types",
- "ring",
- "rsa",
+]
+
+[[package]]
+name = "placewright-testworld"
+version = "0.2.0"
+dependencies = [
+ "placewright-character",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-script",
+ "placewright-testkit",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -5016,6 +5127,7 @@ dependencies = [
  "ab_glyph_rasterizer",
  "harfrust",
  "icu_segmenter",
+ "placewright-unify",
  "png",
  "rbx_reflection_database",
  "skrifa",
@@ -5031,6 +5143,7 @@ dependencies = [
  "getrandom 0.4.4",
  "placewright-roles",
  "placewright-transport",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -5039,9 +5152,103 @@ version = "0.2.0"
 dependencies = [
  "crc32fast",
  "js-sys",
- "placewright-transport",
+ "placewright-unify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "placewright-unify"
+version = "0.2.0"
+dependencies = [
+ "ahash",
+ "aho-corasick",
+ "arboard",
+ "arrayvec",
+ "base64 0.22.1",
+ "block-buffer",
+ "bytemuck",
+ "byteorder",
+ "cc",
+ "crc32fast",
+ "crossbeam-utils",
+ "crypto-common",
+ "digest",
+ "displaydoc",
+ "ecolor",
+ "egui",
+ "either",
+ "emath",
+ "epaint",
+ "epaint_default_fonts",
+ "form_urlencoded",
+ "futures-core",
+ "futures-sink",
+ "futures-util",
+ "getrandom 0.4.4",
+ "hashbrown 0.17.2",
+ "hmac",
+ "http",
+ "httparse",
+ "icu_locale_core",
+ "icu_provider",
+ "image",
+ "indexmap",
+ "litemap",
+ "lock_api",
+ "log",
+ "memchr",
+ "num-traits",
+ "once_cell",
+ "parking_lot",
+ "percent-encoding",
+ "potential_utf",
+ "profiling",
+ "rand",
+ "rcgen",
+ "regex-automata",
+ "regex-syntax",
+ "rsa",
+ "rustls",
+ "serde_core",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "signature",
+ "simd-adler32",
+ "skrifa",
+ "slab",
+ "smallvec",
+ "sqlx",
+ "stable_deref_trait",
+ "subtle",
+ "syn 2.0.119",
+ "syn 3.0.10",
+ "thiserror 2.0.21",
+ "time",
+ "tinystr",
+ "tinyvec",
+ "tokio",
+ "toml_datetime",
+ "tracing",
+ "tracing-core",
+ "unicode-properties",
+ "uuid",
+ "windows",
+ "windows-core",
+ "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
+ "winit",
+ "writeable",
+ "yoke",
+ "zerocopy",
+ "zerofrom",
+ "zeroize",
+ "zerotrie",
+ "zerovec",
+ "zstd",
+ "zstd-safe",
+ "zstd-sys",
 ]
 
 [[package]]
@@ -5049,6 +5256,7 @@ name = "placewright-video"
 version = "0.2.0"
 dependencies = [
  "placewright-sound",
+ "placewright-unify",
  "vp8-decoder",
 ]
 
@@ -5057,6 +5265,7 @@ name = "placewright-view"
 version = "0.2.0"
 dependencies = [
  "placewright-client",
+ "placewright-core",
  "placewright-gui",
  "placewright-pack",
  "placewright-render",
@@ -5064,6 +5273,8 @@ dependencies = [
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",
+ "placewright-text",
+ "placewright-unify",
 ]
 
 [[package]]
@@ -5072,6 +5283,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "placewright-roles",
+ "placewright-unify",
  "rustls",
  "serde_json",
  "toml_edit",
@@ -5087,6 +5299,7 @@ dependencies = [
  "placewright-http1",
  "placewright-quic",
  "placewright-transport",
+ "placewright-unify",
  "rustls",
  "tokio",
  "tokio-rustls",
@@ -5108,8 +5321,11 @@ dependencies = [
  "placewright-pack",
  "placewright-packager",
  "placewright-payments",
+ "placewright-project",
  "placewright-roles",
+ "placewright-testkeys",
  "placewright-testkit",
+ "placewright-unify",
  "rfd",
 ]
 

@@ -14,6 +14,9 @@ rbx_types.workspace = true
 rbx_reflection.workspace = true
 rbx_reflection_database.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true
 

@@ -97,7 +97,9 @@ fn over_http_and_from_disk_a_pack_reads_the_same_as_a_folder_and_as_a_bundle() {
             Location::Bundle(format!("{}/game.pwpack", server.url())),
         ),
     ] {
-        assert_eq!(load(fetch, location.clone(), &ids), disk, "{location:?}");
+        // Not by `assert_eq`, which writes out tens of millions of bytes where they differ.
+        let same = load(fetch, location.clone(), &ids) == disk;
+        assert!(same, "{location:?}");
     }
     // A reference a place uses reaches the image that stands for it.
     let grid = load(

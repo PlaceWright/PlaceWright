@@ -11,7 +11,6 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::CursorIcon;
 
 use super::game::Game;
-use crate::dev::fly_camera::Control;
 use crate::dev::replay::{self, Action, Replay};
 use crate::dev::timings::Timings;
 use crate::machine::input;
@@ -19,6 +18,7 @@ use crate::machine::program::IN_HAND;
 use crate::screens::menu::Menu;
 use crate::screens::ui::Ui;
 use crate::window::view::View;
+use placewright_view::Control;
 
 impl Game {
     /// Tells the game of an input, unless the core menu takes it.

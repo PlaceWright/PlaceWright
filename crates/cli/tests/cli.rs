@@ -80,7 +80,7 @@ fn help() {
 fn tree_needs_a_place() {
     let output = run(&["tree"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(stderr(&output).contains("no place file given"));
+    assert!(stderr(&output).contains("no place given"));
     let output = run(&["tree", "--properties"]);
     assert_eq!(output.status.code(), Some(2));
     let output = run(&["tree", "a.rbxl", "b.rbxl"]);
@@ -95,7 +95,7 @@ fn tree_needs_a_place() {
 fn a_missing_file() {
     let output = run(&["tree", "no/such/place.rbxl"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("cannot read `no/such/place.rbxl`"));
+    assert!(stderr(&output).contains("no/such/place.rbxl: the place file cannot be read"));
     assert!(stdout(&output).is_empty());
 }
 
@@ -376,6 +376,62 @@ characters added 1 is current true
 fn what_is_welded_to_a_limb_goes_with_it() {
     let expected = "the hand moved true\nthe lamp is held true\nthe ring is held true\n";
     runs_on_the_baseplate("welded.luau", "120", expected);
+}
+
+/// A project folder is taken wherever a place file is, with the assets of the game it is of.
+#[test]
+fn a_place_that_is_a_folder_is_printed_run_and_checked() {
+    let game = Path::new(env!("CARGO_TARGET_TMPDIR")).join("two-places");
+    let _ = std::fs::remove_dir_all(&game);
+    placewright_testkit::places::copy_of_project("two-places", &game);
+    let arena = game.join("places/arena");
+    let arena = arena.to_str().unwrap();
+
+    let printed = run(&["tree", arena]);
+    assert!(printed.status.success(), "{}", stderr(&printed));
+    let tree = stdout(&printed);
+    assert!(
+        tree.contains("[Workspace] Workspace\n  [Part] Floor\n"),
+        "{tree}"
+    );
+    assert!(tree.contains("    [ModuleScript] Travel\n"), "{tree}");
+
+    // The model is in the game's assets folder, two folders above the place.
+    std::fs::create_dir_all(game.join("assets")).unwrap();
+    std::fs::write(
+        game.join("assets/77.rbxmx"),
+        r#"<roblox version="4"><Item class="Folder" referent="A"><Properties>
+            <string name="Name">Ours</string></Properties></Item></roblox>"#,
+    )
+    .unwrap();
+    let main = game.join("places/arena/server/Main.server.luau");
+    std::fs::write(
+        &main,
+        "local model = game:GetService('InsertService'):LoadAsset(77)\n\
+         print(model:GetChildren()[1].Name, #workspace:GetChildren())",
+    )
+    .unwrap();
+    let file = game.join("places/arena/default.project.json");
+    let ran = run(&["run", file.to_str().unwrap()]);
+    assert!(ran.status.success(), "{}", stderr(&ran));
+    assert!(stdout(&ran).starts_with("Ours "), "{}", stdout(&ran));
+
+    // `check` has the reader's warnings, and where Rojo's id for a place is another.
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replace("\"placeId\": 102,", "\"placeId\": 7,\n  \"nmae\": \"x\",");
+    std::fs::write(&file, text).unwrap();
+    let checked = run(&["check", game.join("placewright.toml").to_str().unwrap()]);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+    let said = stdout(&checked);
+    assert!(
+        said.contains("default.project.json:3: its `placeId` is 7"),
+        "{said}"
+    );
+    assert!(
+        said.contains("default.project.json:4: the field \"nmae\""),
+        "{said}"
+    );
+    assert!(!said.contains("`placeId` is 101"), "{said}");
 }
 
 /// A script sets a view of a stored property and hears every linked property change.
@@ -823,7 +879,7 @@ fn upload_says_what_it_lacks() {
         let why = upload(&["upload", project], Some(odd));
         assert!(!why.contains("hidden"), "{why}");
     }
-    let key = placewright_testkit::keys::RsaKey::make().pem();
+    let key = placewright_testkeys::RsaKey::make().pem();
     let key = placewright_payments::google_play::stand_in::key_file(&key);
     let why = upload(&["upload", project], Some(&key));
     assert!(why.contains("build the project first"), "{why}");
@@ -833,4 +889,47 @@ fn upload_says_what_it_lacks() {
     assert!(why.contains("build the project first"), "{why}");
     let why = upload(&["upload", project, "--part", "10"], Some(&key));
     assert!(why.contains("give `--public` with it"), "{why}");
+}
+
+/// Nothing is asked of PayPal here: what stops it before that is said.
+#[test]
+fn cancelling_subscriptions_says_what_it_lacks() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-subscriptions");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.rbxlx"), SMALL_PLACE).unwrap();
+    let project = folder.join("placewright.toml");
+    let of = |purchases: &str| {
+        let text = format!(
+            "[game]\nname = \"Test\"\n\n[[places]]\nid = 1\nfile = \"a.rbxlx\"\nstart = true\n\n\
+             [outputs]\nstandalone = true\n\n{purchases}"
+        );
+        std::fs::write(&project, text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_placewright-cli"))
+            .env_remove("PLACEWRIGHT_PAYPAL_SECRET")
+            .args(["cancel-subscriptions", project.to_str().unwrap(), "--yes"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        stderr(&output)
+    };
+    let why = of("[purchases.paypal]\nclient-id = \"made-up\"\n");
+    assert!(why.contains("PLACEWRIGHT_PAYPAL_SECRET"), "{why}");
+    let why = of("[purchases]\nprovider = \"google-play\"\n");
+    assert!(why.contains("put back the provider"), "{why}");
+}
+
+/// A folder whose world is in a place file is not exported without it.
+#[test]
+fn a_folder_that_takes_its_world_from_a_place_file_is_not_exported_alone() {
+    let game = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/projects/code-only"
+    );
+    let to = format!("{}/half.rbxlx", env!("CARGO_TARGET_TMPDIR"));
+    for from in ["placewright.toml", "default.project.json"] {
+        let refused = run(&["export", &format!("{game}/{from}"), &to]);
+        assert!(!refused.status.success(), "{}", stdout(&refused));
+        assert!(stderr(&refused).contains("takes its world from"));
+    }
+    assert!(!std::path::Path::new(&to).exists());
 }

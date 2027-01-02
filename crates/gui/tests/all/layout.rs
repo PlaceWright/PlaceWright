@@ -544,3 +544,24 @@ fn what_is_in_a_negative_size_lies_in_its_box() {
     assert_eq!(w.lies(turned), [100.0, 50.0, -40.0, -20.0]);
     assert_eq!(w.lies(inside), [80.0, 20.0, 10.0, 10.0]);
 }
+
+/// An editor, in which nobody plays, shows the interfaces a place is saved with.
+#[test]
+fn a_saved_places_interfaces_are_laid_out_with_no_player() {
+    let mut w = World::new();
+    let starter = w.model.create_service("StarterGui").unwrap();
+    w.model.set_parent(w.screen, Some(starter)).unwrap();
+    let frame = w.put(w.screen, "Frame", &[("Size", px(50, 20))]);
+    let mut gui = placewright_gui::Gui::default();
+    assert!(!gui.is_attached());
+    gui.attach_saved(&mut w.model);
+    assert!(gui.is_attached());
+    gui.refresh(&mut w.model, &w.view);
+    let size = w.model.get(frame, "AbsoluteSize").unwrap();
+    assert_eq!(size, v2(50.0, 20.0));
+    // What is changed later is laid out again.
+    w.set(frame, "Size", px(70, 20));
+    gui.refresh(&mut w.model, &w.view);
+    let size = w.model.get(frame, "AbsoluteSize").unwrap();
+    assert_eq!(size, v2(70.0, 20.0));
+}

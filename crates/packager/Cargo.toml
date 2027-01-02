@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-apk.workspace = true
 placewright-classdata.workspace = true
 placewright-place.workspace = true
+placewright-project.workspace = true
 placewright-rig.workspace = true
 placewright-script.workspace = true
 placewright-native.workspace = true
@@ -41,7 +42,10 @@ ctt-astcenc.workspace = true
 vorbis_rs.workspace = true
 
 [dev-dependencies]
-placewright-testkit = { workspace = true, features = ["keys", "world"] }
+placewright-unify.workspace = true
+placewright-testkit.workspace = true
+placewright-testkeys.workspace = true
+placewright-testworld.workspace = true
 
 [lints]
 workspace = true

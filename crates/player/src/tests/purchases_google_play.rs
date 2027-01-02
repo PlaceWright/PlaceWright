@@ -13,7 +13,7 @@ use placewright_payments::google_play::stand_in::{key_file, settings, Google};
 use placewright_payments::google_play::GooglePlay;
 use placewright_payments::{provider, Provider, Till};
 use placewright_roles::{Checkout, DeviceStore, Goods, Platform, StoreSaid, StoreSale};
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 
 use super::purchases_place::*;
 use super::*;

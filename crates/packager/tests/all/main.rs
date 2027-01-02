@@ -4,6 +4,7 @@ mod android;
 mod assets;
 mod common;
 mod defaults;
+mod folders;
 mod ids;
 mod outputs;
 mod packs;

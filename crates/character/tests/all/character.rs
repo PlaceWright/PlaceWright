@@ -7,7 +7,7 @@ use placewright_core::humanoid::HumanoidState;
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_physics::BodyId;
-use placewright_testkit::world::anchored;
+use placewright_testworld::anchored;
 
 /// The centre of the root part above the floor when standing: hip height 2 and half
 /// of a root part 2 studs tall.

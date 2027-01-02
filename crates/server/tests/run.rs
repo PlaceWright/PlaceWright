@@ -264,6 +264,7 @@ fn all_subscriptions_are_cancelled_only_when_that_is_confirmed() {
         next_ms: None,
         lasts_ms: None,
         heard_ms: now,
+        seen_ms: 0,
         payments: Vec::new(),
     };
     let mut store = SqliteDataStore::open_in(&save).unwrap();

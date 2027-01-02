@@ -10,7 +10,7 @@ Your players can delete their account themselves. It is in every hosted game, wi
 
 It is done at once, and nobody can undo it. A player who is in the game is put out of it. What the game saved for them is erased in the next minutes.
 
-A game with no server and no login screen has no accounts. Its players clear the game's data on their device, as your privacy policy tells them.
+A game with no server and no login screen has no accounts. Its players clear the game's data on their device, as your privacy policy tells them. One who has a [subscription](purchases.md#in-the-single-player-game) cancels it first.
 
 ## What you have to do
 

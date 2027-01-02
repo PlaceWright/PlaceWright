@@ -842,6 +842,8 @@ fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>
 pub fn report(built: &Built, written: &Written) -> Vec<String> {
     let mut lines = crate::asset_refs::assets::report(&built.assets);
     lines.extend(built.boxes.iter().cloned());
+    let warnings = built.warnings.iter();
+    lines.extend(warnings.map(|warning| format!("warning: {warning}")));
     let Baked {
         images,
         meshes,

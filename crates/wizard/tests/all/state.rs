@@ -75,6 +75,75 @@ fn a_file_that_is_not_a_place_is_refused_with_the_packagers_message() {
     assert_eq!(wizard.add_place(&missing).unwrap_err(), expected);
 }
 
+/// A place that is a project folder is added by its folder or its file, is called after its
+/// folder, and says what is wrong in its files.
+#[test]
+fn a_project_folder_is_added_as_a_place() {
+    let folder = common::folder("project-folders");
+    places::copy_of_project("two-places", &folder);
+    std::fs::remove_file(folder.join(project::FILE_NAME)).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&folder.join("places/arena")).unwrap();
+    let file = folder.join("places/lobby/default.project.json");
+    wizard.add_place(&file).unwrap();
+    let again = wizard.add_place(&folder.join("places/lobby"));
+    assert!(again.unwrap_err().contains("already one of"));
+    assert_eq!(wizard.project().name, "arena");
+    assert_eq!(wizard.place_title(1), "lobby");
+    assert!(
+        wizard.project().places[1].start,
+        "it is named as a lobby is"
+    );
+    wizard.type_place_id(0, "102");
+    wizard.type_place_id(1, "103");
+    assert!(wizard.place_warnings(0).is_empty());
+    let said = wizard.place_warnings(1);
+    assert!(said[0].contains("`placeId` is 101"), "{said:?}");
+
+    let saved = folder.join(project::FILE_NAME);
+    wizard.save_as(&saved).unwrap();
+    let back = project::read(&saved).unwrap();
+    let written = back.places[1].file.to_string_lossy().replace('\\', "/");
+    assert_eq!(written, "places/lobby/default.project.json");
+}
+
+/// A project folder's world may be a place file's: it is chosen and taken out, one that
+/// cannot be read changes nothing, and it is saved from the folder the project is in.
+#[test]
+fn a_project_folder_takes_its_world_from_a_place_file() {
+    let folder = common::folder("worlds");
+    places::copy_of_project("code-only", &folder);
+    std::fs::remove_file(folder.join(project::FILE_NAME)).unwrap();
+    std::fs::copy(places::path(places::BASEPLATE), folder.join("World.rbxlx")).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&folder).unwrap();
+    assert!(wizard.is_folder(0));
+    let alone = wizard.summaries()[0].instances;
+
+    wizard
+        .set_world(0, Some(&folder.join("World.rbxlx")))
+        .unwrap();
+    let with_world = wizard.summaries()[0].instances;
+    assert!(with_world > alone, "{with_world} and {alone}");
+    let refused = wizard.set_world(0, Some(&folder.join("None.rbxl")));
+    assert!(refused.unwrap_err().contains("cannot be read"));
+    assert!(wizard.project().places[0].world.is_some());
+
+    let saved = folder.join(project::FILE_NAME);
+    wizard.save_as(&saved).unwrap();
+    let back = project::read(&saved).unwrap();
+    assert_eq!(back.places[0].world, Some("World.rbxlx".into()));
+    let mut again = Wizard::new();
+    again.open(&saved).unwrap();
+    assert_eq!(again.summaries()[0].instances, with_world);
+
+    again.set_world(0, None).unwrap();
+    assert_eq!(again.summaries()[0].instances, alone);
+    assert!(again.changed() && again.project().places[0].world.is_none());
+}
+
 #[test]
 fn places_have_their_own_ids_and_one_start() {
     let folder = common::folder("places");

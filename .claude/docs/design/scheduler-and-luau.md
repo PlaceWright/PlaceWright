@@ -9,7 +9,7 @@ Part of the [headless core design](../core-design.md): how scripts are resumed e
 - Time is simulated. `step(dt)` advances it; nothing reads a clock. The host steps at a fixed rate (60 per second by default).
 - Spawning is not the scheduler's business: the host resumes a spawned task at once, so there is nothing to order.
 - `defer(task)`: runs at the next resumption point.
-- `delay(seconds, task)` and `wait(seconds, task)`: run at the first step whose time is at or after the deadline. A wait of zero still waits one step.
+- `delay(seconds, task)` and `wait(seconds, task)`: run at the first step whose time is at or after the deadline. A wait of zero still waits one step. The time a wait returns is never less than it asked for, as Roblox documents, though the steps may add up to a hair less.
 - `cancel(handle)`.
 - Tasks due at the same step run in the order they were scheduled, even when their deadlines differ.
 - Due and deferred tasks are handed to the host one at a time, so a running task can cancel a later one in the same step.

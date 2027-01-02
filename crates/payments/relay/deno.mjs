@@ -11,4 +11,4 @@ const answer = relay({
   ask: (address, how) => fetch(address, how),
 });
 
-Deno.serve(answer);
+Deno.serve((request, info) => answer(request, info?.remoteAddr?.hostname));

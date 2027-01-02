@@ -1,0 +1,151 @@
+//! The editor: a window with a place's world in the middle, drawn by the engine's own
+//! renderer, and its tree and properties beside it.
+//!
+//! What it does is apart from how it is drawn: [`State`] holds all of it, [`Editor`] lays
+//! it out with `egui`, which needs no window, and the [window](shell) is the one part that
+//! a test cannot have. Every tool is an entry in the [`registry`], the editor's own too.
+
+mod built_in;
+pub mod canvas;
+pub mod document;
+pub mod explorer;
+pub mod icons;
+pub mod output;
+pub mod pick;
+pub mod properties;
+pub mod registry;
+mod screens;
+pub mod selection;
+pub mod settings;
+pub mod shell;
+pub mod stage;
+pub mod state;
+pub mod theme;
+pub mod themes;
+pub mod view;
+
+use std::path::PathBuf;
+
+use egui::Ui;
+
+pub use registry::Registry;
+pub use state::{Ask, State};
+
+use output::Level;
+use settings::{Preferences, Settings};
+use theme::Theme;
+use themes::Themes;
+
+/// Whom the editor's own tools are registered by.
+pub const OURS: &str = "PlaceWright";
+
+/// How often changed preferences are written, in seconds.
+const SAVE_EVERY: f64 = 1.0;
+
+pub struct Editor {
+    pub state: State,
+    pub registry: Registry,
+    settings: Settings,
+    saved: f64,
+    /// The theme `egui` was last given.
+    styled: Option<Theme>,
+}
+
+impl Editor {
+    /// An editor whose preferences and themes are kept in `folder`, or with `None` nowhere.
+    pub fn new(folder: Option<PathBuf>) -> Editor {
+        let (settings, preferences, fault) = Settings::open(folder);
+        let themes = Themes::new(settings.themes());
+        let mut state = State::new(preferences, themes);
+        if let Some(fault) = fault {
+            state.output.say(Level::Error, fault);
+        }
+        let mut registry = Registry::default();
+        if let Err(clash) = built_in::add(&mut registry.adding(OURS)) {
+            state.output.say(Level::Error, clash);
+        }
+        if let Some(tool) = registry.tools.iter().next() {
+            state.tool.clone_from(&tool.id);
+        }
+        Editor {
+            state,
+            registry,
+            settings,
+            saved: 0.0,
+            styled: None,
+        }
+    }
+
+    /// Does what is due between two pictures: opens what was asked for, sees to the themes
+    /// folder and keeps the preferences. `now` is in seconds on any clock that goes forward.
+    /// Returns whether there is something new to show for it.
+    pub fn tick(&mut self, now: f64) -> bool {
+        let before = (self.state.theme().clone(), self.state.output.said());
+        self.state.finish_opening();
+        for (level, words) in self.state.themes.look(now) {
+            self.state.output.say(level, words);
+        }
+        if now - self.saved >= SAVE_EVERY {
+            self.saved = now;
+            self.save();
+        }
+        before != (self.state.theme().clone(), self.state.output.said())
+    }
+
+    /// Writes the preferences, if they changed.
+    pub fn save(&mut self) {
+        if let Err(error) = self.settings.save(&self.state.preferences) {
+            self.state.output.say(Level::Error, error);
+        }
+    }
+
+    /// Does an action by its id, if there is one and it can be done now.
+    pub fn act(&mut self, id: &str) -> bool {
+        let found = self.registry.actions.get(id);
+        let Some(action) = found.filter(|action| (action.can)(&self.state)) else {
+            return false;
+        };
+        (action.run)(&mut self.state);
+        true
+    }
+
+    /// Lays out the whole window, and does what the person did in it.
+    pub fn ui(&mut self, ui: &mut Ui) {
+        let dark = ui.ctx().system_theme() != Some(egui::Theme::Light);
+        self.state.set_dark(dark);
+        self.style(ui);
+        let dropped = ui.input(|input| {
+            let first = input.raw.dropped_files.first();
+            first.map(|file| file.path().to_owned())
+        });
+        if let Some(path) = dropped {
+            self.state.open(path);
+        }
+        screens::show(ui, &mut self.state, &self.registry);
+        while let Some(action) = self.state.take_action() {
+            self.act(&action);
+        }
+    }
+
+    /// Gives `egui` the theme's colours, if the theme is another.
+    fn style(&mut self, ui: &mut Ui) {
+        let theme = self.state.theme();
+        if self.styled.as_ref() == Some(theme) {
+            return;
+        }
+        if self.styled.is_none() {
+            screens::style::set_up(ui.ctx());
+        }
+        screens::style::apply(ui.ctx(), theme);
+        self.styled = Some(theme.clone());
+        let style = ui.ctx().global_style();
+        ui.set_style(style);
+        // What was laid out with the last one is laid out again.
+        ui.ctx().request_repaint();
+    }
+
+    /// The preferences as they stand.
+    pub fn preferences(&self) -> &Preferences {
+        &self.state.preferences
+    }
+}

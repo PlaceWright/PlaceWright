@@ -281,6 +281,7 @@ impl App {
         let leaver = Leaver {
             user: game.user,
             guest: !session,
+            alone: self.stands_alone,
         };
         self.leave_for_screen(game);
         Phase::LogIn(Box::new(LogIn::deleting(leaver)))

@@ -40,7 +40,7 @@
 //! The design is in `.claude/docs/design/roles.md`.
 
 pub mod build;
-#[cfg(any(test, feature = "conformance"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod conformance;
 mod coordinator;
 mod erasure;
@@ -105,8 +105,9 @@ pub use purchases::sales::{
     ListOrders, ListSales, Outcome, Sale, SalesTotals, Stage, SALES, SALES_KEPT_MS, SALES_SCOPE,
 };
 pub use purchases::subscriptions::{
-    subscription_number, subscription_text, Expiry, ListSubscriptions, Payment, Renewal, Standing,
-    Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went, GRACE_MS, SUBSCRIPTIONS,
+    subscription_number, subscription_text, Expiry, ListSubscriptions, Payment, Proof, Renewal,
+    Standing, Stands, Subscription, SubscriptionId, Taken, Tend, Tended, Told, Went, GRACE_MS,
+    RELAY, SUBSCRIPTIONS,
 };
 pub use sign_in::{
     EnterAs, HostSettings, LoginAsk, LoginReply, Secret, SessionToken, SignIn, SignedIn, TOKEN_LEN,

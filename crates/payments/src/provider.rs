@@ -180,6 +180,11 @@ pub trait Provider: Send + Sync {
         false
     }
 
+    /// Where its customers cancel a subscription themselves, in words that go after "cancel it".
+    fn cancelled_at(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Whether it takes a currency, by its code.
     fn takes(&self, currency: &str) -> bool;
 
@@ -193,6 +198,31 @@ pub trait Provider: Send + Sync {
     fn open_alone(&self, _: &Settings) -> Option<Result<Box<dyn Teller>, String>> {
         None
     }
+
+    /// For one with a relay whose players can subscribe there: what ends all of a game's
+    /// subscriptions, by the developer's own settings.
+    fn closer(&self, _: &Settings, _: Box<dyn Asks>) -> Option<Box<dyn Closer>> {
+        None
+    }
+}
+
+/// A subscription begun through a game's relay that its provider may still charge for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renewed {
+    /// The number of the subscription's id.
+    pub item: i64,
+    /// The provider's name for it.
+    pub name: String,
+}
+
+/// What ends the subscriptions of a game played alone, whose records are with its players.
+pub trait Closer {
+    /// Those of a game that may still be charged for, as its provider lists them.
+    fn renewed(&mut self, game: u64) -> Result<Vec<Renewed>, String>;
+
+    /// Has one of them not charged for any more; asked again, it is as it was. Gives why it may
+    /// still be charged for.
+    fn cancel(&mut self, game: u64, one: &Renewed) -> Result<(), String>;
 }
 
 /// A provider at work for one developer, on a thread that may wait for it.

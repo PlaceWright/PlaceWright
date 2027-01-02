@@ -1,0 +1,54 @@
+# The editor's dark theme. Each colour is named for its use; a theme of your own needs
+# only those it changes, with `base` naming the theme the rest come from.
+name = "Dark"
+base = "dark"
+
+[colours]
+# The grounds, from the back to the front.
+window = "#14171c"
+bar = "#1d2127"
+panel = "#22272e"
+field = "#171a1f"
+popup = "#282e36"
+stripe = "#262b33"
+edge = "#3a424d"
+shadow = "#00000080"
+
+# Words, and the pictures beside them.
+text = "#d5dae2"
+text_strong = "#ffffff"
+text_faint = "#97a1b0"
+link = "#7fb0ff"
+
+# What can be pressed.
+button = "#323943"
+button_hovered = "#3f4854"
+button_pressed = "#4c5766"
+accent = "#3a78f2"
+text_on_accent = "#ffffff"
+
+# Lists and words that are chosen.
+hovered = "#2d343e"
+selection = "#27508f"
+text_on_selection = "#ffffff"
+
+# How things went, and what changed.
+error = "#ff8a80"
+warning = "#f2b75c"
+done = "#74cf8e"
+added = "#74cf8e"
+removed = "#ff8a80"
+changed = "#f2b75c"
+
+# The pictures of classes in the explorer.
+icon_world = "#6db1f5"
+icon_container = "#e0b060"
+icon_script = "#a5b0ff"
+icon_interface = "#cf9bf0"
+icon_effect = "#ff9c85"
+icon_other = "#9aa6b8"
+
+# The marks in the view, over whatever the world is.
+mark_selected = "#3d95ff"
+mark_hovered = "#a9d0ff"
+mark_ground = "#14171cd9"

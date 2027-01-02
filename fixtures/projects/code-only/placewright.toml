@@ -1,0 +1,11 @@
+# A game whose code is in a folder in Rojo's format, and whose world is in a place file.
+[game]
+name = "Code Only"
+id = 6
+
+[[places]]
+file = "default.project.json"
+world = "../../places/01-baseplate/Baseplate.rbxlx"
+
+[outputs]
+standalone = true

@@ -7,14 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-# The parts, the runtime and the simulation a test world is made of. Apart, so that the
-# crates below the script runtime do not build it to run their own tests.
-world = ["dep:placewright-script", "dep:placewright-physics", "dep:placewright-character"]
-
-# Key pairs of RSA, made anew by each test that needs one.
-keys = ["dep:base64", "dep:getrandom", "dep:ring", "dep:rsa"]
-
 [dependencies]
 placewright-pack.workspace = true
 placewright-core.workspace = true
@@ -25,13 +17,9 @@ rbx_types.workspace = true
 rbx_dom_weak.workspace = true
 rbx_binary.workspace = true
 rbx_reflection_database.workspace = true
-base64 = { workspace = true, optional = true }
-getrandom = { workspace = true, features = ["sys_rng"], optional = true }
-ring = { workspace = true, optional = true }
-rsa = { workspace = true, features = ["pkcs1v15"], optional = true }
-placewright-script = { workspace = true, optional = true }
-placewright-physics = { workspace = true, optional = true }
-placewright-character = { workspace = true, optional = true }
+
+[dev-dependencies]
+placewright-unify.workspace = true
 
 [lints]
 workspace = true

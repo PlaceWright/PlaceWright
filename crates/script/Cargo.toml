@@ -49,5 +49,8 @@ mlua-sys.workspace = true
 # Compiles `native/codegen.cpp`.
 cc.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

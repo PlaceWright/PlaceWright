@@ -55,16 +55,16 @@ Make no promo codes for the products and do not feature them in the store. Such 
 
 ## Subscriptions
 
-A hosted game sells monthly subscriptions, through PayPal and, on Android, Google Play. They renew by themselves until the player cancels. `PromptSubscriptionPurchase`, `GetUserSubscriptionStatusAsync` and the rest work as on Roblox, and you make nothing by hand: your server makes the product and plan at PayPal the first time somebody subscribes, and the wizard makes them in Google Play when you [send your list](#google-play).
+Your game can sell monthly subscriptions: a hosted one through PayPal and, on Android, Google Play, and the single-player game [through PayPal](#in-the-single-player-game). They renew by themselves until the player cancels. `PromptSubscriptionPurchase`, `GetUserSubscriptionStatusAsync` and the rest work as on Roblox, and you make nothing by hand: your server or your relay makes the product and plan at PayPal the first time somebody subscribes, and the wizard makes them in Google Play when you [send your list](#google-play).
 
 1. With PayPal, use a **business** account. PayPal asks for one.
-2. Let players [log in](login.md) with more than a guest key. Guests are told to log in before they can subscribe.
+2. In a hosted game, let players [log in](login.md) with more than a guest key. Guests are told to log in before they can subscribe.
 3. In the wizard's **Purchases** step, give each subscription its price: in Robux, or in your currency for one you sell for local currency on Roblox. Roblox may refuse to give these to an API key, so be ready to type them.
 4. If your game gives perks to Roblox Premium members, tick **Counts as Roblox Premium** on one subscription. Its subscribers are your Premium members, and the game's Premium prompts offer it.
 
 Test one before you open, and cancel it: in PayPal's sandbox, and as a [Google Play licence tester](#try-it), for whom a month is 5 minutes.
 
-What a player subscribes to on one device they have on the others, and can cancel there. They cannot buy it twice.
+In a hosted game, what a player subscribes to on one device they have on the others, and can cancel there. They cannot buy it twice.
 
 - **Players cancel** under **Subscriptions** in the game's menu, which lists what they have, in the same prompt they subscribed in, or at PayPal or Google Play. If you hide the menu with `hide-core-menu`, give them a button that calls `PromptCancelSubscription`. They keep what they paid for to the end of the month.
 - **A new price is for new subscribers.** Those you have go on paying what they agreed to. In Google Play, change the price in the Play Console or by the wizard, and do not end the old price group there unless you mean to move them.
@@ -74,9 +74,25 @@ What a player subscribes to on one device they have on the others, and can cance
 - **Players who share a Google account** cannot both have the same subscription.
 - **Keep your server running.** Google pays back a purchase that no server confirmed within 3 days.
 - **Before you close your game or take PayPal or Google Play out of it,** [cancel every subscription](#closing-your-game). They go on charging your players whether your server runs or not.
-- **Not yet:** subscriptions in the single-player game. The prompt says so there.
+
+### In the single-player game
+
+Anyone can subscribe, with no login. Deploy the relay first: one from a PlaceWright that had no subscriptions sells none until you **deploy it again** in the **Purchases** step. Products and passes go on selling through it meanwhile.
+
+- **The save is the only record.** A player who loses it, or moves to another computer, loses the subscription here, you cannot restore it, and PayPal goes on charging them. The prompt says so before they pay, and says how to cancel at PayPal: on paypal.com, under **Settings**, **Payments**, **Automatic payments**. Tell players who write to you the same, or cancel it for them on PayPal's site.
+- **Offline** it lasts to the end of the month that is paid, and no longer. It comes back when the game is online and PayPal says that the next month is paid.
+- **Cancelling offline** is kept and tried again whenever the game runs. The player is told that until then they can still be charged, and how to cancel at PayPal.
+- **Your relay must stay up.** Without it nobody can subscribe, renewals are not seen, and players can cancel only at PayPal.
+- **A player who takes in friends** sells nothing and has no subscription while they do.
+- **Not on Android.** A single-player app sells through Google Play, which gives the app nothing signed that says until when a subscription is paid. The prompt says that it cannot be bought there.
+
+A player who changes the game on their own machine can give themselves anything, as with every purchase there. One who stays offline and sets the clock back before the month ends can also make it last longer.
 
 ### Closing your game
+
+PayPal and Google Play go on charging your players after your game is gone. Cancel every subscription first.
+
+**A hosted game:**
 
 1. Stop selling: take the subscriptions' prices out in the **Purchases** step, build, and start the new server. Leave the payment settings in.
 2. In the server's folder, see how many there are. This changes nothing:
@@ -91,10 +107,25 @@ What a player subscribes to on one device they have on the others, and can cance
 
 Run it as the user the server runs as, with the server's environment: `PLACEWRIGHT_DATA_URL`, if you keep the database's address there. With several machines, run it on one that runs game servers, not on the coordinator's. If you took the payment settings out of `server.toml` already, name the file with `--payments payments.toml`.
 
+**The single-player game:** taking the relay down cancels nothing, and then nobody can cancel in the game. Before you do:
+
+1. Stop selling: take the subscriptions' prices out in the **Purchases** step, and deploy the relay again.
+2. On your computer, with your PayPal secret at hand, see how many there are. This changes nothing:
+
+   ```powershell
+   $env:PLACEWRIGHT_PAYPAL_SECRET = "<your app's secret>"
+   placewright-cli cancel-subscriptions placewright.toml
+   ```
+
+3. Give it again with `--yes`. It cancels them all at PayPal. Players keep what they paid for to the end of the month, and nothing is refunded.
+4. If it names any that are left, give it again later. Take the relay down once none is left.
+
+It finds those begun with the project's PayPal app and mode, live or sandbox, so keep the project as it is until then.
+
 ## Good to know
 
 - A hosted game's server gives what was bought only after PayPal or Google says that it was paid, never on the client's word.
-- What was bought in the **single-player game** is in the player's save alone. A lost save loses it.
+- What was bought in the **single-player game** is in the player's save alone. A lost save loses it, and a [subscription](#in-the-single-player-game) goes on being charged.
 - A **guest** who loses their key loses what they bought. Offer another [way to log in](login.md) in a game that sells.
 - A payment that takes time, as one in cash through Google Play, is given when it is paid, also if the player is away meanwhile.
 - A refund takes nothing back in the game, but for a subscription.

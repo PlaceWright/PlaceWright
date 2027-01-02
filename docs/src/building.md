@@ -6,6 +6,7 @@ You need [Git](https://git-scm.com), [Rust](https://rustup.rs) (the version in `
 git clone https://github.com/PlaceWright/PlaceWright
 cd PlaceWright
 cargo run -p placewright-wizard              # the wizard
+cargo run -p placewright-editor              # the editor, at its beginning: it looks and changes nothing
 cargo run -p placewright-cli -- help         # the command
 bash scripts/fill-runtimes.sh                # the runtimes that games are built from
 ```

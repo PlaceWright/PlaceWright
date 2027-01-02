@@ -4,27 +4,24 @@ use std::sync::Arc;
 
 use placewright_client::Client;
 use placewright_render::{
-    Automatic, Camera, Color, Detail, Frame, FrameTimes, Image, Left, Lighting, Pointer, Post,
-    Quality, Renderer, Runner, Transform,
+    Automatic, Camera, Detail, Frame, FrameTimes, Image, Left, Pointer, Quality, Renderer, Runner,
+    Transform,
 };
 use placewright_scene::cursors::{ARROW, HAND};
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::{Adornments, EffectsCache, TerrainCache};
 use placewright_simulation::pace::Pace;
 
 use crate::display::Display;
 use crate::loading::IMAGE_WAIT;
 use crate::mouse::Mouse;
+use crate::scenery::{Scenery, Seen};
 use crate::work::{Budget, Work};
 
 /// The least time a frame gives to decoding what has come, and again to giving it to the
 /// renderer, in seconds. Scripts that keep a frame busy for long, as a game's do while it
 /// starts, would else leave a character plain for as long as they do. **Proposed.**
 const LEAST_FEEDING: f64 = 0.002;
-
-/// What is shown until there is a sky to draw, and behind a loading screen.
-const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
 /// The longest a frame is taken to have lasted, in seconds, however long it did.
 const LONGEST_FRAME: f64 = 0.25;
@@ -76,10 +73,7 @@ pub struct WorldView {
     pub images: Option<ImageFeed>,
     /// The interface as it was last painted.
     gui: GuiPainter,
-    /// The terrain's mesh, kept while the terrain stays the same.
-    terrain: TerrainCache,
-    effects: EffectsCache,
-    adornments: Adornments,
+    scenery: Scenery,
     pace: Pace,
     /// The clock's reading at the last frame, and how long after the one before it
     /// that frame is taken to have come.
@@ -112,9 +106,7 @@ impl WorldView {
         WorldView {
             images,
             gui: GuiPainter::new(),
-            terrain: TerrainCache::new(),
-            effects: EffectsCache::new(),
-            adornments: Adornments::default(),
+            scenery: Scenery::default(),
             pace: Pace::default(),
             last_frame: None,
             passed: 0.0,
@@ -135,7 +127,7 @@ impl WorldView {
     /// Has the terrain meshed with `runner`, in at most `at_once` pieces of work at a time,
     /// beside the frames and not in them.
     pub fn mesh_with(&mut self, runner: Runner, at_once: usize) {
-        self.terrain.set_runner(runner, at_once);
+        self.scenery.mesh_with(runner, at_once);
     }
 
     /// Hears that pictures are given to `renderer` from now on, which holds nothing, as after
@@ -145,7 +137,7 @@ impl WorldView {
             images.renew(renderer.takes_blocks());
         }
         self.gui.renew();
-        self.adornments.renew();
+        self.scenery.renew();
         self.cursors_given = false;
         self.graphics_left = Left::UNKNOWN;
     }
@@ -301,7 +293,7 @@ impl WorldView {
         let mut frame = meter.part("picture and terrain mesh", || {
             self.read(client, shot, passed, &mut budget.in_turn(meshing))
         });
-        let mut warnings: Vec<String> = self.terrain.take_warning().into_iter().collect();
+        let mut warnings: Vec<String> = self.scenery.take_warning().into_iter().collect();
         if let Some(images) = &mut self.images {
             frame.gui = meter.part("interface", || {
                 let mut gui = client.runtime.gui();
@@ -314,7 +306,7 @@ impl WorldView {
                 placewright_scene::viewports(&model, &self.gui.views())
             });
         }
-        self.adornments.deliver(renderer);
+        self.scenery.deliver(renderer);
         let feeding = self.may(client, Work::Images);
         if let Some(images) = &mut self.images {
             // An image asked for now is drawn once it has come; until then its surface
@@ -364,29 +356,21 @@ impl WorldView {
     ) -> Frame {
         let asked = client.take_effect_commands();
         let model = client.runtime.model().borrow();
-        let (blocks, highlights) = placewright_scene::kept_blocks(&model);
-        let effects = self.effects.read(&model, &shot.camera, passed, &asked);
-        let time = client.runtime.time();
-        let fonts = &mut client.runtime.gui().fonts;
-        let adorns = self
-            .adornments
-            .read(&model, &client.runtime.wires(), fonts, &shot.camera);
-        client.runtime.set_handles(self.adornments.take_handles());
-        Frame {
-            clear: BACKGROUND,
+        let seen = Seen {
+            model: &model,
+            wires: &client.runtime.wires(),
+            fonts: &mut client.runtime.gui().fonts,
             camera: shot.camera,
-            lighting: placewright_scene::lighting(&model),
-            blocks,
-            highlights,
-            terrain: self.terrain.read_within(&model, more),
-            time,
+            time: client.runtime.time(),
+            passed,
+            asked: &asked,
+        };
+        let frame = self.scenery.read(seen, more);
+        client.runtime.set_handles(self.scenery.take_handles());
+        Frame {
             vignette: placewright_scene::death_vignette(client.dying()),
-            effects,
-            adorns,
-            post: placewright_scene::post(&model, time),
-            gui: Vec::new(),
-            viewports: Vec::new(),
             pointer: shot.pointer,
+            ..frame
         }
     }
 
@@ -394,7 +378,7 @@ impl WorldView {
     fn has(&self, client: &Client, work: Work) -> bool {
         match work {
             Work::Body => client.terrain_waiting() > 0,
-            Work::Mesh => self.terrain.waiting() > 0,
+            Work::Mesh => self.scenery.terrain_waiting() > 0,
             Work::Images => self.images_left() > 0,
             Work::Graphics => self.graphics_left() > 0,
         }
@@ -407,8 +391,7 @@ impl WorldView {
 
     /// Has the terrain and the effects drawn in this much detail.
     pub fn set_detail(&mut self, detail: &Detail) {
-        self.terrain.set_detail(detail);
-        self.effects.set_detail(detail);
+        self.scenery.set_detail(detail);
     }
 
     /// The player chose how much detail is drawn: `automatic`, the renderer and this go by
@@ -476,7 +459,7 @@ impl WorldView {
 
     /// How many chunks of the terrain wait to be meshed or to have their body built.
     pub fn terrain_left(&self, client: &Client) -> usize {
-        client.terrain_waiting() + self.terrain.waiting()
+        client.terrain_waiting() + self.scenery.terrain_waiting()
     }
 
     /// How many pieces of what the last picture needed the renderer had still to
@@ -504,24 +487,4 @@ pub fn camera(client: &Client) -> Option<Camera> {
         parallel: view.parallel,
         takes_in: view.takes_in,
     })
-}
-
-/// The picture of nothing: what is shown behind a loading screen.
-pub fn empty_frame() -> Frame {
-    Frame {
-        clear: BACKGROUND,
-        camera: Camera::default(),
-        lighting: Lighting::default(),
-        blocks: Vec::new().into(),
-        highlights: Vec::new(),
-        terrain: None,
-        time: 0.0,
-        vignette: None,
-        effects: None,
-        adorns: Vec::new(),
-        post: Post::default(),
-        gui: Vec::new(),
-        viewports: Vec::new(),
-        pointer: None,
-    }
 }

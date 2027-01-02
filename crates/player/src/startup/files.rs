@@ -33,8 +33,8 @@ pub fn animations(files: &[(String, String)]) -> Result<Vec<(String, Clip)>, Str
 /// `assets/animations`, and `animations/classic/idle.rbxm` and so on for an R6
 /// character, made in Studio and saved as `.rbxm` or `.rbxmx`. One that is
 /// absent keeps the bundled clip.
-pub fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
-    let folder = Path::new(place).with_file_name("animations");
+pub fn own_default_animations(game: &Path) -> Result<Vec<(String, Clip)>, String> {
+    let folder = game.join("animations");
     let mut clips = Vec::new();
     for (id, _) in bundled::CLIP_TEXTS {
         let name = id.trim_start_matches("placewright://animations/");

@@ -6,10 +6,11 @@ Most of what games use of Roblox's engine is built. The best way to know about y
 
 | Area | What is there |
 |---|---|
+| Places | `.rbxl` and `.rbxlx` files, and [Rojo projects](project-file.md#a-place-that-is-a-folder) without Rojo, with their world in the project or [in a place file](project-file.md#code-in-a-folder-world-in-a-place-file) |
 | Scripts | `Script`, `LocalScript`, `ModuleScript`, `task`, remotes and bindables, attributes, tags, Actors |
 | World | Parts, meshes, unions, terrain with water, materials and variants, lighting, sky, post effects, streaming |
 | Physics | Welds, constraints and movers, collision groups, touch events, ray casts and overlaps, pathfinding |
-| Characters | R6 and R15, `Humanoid`, animation, `IKControl`, tools, seats and vehicles, clothing and accessories |
+| Characters | R6 and R15, `Humanoid`, animation, emotes, `IKControl`, tools, seats and vehicles, clothing and accessories |
 | Players | Spawns, teams, `leaderstats`, chat, teleports between your places |
 | Interface | `ScreenGui`, `SurfaceGui`, `BillboardGui`, layouts, viewports, videos, click detectors, prompts, highlights |
 | Input and camera | Keyboard, mouse, touch and gamepads, every camera type |
@@ -54,7 +55,7 @@ Test your own game with your own accounts, as with any engine. Each service has 
 | If your game has | Test it |
 |---|---|
 | PayPal | In PayPal's sandbox, then with one real payment of your own |
-| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox, and as a Google Play licence tester: subscribe, let a month pass, cancel, and see the sale in the admin panel |
+| [Subscriptions](purchases.md#subscriptions) | In PayPal's sandbox, and as a Google Play licence tester: subscribe, let a month pass, cancel, and see the sale in the admin panel. In the single-player game, also go offline and past the end of the month |
 | Google Play purchases | As a [licence tester](purchases.md#try-it), who pays with test cards |
 | Steam or Google Login | With a real account, on each system you make the game for |
 | An Android app | In Google Play's [internal testing](android.md#publish-on-google-play), on a real phone |
@@ -65,4 +66,4 @@ PlaceWright's own tests use stand-ins for PayPal, Steam and Google Login, test G
 
 ## Only open places you trust
 
-A place file made to do harm may crash PlaceWright, and its scripts run when you play it. Build only from places you trust.
+A place made to do harm may crash PlaceWright, and its scripts run when you play it. A Rojo project can also name files outside its own folder. Build only from places you trust.

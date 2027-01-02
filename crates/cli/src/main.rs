@@ -10,6 +10,7 @@ mod pack;
 mod project;
 mod run;
 mod store_page;
+mod subscriptions;
 mod tree;
 mod upload;
 
@@ -19,13 +20,14 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use placewright_core::DataModel;
-use placewright_place::{Report, SkipReason};
+use placewright_place::SkipReason;
+use placewright_project::{Alone, Opened};
 
 const USAGE: &str = "\
 usage: placewright-cli <command> [arguments]
 
 commands:
-  tree <place> [--properties]   print the instance tree of a place file
+  tree <place> [--properties]   print the instance tree of a place
   run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]
       [--animation <id>=<file.rbxm>]...
                                 load a place, start its scripts and the given
@@ -55,7 +57,7 @@ commands:
                                 --place gives another's id
   check <placewright.toml | place>
                                 read a project file and its places, or a place
-                                file alone, and say what they hold: services,
+                                alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
   build <placewright.toml> [--out <folder>] [--runtimes <folder>]
@@ -90,13 +92,20 @@ commands:
                                 --send sends the page to each app, by the key that
                                 upload has. --replace lets it take the place of
                                 what somebody put there in Play Console
+  cancel-subscriptions <placewright.toml> [--yes]
+                                say how many subscriptions begun in the single-player
+                                game may still be charged for, and with --yes cancel
+                                them all at PayPal. Its secret is given as
+                                PLACEWRIGHT_PAYPAL_SECRET. A hosted game's are
+                                cancelled by its server's `subscriptions cancel-all`
   build-id                      print this build's id, which the runtimes and
                                 every pack this packager makes must match
   serve <folder> [--port N]     serve a folder over HTTP on 127.0.0.1 until
                                 stopped, for reading a pack from it
   help                          print this text
 
-<place> is a binary (.rbxl) or XML (.rbxlx) place file.";
+<place> is a binary (.rbxl) or XML (.rbxlx) place file, or a Rojo project: its
+.project.json, or a folder with a default.project.json.";
 
 /// Why the command stopped.
 #[derive(Debug)]
@@ -160,6 +169,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "check" => project::check(rest),
         "build" => project::build(rest),
         "upload" => upload::command(rest),
+        "cancel-subscriptions" => subscriptions::command(rest),
         "store-page" => store_page::command(rest),
         "build-id" => print(&format!("{}\n", placewright_roles::BUILD_ID)),
         "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),
@@ -183,20 +193,26 @@ pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CliError> {
     placewright_assets::disk::read(path).map_err(CliError::failed)
 }
 
-/// Reads and loads a place file. Every command that takes a place goes through here.
-pub(crate) fn load_place(path: &str) -> Result<(DataModel, Report), CliError> {
-    let bytes = read_file(path)?;
+/// Opens a place, saying on standard error what is to be warned of. Every command that
+/// takes a place goes through here.
+pub(crate) fn load_place(alone: &Alone) -> Result<DataModel, CliError> {
     let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load_with_report(&bytes, &classes)
-        .map_err(|error| CliError::failed(format!("cannot load `{path}`: {error}")))
+    let opened = alone
+        .open(&classes)
+        .map_err(|problem| CliError::failed(problem.to_string()))?;
+    for warning in &opened.warnings {
+        eprintln!("placewright: warning: {warning}");
+    }
+    note_skipped(&opened);
+    Ok(opened.model)
 }
 
 /// Says on standard error what the loader left out, in one line.
-pub(crate) fn note_skipped(report: &Report) {
-    if report.skipped.is_empty() {
+fn note_skipped(opened: &Opened) {
+    if opened.skipped.is_empty() {
         return;
     }
-    let list: Vec<String> = report
+    let list: Vec<String> = opened
         .skipped
         .iter()
         .map(|skipped| {

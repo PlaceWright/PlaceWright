@@ -106,6 +106,14 @@ pub(crate) fn export(args: &[String]) -> Result<(), CliError> {
             "`{place}` is a place file already, and no project folder"
         )));
     }
+    // The folder alone would be a place without its world, which nobody means to open.
+    if let Some(world) = placewright_project::alone(&place).world {
+        return Err(CliError::failed(format!(
+            "`{}` takes its world from `{}`, and the two cannot be exported as one place yet",
+            place.display(),
+            world.display()
+        )));
+    }
     let failed = |why: placewright_project::Problem| CliError::failed(why.to_string());
     let mut project = placewright_project::read(&place).map_err(failed)?;
     let classes = Rc::new(placewright_classdata::class_db());

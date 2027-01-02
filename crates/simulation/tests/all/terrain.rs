@@ -1,7 +1,7 @@
 //! A script's ray cast through the simulation finds the terrain of
 //! `fixtures/places/04-terrain` and names the material it hits, as Studio's does.
 use placewright_testkit::places::{self, TERRAIN};
-use placewright_testkit::world::World;
+use placewright_testworld::World;
 
 #[test]
 fn a_script_ray_down_names_the_terrain_and_its_material() {

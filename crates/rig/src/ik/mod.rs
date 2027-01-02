@@ -20,6 +20,7 @@ use placewright_core::value::{slerp, CFrame};
 use placewright_core::{DataModel, InstanceId};
 
 use crate::pose::JointPose;
+pub use limit::standard_limit;
 use links::{is_finite, Links, CLASS, DEEPEST};
 use solver::{solve, Goal, Node, Task};
 

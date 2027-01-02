@@ -47,6 +47,18 @@ to_main() {
     git -C "$(path_of "$1")" clean -q -fd
 }
 
+# Deletes what newer builds took the place of, which Cargo never does. What the next build needs
+# stays, so nothing is written again for it.
+prune() {
+    local python
+    for python in python3 python py; do
+        if "$python" -c '' 2>/dev/null; then
+            "$python" "$ROOT/scripts/prune-target.py" "$(path_of "$1")/target" >&2 || true
+            return
+        fi
+    done
+}
+
 # Builds what the check builds, and runs no test.
 warm() {
     bash "$(path_of "$1")/scripts/check.sh" --warm
@@ -97,6 +109,7 @@ give)
         exit 1
     fi
     to_main "$k"
+    prune "$k"
     rmdir "$(mark_of "$k")" 2>/dev/null || true
     echo "pool-$k: free"
     ;;

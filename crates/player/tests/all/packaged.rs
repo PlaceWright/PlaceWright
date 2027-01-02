@@ -100,7 +100,7 @@ fn runtimes(dir: &Path) -> outputs::Runtimes {
     });
     std::fs::create_dir_all(&platform).unwrap();
     let player = Path::new(env!("CARGO_BIN_EXE_placewright-player"));
-    std::fs::copy(player, platform.join(player.file_name().unwrap())).unwrap();
+    placewright_testkit::process::place_program(player, platform.join(player.file_name().unwrap()));
     outputs::Runtimes { folder }
 }
 
@@ -171,7 +171,7 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     built.game.index.options.player_list = false;
     let beside = folder("beside");
     let program = beside.join("Packed-Baseplate.exe");
-    std::fs::copy(player, &program).unwrap();
+    placewright_testkit::process::place_program(player, &program);
     std::fs::write(program.with_extension("pwpack"), built.game.bundle()).unwrap();
     let bare = play(&beside, &program, &[]);
 

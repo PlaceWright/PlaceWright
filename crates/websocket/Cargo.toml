@@ -18,7 +18,8 @@ tokio-tungstenite.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 
 [dev-dependencies]
-placewright-transport = { workspace = true, features = ["conformance"] }
+placewright-unify.workspace = true
+placewright-transport.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "io-util"] }
 
 [lints]

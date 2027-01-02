@@ -22,8 +22,10 @@ placewright-mesh.workspace = true
 placewright-sound.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-transport.workspace = true
-placewright-testkit = { workspace = true, features = ["world"] }
+placewright-testkit.workspace = true
+placewright-testworld.workspace = true
 placewright-place.workspace = true
 
 [lints]

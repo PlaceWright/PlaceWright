@@ -29,7 +29,7 @@ use placewright_login::Desk;
 use placewright_native::files::{make_folder, read_text};
 use placewright_native::machine;
 use placewright_netstore::PostgresUserRecords;
-use placewright_payments::Till;
+use placewright_payments::{Internet, Till};
 use placewright_roles::{
     Coordinator, DataStore, GameId, HostSettings, InProcessCoordinator, InProcessLauncher, Logins,
     PlaceId, ServerAddress, ServerId, ServerNotice, UserRecords, WhenEmpty,
@@ -53,7 +53,6 @@ use crate::commands::panel::Answering;
 use crate::commands::panel_data::{self, Sources};
 use crate::commands::panel_seen::Seen;
 use crate::commands::place::{from_env, read_till, DATA_URL_VAR, PAYMENTS_VAR, REDIS_URL_VAR};
-use crate::commands::renewing::{self, Renewing};
 use crate::commands::start::{self, AdminPanel, Serving};
 use crate::commands::stop::Stop;
 use crate::commands::version::version;
@@ -61,6 +60,7 @@ use crate::commands::{flags, pack};
 use crate::launcher::child::{self, ChildSetup};
 use crate::launcher::ports::{PortPool, PortRange};
 use placewright_server::face::{Asked, Face, Files, PRIVACY_POLICY};
+use placewright_server::renewing::{self, Renewing};
 use restart::{Before, End};
 
 /// The most players one server takes unless `--max-players` or the pack says otherwise.
@@ -626,7 +626,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
 fn save_of(options: &Options) -> Result<PathBuf, String> {
     let save = match (&options.save, &options.place) {
         (Some(folder), _) => PathBuf::from(folder),
-        (None, Some(place)) => place_save_folder(place)?,
+        (None, Some(place)) => place_save_folder(&placewright_project::name_of(place.as_ref()))?,
         (None, None) => place_save_folder(options.command.name())?,
     };
     make_folder(&save)?;
@@ -1043,11 +1043,11 @@ fn admin_panel(
     })
 }
 
-/// The game's name: what its pack says, or the place file's.
+/// The game's name: what its pack says, or the place's.
 fn name_of(pack: Option<&Path>, places: &Places) -> String {
-    let named = pack.and_then(pack::game_of).or_else(|| {
-        let file = pack?.file_stem()?;
-        Some(file.to_string_lossy().into_owned())
+    let named = pack.and_then(|pack| {
+        let place = || Some(placewright_project::name_of(pack)).filter(|name| !name.is_empty());
+        pack::game_of(pack).or_else(place)
     });
     named.unwrap_or_else(|| format!("Game {}", places.game))
 }
@@ -1370,6 +1370,9 @@ fn child_setup(
     })
 }
 
+/// How often it is looked which subscriptions are due.
+const RENEWS_EVERY: Duration = Duration::from_secs(60);
+
 /// Looks after the game's subscriptions while this runs, if players can pay for any.
 fn renewing(
     setup: &ChildSetup,
@@ -1377,7 +1380,11 @@ fn renewing(
     data: Opens<dyn DataStore>,
 ) -> Result<Option<Renewing>, String> {
     match &setup.payments {
-        Some(file) => renewing::start(read_till(file)?, game, data),
+        Some(file) => {
+            let till = read_till(file)?;
+            let open = move || till.renewers(|_| Box::<Internet>::default());
+            renewing::start(open, RENEWS_EVERY, game, data)
+        }
         None => Ok(None),
     }
 }

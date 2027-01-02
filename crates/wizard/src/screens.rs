@@ -26,6 +26,8 @@ use crate::style;
 pub trait Dialogs {
     /// Place files to add.
     fn pick_places(&mut self) -> Vec<PathBuf>;
+    /// The place file to take a place's world from.
+    fn pick_world(&mut self) -> Option<PathBuf>;
     /// A project file to open.
     fn pick_project(&mut self) -> Option<PathBuf>;
     /// Where to save the project file.

@@ -210,12 +210,14 @@ fn shot(folder: &Path, number: &str) -> PathBuf {
     folder.join(format!("{number}.png"))
 }
 
-/// The start place where the player finds the project's assets, which are in a folder beside
-/// it: where it is, or put there for this run.
+/// The start place where the player finds the project's assets: where it is, or for a place
+/// file, put for this run where they are in a folder beside it. A project folder stays where
+/// its files are, and the player finds the assets by the game's own project file.
 fn with_assets(project: &Project, work: &Path) -> Result<PathBuf, String> {
     let place = project.place_path(project.start_place());
     let assets = project.assets_folder();
-    if !assets.is_dir() || assets == place.with_file_name(DEFAULT_ASSETS) {
+    let folder = placewright_project::is_project(&place);
+    if folder || !assets.is_dir() || assets == place.with_file_name(DEFAULT_ASSETS) {
         return Ok(place);
     }
     let to = work.join(place.file_name().unwrap_or_default());

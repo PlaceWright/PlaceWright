@@ -14,7 +14,13 @@ use crate::samples::{fixtures, sample};
 
 /// A project of a test's own: each file, by its path, and what is in it.
 pub fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = folder(env!("CARGO_TARGET_TMPDIR"), "projects", name);
+    // Each test has a folder of its own, since tests run at once and may use one name.
+    let test = std::thread::current().name().unwrap().replace("::", "-");
+    let dir = folder(
+        env!("CARGO_TARGET_TMPDIR"),
+        "projects",
+        &format!("{test}/{name}"),
+    );
     for (path, text) in files {
         let path = dir.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

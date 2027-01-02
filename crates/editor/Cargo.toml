@@ -1,0 +1,43 @@
+[package]
+name = "placewright-editor"
+description = "The editor: a window that shows a place's world, its tree and its properties."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-assets.workspace = true
+placewright-classdata.workspace = true
+placewright-client.workspace = true
+placewright-core.workspace = true
+placewright-gui.workspace = true
+placewright-native.workspace = true
+placewright-pack.workspace = true
+placewright-place.workspace = true
+placewright-project.workspace = true
+placewright-render.workspace = true
+placewright-roles.workspace = true
+placewright-scene.workspace = true
+placewright-view.workspace = true
+# The window is `winit`'s and its layout `egui`'s; the engine's renderer draws both it and
+# the world. `eframe` is not used: it draws with a `wgpu` of its own version, which cannot
+# share the renderer's device.
+egui.workspace = true
+egui-winit.workspace = true
+winit.workspace = true
+pollster.workspace = true
+rfd.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+placewright-unify.workspace = true
+placewright-script.workspace = true
+placewright-server.workspace = true
+placewright-testkit.workspace = true
+placewright-ticket.workspace = true
+placewright-transport.workspace = true
+
+[lints]
+workspace = true

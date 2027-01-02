@@ -9,7 +9,11 @@ use std::time::{Duration, Instant};
 use placewright_assets::{disk, FileFetch, Piece, BUNDLE_EXTENSION};
 use placewright_native::loose;
 use placewright_pack::ids::{self, GAME_ICON, START_PLACE};
-use placewright_pack::{Fetch, Index, Loaded, Loader, Location, MemoryFetch, Saves, Side};
+use placewright_pack::{
+    Fetch, Index, Loaded, Loader, Location, MemoryFetch, PackBuilder, Saves, Side,
+};
+use placewright_place::Unions;
+use placewright_project::{Alone, Problem};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{PlaceId, BUILD_ID};
 
@@ -269,6 +273,29 @@ pub fn place(found: &Found, place: Option<PlaceId>) -> Result<Vec<u8>, String> {
     place.map_err(|error| format!("cannot read the game's {name}: {error}"))
 }
 
+/// Where what a place played with no pack needs is.
+pub fn around(alone: &Alone) -> loose::Around {
+    loose::Around {
+        name: alone.name.clone(),
+        assets: alone.assets.clone(),
+        game: alone.game.clone(),
+    }
+}
+
+/// Adds what a place played with no pack shows to the engine's own pack.
+fn add_place(builder: &mut PackBuilder, place: &Path) -> Result<(), String> {
+    let alone = placewright_project::alone(place);
+    let said = |problem: Problem| problem.to_string();
+    let mut unions = Unions::default();
+    // The place is opened again only for its unions, of which most places have none.
+    if alone.may_hold_unions().map_err(said)? {
+        let classes = Rc::new(placewright_classdata::class_db());
+        let mut model = alone.open(&classes).map_err(said)?.model;
+        unions = loose::mesh_unions(&mut model, &alone.assets);
+    }
+    loose::add_place(builder, &around(&alone), &unions)
+}
+
 /// What the window and every join need of the game's client content, read away
 /// from the window, on a thread of its own, as it opens: the engine's own pack when
 /// the game has none, the default clips and the game's icon.
@@ -285,8 +312,8 @@ impl Content {
     /// Reads the content of the pack found, or makes the engine's own pack if there
     /// is none. Takes a while: the engine's pack compresses its images.
     ///
-    /// `place` is a place file played with no pack: its unions' meshes and the files of
-    /// the assets folder beside it go in the engine's pack, so they are drawn.
+    /// `place` is a place played with no pack: its unions' meshes and the files of its
+    /// assets folder go in the engine's pack, so they are drawn.
     pub fn read(found: Option<&Found>, place: Option<&Path>) -> Result<Content, String> {
         let started = Instant::now();
         let built_in = match found {
@@ -294,10 +321,7 @@ impl Content {
             None => Some(placewright_assets::built_in_files(
                 BUILD_ID,
                 Side::Client,
-                |builder| {
-                    let classes = Rc::new(placewright_classdata::class_db());
-                    place.map_or(Ok(()), |place| loose::add_place(builder, place, &classes))
-                },
+                |builder| place.map_or(Ok(()), |place| add_place(builder, place)),
             )?),
         };
         let mut content = Content {

@@ -1,11 +1,12 @@
-//! A camera flown by hand, for looking round a place during development.
+//! A camera flown by hand, for looking round a place: the player's during development, and
+//! the editor's.
 //!
-//! This is not the game's camera: no script sees it or moves it. It goes when the
-//! camera scripts drive the picture.
+//! This is not the game's camera: no script sees it or moves it. In the player it goes when
+//! the camera scripts drive the picture.
 
 use placewright_render::{Camera, Transform};
 
-/// Studs flown in a second.
+/// Studs flown in a second, until told otherwise.
 const SPEED: f32 = 32.0;
 /// How many times faster with the fast control held.
 const FAST: f32 = 5.0;
@@ -24,6 +25,7 @@ pub enum Control {
     Up,
     Down,
     Fast,
+    Slow,
     /// While held, moving the mouse turns the camera.
     Look,
 }
@@ -36,7 +38,8 @@ pub struct FlyCamera {
     /// The tilt, in radians. More looks up.
     pitch: f32,
     field_of_view: f32,
-    held: [bool; 8],
+    speed: f32,
+    held: [bool; 9],
 }
 
 impl FlyCamera {
@@ -48,6 +51,13 @@ impl FlyCamera {
             target[2] - position[2],
         ];
         Self::along(position, look, Camera::default().field_of_view)
+    }
+
+    /// A camera where another is, looking where it looks. It stands upright whatever that one
+    /// does.
+    pub fn from_camera(camera: &Camera) -> Self {
+        let at = &camera.transform;
+        Self::along(at.position, at.look(), camera.field_of_view)
     }
 
     fn along(position: [f32; 3], look: [f32; 3], field_of_view: f32) -> Self {
@@ -63,7 +73,8 @@ impl FlyCamera {
             yaw,
             pitch: look[1].atan2(flat).clamp(-STEEPEST, STEEPEST),
             field_of_view,
-            held: [false; 8],
+            speed: SPEED,
+            held: [false; 9],
         }
     }
 
@@ -95,7 +106,33 @@ impl FlyCamera {
 
     /// Lets go of everything, as when the window loses the keyboard.
     pub fn release_all(&mut self) {
-        self.held = [false; 8];
+        self.held = [false; 9];
+    }
+
+    /// Flies this many studs in a second from now on.
+    pub fn set_speed(&mut self, speed: f32) {
+        self.speed = speed;
+    }
+
+    /// Whether it is being flown, so that the picture changes from frame to frame.
+    pub fn is_flying(&self) -> bool {
+        use Control::{Back, Down, Forward, Left, Right, Up};
+        [Forward, Back, Left, Right, Up, Down]
+            .into_iter()
+            .any(|control| self.holding(control))
+    }
+
+    /// Moves it at once, so many studs to its right, up and ahead, as it sees them.
+    pub fn slide(&mut self, [right, up, ahead]: [f32; 3]) {
+        let to = self.camera().transform;
+        self.position = to.point_to_world([right, up, -ahead]);
+    }
+
+    /// Backs off the way it looks until a ball is in the middle of the picture, whole.
+    pub fn show_ball(&mut self, middle: [f32; 3], radius: f32) {
+        let half = (self.field_of_view.to_radians() / 2.0).sin().max(0.01);
+        self.position = middle;
+        self.slide([0.0, 0.0, -radius / half]);
     }
 
     fn holding(&self, control: Control) -> bool {
@@ -130,13 +167,13 @@ impl FlyCamera {
         if length < 1e-6 {
             return;
         }
-        let fast = if self.holding(Control::Fast) {
-            FAST
-        } else {
-            1.0
+        let fast = match (self.holding(Control::Fast), self.holding(Control::Slow)) {
+            (true, _) => FAST,
+            (_, true) => 1.0 / FAST,
+            _ => 1.0,
         };
         // Two controls at once fly no faster than one.
-        let scale = SPEED * fast * seconds / length.max(1.0);
+        let scale = self.speed * fast * seconds / length.max(1.0);
         for (at, by) in self.position.iter_mut().zip(&mut step) {
             *at += *by * scale;
         }
@@ -231,6 +268,28 @@ mod tests {
         assert!(close(
             fly.camera().transform.position,
             [SPEED * FAST, SPEED, -SPEED / 2.0]
+        ));
+    }
+
+    #[test]
+    fn it_takes_up_where_another_looks_and_backs_off_to_show_a_ball() {
+        let first = FlyCamera::looking_at([5.0, 9.0, 2.0], [0.0; 3]).camera();
+        let mut fly = FlyCamera::from_camera(&first);
+        let camera = fly.camera();
+        assert!(close(camera.transform.look(), first.transform.look()));
+        assert_eq!(camera.transform.position, first.transform.position);
+
+        fly.show_ball([10.0, 0.0, 0.0], 2.0);
+        let camera = fly.camera().transform;
+        assert!(close(camera.look(), first.transform.look()));
+        let away = camera.position;
+        let far = ((away[0] - 10.0).powi(2) + away[1].powi(2) + away[2].powi(2)).sqrt();
+        let half = (Camera::default().field_of_view.to_radians() / 2.0).sin();
+        assert!((far - 2.0 / half).abs() < 1e-3);
+        // What it looks at is still ahead of it.
+        assert!(close(
+            camera.point_to_world([0.0, 0.0, -far]),
+            [10.0, 0.0, 0.0]
         ));
     }
 

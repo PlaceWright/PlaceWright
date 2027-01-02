@@ -76,6 +76,7 @@ static METHOD_CLASSES: LazyLock<FxHashMap<&str, Vec<&str>>> = LazyLock::new(|| {
         .chain(crate::world::wires::methods())
         .chain(crate::characters::methods())
         .chain(crate::characters::wraps::WAITING)
+        .chain(crate::characters::emotes::WAITING)
         .chain(crate::teleport::methods())
         .chain(crate::interface::methods())
         .chain(crate::camera::methods())

@@ -38,7 +38,7 @@ fn offered() -> Vec<Choice> {
 fn wizard_for(folder: &Path, runtimes: &Path, choice: Choice) -> Wizard {
     let (single, client, server, browser, hosting) = choice;
     let mut wizard = Wizard::new();
-    wizard.set_effort(Effort::Quick);
+    wizard.set_effort(Effort::Bare);
     wizard.start_new();
     wizard
         .add_place(&common::small_place(folder, "Game.rbxlx"))
@@ -276,7 +276,7 @@ fn how_far_a_build_is_never_goes_back() {
     let from = placewright_packager::outputs::Runtimes { folder: runtimes };
     let mut said = vec![Said::At(Stage::Runtimes, "Compiling".to_owned())];
     let out = folder.join("build");
-    placewright_wizard::build::run(&project, &from, &out, Effort::Quick, &mut |one| {
+    placewright_wizard::build::run(&project, &from, &out, Effort::Bare, &mut |one| {
         said.push(one);
     })
     .unwrap();

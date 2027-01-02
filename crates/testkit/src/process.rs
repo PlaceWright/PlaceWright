@@ -119,6 +119,15 @@ pub fn small_program(windows: Option<OsString>) -> PathBuf {
         .join("hostname.exe")
 }
 
+/// Puts a program in a test's folder, to be run or read there and not written to: another
+/// name for the same file where there can be one, since programs are large.
+pub fn place_program(from: impl AsRef<Path>, to: impl AsRef<Path>) {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    if std::fs::hard_link(from, to).is_err() {
+        std::fs::copy(from, to).unwrap();
+    }
+}
+
 /// Keeps each line a process writes, as it comes.
 pub fn keep_lines(output: impl Read + Send + 'static) -> Arc<Mutex<Vec<String>>> {
     let said = Arc::new(Mutex::new(Vec::new()));

@@ -83,7 +83,11 @@ fn a_sample_is_the_same_place_in_one_file() {
 #[test]
 fn every_sample_is_in_the_list() {
     let entries = fs::read_dir(fixtures()).unwrap().map(Result::unwrap);
-    let folders = entries.filter(|entry| entry.file_type().unwrap().is_dir());
+    // A whole game is no sample of Rojo's format, but of ours: its places are its own test's.
+    let folders = entries.filter(|entry| {
+        let path = entry.path();
+        path.is_dir() && !path.join("placewright.toml").is_file()
+    });
     let mut names: Vec<_> = folders.map(|entry| entry.file_name()).collect();
     names.sort_unstable();
     assert_eq!(names, SAMPLES.map(|(name, _)| name));

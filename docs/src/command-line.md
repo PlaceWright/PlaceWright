@@ -1,6 +1,6 @@
 # Make a game from the command line
 
-`placewright-cli` does what the wizard does, from a project file. Write `placewright.toml` beside your place file:
+`placewright-cli` does what the wizard does, from a project file. Write `placewright.toml` beside your place file or Rojo project:
 
 ```toml
 [game]
@@ -30,7 +30,7 @@ placewright-cli help                      # every command and option
 
 | Command | Does |
 |---|---|
-| `check <placewright.toml or place>` | Reads the project and its places, or one place file, and says what they hold: scripts, each asset and where it stands, and what is missing |
+| `check <placewright.toml or place>` | Reads the project and its places, or one place, and says what they hold: scripts, each asset and where it stands, and what is missing |
 | `build <placewright.toml>` | Makes the outputs the project asks for. `--out <folder>` writes them elsewhere; `--runtimes <folder>` takes the runtimes from elsewhere. `--free-number` asks Google Play for a build number that is free |
 | `upload <placewright.toml>` | Sends what was built to [Google Play](#upload-to-google-play), to your testers |
 | `tree <place>` | Prints the place's instances. `--properties` adds their properties |
@@ -38,6 +38,8 @@ placewright-cli help                      # every command and option
 | `import <place> <folder>` | Writes a place file out as [a folder of text files](#keep-a-place-as-a-folder) |
 | `export <project> <file>` | Writes such a folder as [one place file](#make-a-place-file-from-a-folder) |
 | `serve <folder>` | Serves a folder over HTTP on this machine alone |
+
+`<place>` is a `.rbxl` or `.rbxlx` file, or a [Rojo project](project-file.md#a-place-that-is-a-folder): its `.project.json` or its folder. A project that a `placewright.toml` beside or above it gives a [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) is opened over that.
 
 `build` ends with a line for each thing it `made` and each it `skipped`, with why.
 
@@ -72,6 +74,8 @@ placewright-cli export my-game/default.project.json "My Game.rbxl"
 This writes the folder as one place file, to open in Roblox Studio. End the name in `.rbxl`, or in `.rbxlx` for a file in XML. It writes over a file of that name.
 
 You can give your `placewright.toml` in place of the `.project.json` file. It then writes the start place, or the one you name by its id with `--place <id>`.
+
+A folder that takes its [`world`](project-file.md#code-in-a-folder-world-in-a-place-file) from a place file cannot be exported yet: `export` stops and says so.
 
 It warns you of what a `.rbxl` file has no room for, such as the `CurrentCamera` of a `ViewportFrame`. A `.rbxlx` file keeps it.
 
@@ -113,6 +117,14 @@ placewright-cli store-page placewright.toml --send --key key.json
 | `--send` | Puts the page in Google Play, in each of your apps. What is there already is not sent again |
 | `--replace` | Lets it take the place of what you put there by hand in Play Console |
 | `--anew` | As for `upload` |
+
+## Cancel the single-player game's subscriptions
+
+```sh
+placewright-cli cancel-subscriptions placewright.toml
+```
+
+Before you [close the game or take its relay down](purchases.md#closing-your-game): says how many subscriptions begun in the single-player game may still be charged for, and with `--yes` cancels them all at PayPal. Give your app's secret in the environment variable `PLACEWRIGHT_PAYPAL_SECRET`. A hosted game's are cancelled by its server, below.
 
 ## The server's commands
 

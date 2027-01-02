@@ -6,4 +6,5 @@ pub mod erasing;
 pub mod face;
 pub mod hearing;
 pub mod relays;
+pub mod renewing;
 pub mod routes;

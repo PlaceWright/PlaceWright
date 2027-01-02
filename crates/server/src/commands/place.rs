@@ -302,17 +302,28 @@ pub fn run(options: &Options) -> Result<(), String> {
         let folder: &Path = path.as_ref();
         (model, Box::new(move || pack::loader(folder)))
     } else {
-        let (model, _, unions) = loose::open(path, &classes)?;
+        let alone = placewright_project::alone(path.as_ref());
+        let opened = alone.open(&classes).map_err(|why| why.to_string())?;
+        for warning in &opened.warnings {
+            eprintln!("placewright-server: warning: {warning}");
+        }
+        let mut model = opened.model;
+        let unions = loose::mesh_unions(&mut model, &alone.assets);
         for (name, why) in &unions.boxes {
             eprintln!("placewright-server: warning: {name} collides as its box: {why}");
         }
-        let beside = loose::beside(path, &unions, BUILD_ID)?;
+        let around = loose::Around {
+            name: alone.name,
+            assets: alone.assets,
+            game: alone.game,
+        };
+        let beside = loose::beside(&around, &unions, BUILD_ID)?;
         (model, Box::new(move || beside.loader()))
     };
 
     let save = match &options.save {
         Some(folder) => PathBuf::from(folder),
-        None => place_save_folder(path)?,
+        None => place_save_folder(&placewright_project::name_of(path.as_ref()))?,
     };
     // A database shared by game servers on many machines, or the save folder's file.
     let data: Box<dyn DataStore> = match &options.data_url {

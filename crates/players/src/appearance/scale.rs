@@ -171,6 +171,15 @@ fn of_head(head: f32) -> [f32; 3] {
     [head; 3]
 }
 
+/// Whether a body takes the size that numbers in its `Humanoid` say, and has any.
+pub(crate) fn is_sized(model: &DataModel, humanoid: InstanceId) -> bool {
+    let read = model.read(humanoid);
+    let has_number = |(name, _, _): (&str, _, _)| number(model, humanoid, name).is_some();
+    read.item_name("RigType").as_deref() == Some("R15")
+        && read.flag("AutomaticScalingEnabled", true)
+        && NUMBERS.into_iter().any(has_number)
+}
+
 /// Brings a body to the size its numbers say, if it is to follow them.
 pub(crate) fn refresh(model: &mut DataModel, humanoid: InstanceId) -> Result<(), Error> {
     let Some((character, root)) = root_part(model, humanoid) else {

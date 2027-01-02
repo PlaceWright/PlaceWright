@@ -4,7 +4,7 @@ use placewright_character::{build_character, CharacterSettings};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_testkit::tree;
-use placewright_testkit::world::{floor, World};
+use placewright_testworld::{floor, World};
 
 /// What every script here starts with: `part` makes a part under `Workspace`, and
 /// `check` fails the test with what was found when it is not what was expected.

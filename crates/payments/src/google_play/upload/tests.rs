@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use placewright_testkit::keys::RsaKey;
+use placewright_testkeys::RsaKey;
 
 use serde_json::json;
 

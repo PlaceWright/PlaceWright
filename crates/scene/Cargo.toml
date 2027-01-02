@@ -21,6 +21,7 @@ placewright-classdata.workspace = true
 rbx_types.workspace = true
 
 [dev-dependencies]
+placewright-unify.workspace = true
 placewright-testkit.workspace = true
 
 [lints]

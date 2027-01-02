@@ -1,5 +1,5 @@
 //! `placewright-cli check <placewright.toml | place>`: reads a project file, or a place
-//! file alone, and says what it found.
+//! alone, and says what it found.
 //!
 //! `placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
 //! [--free-number [--key <file>]]`: bakes
@@ -14,12 +14,13 @@ use placewright_pack::image::Effort;
 use placewright_packager::assets::{self, Seen};
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::project::{PlaceEntry, Saves};
-use placewright_packager::{project, Hosting, Progress, Project};
+use placewright_packager::report::inspect_with;
+use placewright_packager::{place_ids, project, Hosting, Progress, Project};
 use placewright_roles::BUILD_ID;
 
 use crate::{flags, CliError};
 
-/// Whether a path names a project file rather than a place.
+/// Whether a path names a game's project file rather than a place.
 fn is_project(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
@@ -78,7 +79,7 @@ pub(crate) fn read_project(path: &Path) -> Result<Project, CliError> {
 }
 
 /// Takes what the project file may not hold from the environment.
-fn give_secrets(project: &mut Project) {
+pub(crate) fn give_secrets(project: &mut Project) {
     project
         .purchases
         .take_secrets(|name| std::env::var(name).ok());
@@ -88,7 +89,9 @@ fn give_secrets(project: &mut Project) {
 pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     let (path, _) = arguments("check", args, false)?;
     if !is_project(&path) {
-        let (_, report) = placewright_packager::inspect(&path).map_err(CliError::failed)?;
+        let world = placewright_project::alone(&path).world;
+        let (_, report) =
+            inspect_with(&path, world.as_deref(), &mut |_| {}).map_err(CliError::failed)?;
         return crate::print(&report.to_string());
     }
     // Places whose ids are not known yet are what `check` helps with.
@@ -102,11 +105,14 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     let mut reports = Vec::new();
     for place in &project.places {
         let (_, report) =
-            placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
+            placewright_packager::inspect_entry(&project, place).map_err(CliError::failed)?;
         let _ = write!(text, "\n{}: {report}", named(place));
+        if let Some(stated) = place_ids::stated_otherwise(&project, place, &report) {
+            let _ = writeln!(text, "warning: {stated}");
+        }
         reports.push(report);
     }
-    let ids = placewright_packager::place_ids::report(&project, &reports);
+    let ids = place_ids::report(&project, &reports);
     if !ids.is_empty() {
         let _ = write!(text, "\n{ids}");
     }
@@ -168,9 +174,14 @@ fn describe(project: &Project) -> String {
     for place in &project.places {
         let _ = writeln!(
             text,
-            "{}: {}{}, at most {} players a server",
+            "{}: {}{}{}, at most {} players a server",
             named(place),
             place.file.display(),
+            place
+                .world
+                .as_ref()
+                .map(|world| format!(" over the world in {}", world.display()))
+                .unwrap_or_default(),
             if place.start { ", the start place" } else { "" },
             place.max_players
         );

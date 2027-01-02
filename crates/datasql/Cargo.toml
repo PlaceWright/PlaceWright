@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 placewright-roles.workspace = true
 
+[dev-dependencies]
+placewright-unify.workspace = true
+
 [lints]
 workspace = true

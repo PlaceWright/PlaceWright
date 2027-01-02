@@ -163,7 +163,8 @@ fn assert_same_animation(pair: &Pair, player: InstanceId, server_player: Instanc
     let playing = |tracks: &[placewright_script::TrackMirror]| {
         let mut names: Vec<(String, bool, placewright_script::Priority)> = tracks
             .iter()
-            .filter(|track| track.weight > 0.05)
+            // One that began or ended a frame ago may not have on the other side.
+            .filter(|track| track.weight > 0.2)
             .map(|track| (track.animation.clone(), track.playing, track.priority))
             .collect();
         names.sort();

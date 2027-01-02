@@ -270,7 +270,7 @@ impl WgpuRenderer {
         let instance_room = 256;
         let instances = instance_buffer(&device, instance_room);
 
-        let overlay = OverlayPainter::new(&device, config.format, &faults);
+        let overlay = OverlayPainter::new(&device, config.format, flat, &faults);
         let gui = GuiPainter::new(
             &device,
             gui_painter::Setup {
@@ -424,6 +424,7 @@ impl WgpuRenderer {
             kept_maps: Default::default(),
             kept_roofs: None,
             planned: Default::default(),
+            around: None,
             acquired: None,
         };
         // A browser compiles away from the page from the start.
