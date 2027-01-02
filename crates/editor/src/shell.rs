@@ -217,7 +217,8 @@ impl Shell {
         let Some(open) = &mut self.open else {
             return;
         };
-        let moving = open.focused || self.options.hidden;
+        // Behind another window it goes on as it does in front.
+        let moving = open.window.is_minimized() != Some(true);
         let input = open.input.take_egui_input(&open.window);
         let laid = open.canvas.lay_out(&mut self.editor, input);
         open.input

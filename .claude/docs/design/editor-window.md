@@ -17,7 +17,7 @@ The window is `winit`'s and its layout `egui`'s, and the engine's renderer draws
 
 The world is drawn from the tree with no client: `placewright-view`'s `Scenery` reads the tree into a frame as it does for a player, so the two pictures are the same. `StarterGui` is shown as a player would be given it, until it is switched off. Assets are read from the place's project on a thread, and the window answers meanwhile.
 
-The window opens maximised. It rests when nothing happens. It draws again for input, for what is still to come, and, while it has the focus, for what moves by itself: water, clouds, particles. All the input that has come goes into one picture, but a picture waits no more than 4 ms for more: a fast mouse sends it without end, and `winit` calls `about_to_wait` only when there is none. While the mouse turns the camera each refresh of the display is drawn, as the mouse keeps another pace.
+The window opens maximised. It rests when nothing happens. It draws again for input, for what is still to come, and for what moves by itself: water, clouds, particles. It does so behind other windows too, and only minimised does it stand still. All the input that has come goes into one picture, but a picture waits no more than 4 ms for more: a fast mouse sends it without end, and `winit` calls `about_to_wait` only when there is none. While the mouse turns the camera each refresh of the display is drawn, as the mouse keeps another pace.
 
 ## How it is laid out in code
 
