@@ -12,7 +12,7 @@ Nothing the window's thread does from then until the world is shown is long: the
 
 ## Work spread over frames
 
-`placewright-view` holds what the player and the browser client do alike in a frame. `WorldView::step` runs the client's frame with the steps that are due, and `WorldView::picture` makes the picture of its tree and gives the renderer what it needs; between the two the host sets its camera and its pointer. The work in them that grows with the place has a budget, `Budget`, on the host's clock. There are four kinds of it (`Work`), done in this order in a frame:
+`placewright-view` holds what the player and the browser client do alike in a frame. `WorldView::step` runs the client's frame with the steps that are due, and `WorldView::picture` makes the picture of its tree and gives the renderer what it needs, with the world of it from `Scenery`, which reads any tree and is what the editor shows one with; between the two the host sets its camera and its pointer. The work in them that grows with the place has a budget, `Budget`, on the host's clock. There are four kinds of it (`Work`), done in this order in a frame:
 
 1. Building the [body of the terrain](client-and-server.md#one-frame-of-both-sides), during which the client runs no steps.
 2. Meshing the terrain for the renderer, nearest the camera first ([`TerrainCache::read_within`](rendering.md#the-scene)). The player's is meshed on other threads, so that only sending it there and taking it in is in the frame.

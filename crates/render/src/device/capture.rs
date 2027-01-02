@@ -8,17 +8,6 @@ impl WgpuRenderer {
     /// Draws a frame off screen and reads its pixels back; see
     /// [`Renderer::capture`](crate::Renderer::capture).
     pub(super) fn take_picture(&mut self, frame: &Frame) -> Result<Image, RenderError> {
-        let format = self.config.format;
-        let blue_first = match format.remove_srgb_suffix() {
-            wgpu::TextureFormat::Rgba8Unorm => false,
-            wgpu::TextureFormat::Bgra8Unorm => true,
-            other => {
-                return Err(RenderError::Capture(format!(
-                    "the picture's format, {other:?}, is not one that can be read"
-                )))
-            }
-        };
-        let (width, height) = (self.config.width, self.config.height);
         let texture = self.picture_texture();
         // A picture taken is of everything the frame wants, waited for if need be.
         self.ready_all(frame);
@@ -29,7 +18,22 @@ impl WgpuRenderer {
         self.kept_maps = Default::default();
         self.kept_roofs = None;
         self.draw(frame, &texture);
+        self.read_back(&texture)
+    }
 
+    /// The pixels of a texture of the picture's format, once all that was drawn to it is.
+    pub(super) fn read_back(&self, texture: &wgpu::Texture) -> Result<Image, RenderError> {
+        let format = self.config.format;
+        let blue_first = match format.remove_srgb_suffix() {
+            wgpu::TextureFormat::Rgba8Unorm => false,
+            wgpu::TextureFormat::Bgra8Unorm => true,
+            other => {
+                return Err(RenderError::Capture(format!(
+                    "the picture's format, {other:?}, is not one that can be read"
+                )))
+            }
+        };
+        let (width, height) = (texture.width(), texture.height());
         // Rows in the buffer are padded to the alignment a copy needs.
         let row = width * 4;
         let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);

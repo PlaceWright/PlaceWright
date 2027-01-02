@@ -57,18 +57,26 @@ impl WgpuRenderer {
 
     /// A texture of the picture's size and format, to draw a frame into and read back.
     pub(super) fn picture_texture(&self) -> wgpu::Texture {
+        self.shown_texture([self.config.width, self.config.height])
+    }
+
+    /// A texture of the picture's format and this size, to draw into and read back, or show
+    /// in another.
+    pub(super) fn shown_texture(&self, [width, height]: [u32; 2]) -> wgpu::Texture {
         self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("capture"),
             size: wgpu::Extent3d {
-                width: self.config.width,
-                height: self.config.height,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.config.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &self.config.view_formats,
             texture_binding_view_dimension: None,
         })

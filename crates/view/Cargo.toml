@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-client.workspace = true
+placewright-core.workspace = true
 placewright-gui.workspace = true
 placewright-pack.workspace = true
 placewright-render.workspace = true
@@ -16,6 +17,7 @@ placewright-roles.workspace = true
 placewright-scene.workspace = true
 placewright-script.workspace = true
 placewright-simulation.workspace = true
+placewright-text.workspace = true
 
 [lints]
 workspace = true

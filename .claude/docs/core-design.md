@@ -20,6 +20,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
 | [effects.md](design/effects.md) | Working on particles, beams, trails, fire, smoke, sparkles, explosions, local lights, post effects or clouds |
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows, or on the work a frame spreads out, in the player or the browser |
+| [editor-window.md](design/editor-window.md) | Working on the editor: how to run it, its window, the lists its tools are in, its themes and preferences, or how it is tested |
 | [run-log.md](design/run-log.md) | Working on what the native player says when it fails, or finding out why a game stopped: its log, the message box, and what is said of a graphics device that is lost |
 | [core-menu.md](design/core-menu.md) | Working on the core menu, its button, fullscreen, or what a game hears while the menu is open |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
@@ -122,12 +123,13 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-apk` | native, pack, `base64`, `crc32fast`, `getrandom`, `miniz_oxide`, `rcgen`, `ring`, `rsa`, `rustls` | No |
 | `placewright-download` | native, pack, roles, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, pack, download, native, roles, payments, `eframe`, `egui`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
+| `placewright-editor` | core, classdata, place, roles, client, gui, scene, render, view, pack, assets, native, `egui`, `egui-winit`, `winit`, `rfd`, `toml_edit`, `pollster` | No |
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, native, packager | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `webpki-roots`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, interact, chat, physics, character, rig, replication, pack, mesh, sound | Yes |
 | `placewright-client` | core, classdata, script, interact, chat, gui, character, players, starter, transport, replication, roles, simulation, pack, sound, video | Yes |
-| `placewright-view` | client, gui, pack, render, roles, scene, script, simulation | Yes |
+| `placewright-view` | client, core, gui, pack, render, roles, scene, script, simulation, text | Yes |
 | `placewright-browser` | core, client, view, gui, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, character, simulation, starter, transport, replication, roles, pack, native, payments, store, netstore, web, ticket, quic, websocket, http, login, identity, admin, `axum`, `hyper`, `hyper-util`, `tokio`, `tokio-rustls`, `tokio-tungstenite`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`, `rpassword`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
 | `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, web, ticket, server, client, view, gui, text, quic, websocket, http, login, identity, pack, assets, native, payments, simulation, sound, `winit`, `cpal`, `arboard`, `gilrs`, `egui`, `pollster`, `rustls`, `toml_edit`, `getrandom`; on Windows, `windows` and `windows-sys` | No |

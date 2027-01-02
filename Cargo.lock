@@ -4433,6 +4433,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-editor"
+version = "0.2.0"
+dependencies = [
+ "egui",
+ "egui-winit",
+ "placewright-assets",
+ "placewright-classdata",
+ "placewright-client",
+ "placewright-core",
+ "placewright-gui",
+ "placewright-native",
+ "placewright-pack",
+ "placewright-place",
+ "placewright-render",
+ "placewright-roles",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-server",
+ "placewright-testkit",
+ "placewright-ticket",
+ "placewright-transport",
+ "placewright-view",
+ "pollster",
+ "rfd",
+ "toml_edit",
+ "winit",
+]
+
+[[package]]
 name = "placewright-gui"
 version = "0.2.0"
 dependencies = [
@@ -5055,6 +5084,7 @@ name = "placewright-view"
 version = "0.2.0"
 dependencies = [
  "placewright-client",
+ "placewright-core",
  "placewright-gui",
  "placewright-pack",
  "placewright-render",
@@ -5062,6 +5092,7 @@ dependencies = [
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",
+ "placewright-text",
 ]
 
 [[package]]

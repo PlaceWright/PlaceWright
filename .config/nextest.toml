@@ -14,6 +14,7 @@ filter = '''
 (package(=placewright-player) & kind(=test))
 | (package(=placewright-render) & kind(=test))
 | (package(=placewright-wizard) & kind(=test))
+| (package(=placewright-editor) & kind(=test))
 '''
 test-group = "graphics"
 
@@ -23,6 +24,7 @@ test-group = "graphics"
 filter = '''
 (package(=placewright-player) & (test(a_packaged_) | test(sound_place::) | test(a_player_registers_stays)))
 | (package(=placewright-wizard) & test(a_developer_picks_a_place))
+| (package(=placewright-editor) & test(every_fixture_place))
 '''
 priority = 100
 

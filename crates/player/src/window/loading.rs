@@ -9,11 +9,10 @@ use placewright_script::{terminal_output, InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::Connection;
 use placewright_view::join::Step;
-use placewright_view::{empty_frame, Display, Loading, Mouse, WorldView};
+use placewright_view::{empty_frame, Display, FlyCamera, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
 use crate::client::Client;
-use crate::dev::fly_camera::FlyCamera;
 use crate::dev::replay::FrameClock;
 use crate::host::give_real_time;
 use crate::machine::typing::TextEntry;

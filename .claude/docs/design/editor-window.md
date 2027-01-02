@@ -1,0 +1,64 @@
+# The editor's window
+
+Part of the [headless core design](../core-design.md): `crates/editor`, the program `placewright-editor`. What the whole editor is to be is in [editor.md](../editor.md).
+
+```sh
+cargo run -p placewright-editor                 # a first screen: open a place, or one opened lately
+cargo run -p placewright-editor -- <place>      # a .rbxl or .rbxlx, opened at once
+```
+
+It opens a place file and shows its world, its tree and its properties. It changes nothing in it and runs no script. A debug build is quick enough to work in: a window of 1920 by 1080 over the terrain, the meshes or the driving place takes 2 to 3 ms of the processor for each picture, since the workspace's profile optimises the libraries and our heavy crates in every build.
+
+For a check that runs by itself, `--hidden` never shows the window and leaves the person's preferences alone, `--picture <file.png>` writes the window's picture once all of it has come and closes, and `--gpu software` draws with no graphics card.
+
+## One device
+
+The window is `winit`'s and its layout `egui`'s, and the engine's renderer draws both it and the world. `eframe` is not used, as the wizard does: it draws with its own version of `wgpu`, which cannot share a device with ours. `egui`'s triangles are given to the renderer as its overlay, and the world is [the picture as part of a window](rendering.md).
+
+The world is drawn from the tree with no client: `placewright-view`'s `Scenery` reads the tree into a frame as it does for a player, so the two pictures are the same. `StarterGui` is shown as a player would be given it, until it is switched off. Assets are read from the place's project on a thread, and the window answers meanwhile.
+
+It rests when nothing happens. It draws again for input, for what is still to come, and, while it has the focus, for what moves by itself: water, clouds, particles.
+
+## How it is laid out in code
+
+| Part | What it is |
+|---|---|
+| `State` | What the editor is doing: the place, the selection, the explorer, the camera, the output, the preferences. It draws nothing |
+| `Registry` | The lists of tools |
+| `Editor` | Both of them, and `ui`, which lays the window out |
+| `Canvas` | The layout and the world as pixels, with a window or without |
+| `shell` | The window itself, the one part no test has |
+| `document::open` | The one way in for a place. Project folders go here |
+
+What only the window can do, such as the system's dialog to choose a file, `State` asks for with an `Ask`.
+
+## The lists
+
+Every tool is an entry in a list of `Registry`: `actions`, `panels`, `buttons`, `menus`, `shortcuts`, `tools` (of the view) and `fields` (of properties). The editor's own are put there in `built_in/` through `Registry::adding(owner)`, which is the way in for anyone. The window draws what the lists hold and nothing else.
+
+- An entry has an id. One that another has is refused, in words that name its owner.
+- A button, a menu entry and a shortcut name an action; what it does, whether it can be done and whether it is on are said once, in the action.
+- The last field that is for a property shows it, so one added later takes over from ours.
+- `remove(owner)` takes all of an owner's entries away.
+
+## Selecting
+
+There is one selection, and the explorer, the view and the properties go by it. A click in the view follows Studio: it selects the outermost model, or with Alt the part, and Ctrl or Shift adds. A locked part is passed through.
+
+**Limits.** A mesh and a union are hit as their boxes, and terrain neither is hit nor hides what is behind it.
+
+The explorer's search takes words, all of which a name must hold, and `is:<class>`. What holds a thing that was found is listed with it. The services that are the engine's own business are left out until asked for.
+
+## Camera
+
+The keys are Studio's: the right button looks about, the middle one moves sideways, the wheel goes ahead and back, W A S D Q E fly, Shift slowly, and F brings the camera to the selection. It is the [free camera](rendering.md) the player has, and starts at the camera the place was saved with.
+
+## Themes and preferences
+
+`themes/light.toml` and `themes/dark.toml` name every colour, and `theme::Use` lists them by use. A test reads the source and fails on a colour named anywhere else. What a theme may say is in [editor.md](../editor.md#themes).
+
+Preferences are in `preferences.toml`, and a person's themes in `themes/` beside it: in `%APPDATA%\PlaceWright\editor` on Windows, `~/Library/Application Support/PlaceWright/editor` on macOS and `~/.config/PlaceWright/editor` on Linux. The themes folder is looked at twice a second while the editor is open. A preferences file that cannot be read is named with its line and never written over.
+
+## Testing it
+
+Tests have an `Editor` and a `Canvas` and no window; what is pressed is found by the name a screen reader is told. Their pictures are in `target/tmp/editor-pictures/`.

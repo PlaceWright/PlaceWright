@@ -20,4 +20,5 @@ mod viewports;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod warm;
 pub(crate) mod wgpu_renderer;
+mod window;
 mod world_pass;

@@ -40,6 +40,7 @@ With [Rust](https://rustup.rs), Git and, on Windows, the Visual Studio C++ build
 
 ```sh
 cargo run -p placewright-wizard              # the wizard
+cargo run -p placewright-editor              # the editor, at its beginning: it looks and changes nothing
 cargo run -p placewright-cli -- help         # the command
 ```
 
